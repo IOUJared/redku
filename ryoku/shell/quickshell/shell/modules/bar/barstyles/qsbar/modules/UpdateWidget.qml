@@ -6,7 +6,7 @@ import shell.services
 
 // One-click update glyph next to the clock. The daemon runs the background check
 // and streams it on the "updates" topic (via the Updates service), so this only
-// renders it: hovering shows the incoming commits and pending packages, clicking
+// renders it: hovering shows the distribution's pending packages, clicking
 // starts the update and opens Redku Settings on it, right-click forces a re-check.
 Item {
     id: rootMod
@@ -14,49 +14,31 @@ Item {
     readonly property color contentColor: root.widgetContentColor("G8", root.seal)
 
     readonly property bool updateAvailable: Updates.available
-    readonly property int pending: Updates.notifyRyoku ? Updates.ryokuPending : 0
-    readonly property var commits: Updates.commits
-    readonly property var packages: Updates.notifySystem ? Updates.packages : []
+    readonly property int pending: Updates.systemPending
+    readonly property var packages: Updates.packages
 
-    readonly property int tooltipCommitLimit: 8
+    readonly property int tooltipPackageLimit: 8
 
     visible: updateAvailable
     implicitWidth: updateAvailable ? 20 : 0
     implicitHeight: 28
 
     readonly property string tooltipText: {
-        if (!updateAvailable) return I18n.tr("Redku is up to date")
+        if (!updateAvailable) return I18n.tr("Everything is up to date")
         var lines = []
         if (pending > 0) {
-            var head = I18n.tr("Redku update") + " · " + (pending === 1
-                ? I18n.tr("%1 commit").arg(pending) : I18n.tr("%1 commits").arg(pending))
-            if (Updates.channel !== "") head += " · " + Updates.channel
-            lines.push(head)
-            if (Updates.installed !== "" && Updates.latest !== "" && Updates.installed !== Updates.latest) {
-                var from = Updates.installed, to = Updates.latest;
-                if (Updates.latestName !== "" && Updates.latestName !== Updates.installedName) {
-                    from = (Updates.installedName ? Updates.installedName + " " : "") + from;
-                    to = Updates.latestName + " " + to;
-                }
-                lines.push(from + " → " + to)
-            }
-            var shown = Math.min(commits.length, tooltipCommitLimit)
+            lines.push((pending === 1 ? I18n.tr("%1 package") : I18n.tr("%1 packages")).arg(pending))
+            var shown = Math.min(packages.length, tooltipPackageLimit)
             for (var i = 0; i < shown; i++) {
-                var c = commits[i]
-                var sha = c.new ? String(c.new).slice(0, 7) : ""
-                var subject = String(c.name || "").trim()
-                lines.push(sha !== "" ? sha + "  " + subject : subject)
+                var p = packages[i]
+                var name = String(p.name || "").trim()
+                lines.push(p.new ? name + "  " + (p.old || "") + " → " + p.new : name)
             }
-            if (commits.length > shown)
-                lines.push(I18n.tr("+%1 more").arg(commits.length - shown))
-        }
-        if (packages.length > 0) {
-            if (lines.length > 0) lines.push("")
-            lines.push(I18n.tr("System packages: %1").arg(Updates.systemPending))
+            if (packages.length > shown)
+                lines.push(I18n.tr("+%1 more").arg(packages.length - shown))
         }
         lines.push("")
-        lines.push(Updates.notifySystem && Updates.systemPending > 0
-            ? I18n.tr("Click to review updates") : I18n.tr("Click to update"))
+        lines.push(I18n.tr("Click to update"))
         return lines.join("\n")
     }
 
@@ -68,7 +50,9 @@ Item {
     // The update runs in the background and reports to Redku Settings, which
     // opens on its Updates page to show the run and ask for the password.
     function startUpdate() {
-        if (!(Updates.notifySystem && Updates.systemPending > 0))
+        if (Updates.systemPending > 0)
+            Spawn.run(["redku", "update", "--gui", "--system"])
+        else
             Spawn.run(["redku", "update", "--gui"])
         Spawn.run(["redku-shell", "hub", "open", "updates"])
     }
