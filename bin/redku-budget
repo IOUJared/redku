@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+#
+# redku-budget: does the running desktop fit Redku's resource budget?
+#
+# The budget is the project's one hard number: the desktop stack at idle stays
+# under 250 MB of summed RSS and under 1% of one core of CPU, measured ten
+# minutes after login with two monitors and one terminal open.
+#
+#   redku-budget [--window 10] [--settle 0] [--limit-rss 250] [--limit-cpu 1]
+#                [--json OUT] [--list] [--quiet]
+#
+# The stack is what Redku itself starts for the session: the Quickshell shell
+# (and Hub) process, every redku-*/ryoku-* daemon, and hyprpaper. The
+# compositor, the portals, PipeWire and the terminal are the machine's, not the
+# desktop's, and are not counted. RSS is summed because the budget is stated as
+# a sum of RSS; PSS is printed beside it, since shared Qt pages are counted once
+# per process in RSS and make the sum the pessimistic reading.
+#
+# Exit: 0 within budget, 1 over budget, 2 no desktop stack found.
+exec python3 - "$0" "$@" <<'PY'
+import argparse
+import json
+import os
+import re
+import sys
+import time
+
+HZ = os.sysconf("SC_CLK_TCK")
+UID = os.getuid()
+
+# The names Redku installs. A process counts when its executable is one of these
+# (the wm provider and the daemons all carry the prefix) or when it is the
+# Quickshell shell/hub instance.
+PREFIXES = ("redku-", "ryoku-")
+QUICKSHELL = ("qs", "quickshell")
+SHELL_CONFIGS = ("-c shell", "-c hub")
+
+
+def read(path, default=""):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+def argv_of(pid):
+    return [a for a in read(f"/proc/{pid}/cmdline").split("\0") if a]
+
+
+def stat_of(pid):
+    s = read(f"/proc/{pid}/stat")
+    if not s:
+        return None
+    rest = s[s.rindex(")") + 2:].split()
+    return {"ticks": int(rest[11]) + int(rest[12]), "threads": int(rest[17])}
+
+
+def rss_mb(pid):
+    m = re.search(r"^VmRSS:\s+(\d+) kB", read(f"/proc/{pid}/status"), re.M)
+    return int(m.group(1)) / 1024 if m else 0.0
+
+
+def pss_mb(pid):
+    m = re.search(r"^Pss:\s+(\d+) kB", read(f"/proc/{pid}/smaps_rollup"), re.M)
+    return int(m.group(1)) / 1024 if m else 0.0
+
+
+def owner(pid):
+    try:
+        return os.stat(f"/proc/{pid}").st_uid
+    except OSError:
+        return -1
+
+
+def mine(pid):
+    """Is this process part of the desktop stack Redku starts?"""
+    argv = argv_of(pid)
+    if not argv:
+        return None
+    exe = os.path.basename(argv[0])
+    cmd = " ".join(argv)
+    if exe in QUICKSHELL:
+        if any(c in cmd for c in SHELL_CONFIGS):
+            return cmd
+        return None
+    if exe.startswith(PREFIXES):
+        return cmd
+    if exe == "hyprpaper":
+        return cmd
+    # a shipped script: bash /usr/bin/redku-bt-agent, bash /usr/share/redku/...
+    # An installed script is always named by an absolute path; a relative one is
+    # a dev tool running out of the checkout and is not part of the stack.
+    if exe in ("bash", "sh", "dash") and len(argv) > 1 and argv[1].startswith("/"):
+        target = os.path.basename(argv[1])
+        if target.startswith(PREFIXES) or "/redku/" in argv[1] or "/ryoku/" in argv[1]:
+            return cmd
+    return None
+
+
+def snapshot():
+    procs = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        pid = int(d)
+        if owner(pid) != UID:
+            continue
+        cmd = mine(pid)
+        if not cmd:
+            continue
+        st = stat_of(pid)
+        if not st:
+            continue
+        procs[pid] = {"pid": pid, "cmd": cmd, "start": st["ticks"], "threads": st["threads"]}
+    return procs
+
+
+def fmt_cmd(cmd, width=44):
+    if len(cmd) <= width:
+        return cmd
+    return cmd[:width - 1] + "\u2026"
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="redku-budget")
+    ap.add_argument("--window", type=float, default=10.0, help="CPU sample window in seconds (default 10)")
+    ap.add_argument("--settle", type=float, default=0.0, help="sleep before sampling (use 600 at login)")
+    ap.add_argument("--limit-rss", type=float, default=250.0, help="RSS budget in MB (default 250)")
+    ap.add_argument("--limit-cpu", type=float, default=1.0, help="idle CPU budget in %% of one core (default 1)")
+    ap.add_argument("--json", help="write the measurement to this file")
+    ap.add_argument("--list", action="store_true", help="list the matched processes and exit")
+    ap.add_argument("--quiet", action="store_true", help="print only the totals")
+    args = ap.parse_args(sys.argv[2:])
+
+    if args.settle > 0:
+        time.sleep(args.settle)
+
+    before = snapshot()
+    if not before:
+        print("redku-budget: no desktop stack found (is the Redku shell running?)", file=sys.stderr)
+        return 2
+
+    if args.list:
+        for p in sorted(before.values(), key=lambda p: p["pid"]):
+            print(f"{p['pid']:>7} {p['threads']:>4} thr  {p['cmd']}")
+        return 0
+
+    t0 = time.monotonic()
+    time.sleep(args.window)
+    dt = time.monotonic() - t0
+
+    rows = []
+    for pid, p in before.items():
+        st = stat_of(pid)
+        if not st:
+            continue                      # exited during the window
+        ticks = st["ticks"] - p["start"]
+        rows.append({"pid": pid, "cmd": p["cmd"], "threads": st["threads"],
+                     "rss_mb": rss_mb(pid), "pss_mb": pss_mb(pid),
+                     "cpu_pct": 100.0 * ticks / HZ / dt})
+
+    rows.sort(key=lambda r: -r["rss_mb"])
+    total = {"rss_mb": sum(r["rss_mb"] for r in rows),
+             "pss_mb": sum(r["pss_mb"] for r in rows),
+             "cpu_pct": sum(r["cpu_pct"] for r in rows),
+             "threads": sum(r["threads"] for r in rows)}
+
+    if not args.quiet:
+        print(f"redku-budget  window {dt:.1f} s  {len(rows)} processes\n")
+        print(f"{'RSS MB':>8} {'PSS MB':>7} {'CPU %':>6} {'thr':>4}  process")
+        for r in rows:
+            print(f"{r['rss_mb']:8.1f} {r['pss_mb']:7.1f} {r['cpu_pct']:6.2f} {r['threads']:4d}  {fmt_cmd(r['cmd'])}")
+        print(f"{'':->8} {'':->7} {'':->6} {'':->4}")
+    print(f"{total['rss_mb']:8.1f} {total['pss_mb']:7.1f} {total['cpu_pct']:6.2f} {total['threads']:4d}  total")
+
+    over = []
+    if total["rss_mb"] > args.limit_rss:
+        over.append(f"RSS {total['rss_mb']:.0f} MB > {args.limit_rss:.0f} MB")
+    if total["cpu_pct"] > args.limit_cpu:
+        over.append(f"CPU {total['cpu_pct']:.2f} % > {args.limit_cpu:.2f} %")
+    if over:
+        print(f"budget: OVER ({'; '.join(over)})")
+    else:
+        print(f"budget: ok ({args.limit_rss:.0f} MB / {args.limit_cpu:.2f} % of one core)")
+
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump({"when": time.strftime("%Y-%m-%d %H:%M:%S"), "window_s": dt,
+                       "limit_rss_mb": args.limit_rss, "limit_cpu_pct": args.limit_cpu,
+                       "total": total, "processes": rows}, f, indent=1)
+
+    return 1 if over else 0
+
+
+sys.exit(main())
+PY

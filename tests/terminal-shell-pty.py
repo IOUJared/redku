@@ -39,7 +39,6 @@ def exercise(shell: str) -> None:
         target = cfg / shell
         target.mkdir(parents=True)
         shutil.copy(REPO / f"ryoku/apps/{shell}/ryoku.{ 'bash' if shell == 'bash' else 'zsh'}", target)
-        shutil.copy(REPO / f"ryoku/apps/{shell}/rashin.{ 'bash' if shell == 'bash' else 'zsh'}", target)
         (cfg / "ryoku-terminal").mkdir(parents=True)
         shutil.copy(REPO / "ryoku/apps/terminal-shell/env.sh", cfg / "ryoku-terminal/env.sh")
         if shell == "bash":
@@ -53,13 +52,6 @@ def exercise(shell: str) -> None:
         for name in ("ryoku-fastfetch", "starship", "zoxide", "mise", "fd", "eza"):
             body = "printf ':\\n'\n" if name in ("starship", "zoxide", "mise", "fzf") else "exit 0\n"
             write_stub(bindir / name, body)
-        write_stub(
-            bindir / "ryoku-rashin",
-            "case \" $* \" in\n"
-            "  *\" term --buffer \"*) printf \"touch '%s/ran'\\n\" \"$HOME\" ;;\n"
-            "  *\" term --report \"*) printf '%s\\n' \"$*\" >>\"$HOME/report\" ;;\n"
-            "esac\n",
-        )
 
         env = os.environ.copy()
         env.update({

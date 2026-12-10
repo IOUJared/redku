@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Draw a mariner's compass turning on black, as a grayscale gif for ryoduo.
 
-Rashin is 羅針 -- the compass needle -- so its decor is a compass: a degree ring,
-an eight-point rose, and a two-tone needle sweeping a full turn (a compass taking
-a bearing, the way Rashin maps the machine). This writes the grayscale source;
+The decor is a compass: a degree ring, an eight-point rose, and a two-tone
+needle sweeping a full turn (a compass taking a bearing, the way the desktop maps
+the machine). This writes the grayscale source;
 ryoduo bakes it smooth, because thin line-art breaks up under a dither.
 
     ryocompass --out /tmp/c.gif && ryoduo /tmp/c.gif --name compass

@@ -27,7 +27,8 @@
 #
 # Tooling is excluded: anything under herdr, omp or this script. RSS is never
 # summed (shared Qt and driver pages would count once per process); totals are
-# PSS. See docs/performance.md for the scenarios and the recorded numbers.
+# PSS. For the project's hard gate (250 MB summed RSS, 1 % idle CPU) run
+# bin/redku-budget instead; this script is the deeper diagnosis.
 exec python3 - "$0" "$@" <<'PY'
 import argparse
 import glob
@@ -47,13 +48,13 @@ RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{UID}"
 SHELL_LOG = os.path.expanduser("~/.local/state/ryoku/surfaces/shell.log")
 
 BASE_GROUPS = [
-    "shell-ui", "shell-daemon", "shell-helpers", "visualizer-capture",
-    "wm-provider", "wallpaper", "compositor", "session-daemons", "system-daemons",
+    "shell-ui", "shell-daemon", "shell-helpers",
+    "wm-provider", "compositor", "session-daemons", "system-daemons",
 ]
 # Root-owned services the base system ships; everything else outside the user's
 # own processes is the machine's business, not the desktop's.
 SYSTEM_UNITS = ("limine-snapper-sync.service",)
-OPTIN_GROUPS = ["dictation", "phone", "rashin", "prowl", "cobalt", "hub"]
+OPTIN_GROUPS = ["dictation", "cobalt", "hub"]
 PLATFORM = {
     "pipewire", "wireplumber", "pipewire-pulse", "xdg-desktop-portal",
     "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "xdg-document-portal",
@@ -188,7 +189,6 @@ def classify(procs):
             seen += 1
         return False
 
-    rashin = {pid for pid, p in procs.items() if p["unit"] == "ryoku-rashin.service"}
     for pid, p in procs.items():
         cmd, comm, unit = p["cmd"], p["comm"], p["unit"]
         g = None
@@ -199,14 +199,6 @@ def classify(procs):
             g = "cobalt" if name == "ryoku-cobalt" else "other"
         elif cmd.startswith("ryoku-wm-") or "/ryoku-wm-" in cmd.split(" ")[0]:
             g = "wm-provider"
-        elif "wavecap.py" in cmd or comm == "pw-record":
-            g = "visualizer-capture"
-        elif "/modules/phone/" in cmd or comm in ("adb", "kdeconnectd", "scrcpy") or unit.startswith("app-org.kde.kdeconnect"):
-            g = "phone"
-        elif unit == "ryoku-rashin.service" or under(pid, rashin) or "ryoku-rashin" in cmd.split(" ")[0]:
-            g = "rashin"
-        elif unit == "ryoku-prowl.service":
-            g = "prowl"
         elif unit == "ryoku-shell.service":
             if comm in ("qs", "quickshell"):
                 g = "hub" if " -c hub" in cmd else "shell-ui" if " -c shell" in cmd or cmd.endswith("shell") else "shell-helpers"
@@ -214,8 +206,6 @@ def classify(procs):
                 g = "shell-daemon"
             else:
                 g = "shell-helpers"
-        elif unit == "ryogami.service":
-            g = "wallpaper"
         elif p.get("system"):
             g = "system-daemons"
         elif unit in ("niri.service",) or comm in ("niri", "Hyprland", "Xwayland", "xwayland-satell") or cmd.split(" ")[0].endswith(("Hyprland", "/niri")):

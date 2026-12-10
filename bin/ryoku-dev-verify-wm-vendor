@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fail when a vendored copy of the window-manager seam drifts from ryoku/wm.
-# The cli, hub, rashin, shell/ipc and ryogami vendor the seam so each builds
+# The cli, hub and shell/ipc vendor the seam so each builds
 # standalone; a stale copy silently runs older detection and capability rules
 # than the providers beside it. Only the files a copy carries are checked -- a
 # consumer vendors the seam files it uses, never the tests.

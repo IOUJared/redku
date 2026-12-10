@@ -10,8 +10,8 @@ pkgs="$ROOT/system/packages"
 
 ships() {
   grep -qxF "$1" "$pkgs/base.packages" "$pkgs/dev.packages" "$pkgs/aur.packages" 2>/dev/null && return 0
-  # first-party [ryoku] repo packages (ryogami, ...) ship from release/packages,
-  # not the package sets.
+  # first-party [ryoku] repo packages ship from release/packages, not the
+  # package sets.
   [[ -d "$ROOT/release/packages/$1" ]] && return 0
   # a compositor's own backend (hyprsunset, wlsunset) ships as a hard depend of
   # that variant's PKGBUILD, not in a package set: every box that can run the
@@ -67,16 +67,12 @@ declare -A dependExempt=( [firefox]=1 )
 
 # feature -> package that provides it
 declare -A need=(
-  # the wallpaper daemon is ryogami, a first-party [ryoku] package and a hard
-  # ryoku-desktop depend; live wallpapers ride ryoku-livewall, which ships
-  # inside the ryoku-shell package itself (phonto/mpvpaper were dropped with
-  # it, 7c20f7dd; awww was retired with 25a57f57).
-  [wallpaper-daemon]=ryogami
   [palette]=matugen
   [palette-bridge]=ryoku-palette-bridge
   [clipboard-history]=ryoku-shell
   [color-picker]=hyprpicker
-  [music-visualizer]=cava
+  # the QS bar's music/voice spectrum strips (AudioBars) shell out to cava.
+  [music-spectrum]=cava
   [led-color]=openrgb
   [screenshot]=grim
   [region-select]=slurp
@@ -122,7 +118,7 @@ declare -A need=(
 
 missing=()
 if ! hard_depend "${need[palette-bridge]}"; then
-  echo "::error::Palette Bridge must be a desktop runtime dependency so Ryogami integrations can be set up on every install." >&2
+  echo "::error::Palette Bridge must be a desktop runtime dependency so palette theming can be set up on every install." >&2
   exit 1
 fi
 if ! awk -F '\t' '$1 == "ryoku-palette-bridge" && $2 == "user" && $3 == "on-demand" { found = 1 } END { exit !found }' "$ROOT/system/services/manifest.tsv"; then

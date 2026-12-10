@@ -136,10 +136,8 @@ grep -qF '        | default' <<<"$out" \
   || fail "the first-boot default-rice marker did not contain default"
 grep -qF 'DRYRUN: set nautilus as the default file manager (inode/directory + desktop.apps.files)' <<<"$out" \
   || fail "the empty file-manager choice did not default to nautilus"
-grep -qF 'ryoku-rashin ryotunes ryomanager nautilus nautilus-python' <<<"$out" \
+grep -qF 'ryotunes ryomanager nautilus nautilus-python' <<<"$out" \
   || fail "fresh-install app and file-manager packages were not in the desktop transaction"
-grep -qF 'DRYRUN: write /mnt/home/ryoku/.local/state/ryoku/rashin-setup-pending:' <<<"$out" \
-  || fail "the first-login Rashin setup marker write was not narrated"
 base_n=$(pcount "$out")
 [[ -n $base_n ]] || fail "no pacstrap package count in the default dry run"
 
@@ -190,34 +188,32 @@ out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
 grep -qF 'not one of the shipped login shells' <<<"$out" \
   || fail "the login-shell gate did not explain the allowed values"
 
-# File manager, hidden launcher, and optional Rashin decisions share the drop
-# ledger with the existing browser and login-shell choices.
+# File manager and hidden-launcher decisions share the drop ledger with the
+# existing browser and login-shell choices.
 out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
   RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole \
-  RYOKU_FILE_MANAGER=dolphin RYOKU_RASHIN=0 \
-  RYOKU_HIDE_APPS=ryovm.desktop,ryotunes.desktop \
+  RYOKU_FILE_MANAGER=dolphin \
+  RYOKU_HIDE_APPS=ryomanager.desktop,ryotunes.desktop \
   bash "$root/installation/backend/ryoku-install" 2>&1)" \
   || fail "file-manager/app-choice dry run exited nonzero: $out"
 grep -qF 'DRYRUN: set dolphin as the default file manager (inode/directory + desktop.apps.files)' <<<"$out" \
   || fail "RYOKU_FILE_MANAGER=dolphin did not reach the files role"
 grep -qF 'ryomanager dolphin' <<<"$out" \
   || fail "dolphin and the default apps were not in the desktop transaction"
-grep -qF '/home/ryoku/.local/share/applications/ryovm.desktop' <<<"$out" \
-  || fail "ryovm.desktop hidden entry was not narrated"
+grep -qF '/home/ryoku/.local/share/applications/ryomanager.desktop' <<<"$out" \
+  || fail "ryomanager.desktop hidden entry was not narrated"
 grep -qF '/home/ryoku/.local/share/applications/ryotunes.desktop' <<<"$out" \
   || fail "ryotunes.desktop hidden entry was not narrated"
 grep -qF '        | [Desktop Entry]' <<<"$out" \
   || fail "hidden desktop entry did not contain a Desktop Entry section"
 grep -qF '        | Hidden=true' <<<"$out" \
   || fail "hidden desktop entry did not set Hidden=true"
-grep -qF 'DRYRUN: write /mnt/home/ryoku/.local/state/ryoku/rashin-setup-pending:' <<<"$out" \
-  && fail "RYOKU_RASHIN=0 wrote the Rashin setup marker"
 ledger="$(grep -F 'DRYRUN: seed /mnt/home/ryoku/.local/state/ryoku/provisioned with the dropped packages' <<<"$out" | tail -n1)"
 ledger=${ledger//[()]/ }
-for pkg in nautilus nautilus-python thunar ryoku-rashin; do
-  [[ " $ledger " == *" $pkg "* ]] || fail "dolphin/Rashin-off ledger is missing $pkg: $ledger"
+for pkg in nautilus nautilus-python thunar; do
+  [[ " $ledger " == *" $pkg "* ]] || fail "dolphin ledger is missing $pkg: $ledger"
 done
-[[ " $ledger " != *" dolphin "* ]] || fail "dolphin/Rashin-off ledger drops selected dolphin: $ledger"
+[[ " $ledger " != *" dolphin "* ]] || fail "dolphin ledger drops selected dolphin: $ledger"
 
 out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
   RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole RYOKU_FILE_MANAGER=pcmanfm \
@@ -229,7 +225,7 @@ out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
   bash "$root/installation/backend/ryoku-install" 2>&1)" && fail "path-like hidden desktop id was accepted"
 grep -qF 'use plain *.desktop file names' <<<"$out" \
   || fail "the hidden-app gate did not explain the required desktop id form"
-for bad_env in RYOKU_RASHIN RYOKU_CACHYOS_LAYER; do
+for bad_env in RYOKU_CACHYOS_LAYER; do
   out="$(env RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
     RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole "$bad_env"=yes \
     bash "$root/installation/backend/ryoku-install" 2>&1)" && fail "$bad_env=yes was accepted"
@@ -334,14 +330,14 @@ grep -qxF '        | linux' <<<"$out" \
 grep -qF '        | /Arch Linux (fallback)' <<<"$out" \
   && fail "missing CachyOS component row still added the layer fallback entry"
 
-# Void applies the same file-manager/apps/hidden-marker/Rashin contract and
-# ignores the CachyOS-only switch.
+# Void applies the same file-manager/apps/hidden-marker contract and ignores
+# the CachyOS-only switch.
 void_out=$tmp/void.out
 install_dryrun_run void "$void_out" \
   RYOKU_DISK_STRATEGY=whole RYOKU_FIRMWARE_MODE=uefi \
   RYOKU_COMPOSITOR=niri RYOKU_COMPOSITOR_CONFIG_DIR=niri \
   RYOKU_COMPOSITOR_GPU_PIN=gpu.kdl RYOKU_FILE_MANAGER=thunar \
-  RYOKU_RASHIN=0 RYOKU_CACHYOS_LAYER=1 RYOKU_HIDE_APPS=ryovm.desktop \
+  RYOKU_CACHYOS_LAYER=1 RYOKU_HIDE_APPS=ryomanager.desktop \
   || fail "Void install-choice dry run exited nonzero: $(<"$void_out")"
 out=$(<"$void_out")
 grep -qF 'CachyOS layer is not available on Void' <<<"$out" \
@@ -350,28 +346,8 @@ grep -qF 'DRYRUN: set thunar as the default file manager (inode/directory + desk
   || fail "Void did not set the selected file-manager role"
 grep -qF 'ryotunes' <<<"$out" && grep -qF 'ryomanager' <<<"$out" && grep -qF 'Thunar' <<<"$out" \
   || fail "Void desktop transaction missed ryotunes, ryomanager, or Thunar"
-grep -qF '/home/ryoku/.local/share/applications/ryovm.desktop' <<<"$out" \
-  || fail "Void did not narrate the hidden Ryoport launcher"
-transactions=$(grep -F 'xbps-install -r /mnt' <<<"$out")
-grep -qw 'ryoku-rashin' <<<"$transactions" \
-  && fail "Void installed ryoku-rashin with RYOKU_RASHIN=0"
-ledger="$(grep -F 'DRYRUN: seed /mnt/home/ryoku/.local/state/ryoku/provisioned with the dropped packages' <<<"$out" | tail -n1)"
-[[ " ${ledger//[()]/ } " == *" ryoku-rashin "* ]] || fail "Void Rashin-off ledger is missing ryoku-rashin: $ledger"
-grep -qF 'DRYRUN: write /mnt/home/ryoku/.local/state/ryoku/rashin-setup-pending:' <<<"$out" \
-  && fail "Void RYOKU_RASHIN=0 wrote the Rashin setup marker"
-
-# Void's desktop package does not pull Rashin in; the installer names it.
-install_dryrun_run void "$void_out" \
-  RYOKU_DISK_STRATEGY=whole RYOKU_FIRMWARE_MODE=uefi \
-  RYOKU_COMPOSITOR=niri RYOKU_COMPOSITOR_CONFIG_DIR=niri \
-  RYOKU_COMPOSITOR_GPU_PIN=gpu.kdl \
-  || fail "Void default dry run exited nonzero: $(<"$void_out")"
-out=$(<"$void_out")
-transactions=$(grep -F 'xbps-install -r /mnt' <<<"$out")
-grep -qw 'ryoku-rashin' <<<"$transactions" \
-  || fail "Void did not install ryoku-rashin by default"
-grep -qF 'DRYRUN: write /mnt/home/ryoku/.local/state/ryoku/rashin-setup-pending:' <<<"$out" \
-  || fail "Void did not leave the Rashin first-login marker"
+grep -qF '/home/ryoku/.local/share/applications/ryomanager.desktop' <<<"$out" \
+  || fail "Void did not narrate the hidden launcher"
 
 echo "install-dryrun-matrix: browser/shell/app-choice checks passed"
 echo "install-dryrun-matrix: all checks passed"

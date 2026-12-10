@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draw "The Needle": a needle rising over a radiant north star, as a grayscale
-still for ryoduo -- the Rashin poster art.
+still for ryoduo -- the poster art.
 
-Rashin is 羅針, the compass needle. Its poster is a tarot-card figure: a needle
+The needle is the compass's own. The poster is a tarot-card figure: a needle
 standing on a burst of rays and an eight-point star, stars scattered in the
 field, a wave at the foot. Bone line-art on black; ryoduo bakes it smooth, and a
 Placard wraps it with the title, seal and barcode. Composition follows the

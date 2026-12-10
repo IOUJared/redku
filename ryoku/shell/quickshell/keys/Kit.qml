@@ -17,7 +17,6 @@ Item {
     readonly property var tabs: [
         { id: "keys", source: "tabs/KeysTab.qml" },
         { id: "commands", source: "commands/CommandsTab.qml" },
-        { id: "phone", source: "phone/PhoneTab.qml" },
         { id: "devtools", source: "devtools/DevToolsTab.qml" },
         { id: "typing", source: "typing/TypingTab.qml" }
     ]
@@ -25,7 +24,6 @@ Item {
     readonly property var tabLabels: ({
         keys: I18n.tr("Keys"),
         commands: I18n.tr("Commands"),
-        phone: I18n.tr("Phone"),
         devtools: I18n.tr("Dev tools"),
         typing: I18n.tr("Typing test")
     })

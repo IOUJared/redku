@@ -64,16 +64,13 @@ esac
 EOF
 	chmod +x "$WORK/bin/$1"
 }
-for b in ryoku-shell ryoku-qylock-activate ryoku-power-cutover ryoku-hub ryogami \
-	ryoku-idle ryoku-clamshell pipewire bluetoothctl ryoku-rashin prowl \
+for b in ryoku-shell ryoku-qylock-activate ryoku-power-cutover ryoku-hub \
+	ryoku-idle ryoku-clamshell pipewire bluetoothctl \
 	ryoku-palette-bridge ryoku \
-	claude-usage codex-usage opencode-usage nmcli \
+	nmcli \
 	dbus-update-activation-environment ryoku-reload-cover ryoku-host; do
 	mkstub "$b"
 done
-cp /repo/ryoku/rashin/usage/ryoku-ai-usage "$WORK/bin/ryoku-ai-usage"
-chmod +x "$WORK/bin/ryoku-ai-usage"
-
 # argument-aware stubs: a binary that is both a pre-start hook and the daemon
 # must exit for the hook and stay up for the daemon.
 cat > "$WORK/bin/ryoku-shell" <<'EOF'
@@ -86,17 +83,7 @@ case $(cat "$WORK/ctl/ryoku-shell" 2>/dev/null || echo run) in
 	*)     exec sleep 300 ;;
 esac
 EOF
-cat > "$WORK/bin/prowl" <<'EOF'
-#!/bin/sh
-echo "prowl $*" >> "$LOG"
-[ "$2" = down ] && exit 0
-case $(cat "$WORK/ctl/prowl" 2>/dev/null || echo run) in
-	exit0) exit 0 ;;
-	crash) exit 9 ;;
-	*)     exec sleep 300 ;;
-esac
-EOF
-chmod +x "$WORK/bin/ryoku-shell" "$WORK/bin/prowl"
+chmod +x "$WORK/bin/ryoku-shell"
 
 cat > "$WORK/bin/ryoku-host" <<'EOF'
 #!/bin/sh
@@ -139,25 +126,13 @@ esac
 EOF
 chmod +x "$WORK/bin/ryoku-idle"
 
-# hook-only and collector stubs must return, never sleep.
+# hook-only stubs must return, never sleep.
 for b in ryoku-qylock-activate ryoku-power-cutover ryoku-hub ryoku \
-	claude-usage codex-usage opencode-usage nmcli \
+	nmcli \
 	dbus-update-activation-environment ryoku-reload-cover ryoku-host; do
 	echo exit0 > "$WORK/ctl/$b"
 done
 
-# Data-only installations remain collectable, and a colocated guard finds the
-# matching collectors without a package-path override.
-mkdir -p "$HOME/.claude" "$HOME/.codex" "$HOME/.local/share/opencode/storage"
-printf '{}\n' >"$HOME/.claude/.credentials.json"
-"$WORK/bin/ryoku-ai-usage"
-for collector in claude-usage codex-usage opencode-usage; do
-	[ "$(grep -c "^$collector" "$LOG")" -eq 1 ] || fail "data-only guard skipped $collector"
-done
-: >"$LOG"
-
-# the ai-usage loop must not actually sleep 45s/300s in the test
-export RYOKU_AI_USAGE_INITIAL=0 RYOKU_AI_USAGE_PERIOD=1
 cat > "$WORK/snapper-cleanup" <<'EOF'
 #!/bin/sh
 echo "snapper-cleanup" >> "$LOG"
@@ -177,9 +152,6 @@ install_svc /repo/void/init/user/ryoku-shell ryoku-shell
 install_svc /repo/void/init/user/ryoku-bootstrap ryoku-bootstrap
 install_svc /repo/void/init/user/ryoku-idle ryoku-idle park
 install_svc /repo/void/init/user/ryoku-eq ryoku-eq
-install_svc /repo/void/init/user/ryoku-rashin ryoku-rashin park
-install_svc /repo/void/init/user/ryoku-prowl ryoku-prowl park
-install_svc /repo/void/init/user/ryoku-ai-usage ryoku-ai-usage
 install_svc /repo/void/init/user/ryoku-bluetooth-reset ryoku-bluetooth-reset
 install_svc /repo/void/init/system/ryoku-var-state ryoku-var-state
 install_svc /repo/void/init/system/ryoku-network-kill-guard ryoku-network-kill-guard
@@ -294,25 +266,13 @@ sleep 3
 [ "$(stat_of ryoku-idle)" = down ] || fail "ryoku-idle restarted after a clean exit"
 pass "Restart=on-failure parks on clean exit and stays parked"
 
-#### 7. BindsTo down-propagation: rashin brings prowl up (Wants) and down.
-echo run > "$WORK/ctl/ryoku-rashin"; echo run > "$WORK/ctl/prowl"
-sv up "$WORK/svc/ryoku-rashin"
-wait_stat ryoku-prowl run || fail "prowl did not come up with rashin (Wants)"
-wait_count_ge 'prowl gateway serve --port 8788' 1 || fail "prowl never served"
-[ "$(count 'prowl gateway down --port 8788')" -ge 1 ] || fail "prowl ExecStartPre (gateway down) did not run"
-sv down "$WORK/svc/ryoku-rashin"
-wait_stat ryoku-prowl down || fail "prowl did not go down when rashin stopped (BindsTo)"
-pass "Wants brings the child up; BindsTo takes it down with the parent"
-
-#### 8. timer translations fire their work on schedule.
-wait_count_ge 'claude-usage' 1 || fail "ai-usage loop never ran claude-usage"
+#### 7. timer translations fire their work on schedule.
 wait_count_ge 'snapper-cleanup' 1 || fail "snapper-cleanup loop never ran"
 sleep 3
-[ "$(count 'codex-usage')" -ge 2 ] || fail "ai-usage loop did not repeat on its period"
 [ "$(count 'snapper-cleanup')" -ge 2 ] || fail "snapper-cleanup loop did not repeat on its period"
 pass "timer translations loop on their schedules"
 
-#### 9. wait-for predicates (env, file, !-inverse).
+#### 8. wait-for predicates (env, file, !-inverse).
 . /repo/void/init/lib/wait-for
 export RYOKU_WAIT_BUDGET_SCALE=1
 FOO=bar; export FOO

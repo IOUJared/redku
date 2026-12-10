@@ -29,8 +29,8 @@ looks flat, dither it.
 | `ryowave --out f.gif` | draws the dictation audio-wave loop as a grayscale gif source, to be dithered. |
 | `ryorender --out f.gif` | draws the GPU render loop, a shaded 3D object turning, as a grayscale gif source, to be dithered. `--shape` picks the object; output is deterministic. |
 | `ryobounce --out f.gif` | draws the animation section's bouncing-ball loop, gravity easing with squash, as a grayscale gif source, to be dithered. Deterministic. |
-| `ryocompass --out f.gif` | draws the Rashin compass loop, a needle sweeping a degree ring and eight-point rose, as a grayscale gif source, to be baked smooth. Deterministic. `--frames 1` draws the still rose. |
-| `ryoneedle --out f.png` | draws "The Needle": a needle rising over a radiant north star, as a grayscale still for the Rashin poster. Deterministic. |
+| `ryocompass --out f.gif` | draws the compass loop, a needle sweeping a degree ring and eight-point rose, as a grayscale gif source, to be baked smooth. Deterministic. `--frames 1` draws the still rose. |
+| `ryoneedle --out f.png` | draws "The Needle": a needle rising over a radiant north star, as a grayscale poster still. Deterministic. |
 | `regrade-svg.py` | maps a recraft `line_art` SVG onto the ink ramp. |
 
 Both bakers default their output into `ryoku/assets/ryodecors`, so a new decor
@@ -53,8 +53,8 @@ scanned patent); `--out /tmp` bakes elsewhere to preview first. `ryodither
 | `render.gif` | the torus knot, drawn by `ryorender` (the GPU section's default render) | `ryorender` -> `ryodither` (motion loop) |
 | `torus.gif` `sphere.gif` `cube.gif` `spring.gif` | `ryorender --shape`, the render loops in the shuffle gallery | `ryorender` -> `ryodither` (motion loop) |
 | `bounce.gif` | drawn by `ryobounce` (a bouncing ball, the plainest read on easing) | `ryobounce` -> `ryodither` (motion loop) |
-| `compass.gif` | drawn by `ryocompass` (the Rashin 羅針 compass) | `ryocompass` -> `ryoduo` (thin line-art loop, smooth) |
-| `needle.png` | drawn by `ryoneedle` (the Rashin poster, "The Needle") | `ryoneedle` -> `ryoduo` (line-art, smooth) |
+| `compass.gif` | drawn by `ryocompass` (the 羅針 compass) | `ryocompass` -> `ryoduo` (thin line-art loop, smooth) |
+| `needle.png` | drawn by `ryoneedle` (the poster, "The Needle") | `ryoneedle` -> `ryoduo` (line-art, smooth) |
 
 The sculpture stills and the other gif loops are public-domain art baked with
 `ryodither`.
@@ -72,9 +72,9 @@ ryowave --out /tmp/w.gif && ryodither /tmp/w.gif --name wave
 ryorender --out /tmp/r.gif && ryodither /tmp/r.gif --name render
 # the bouncing-ball easing loop
 ryobounce --out /tmp/b.gif && ryodither /tmp/b.gif --name bounce
-# the Rashin compass (a needle sweeping a degree ring and rose)
+# the compass (a needle sweeping a degree ring and rose)
 ryocompass --out /tmp/c.gif && ryoduo /tmp/c.gif --name compass
-# the Rashin poster art (a needle over a radiant north star)
+# the poster art (a needle over a radiant north star)
 ryoneedle --out /tmp/n.png && ryoduo /tmp/n.png --name needle
 ```
 

@@ -173,7 +173,7 @@ fi
 # The Hub's stored settings under ~/.config/ryoku. desktop.json holds every
 # compositor's settings now (both live in the one neutral store), so clearing it
 # resets them for whichever compositor a user switches to next.
-for _s in shell theme launcher widgets visualizer decor brand desktop plugins; do
+for _s in shell theme launcher decor brand desktop plugins; do
   rm -f "$RCFG/ryoku/$_s.json"
 done
 
@@ -199,14 +199,13 @@ fi
 rm -rf "$DATA_ROOT/dev-switch"
 if [[ "$DATA_ROOT/repo" != "$RECOVERY_DIR" ]]; then rm -rf "$DATA_ROOT/repo"; fi
 
-# ensure the shell's wallpaper daemon + palette generator: ryogami ships from
-# the [ryoku] repo (a ryoku-desktop depend) and matugen from the official repos,
-# but a box whose ryogami or matugen was dropped needs them put back. a plain
-# package install, gated on the package step (--no-packages skips it) and
-# best-effort, so a fetch failure never blocks the rescue.
+# ensure the shell's palette generator: matugen ships from the official repos,
+# but a box whose matugen was dropped needs it put back. a plain package
+# install, gated on the package step (--no-packages skips it) and best-effort,
+# so a fetch failure never blocks the rescue.
 if [[ $DO_PACKAGES == 1 ]] && grep -qs '^\[ryoku\]' /etc/pacman.conf; then
-  say "ensuring the ryogami wallpaper daemon and matugen palette generator"
-  sudo pacman -S --needed --noconfirm ryogami matugen || warn "could not install ryogami/matugen (continuing)"
+  say "ensuring the matugen palette generator"
+  sudo pacman -S --needed --noconfirm matugen || warn "could not install matugen (continuing)"
 fi
 
 say "recovery done: Ryoku restored to $CHANNEL ($commit). log out and back in if the shell did not reload."

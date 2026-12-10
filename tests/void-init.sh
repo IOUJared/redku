@@ -67,7 +67,6 @@ while IFS=$'\t' read -r id scope activation systemd_unit runit_service disable_r
 	if [[ $scope == user && $activation == session-global && $systemd_unit != - ]]; then
 		unit_path=$(find \
 			"$ROOT/ryoku/shell/systemd/user" \
-			"$ROOT/ryoku/rashin/systemd" \
 			"$ROOT/system/hardware/bluetooth" \
 			-maxdepth 1 -type f -name "$systemd_unit" -print -quit)
 		[[ -n $unit_path ]] || fail "globally enabled user unit has no source: $systemd_unit"
@@ -82,7 +81,6 @@ while IFS= read -r unit; do
 		|| fail "payload systemd unit needs exactly one service activation row: ${unit#"$ROOT/"}"
 done < <(find \
 	"$ROOT/ryoku/shell/systemd/user" \
-	"$ROOT/ryoku/rashin/systemd" \
 	"$ROOT/ryoku/palette-bridge/packaging/systemd" \
 	"$ROOT/ryoku/cli/systemd" \
 	"$ROOT/system/hardware/network" \
@@ -248,21 +246,13 @@ check_parity() {
 }
 
 check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-shell.service" "$INIT/user/ryoku-shell"
-check_parity "$ROOT/ryoku/shell/systemd/user/ryogami.service" "$INIT/user/ryogami"
 check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-idle.service" "$INIT/user/ryoku-idle"
 check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-clamshell.service" "$INIT/user/ryoku-clamshell"
 check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-eq.service" "$INIT/user/ryoku-eq"
 check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-bt-agent.service" "$INIT/user/ryoku-bt-agent"
 check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-bootstrap.service" "$INIT/user/ryoku-bootstrap"
-check_parity "$ROOT/ryoku/rashin/systemd/ryoku-rashin.service" "$INIT/user/ryoku-rashin"
-check_parity "$ROOT/ryoku/rashin/systemd/ryoku-prowl.service" "$INIT/user/ryoku-prowl"
 check_parity "$ROOT/ryoku/palette-bridge/packaging/systemd/ryoku-palette-bridge.service" "$INIT/user/ryoku-palette-bridge"
 check_parity "$ROOT/system/hardware/bluetooth/ryoku-bluetooth-reset.service" "$INIT/user/ryoku-bluetooth-reset"
-# the loop runs the collector guard, which launches only the installed tools'
-# collectors; tests/void-init-runit.sh covers the guard's own choice
-grep -qF 'RYOKU_AI_USAGE_BIN_DIR="$BIN" "$BIN/ryoku-ai-usage"' \
-	"$INIT/user/ryoku-ai-usage/run" \
-	|| parity_fail "ai-usage loop lost the collector guard"
 # snapper's packaged cron helper already applies every enabled cleanup algorithm
 # to every registered config; the runit loop preserves the timer's cadence.
 grep -qF '/etc/cron.hourly/snapper' "$INIT/system/snapper-cleanup/run" \

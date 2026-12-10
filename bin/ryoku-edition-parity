@@ -48,7 +48,7 @@ for path in "${pkgbuilds[@]}"; do
 done
 
 dependency_pkgbuilds=("$root"/release/packages/ryoku-desktop*/PKGBUILD)
-for name in ryoku-shell ryogami ryoku-rashin ryoku-hub ryoku; do
+for name in ryoku-shell ryoku-hub ryoku; do
 	path="$root/release/packages/$name/PKGBUILD"
 	[[ -f $path ]] && dependency_pkgbuilds+=("$path")
 done

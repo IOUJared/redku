@@ -910,7 +910,7 @@ systemctl --user stop ryoku-session.target
 systemctl --user stop ryoku-session-guard@*.service
 systemctl --user reset-failed ryoku-session-guard@9.service
 systemd-run session-guard
-systemctl --user reset-failed ryoku-shell.service ryogami.service ryoku-idle.service ryoku-clamshell.service
+systemctl --user reset-failed ryoku-shell.service ryoku-idle.service ryoku-clamshell.service
 systemctl --user start ryoku-session.target
 systemctl --user cat ryoku-idle.service
 systemctl --user stop ryoku-idle-cutover.service
@@ -927,8 +927,6 @@ systemctl --user stop ryoku-clamshell-cutover.service
 systemctl --user reset-failed ryoku-clamshell.service
 systemctl --user restart ryoku-clamshell.service
 ryoku-clamshell status
-systemctl --user reset-failed ryogami.service
-systemctl --user restart ryogami.service
 loginctl show-session 9 -p State --value
 systemctl --user stop ryoku-power-cutover-guard.service
 EOF
@@ -1077,7 +1075,7 @@ CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   RYOKU_CUTOVER_INSTALLED_HELPER="$helper" PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; start_session_lifecycle 9' _ "$helper"
 reset_line=$(grep -nF \
-  'systemctl --user reset-failed ryoku-shell.service ryogami.service ryoku-idle.service ryoku-clamshell.service' \
+  'systemctl --user reset-failed ryoku-shell.service ryoku-idle.service ryoku-clamshell.service' \
   "$tmp/calls" | cut -d: -f1)
 target_line=$(grep -nF 'systemctl --user start ryoku-session.target' \
   "$tmp/calls" | cut -d: -f1)
@@ -1588,16 +1586,9 @@ shell_reset_line=$(grep -nF 'systemctl --user reset-failed ryoku-shell.service' 
   "$tmp/calls" | cut -d: -f1)
 shell_restart_line=$(grep -nF 'systemctl --user restart ryoku-shell.service' \
   "$tmp/calls" | cut -d: -f1)
-wallpaper_reset_line=$(grep -nF 'systemctl --user reset-failed ryogami.service' \
-  "$tmp/calls" | cut -d: -f1)
-wallpaper_restart_line=$(grep -nF 'systemctl --user restart ryogami.service' \
-  "$tmp/calls" | cut -d: -f1)
 [[ -n $target_line && -n $shell_reset_line && -n $shell_restart_line &&
-   -n $wallpaper_reset_line && -n $wallpaper_restart_line &&
    $target_line -lt $shell_reset_line &&
-   $shell_reset_line -lt $shell_restart_line &&
-   $shell_restart_line -lt $wallpaper_reset_line &&
-   $wallpaper_reset_line -lt $wallpaper_restart_line ]] ||
+   $shell_reset_line -lt $shell_restart_line ]] ||
   fail "target session did not reset each service immediately before restart"
 
 : >"$tmp/calls"

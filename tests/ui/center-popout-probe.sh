@@ -61,7 +61,7 @@ if ! grep -q CENTER-POPOUT-PROBE-PASS "$work/probe.log"; then
     exit 1
 fi
 
-RYOKU_SHELL_DIR="$repo/ryoku/shell" RYOSTORE_PLUGINS_DIR="$work/plugins" \
+RYOKU_SHELL_DIR="$repo/ryoku/shell" RYOKU_PLUGINS_DIR="$work/plugins" \
     XDG_CONFIG_HOME="$work/cfg" \
     QML2_IMPORT_PATH="$work:${QML2_IMPORT_PATH:-$HOME/.local/lib/qt6/qml}" \
     timeout 40 qs -p "$work/shell/probe-host.qml" >"$work/host.log" 2>&1 || true

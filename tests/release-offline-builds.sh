@@ -11,7 +11,7 @@
 #      resolved from there first. Their compile deps and the plugin's
 #      reachability-metadata zip are not vendored yet, so these two builds are
 #      not fully offline and --offline is deliberately not asserted.
-#   2. ryoku-hub and ryoku-rashin ran a bare `go build`, which downloads modules
+#   2. the in-repo Go daemons ran a bare `go build`, which downloads modules
 #      from proxy.golang.org. They build -mod=vendor from a committed vendor/.
 set -euo pipefail
 
