@@ -24,7 +24,7 @@ func reconcileHermesAgent(_ bool) recResult {
 	if version != "" {
 		result = noteRes(i18n.T("Hermes agent %s is installed; Ryoku setup leaves existing installs untouched"), version)
 	}
-	return result.withFix(i18n.T("update Hermes through its own installer or checkout, then run `ryoku-rashin setup` to refresh its Ryoku wiring"))
+	return result.withFix(i18n.T("update Hermes through its own installer or checkout"))
 }
 
 func installedHermesAgentVersion() (string, bool) {

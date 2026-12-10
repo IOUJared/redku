@@ -8,7 +8,7 @@ import (
 
 // TestReconcileRyowallsRemoval seeds a box that ran the sunset ryowalls app,
 // sweeps it, and asserts the leftovers are gone, a second run is a clean no-op,
-// and an unrelated ryogami file is never touched.
+// and another app's config is never touched.
 func TestReconcileRyowallsRemoval(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -25,9 +25,9 @@ func TestReconcileRyowallsRemoval(t *testing.T) {
 	for _, p := range leftovers {
 		seedFile(t, p)
 	}
-	// a ryogami artifact the sweep must never touch.
-	ryogami := filepath.Join(home, ".config", "quickshell", "ryogami", "shell.qml")
-	seedFile(t, ryogami)
+	// another Quickshell app's config the sweep must never touch.
+	otherApp := filepath.Join(home, ".config", "quickshell", "ryoku-shell", "shell.qml")
+	seedFile(t, otherApp)
 
 	r := reconcileRyowallsRemoval(false)
 	if r.status != recFixed {
@@ -38,8 +38,8 @@ func TestReconcileRyowallsRemoval(t *testing.T) {
 			t.Fatalf("leftover %s still present after sweep (err=%v)", p, err)
 		}
 	}
-	if _, err := os.Stat(ryogami); err != nil {
-		t.Fatalf("ryogami artifact was disturbed: %v", err)
+	if _, err := os.Stat(otherApp); err != nil {
+		t.Fatalf("another app's config was disturbed: %v", err)
 	}
 
 	if r2 := reconcileRyowallsRemoval(false); r2.status != recOK {

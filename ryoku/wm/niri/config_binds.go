@@ -45,31 +45,14 @@ func spawnArgs(args ...string) string {
 
 func spawnSh(cmd string) string { return "spawn-sh " + kdlStr(cmd) }
 
-// hasProgram is the PATH lookup behind the catalogue's Needs rule; a test pins
-// it so the rendered config never depends on what the box running it has.
-var hasProgram = wm.HasProgram
-
 // defaultBinds maps each catalogue id to niri's expression of it. Compositor
 // behaviours become niri actions; app and shell launches spawn the same commands
 // (shell surfaces go through ryoku-shell, whose openSurface bus is compositor
 // agnostic); niri's own overview takes the workspace overview. Behaviours niri
 // cannot perform (pin, the scratchpad, mouse-button drag, desktop blocks) carry
-// a reason so the legend reports them instead of hiding them, and a bind whose
-// program is not installed takes the same shape, so it is neither emitted nor
-// hidden. An id absent here is left off entirely, which would be a bug, so the
-// tests assert full coverage.
-func defaultBinds() map[string]niriBind {
-	defs := shippedBinds()
-	for _, cb := range wm.ShippedBinds() {
-		if reason := cb.Missing(hasProgram); reason != "" {
-			nb := defs[cb.ID]
-			nb.action = ""
-			nb.reason = reason
-			defs[cb.ID] = nb
-		}
-	}
-	return defs
-}
+// a reason so the legend reports them instead of hiding them. An id absent here
+// is left off entirely, which would be a bug, so the tests assert full coverage.
+func defaultBinds() map[string]niriBind { return shippedBinds() }
 
 func shippedBinds() map[string]niriBind {
 	return map[string]niriBind{
@@ -164,22 +147,13 @@ func shippedBinds() map[string]niriBind {
 
 		// Shell
 		"shell.launcher":          {action: spawnArgs("ryoku-shell", "launcher")},
-		"shell.ask":               {action: spawnArgs("ryoku-shell", "ask")},
-		"shell.rashin":            {action: spawnSh("ryoku-summon Rashin flock -n -o /tmp/rashin-app.lock rashin-app")},
 		"shell.cheatsheet":        {action: spawnArgs("ryoku-shell", "cheatsheet")},
-		"shell.gamebar":           {action: spawnArgs("ryoku-shell", "gamebar"), ignoreInhibitor: true},
 		"shell.lock":              {action: spawnArgs("ryoku-shell", "lock")},
 		"shell.quicksettings":     {action: spawnArgs("ryoku-shell", "quicksettings"), ignoreInhibitor: true},
-		"shell.wallpaper":         {action: spawnArgs("ryogami", "wallpaper", "ui")},
-		"shell.wallpaperRandom":   {action: spawnArgs("ryogami", "wallpaper", "random")},
-		"shell.ryovm":             {action: spawnSh("ryoku-summon ryovm " + wm.QmlEnv + " flock -n -o /tmp/ryovm.lock qs -c ryovm")},
+		"shell.wallpaper":         {action: spawnArgs("ryoku-shell", "wallpaper")},
 		"shell.clipboard":         {action: spawnArgs("ryoku-shell", "clipboard")},
-		"shell.visualizer":        {action: spawnArgs("ryoku-shell", "visualizer")},
-		"shell.visualizerOverlay": {action: spawnArgs("ryoku-shell", "visualizer-overlay")},
-		"shell.visualizerPlace":   {action: spawnArgs("ryoku-shell", "visualizer-place")},
 		"shell.voice":             {action: spawnArgs("ryoku-shell", "voice"), noRepeat: true},
 		"shell.settings":          {action: spawnArgs("ryoku-shell", "settings")},
-		"shell.stageEditor":       {action: spawnArgs("ryoku-shell", "hub", "open", "widgets")},
 		"shell.screenshot":        {action: spawnSh(wm.QmlEnv + " ryoku-cmd-ryoshot")},
 		"shell.screenshotPrint":   {action: spawnSh(wm.QmlEnv + " ryoku-cmd-ryoshot")},
 		"shell.screenshotMonitor": {action: spawnSh(wm.QmlEnv + " RYOSHOT_MODE=monitor ryoku-cmd-ryoshot")},

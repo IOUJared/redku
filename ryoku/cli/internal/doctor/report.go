@@ -41,7 +41,7 @@ func writeReport(override string, findings []finding) (string, error) {
 // ryoku-desktop channel commit, so these per-component and third-party versions
 // are otherwise absent from a report a maintainer reads.
 var diagnosticPackages = []string{
-	"ryoku-desktop", "ryoku", "ryoku-shell", "ryoku-hub", "ryoku-blobs", "ryoku-rashin",
+	"ryoku-desktop", "ryoku", "ryoku-shell", "ryoku-hub", "ryoku-blobs",
 	"quickshell",
 	"qt6-base", "qt6-declarative", "qt6-wayland",
 	"pipewire", "wireplumber", "nvidia-utils", "mesa", "limine", "snapper",
@@ -84,8 +84,6 @@ var diagnosticServices = []diagnosticService{
 	{"--user", "xdg-desktop-portal"},
 	{"--user", "ryotunesd.socket"},
 	{"--user", "ryoku-shell.service"},
-	{"--user", "ryogami.service"},
-	{"--user", "ryoku-rashin.service"},
 }
 
 // Whether a service is running, as far as this report is allowed to look.
@@ -261,7 +259,7 @@ func gatherReport(findings []finding) string {
 
 	section("desktop")
 	cmd("ryoku-shell", "status")
-	// The shell runs as `qs -c shell` and only ryogami and the lockscreen run as
+	// The shell runs as `qs -c shell` and only the lockscreen runs as
 	// `quickshell`, so a bare "quickshell" pattern reports the shell missing in
 	// every bundle and matches this report's own command line besides. Anchor on
 	// the executable instead, which catches both spellings and nothing else.

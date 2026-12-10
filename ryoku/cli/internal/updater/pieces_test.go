@@ -32,7 +32,7 @@ func TestPieceLabelsTranslateFixedKeysAndCarryDynamicApps(t *testing.T) {
 	if got := pieceLabel("shell", "carried"); got != pieceLabels["shell"] {
 		t.Fatalf("fixed label = %q", got)
 	}
-	if got := pieceLabel("app-ryovm", "the ryovm app"); got != "the ryovm app" {
+	if got := pieceLabel("app-extra", "a third-party app"); got != "a third-party app" {
 		t.Fatalf("dynamic app label = %q", got)
 	}
 }

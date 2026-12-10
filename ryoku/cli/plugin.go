@@ -15,10 +15,10 @@ import (
 
 // plugin.go is the `ryoku plugin` CLI: install a shell plugin from a git repo
 // or a local folder, remove it, list what is installed, or validate a local
-// plugin tree (export and share live in plugin_share.go). Install stages a copy,
+// plugin tree (export lives in plugin_share.go). Install stages a copy,
 // validates the manifest against the shared rules (relative entry points, a
 // known host set, no symlinks, an id that is neither a reserved built-in widget
-// nor already installed), then installs it through ryostore's transaction into
+// nor already installed), then moves it into
 // ~/.local/share/ryoku/plugins/<id>. It never executes anything from the plugin.
 
 // knownHosts is the set a manifest may declare (docs/plugins.md). A manifest
@@ -75,16 +75,14 @@ func cmdPlugin(args []string) error {
 		return cmdPluginValidate(args[1:])
 	case "export":
 		return cmdPluginExport(args[1:])
-	case "share":
-		return cmdPluginShare(args[1:])
 	case "-h", "--help", "help":
 		return pluginUsage()
 	}
-	return fmt.Errorf(i18n.T("unknown plugin command %q (use: new, add, remove, list, validate, export, share)"), args[0])
+	return fmt.Errorf(i18n.T("unknown plugin command %q (use: new, add, remove, list, validate, export)"), args[0])
 }
 
 func pluginUsage() error {
-	fmt.Print(i18n.T("Usage: ryoku plugin <command>\n\n  new <id> [--bar|--desktop|--popout|--sidebar] [--name N] [--author \"N <m>\"] [--to <dir>]\n                                     scaffold a new plugin folder and git-init it\n                                     (--bar is the default host; adds a panel)\n  add <git-url|dir> [--bar] [--yes] [--allow-findings]\n                                     fetch, validate, audit, and install a plugin;\n                                     --bar puts it on the QS Bar;\n                                     --allow-findings installs despite blocking audit findings\n  remove <id>                        uninstall a plugin and drop its placement\n  list [--json]                      installed plugins (--json adds capabilities)\n  validate <dir> [--allow <rule,..>] validate manifest and run the R1-R11 audit\n  export <id> [--to <path>]          write a deterministic .tar.gz\n  share <id>                         export and open the Ryostore PR flow\n"))
+	fmt.Print(i18n.T("Usage: ryoku plugin <command>\n\n  new <id> [--bar|--desktop|--popout|--sidebar] [--name N] [--author \"N <m>\"] [--to <dir>]\n                                     scaffold a new plugin folder and git-init it\n                                     (--bar is the default host; adds a panel)\n  add <git-url|dir> [--bar] [--yes] [--allow-findings]\n                                     fetch, validate, audit, and install a plugin;\n                                     --bar puts it on the QS Bar;\n                                     --allow-findings installs despite blocking audit findings\n  remove <id>                        uninstall a plugin and drop its placement\n  list [--json]                      installed plugins (--json adds capabilities)\n  validate <dir> [--allow <rule,..>] validate manifest and run the R1-R11 audit\n  export <id> [--to <path>]          copy an installed plugin to a shareable folder\n"))
 	return nil
 }
 
@@ -259,9 +257,8 @@ func cmdPluginAdd(args []string) error {
 		return fmt.Errorf(i18n.T("aborted"))
 	}
 
-	// Stage a copy in a temp dir; ryostore reads the bytes from here and installs
-	// them through its supply-chain transaction (receipt + content-hashed view +
-	// journal), which is what the shell's discover.sh requires to load it.
+	// Stage a copy in a temp dir and validate it there, so a bad tree never
+	// lands in the install root the shell loads from.
 	staging, err := os.MkdirTemp("", "ryoku-plugin-staging-")
 	if err != nil {
 		return err
@@ -294,10 +291,10 @@ func cmdPluginAdd(args []string) error {
 	if len(res.Blocking) > 0 && !allowFindings {
 		return fmt.Errorf(i18n.T("%d blocking audit finding(s); fix them or re-run with --allow-findings"), len(res.Blocking))
 	}
-	if sys.Exists(filepath.Join(pluginsInstallRoot(), m.ID)) || pluginHasReceipt(m.ID) {
+	if sys.Exists(filepath.Join(pluginsInstallRoot(), m.ID)) {
 		return fmt.Errorf(i18n.T("plugin %q is already installed (remove it first)"), m.ID)
 	}
-	if err := sys.Run(storeTool(), "install", "plugins", m.ID, "--from", src); err != nil {
+	if err := installPluginTree(src, m.ID); err != nil {
 		return fmt.Errorf(i18n.T("install %q: %w"), m.ID, err)
 	}
 	fmt.Printf("%s %s (%s)\n", sys.Green(i18n.T("installed")), m.Name, m.Version)
@@ -319,12 +316,11 @@ func cmdPluginRemove(args []string) error {
 		return fmt.Errorf(i18n.T("usage: ryoku plugin remove <id>"))
 	}
 	id := args[0]
-	if !pluginHasReceipt(id) && !sys.Exists(filepath.Join(pluginsInstallRoot(), id)) {
+	dir := filepath.Join(pluginsInstallRoot(), id)
+	if !sys.Exists(dir) {
 		return fmt.Errorf(i18n.T("plugin %q is not installed"), id)
 	}
-	// Remove THROUGH ryostore so the receipt, the content-hashed view, and the
-	// index entry are torn down together.
-	if err := sys.Run(storeTool(), "remove", "plugins", id); err != nil {
+	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf(i18n.T("remove %q: %w"), id, err)
 	}
 	// Drop its placement so the shell stops loading it (best-effort).
@@ -383,8 +379,8 @@ func addAllowed(allow map[string]bool, list string) {
 	}
 }
 
-// pluginRow is one `plugin list` element. source is "store" for a receipt-owned
-// install and "dev" for a RYOSTORE_PLUGINS_DIR override.
+// pluginRow is one `plugin list` element. source is "installed" for a copy under
+// the install root and "dev" for a RYOKU_PLUGINS_DIR override.
 type pluginRow struct {
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`
@@ -424,8 +420,8 @@ func cmdPluginList(args []string) error {
 	return nil
 }
 
-// pluginListRows merges the store's receipt-owned installs with any dev override
-// dirs and the placement in plugins.json. Dev overrides shadow the store, as the
+// pluginListRows merges the install root with any dev override dirs and the
+// placement in plugins.json. Dev overrides shadow the install root, as the
 // shell's discover.sh loads them, so a duplicate id lists once, marked "dev".
 func pluginListRows() []pluginRow {
 	state := readPluginsState()
@@ -463,28 +459,25 @@ func pluginListRows() []pluginRow {
 			add(id, pdir, "", "dev")
 		}
 	}
-	entries, err := os.ReadDir(storeReceiptDir())
+	entries, err := os.ReadDir(pluginsInstallRoot())
 	if err == nil {
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			if !e.IsDir() {
 				continue
 			}
-			id := strings.TrimSuffix(e.Name(), ".json")
-			add(id, filepath.Join(pluginsInstallRoot(), id), receiptVersion(id), "store")
+			dir := filepath.Join(pluginsInstallRoot(), e.Name())
+			id := manifestString(readManifestMap(filepath.Join(dir, "manifest.json")), "id")
+			add(id, dir, "", "installed")
 		}
 	}
 	return rows
 }
 
-// devPluginDirs are the RYOSTORE_PLUGINS_DIR (legacy RYOKU_PLUGINS_DIR) override
-// dirs, colon-separated, mirroring discover.sh.
+// devPluginDirs are the RYOKU_PLUGINS_DIR override dirs, colon-separated,
+// mirroring discover.sh.
 func devPluginDirs() []string {
 	var dirs []string
-	pd := os.Getenv("RYOSTORE_PLUGINS_DIR")
-	if pd == "" {
-		pd = os.Getenv("RYOKU_PLUGINS_DIR")
-	}
-	if pd != "" {
+	if pd := os.Getenv("RYOKU_PLUGINS_DIR"); pd != "" {
 		for _, d := range strings.Split(pd, ":") {
 			if d != "" {
 				dirs = append(dirs, d)
@@ -492,33 +485,6 @@ func devPluginDirs() []string {
 		}
 	}
 	return dirs
-}
-
-// storeTool is the ryostore backend, installed on PATH by deploy.sh / the
-// package.
-func storeTool() string { return "ryostore" }
-
-// storeReceiptDir is where the store writes plugin receipts.
-func storeReceiptDir() string {
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "store", "plugins")
-}
-
-func pluginHasReceipt(id string) bool {
-	return sys.Exists(filepath.Join(storeReceiptDir(), id+".json"))
-}
-
-func receiptVersion(id string) string {
-	b, err := os.ReadFile(filepath.Join(storeReceiptDir(), id+".json"))
-	if err != nil {
-		return ""
-	}
-	var r struct {
-		Version string `json:"version"`
-	}
-	if json.Unmarshal(b, &r) != nil {
-		return ""
-	}
-	return r.Version
 }
 
 func readManifestMap(path string) map[string]any {
@@ -589,6 +555,16 @@ func manifestHosts(m map[string]any) []string {
 		}
 	}
 	return out
+}
+
+// installPluginTree moves the validated staging copy into the install root in
+// one rename, so the shell never sees a half-copied plugin.
+func installPluginTree(src, id string) error {
+	root := pluginsInstallRoot()
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(src, filepath.Join(root, id))
 }
 
 // confirm asks a y/N question, declining when stdin is not a terminal.

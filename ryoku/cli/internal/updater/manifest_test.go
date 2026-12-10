@@ -76,20 +76,21 @@ func TestPlanManifestLeavesProvisionedLaneToShippedApps(t *testing.T) {
 	}
 }
 
-func TestPlanManifestNeverPullsRashinOntoABoxWithoutIt(t *testing.T) {
-	// Rashin is a deliver-once app and prowl only its dependency: a box whose
-	// installer left Rashin out must not get either back from the first-party
-	// lane, on the run that records the baseline or on any run after it.
+func TestPlanManifestNeverPullsOptInPackagesOntoABox(t *testing.T) {
+	// Opt-in packages (prowl, the palette bridge) are published but no box must
+	// carry them by default: a box whose installer left them out must not get
+	// either back from the first-party lane, on the run that records the
+	// baseline or on any run after it.
 	m := &ryokumanifest.Manifest{
 		Base:        []string{"base"},
-		FirstParty:  []string{"ryoku-desktop", "ryoku-rashin", "prowl"},
+		FirstParty:  []string{"ryoku-desktop", "ryoku-palette-bridge", "prowl"},
 		Provisioned: ryokumanifest.AppNames(),
 	}
 	installed := map[string]bool{"base": true, "ryoku-desktop": true}
 	plan := PlanManifest(m, installed, m, installed)
 	for _, n := range plan.Install {
-		if n == "ryoku-rashin" || n == "prowl" {
-			t.Fatalf("install = %v; an optional Rashin must not come back through the manifest", plan.Install)
+		if n == "ryoku-palette-bridge" || n == "prowl" {
+			t.Fatalf("install = %v; an opt-in package must not come back through the manifest", plan.Install)
 		}
 	}
 }

@@ -38,11 +38,11 @@ func TestMoveRyokuSetDropsUnservedSplitMeta(t *testing.T) {
 
 	oldSet, oldServed, oldPkg := ryokuSetForMove, servedSetForMove, pkgInstalledForMove
 	ryokuSetForMove = func() ([]string, error) {
-		return []string{"ryoku/ryoku-desktop", "ryoku/ryogami"}, nil
+		return []string{"ryoku/ryoku-desktop", "ryoku/ryoku-hub"}, nil
 	}
 	servedSetForMove = func() map[string]bool {
 		// the target channel serves the set but NOT the compositor split meta.
-		return map[string]bool{"ryoku-desktop": true, "ryogami": true}
+		return map[string]bool{"ryoku-desktop": true, "ryoku-hub": true}
 	}
 	pkgInstalledForMove = func(string) bool { return true } // packaged box: no base add
 	t.Cleanup(func() {
@@ -62,7 +62,7 @@ func TestMoveRyokuSetDropsUnservedSplitMeta(t *testing.T) {
 	if want := []string{"ryoku-desktop-hyprland"}; !reflect.DeepEqual(dropped, want) {
 		t.Fatalf("dropped split metas = %v, want %v", dropped, want)
 	}
-	if want := []string{"ryoku/ryoku-desktop", "ryoku/ryogami"}; !reflect.DeepEqual(set, want) {
+	if want := []string{"ryoku/ryoku-desktop", "ryoku/ryoku-hub"}; !reflect.DeepEqual(set, want) {
 		t.Fatalf("moved set = %v, want %v", set, want)
 	}
 	if !synced {
@@ -70,7 +70,7 @@ func TestMoveRyokuSetDropsUnservedSplitMeta(t *testing.T) {
 	}
 	// the transaction moves the WHOLE set (the old revert moved ryoku-desktop
 	// alone, which is exactly what left the split meta's pin unsatisfiable).
-	if want := []string{"ryoku/ryoku-desktop", "ryoku/ryogami"}; !reflect.DeepEqual(movedSet, want) {
+	if want := []string{"ryoku/ryoku-desktop", "ryoku/ryoku-hub"}; !reflect.DeepEqual(movedSet, want) {
 		t.Fatalf("move transaction set = %v, want %v", movedSet, want)
 	}
 }
@@ -229,9 +229,9 @@ func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
 
 	oldSet, oldServed, oldPkg, oldDetect :=
 		ryokuSetForMove, servedSetForMove, pkgInstalledForMove, detectCompositorForMove
-	ryokuSetForMove = func() ([]string, error) { return []string{"ryoku/ryogami"}, nil }
+	ryokuSetForMove = func() ([]string, error) { return []string{"ryoku/ryoku-hub"}, nil }
 	servedSetForMove = func() map[string]bool {
-		return map[string]bool{"ryoku-desktop": true, "ryoku-desktop-niri": true, "ryogami": true}
+		return map[string]bool{"ryoku-desktop": true, "ryoku-desktop-niri": true, "ryoku-hub": true}
 	}
 	pkgInstalledForMove = func(name string) bool { return name != ryokuDesktopPkg } // no base yet
 	detectCompositorForMove = func() string { return "niri" }
@@ -247,7 +247,7 @@ func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
 	want := []string{
 		ryokuRepo + "/ryoku-desktop",
 		ryokuRepo + "/ryoku-desktop-niri",
-		ryokuRepo + "/ryogami",
+		ryokuRepo + "/ryoku-hub",
 	}
 	if !reflect.DeepEqual(movedSet, want) {
 		t.Fatalf("moved set = %v, want the base + detected variant first, then %v", movedSet, want)
@@ -277,13 +277,13 @@ func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
 	oldSet, oldServed, oldPkg, oldDetect :=
 		ryokuSetForMove, servedSetForMove, pkgInstalledForMove, detectCompositorForMove
 	ryokuSetForMove = func() ([]string, error) {
-		return []string{ryokuRepo + "/" + ryokuDesktopPkg, ryokuRepo + "/ryogami"}, nil
+		return []string{ryokuRepo + "/" + ryokuDesktopPkg, ryokuRepo + "/ryoku-hub"}, nil
 	}
 	servedSetForMove = func() map[string]bool {
 		return map[string]bool{
 			ryokuDesktopPkg:                         true,
 			ryokuDesktopPkg + "-" + wm.ProviderNiri: true,
-			"ryogami":                               true,
+			"ryoku-hub":                             true,
 		}
 	}
 	pkgInstalledForMove = func(name string) bool { return name == ryokuDesktopPkg }
@@ -308,7 +308,7 @@ func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
 	wantSet := []string{
 		ryokuRepo + "/" + ryokuDesktopPkg + "-" + wm.ProviderNiri,
 		ryokuRepo + "/" + ryokuDesktopPkg,
-		ryokuRepo + "/ryogami",
+		ryokuRepo + "/ryoku-hub",
 	}
 	if !reflect.DeepEqual(set, wantSet) || !reflect.DeepEqual(movedSet, wantSet) {
 		t.Fatalf("moved set = %v, returned set = %v, want %v", movedSet, set, wantSet)

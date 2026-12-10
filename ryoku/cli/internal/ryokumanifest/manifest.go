@@ -160,8 +160,8 @@ func (m Manifest) DeliverableOnce() []string { return m.Provisioned }
 // machine with a fingerprint reader (reconcileFingerprintModule);
 // limine-snapper-sync and limine-mkinitcpio-hook belong to a Limine box whose
 // boot Ryoku manages (the snapshot offer and the doctor's limine reconcilers);
-// ryoku-palette-bridge is a Ryogami setting the user turns on; prowl arrives
-// only as ryoku-rashin's dependency, so a box without Rashin never gets it.
+// ryoku-palette-bridge is a Ryogami setting the user turns on; prowl is an
+// optional code index the user installs on demand.
 // The hook is one of three conflicting builds of limine-entry-tool (CachyOS
 // ships the plain tool, dracut boxes carry limine-dracut-support), so pushing
 // it at a box that boots through another build fails the update every time.
@@ -209,7 +209,7 @@ func Apps() []App {
 		{"fish", "the optional interactive shell"},
 		{"blesh", "Bash line editor"},
 		{"starship", "the shell prompt"},
-		{"fastfetch", "system summary (launcher, RyoStore covers)"},
+		{"fastfetch", "system summary the launcher opens"},
 		{"yazi", "terminal file manager"},
 		{"neovim", "the shipped editor"},
 		{"nautilus", "the graphical file manager"},
@@ -217,7 +217,6 @@ func Apps() []App {
 		{"waifu2x-ncnn-vulkan", "AI upscale behind ryoshot Beautify HD and ryowalls Enhance"},
 		{"mpv", "playback for the launcher's radio"},
 		{"mpv-mpris", "media controls for the launcher's radio"},
-		{"ryoku-rashin", "Rashin, the AI agent: Ask, the Rashin window and the bar's AI usage pill"},
 		{"ryomanager", "system monitor and task manager"},
 		{"pavucontrol", "the GUI mixer the bar's Open audio button launches"},
 		{"songrec", "Recognize Music in the launcher"},

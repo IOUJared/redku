@@ -15,12 +15,11 @@ import (
 	wm "ryoku-wm"
 )
 
-// theming.go is what ryoku-shell keeps of the old wallpaper file after Ryogami
-// took ownership of the wallpaper (apply, the topic, transitions, depth) and the
-// dynamic wallpaper->palette pipeline: the named-theme palette worker, plus the
-// few wallpaper-adjacent helpers the surviving readers (walltone, the matugen
-// preview CLI) still need. The wallpaper render backend itself lives in the
-// Ryogami daemon now.
+// theming.go is the shell's palette pipeline: the named-theme palette worker,
+// the dynamic wallpaper->palette path that samples the current still, and the
+// helpers the surviving readers (the matugen preview CLI, the power panel) need.
+// hyprpaper paints the still itself; ryoku-shell only records which file is
+// current and turns it into a palette.
 
 func findHubBin() string {
 	if p, err := exec.LookPath("ryoku-hub"); err == nil {
@@ -187,16 +186,12 @@ func (d *daemon) scheduleTheme() {
 
 // paintWorker: regen the palette for whatever is on screen, reload hypr
 // (config-only, monitors untouched), wake the LED worker. The wallpaper source
-// is the ryogami frame the bridge mirrors (watchRyogami schedules a pass on
-// every switch), matugenApply authors ~/.cache/ryoku/colors.json and fans the
-// palette into the app templates, and a fixed named theme overrides the
-// dynamic path entirely so the two never write colors.json on the same
-// trigger. Runs for the life of the daemon.
+// is the current-still file the wallpaper setter writes, matugenApply authors
+// ~/.cache/ryoku/colors.json and fans the palette into the app templates, and a
+// fixed named theme overrides the dynamic path entirely so the two never write
+// colors.json on the same trigger. Runs for the life of the daemon.
 func (d *daemon) paintWorker() {
 	for range d.paintSig {
-		// The surfaces floating on the picture need its luminance map either
-		// way, named theme or not.
-		writeWallpaperTone(d.currentWall())
 		// A fixed named theme owns the palette: fan its curated palette into the
 		// same app templates and reload, so apps follow the shell rail's master.
 		if staticThemeActive() {
@@ -218,7 +213,7 @@ func (d *daemon) paintWorker() {
 			}
 			continue
 		}
-		pic := d.currentWall()
+		pic := readState()
 		if pic == "" || !isFile(pic) {
 			continue
 		}

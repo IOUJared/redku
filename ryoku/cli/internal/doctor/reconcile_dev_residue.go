@@ -24,7 +24,7 @@ import (
 //
 // The binaries are only half of it. Every user unit the deploy pointed at
 // ~/.local/bin (a drop-in today, a rewritten copy or a user_edits fork of one
-// from older deploys, plus rashin and Prowl's whole home units) still shadows
+// from older deploys, plus Prowl's whole home units) still shadows
 // the packaged service. Clearing the binaries alone leaves the shell unit
 // failing at its first ExecStartPre and the desktop comes up with no shell
 // after the next login. Those units go back to the packaged ones in the same
@@ -90,11 +90,11 @@ func reconcileDevResidue(checkOnly bool) recResult {
 		residue = append(residue, qml)
 	}
 	// every ~/.local/bin entry that shadows a Ryoku-packaged /usr/bin binary.
-	// deploy.sh installs a wide, release-dependent set (shell, livewall, CLI,
-	// hub, rashin, hardware helpers, app bins), so pacman is the manifest: a
+	// deploy.sh installs a wide, release-dependent set (shell, CLI, hub,
+	// hardware helpers, app bins), so pacman is the manifest: a
 	// home copy of anything a ryoku package ships is residue. A fixed name
-	// list here once missed ryoku-livewall and the helpers, leaving a stale
-	// player and tools shadowing every later update. Anything the packages
+	// list here once missed a shipped player and the helpers, leaving stale
+	// copies shadowing every later update. Anything the packages
 	// never shipped (a user's own script) has no ryoku-owned /usr/bin twin
 	// and is left alone; a wrapper deliberately named after a packaged ryoku
 	// tool is treated as residue too -- doctor owns converging the packaged
@@ -142,8 +142,7 @@ func reconcileDevResidue(checkOnly bool) recResult {
 }
 
 // packagedTwin reports whether a ~/.local/bin entry of this name shadows a
-// /usr/bin binary a Ryoku package ships. ryogami is the one package outside the
-// ryoku-* names that the dev deploy also builds into ~/.local/bin.
+// /usr/bin binary a Ryoku package ships.
 var packagedTwin = func(name string) bool {
 	usr := "/usr/bin/" + name
 	if !devPathExists(usr) {
@@ -154,7 +153,7 @@ var packagedTwin = func(name string) bool {
 		return false
 	}
 	owner = strings.TrimSpace(owner)
-	return strings.HasPrefix(owner, "ryoku") || owner == "ryogami"
+	return strings.HasPrefix(owner, "ryoku")
 }
 
 // homeRyokuCall matches a shell function that runs the CLI from ~/.local/bin,
@@ -229,8 +228,7 @@ func (l residueLayout) planDevUnits(twin func(string) bool) []unitHeal {
 	live, _ := os.ReadDir(l.userUnits())
 	for _, e := range live {
 		p := filepath.Join(l.userUnits(), e.Name())
-		wholeHomeUnit := e.Name() == "ryoku-rashin.service" || e.Name() == "ryoku-prowl.service"
-		if planned[p] || !e.Type().IsRegular() || (!wholeHomeUnit && !l.execsDevBin(p, twin)) {
+		if planned[p] || !e.Type().IsRegular() || !l.execsDevBin(p, twin) {
 			continue
 		}
 		if base := filepath.Join(l.baseDir, "systemd", "user", e.Name()); sys.Exists(base) {

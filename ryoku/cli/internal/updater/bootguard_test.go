@@ -490,7 +490,7 @@ func setupXBPSReleaseHost(t *testing.T) string {
 }
 
 func capturePackageMove(t *testing.T) *[][]string {
-	return capturePackageMoveSet(t, []string{"ryoku-desktop", "ryogami"})
+	return capturePackageMoveSet(t, []string{"ryoku-desktop", "ryoku-hub"})
 }
 
 func capturePackageMoveSet(t *testing.T, set []string) *[][]string {
@@ -500,7 +500,7 @@ func capturePackageMoveSet(t *testing.T, set []string) *[][]string {
 	oldInstalled, oldSplit, oldMove := pkgInstalledForMove, splitMetaInstalled, runRyokuMove
 	syncRepoForMove = func(bool) error { return nil }
 	ryokuSetForMove = func() ([]string, error) { return set, nil }
-	servedSetForMove = func() map[string]bool { return map[string]bool{"ryoku-desktop": true, "ryogami": true} }
+	servedSetForMove = func() map[string]bool { return map[string]bool{"ryoku-desktop": true, "ryoku-hub": true} }
 	pkgInstalledForMove = func(string) bool { return true }
 	splitMetaInstalled = func(string) bool { return false }
 	runRyokuMove = func(set []string) error {
@@ -559,7 +559,7 @@ func TestRollbackToUnstableBuildRunsXBPSMove(t *testing.T) {
 	if err := Rollback([]string{"--to", olderUnstableBuild}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"env", "RYOKU_MANAGED_UPDATE=1", "xbps-install", "-Sfy", "ryoku-desktop", "ryogami"}
+	want := []string{"env", "RYOKU_MANAGED_UPDATE=1", "xbps-install", "-Sfy", "ryoku-desktop", "ryoku-hub"}
 	if len(*calls) != 1 || !reflect.DeepEqual((*calls)[0], want) {
 		t.Fatalf("XBPS move calls = %v, want [%v]", *calls, want)
 	}
@@ -595,7 +595,7 @@ func TestBootGuardRevertsXBPSUnstableBuild(t *testing.T) {
 	if err := BootGuard(nil); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"env", "RYOKU_MANAGED_UPDATE=1", "xbps-install", "-Sfy", "ryoku-desktop", "ryogami"}
+	want := []string{"env", "RYOKU_MANAGED_UPDATE=1", "xbps-install", "-Sfy", "ryoku-desktop", "ryoku-hub"}
 	if len(*calls) != 1 || !reflect.DeepEqual((*calls)[0], want) {
 		t.Fatalf("XBPS revert calls = %v, want [%v]", *calls, want)
 	}
@@ -659,7 +659,7 @@ func TestBootGuardRevertsPacmanAfterTwoCompletedBootsWithoutOK(t *testing.T) {
 	if err := BootGuard(nil); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"env", "SNAP_PAC_SKIP=y", "RYOKU_MANAGED_UPDATE=1", "pacman", "-S", "--needed", "--noconfirm", "--overwrite", RyokuOverwriteGlob, "ryoku-desktop", "ryogami"}
+	want := []string{"env", "SNAP_PAC_SKIP=y", "RYOKU_MANAGED_UPDATE=1", "pacman", "-S", "--needed", "--noconfirm", "--overwrite", RyokuOverwriteGlob, "ryoku-desktop", "ryoku-hub"}
 	if len(*calls) != 1 || !reflect.DeepEqual((*calls)[0], want) {
 		t.Fatalf("pacman revert calls = %v, want [%v]", *calls, want)
 	}
@@ -722,7 +722,7 @@ func setupDNFReleaseHost(t *testing.T) string {
 func TestBootGuardRevertsDNFUnstableBuild(t *testing.T) {
 	setupBootDecisionSeams(t)
 	dir := setupDNFReleaseHost(t)
-	set := []string{"ryoku-desktop-0:1.2.3-1.fc44", "ryogami-0:1.2.3-1.fc44"}
+	set := []string{"ryoku-desktop-0:1.2.3-1.fc44", "ryoku-hub-0:1.2.3-1.fc44"}
 	calls := capturePackageMoveSet(t, set)
 	oldPending, oldBootOK, oldNotice, oldUID := pendingFile, bootOKDir, noticeFile, effectiveUID
 	pendingFile = filepath.Join(dir, "update-pending.json")

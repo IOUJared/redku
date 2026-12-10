@@ -680,14 +680,6 @@ func matugenPreview(img string) error {
 		"colors": matugenColorsJSON(activePal),
 		"tones":  tones,
 	}
-	// Merge the wallpaper tone map (grid, detail, cols, rows, lstar) through the
-	// one builder the on-disk map uses, so the preview and the published file
-	// never disagree on a cell.
-	if m, ok := wallToneMap(img); ok {
-		for k, v := range m {
-			out[k] = v
-		}
-	}
 	return json.NewEncoder(os.Stdout).Encode(out)
 }
 
@@ -902,6 +894,21 @@ func matugenRampName(name string) string {
 		return "neutralVariant"
 	}
 	return name
+}
+
+// relLuminance is WCAG relative luminance: sRGB channels linearised, then the
+// CIE Y weights. Not the 0.299/0.587/0.114 luma the smart light/dark pick uses;
+// that runs on gamma-encoded values and misjudges the mid tones where a
+// contrast call is close.
+func relLuminance(r8, g8, b8 uint8) float64 {
+	lin := func(v uint8) float64 {
+		u := float64(v) / 255
+		if u <= 0.04045 {
+			return u / 12.92
+		}
+		return math.Pow((u+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r8) + 0.7152*lin(g8) + 0.0722*lin(b8)
 }
 
 // neutralizeHex returns the gray with the same relative luminance as hex: the

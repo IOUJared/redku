@@ -284,7 +284,6 @@ func Update(args []string) (err error) {
 			progress.fail(err)
 			return err
 		}
-		rashinReindex()
 		prowlRefresh()
 		upgradeRyotunes()
 		progress.at("doctor")
@@ -953,8 +952,6 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		progress.fail(err)
 		return err
 	}
-	wallpaperWasActive := shellExpected &&
-		service("--user", "is-active", "ryogami.service") == host.ExitOK
 	powerCutoverLock, err := acquirePowerCutoverLock()
 	if err != nil {
 		progress.fail(err)
@@ -1029,7 +1026,6 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		onAbort("shell", func() {
 			_ = reloadConfig()
 			_ = startShell()
-			restartWallpaper(wallpaperWasActive)
 			reopen()
 		})
 	}
@@ -1053,7 +1049,6 @@ func updateStage2(pre string, withSystem bool) (err error) {
 			} else if readyErr != nil {
 				fmt.Fprintf(os.Stderr, i18n.Tf("warning: could not restore the shell sleep guard: %v\n", readyErr))
 			}
-			restartWallpaper(false)
 		}
 		progress.fail(err)
 		return err
@@ -1066,7 +1061,6 @@ func updateStage2(pre string, withSystem bool) (err error) {
 			if shellExpected {
 				_ = reloadConfig()
 				_ = startShell()
-				restartWallpaper(wallpaperWasActive)
 			}
 			progress.fail(err)
 			return err
@@ -1080,30 +1074,25 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		// lid owner comes back as soon as the new shell answers sleep-ready;
 		// long-running reindex, doctor, and snapshot work starts only afterward.
 		if err := reloadConfig(); err != nil {
-			restartWallpaper(wallpaperWasActive)
 			progress.fail(err)
 			return fmt.Errorf("reload compositor power bindings: %w", err)
 		}
 		shellStarted := time.Now()
 		if err := startShell(); err != nil {
-			restartWallpaper(wallpaperWasActive)
 			progress.fail(err)
 			return err
 		}
 		ready, err := waitForShellReady(true)
 		if err != nil {
-			restartWallpaper(wallpaperWasActive)
 			progress.fail(err)
 			return err
 		}
 		if ready {
 			if err := activatePowerPolicy(); err != nil {
-				restartWallpaper(wallpaperWasActive)
 				progress.fail(err)
 				return err
 			}
 		}
-		restartWallpaper(wallpaperWasActive)
 		if !waitForDesktopLoaded(shellStarted) {
 			progress.logf(i18n.T("the desktop has not reported a finished load yet; `ryoku doctor` says why"))
 		}
@@ -1133,7 +1122,6 @@ func updateStage2(pre string, withSystem bool) (err error) {
 	dropAbort("sleep-guard")
 	_ = powerCutoverLock.Close()
 	powerCutoverLock = nil
-	rashinReindex()
 	prowlRefresh()
 	upgradeRyotunes()
 
@@ -1486,24 +1474,6 @@ func reloadLogindLidPolicy() error {
 		return fmt.Errorf("reload logind lid policy: %w", err)
 	}
 	return nil
-}
-
-// rashinReindex refreshes the agent-OS vault after an update so agents see
-// the new system immediately. Best effort: rashin is optional and a failed
-// index never blocks an update.
-func rashinReindex() {
-	if !sys.Has("ryoku-rashin") {
-		return
-	}
-	progress.detailf(i18n.T("Reindexing the Rashin vault"))
-	if err := sys.Run(pkgBin("ryoku-rashin"), "index"); err != nil {
-		fmt.Fprintf(os.Stderr, i18n.T("warning: rashin reindex failed: %v\n"), err)
-	}
-	// Re-wire every agent after the index: the shipped ryoku skill and Prowl's
-	// skills may have moved or grown with this update, and wire is idempotent.
-	if err := sys.Run(pkgBin("ryoku-rashin"), "wire"); err != nil {
-		fmt.Fprintf(os.Stderr, i18n.T("warning: rashin wire failed: %v\n"), err)
-	}
 }
 
 // prowlManagedLine names the package manager that owns prowl. The line used to
@@ -2785,15 +2755,6 @@ func stopShell() error {
 	for _, c := range []string{"pill", "launcher", "visualizer", "widgets", "overview", "plugins", "wallpaper"} {
 		_ = exec.Command("pkill", "-f", "qs -c "+c+"($| )").Run()
 	}
-	// The video players outlive the daemon (spawned detached): kill the
-	// current one so the restarted daemon relaunches it on the new binary, and
-	// the legacy backends older releases shipped (mpvpaper, phonto) -- the new
-	// daemon no longer knows their names, and an orphan left on the background
-	// layer stacks above Ryogami's surface and swallows every static set after
-	// the update.
-	for _, p := range []string{"ryoku-livewall", "mpvpaper", "phonto"} {
-		_ = exec.Command("pkill", "-x", p).Run()
-	}
 	// The Hub (Ryoku Settings) is a separate, session-resident quickshell
 	// instance under its own /tmp/ryoku-hub.lock, not one of the daemon's
 	// components, so the quit above never touches it. Left running it keeps the
@@ -2986,33 +2947,6 @@ func waitForShellReady(expected bool) (bool, error) {
 		}
 	}
 	return false, fmt.Errorf("new ryoku-shell sleep guard did not become ready after restart")
-}
-
-// restartWallpaper brings a previously running wallpaper daemon onto the
-// binary the update just installed. Ryogami is supervised beside the shell and
-// owns the socket used by the wallpaper, picker and palette. A lifecycle rebind
-// stops the whole session target, so try-restart alone would leave it down; in
-// that case forceStart preserves the active state recorded before the rebind.
-// Outside a graphical session a down daemon is not forced up.
-func restartWallpaper(forceStart bool) {
-	if !sys.Has("ryogami") {
-		return
-	}
-	_ = service("--user", "daemon-reload")
-	verb := "try-restart"
-	if forceStart {
-		resetUserUnitStartLimits("ryogami.service")
-		verb = "restart"
-	} else if updateInitSystem() == host.Systemd &&
-		service("--user", "is-active", "ryogami.service") == host.ExitOK {
-		resetUserUnitStartLimits("ryogami.service")
-	}
-	if service("--user", verb, "ryogami.service") == host.ExitOK {
-		return
-	}
-	// No unit yet on a box mid-cutover: drop the old process so the shell's
-	// respawn picks up the installed binary.
-	_ = exec.Command("pkill", "-x", "ryogami").Run()
 }
 
 func materializeStatePath() string {

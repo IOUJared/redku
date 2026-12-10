@@ -67,16 +67,8 @@ func runShellStoreMigrations(t *testing.T, raw []byte) []byte {
 	apply("stripLegacyStyleKnobs", stripLegacyStyleKnobs)
 	apply("migrateBarStyle", migrateBarStyle)
 	apply("stripRetiredMenus", stripRetiredMenus)
-	apply("stripRetiredWallpaperKeys", func(in []byte) ([]byte, bool, error) {
-		out, _, changed, err := stripRetiredWallpaperKeys(in)
-		return out, changed, err
-	})
 	apply("addCaptureModule", addCaptureModule)
-	apply("replaceQuickSettingsModules", func(in []byte) ([]byte, bool, error) {
-		return replaceQuickSettingsModules(in, []string{"depth", "parallax"}, "stage")
-	})
 	apply("migrateSidebarRework", migrateSidebarRework)
-	apply("migrateAskKeybind", migrateAskKeybind)
 	return raw
 }
 

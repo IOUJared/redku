@@ -58,51 +58,6 @@ func TestJapaneseGlossDefaultsOn(t *testing.T) {
 	}
 }
 
-func TestPhoneDefaultsMatchContract(t *testing.T) {
-	store := newTestStore(t)
-	var want any
-	if err := json.Unmarshal([]byte(`{
-		"enabled": false,
-		"desktopNotifications": true,
-		"contacts": {"enabled": true, "hideUnnamed": true},
-		"scrcpy": {
-			"audio": true,
-			"useWireless": false,
-			"autoWirelessIp": true,
-			"wirelessIp": "",
-			"wirelessPort": 5555,
-			"pinAdbPort": false,
-			"maxSize": 0,
-			"maxFps": 60,
-			"videoBitRate": "8M",
-			"turnScreenOff": false,
-			"stayAwake": true,
-			"showTouches": false,
-			"clipboardSync": true,
-			"keyboardMode": "uhid",
-			"autoResume": true,
-			"appMode": {
-				"showAppIcons": true,
-				"autoUnlock": true,
-				"flexDisplay": false,
-				"displayWidth": 1280,
-				"displayHeight": 960,
-				"displayDpi": 240,
-				"onSessionEnd": "home"
-			},
-			"recording": {"folder": ""}
-		},
-		"webcam": {"cameraFacing": "back", "width": 1280, "height": 720, "fps": 30, "videoDevice": ""},
-		"microphone": {"enabled": false, "micGain": 100, "monitor": false, "setDefault": false},
-		"alarm": {"enabled": true, "pollMinutes": 10, "clockApps": [], "ignorePackages": []}
-	}`), &want); err != nil {
-		t.Fatal(err)
-	}
-	if got := frameGet(t, store.frameLocked(), "phone"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("phone defaults = %#v, want %#v", got, want)
-	}
-}
-
 // TestPatchRejectsInvalidSchemaValues checks bad schema values and retired
 // namespaces are rejected without touching the file. The daemon commits only
 // after a clean validation and persist.
@@ -119,17 +74,12 @@ func TestPatchRejectsInvalidSchemaValues(t *testing.T) {
 		{"margin negative", "notifications.popup_window_margins", `-5`, "out of range"},
 		{"bad image switch", "notifications.show_images", `1`, "cannot unmarshal"},
 		{"min height too high", "bars.top_bar.minimum_height", `9000`, "out of range"},
-		{"bad ask enabled type", "ask.bubble.enabled", `1`, "cannot unmarshal"},
-		{"bad ask screen type", "ask.bubble.screen", `42`, "cannot unmarshal"},
-		{"unknown ask key", "ask.bubble.nope", `true`, "unknown setting"},
 		{"empty theme", "theme.theme", `""`, "must not be empty"},
-		{"bad phone port", "phone.scrcpy.wirelessPort", `0`, "out of range"},
-		{"bad phone keyboard mode", "phone.scrcpy.keyboardMode", `"raw"`, "is not one of"},
-		{"bad phone session end", "phone.scrcpy.appMode.onSessionEnd", `"quit"`, "is not one of"},
-		{"bad phone camera", "phone.webcam.cameraFacing", `"side"`, "is not one of"},
-		{"bad phone fps", "phone.webcam.fps", `0`, "out of range"},
-		{"bad phone gain", "phone.microphone.micGain", `201`, "out of range"},
-		{"bad phone alarm interval", "phone.alarm.pollMinutes", `0`, "out of range"},
+		{"retired ask namespace", "ask.bubble.enabled", `true`, "ask settings are retired"},
+		{"retired phone namespace", "phone.enabled", `true`, "phone settings are retired"},
+		{"retired gamebar namespace", "gamebar.dim", `0.5`, "gamebar settings are retired"},
+		{"retired wallpaper namespace", "wallpaper.content_fit", `"Cover"`, "wallpaper settings are retired"},
+		{"retired wallpaper menu", "menus.wallpaper_menu.position", `"Left"`, "unknown setting"},
 		{"bad controls position", "controls.position", `"left"`, "is not one of"},
 		{"controls gap too high", "controls.edgeGap", `97`, "out of range"},
 		{"controls gap is null", "controls.edgeGap", `null`, "must be an integer"},
@@ -170,10 +120,6 @@ func TestPatchClampsFloatStrengths(t *testing.T) {
 		{"theme.attributes.window_opacity", "-1", 0},
 		{"theme.motion.scale", "9", 3},
 		{"theme.motion.scale", "0.1", 0.25},
-		{"ask.bubble.x", "4", 1},
-		{"ask.bubble.x", "-2", 0},
-		{"ask.bubble.y", "3", 1},
-		{"ask.bubble.y", "-1", 0},
 	}
 	for _, c := range cases {
 		t.Run(c.path+"="+c.val, func(t *testing.T) {
@@ -199,16 +145,6 @@ func TestPatchAcceptsValidSchemaValues(t *testing.T) {
 		{"theme.attributes.sizing.border_width", `15`},
 		{"menus.clock_menu.position", `"Right"`},
 		{"bars.top_bar.left_widgets", `["Clock","Battery"]`},
-		{"ask.bubble.enabled", `true`},
-		{"ask.bubble.screen", `"DP-2"`},
-		{"phone.enabled", `true`},
-		{"phone.desktopNotifications", `false`},
-		{"phone.scrcpy.audio", `false`},
-		{"phone.scrcpy.maxFps", `90`},
-		{"phone.scrcpy.videoBitRate", `"12M"`},
-		{"phone.webcam.cameraFacing", `"front"`},
-		{"phone.microphone.micGain", `125`},
-		{"phone.alarm.clockApps", `["com.google.android.deskclock"]`},
 	}
 	for _, st := range steps {
 		if err := s.patch(st.path, rm(st.val)); err != nil {
@@ -228,24 +164,6 @@ func TestPatchAcceptsValidSchemaValues(t *testing.T) {
 	ws, ok := frameGet(t, frame, "bars.top_bar.left_widgets").([]any)
 	if !ok || len(ws) != 2 || ws[0] != "Clock" || ws[1] != "Battery" {
 		t.Fatalf("left_widgets = %v, want [Clock Battery]", ws)
-	}
-	if got := frameGet(t, frame, "ask.bubble.enabled"); got != true {
-		t.Fatalf("ask.bubble.enabled = %v, want true", got)
-	}
-	if got := frameGet(t, frame, "ask.bubble.screen"); got != "DP-2" {
-		t.Fatalf("ask.bubble.screen = %v, want DP-2", got)
-	}
-	if got := frameGet(t, frame, "phone.enabled"); got != true {
-		t.Fatalf("phone.enabled = %v, want true", got)
-	}
-	if got := frameGet(t, frame, "phone.scrcpy.audio"); got != false {
-		t.Fatalf("phone.scrcpy.audio = %v, want false", got)
-	}
-	if got := frameNum(t, frame, "phone.scrcpy.maxFps"); got != 90 {
-		t.Fatalf("phone.scrcpy.maxFps = %v, want 90", got)
-	}
-	if got := frameGet(t, frame, "phone.webcam.cameraFacing"); got != "front" {
-		t.Fatalf("phone.webcam.cameraFacing = %v, want front", got)
 	}
 }
 
@@ -471,7 +389,7 @@ func TestMalformedFileFirstLoad(t *testing.T) {
 		}
 		for _, k := range []string{
 			"deckFrostEnabled", "deckFrost", "showJapaneseGloss", "general", "theme", "bars", "menus",
-			"notifications", "wallpaper", "ask", "controls", "batteryAlerts",
+			"notifications", "controls", "batteryAlerts", "sounds",
 		} {
 			if _, ok := s.raw[k]; !ok {
 				t.Fatalf("first-load fallback missing schema root %q", k)
@@ -757,9 +675,6 @@ func TestPatchMergesAConcurrentSynchronizedWriter(t *testing.T) {
 
 func TestBarStyleCommandUsesSettingsStore(t *testing.T) {
 	store := newTestStore(t)
-	if err := store.patch(barStyleTransactionKey, json.RawMessage(`"remove-obi"`)); err != nil {
-		t.Fatal(err)
-	}
 	d := daemon{settings: store}
 	if got := d.dispatch("barstyle sumi"); got != "ok" {
 		t.Fatalf("barstyle command = %q", got)
@@ -767,41 +682,8 @@ func TestBarStyleCommandUsesSettingsStore(t *testing.T) {
 	if got := frameGet(t, store.frameLocked(), "barStyle"); got != "sumi" {
 		t.Fatalf("barStyle = %v", got)
 	}
-	if frameHas(t, store.frameLocked(), barStyleTransactionKey) {
-		t.Fatal("explicit barstyle selection retained transaction marker")
-	}
 	if got := d.dispatch("barstyle ../obi"); !strings.HasPrefix(got, "err ") {
 		t.Fatalf("invalid barstyle command = %q", got)
-	}
-}
-
-// An overlay design the user picks drops only that design's removal marker; the
-// other designs' recoveries stay theirs. Replacing the whole designs object
-// drops all three.
-func TestDesignEditDropsOnlyItsStoreRemovalMarker(t *testing.T) {
-	store := newTestStore(t)
-	for _, marker := range designTransactionKeys {
-		if err := store.patch(marker, json.RawMessage(`"remove-1"`)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := store.patch("designs.osd", json.RawMessage(`"ito"`)); err != nil {
-		t.Fatal(err)
-	}
-	frame := store.frameLocked()
-	if frameHas(t, frame, designTransactionKeys["osd"]) {
-		t.Fatal("an OSD design edit retained its store removal marker")
-	}
-	if !frameHas(t, frame, designTransactionKeys["notification"]) || !frameHas(t, frame, designTransactionKeys["sidebar"]) {
-		t.Fatal("an OSD design edit dropped another design's marker")
-	}
-	if err := store.patch("designs", json.RawMessage(`{"osd":"ryoku","notification":"ryoku","sidebar":"ryoku"}`)); err != nil {
-		t.Fatal(err)
-	}
-	for design, marker := range designTransactionKeys {
-		if frameHas(t, store.frameLocked(), marker) {
-			t.Fatalf("replacing designs retained the %s marker", design)
-		}
 	}
 }
 

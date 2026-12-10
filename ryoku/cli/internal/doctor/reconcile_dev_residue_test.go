@@ -40,7 +40,7 @@ func residueFixture(t *testing.T) residueLayout {
 
 var packagedNames = func(name string) bool {
 	switch name {
-	case "ryoku-shell", "ryoku-qylock-activate", "ryoku-rashin", "ryoku-palette-bridge", "ryogami":
+	case "ryoku-shell", "ryoku-qylock-activate", "ryoku-palette-bridge":
 		return true
 	}
 	return false
@@ -78,72 +78,10 @@ func TestDevUnitsForkAndLiveCopyReturnToTheShippedUnit(t *testing.T) {
 	}
 }
 
-// Whole units written by deploy shadow the packaged units even when their
-// resolved binaries live outside ~/.local/bin.
-func TestDevUnitsHomeUnitYieldsToPackagedUnit(t *testing.T) {
-	cases := []struct {
-		name, unit, homeExec, packagedExec string
-		enabled                            bool
-	}{
-		{
-			name:         "rashin stays enabled",
-			unit:         "ryoku-rashin.service",
-			homeExec:     "/home/dev/bin/ryoku-rashin serve --if-enabled",
-			packagedExec: "/usr/bin/ryoku-rashin serve --if-enabled",
-			enabled:      true,
-		},
-		{
-			name:         "prowl shadow is removed",
-			unit:         "ryoku-prowl.service",
-			homeExec:     "/home/dev/bin/prowl gateway serve --port 8788",
-			packagedExec: "/usr/bin/prowl gateway serve --port 8788",
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			l := residueFixture(t)
-			home := filepath.Join(l.userUnits(), c.unit)
-			writeFile(t, home, "[Service]\nExecStart="+c.homeExec+"\n")
-			pkg := filepath.Join(l.usrUnits, c.unit)
-			writeFile(t, pkg, "[Service]\nExecStart="+c.packagedExec+"\n")
-
-			var link string
-			if c.enabled {
-				link = filepath.Join(l.userUnits(), "default.target.wants", c.unit)
-				if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(home, link); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			units, failed := l.applyDevUnits(l.planDevUnits(packagedNames))
-			if len(failed) > 0 {
-				t.Fatalf("failed: %v", failed)
-			}
-			if _, err := os.Lstat(home); !os.IsNotExist(err) {
-				t.Fatalf("the home unit survived: %v", err)
-			}
-			if c.enabled {
-				if target, err := os.Readlink(link); err != nil || target != pkg {
-					t.Fatalf("wants link -> %q (%v), want %q", target, err, pkg)
-				}
-			}
-			if len(units) != 1 || units[0] != c.unit {
-				t.Fatalf("touched units = %v, want [%s]", units, c.unit)
-			}
-			if again := l.planDevUnits(packagedNames); len(again) != 0 {
-				t.Fatalf("a healed box still plans %v", again)
-			}
-		})
-	}
-}
-
 func TestDevUnitsDropInIsRemoved(t *testing.T) {
 	l := residueFixture(t)
-	dropIn := filepath.Join(l.userUnits(), "ryogami.service.d", devBinDropIn)
-	writeFile(t, dropIn, "[Service]\nExecStart=\nExecStart="+l.localBin+"/ryogami\n")
+	dropIn := filepath.Join(l.userUnits(), "ryoku-aux.service.d", devBinDropIn)
+	writeFile(t, dropIn, "[Service]\nExecStart=\nExecStart="+l.localBin+"/ryoku-aux\n")
 	keep := filepath.Join(l.userUnits(), "ryoku-shell.service.d", "media.conf")
 	writeFile(t, keep, "[Service]\nEnvironment=QT_MEDIA_BACKEND=ffmpeg\n")
 
@@ -157,7 +95,7 @@ func TestDevUnitsDropInIsRemoved(t *testing.T) {
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("an unrelated drop-in went too: %v", err)
 	}
-	if len(units) != 1 || units[0] != "ryogami.service" {
+	if len(units) != 1 || units[0] != "ryoku-aux.service" {
 		t.Fatalf("touched units = %v", units)
 	}
 }

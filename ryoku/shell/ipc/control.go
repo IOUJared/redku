@@ -148,19 +148,6 @@ func hubNav(section string) bool {
 	return exec.Command("qs", argv...).Run() == nil
 }
 
-// Retired Hub links now name their owning Stage Editor catalogue.
-func hubEditorSection(section string) string {
-	switch section {
-	case "desktop-scene", "stage":
-		return "depth"
-	case "desktop-scene-visualizer", "visualizer":
-		return "visualizer"
-	case "desktop-scene-widgets", "widgets":
-		return "widgets"
-	}
-	return ""
-}
-
 // hubAlive: a running Hub answers its nav ipc.
 func hubAlive() bool {
 	argv := append(hubSelect(), "ipc", "call", "nav", "section")
@@ -177,10 +164,6 @@ func (d *daemon) hubRaise() {
 func (d *daemon) hub(sub, section string) string {
 	switch sub {
 	case "open":
-		if editorSection := hubEditorSection(section); editorSection != "" {
-			go ipcCallN("shell", "desktop", "editSection", editorSection, "")
-			return "ok"
-		}
 		go func() {
 			if hubAlive() {
 				if section != "" {
@@ -190,7 +173,7 @@ func (d *daemon) hub(sub, section string) string {
 				return
 			}
 			// -o, or the Hub's own children inherit the locked descriptor:
-			// one detached grandchild (ryostore, a kitty, xdg-open) then held
+			// one detached grandchild (a kitty, xdg-open) then held
 			// /tmp/ryoku-hub.lock for the rest of the session and every later
 			// open silently did nothing.
 			argv := append([]string{"-n", "-o", "/tmp/ryoku-hub.lock", "qs"}, hubSelect()...)

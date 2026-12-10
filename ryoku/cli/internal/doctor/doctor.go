@@ -81,6 +81,15 @@ var (
 
 var errSystemServiceHealthUnavailable = errors.New("system service health unavailable")
 
+// doctorUser names the account doctor grants access to a root resource, read
+// from the environment so it holds whether doctor runs as the user or sudo.
+func doctorUser() string {
+	if u := os.Getenv("USER"); u != "" {
+		return u
+	}
+	return os.Getenv("LOGNAME")
+}
+
 func failedServices() ([]host.ServiceFailure, error) {
 	userFailures, err := host.Default().FailedServicesFor("--user")
 	if err != nil {
@@ -282,7 +291,6 @@ func reconcilers() []reconciler {
 		{i18n.T("update channel checkout"), reconcileUpdateChannel},
 		{i18n.T("update checkout pointer"), reconcileRepoPointer},
 		{i18n.T("stale dev residue"), reconcileDevResidue},
-		{i18n.T("ryostore cache location"), reconcileRyostoreCache},
 		{i18n.T("desktop settings store"), reconcileDesktopStore},
 		{i18n.T("default app aliases"), reconcileDefaultAppAliases},
 		{i18n.T("clickfinger default"), reconcileClickfingerDefault},
@@ -309,20 +317,12 @@ func reconcilers() []reconciler {
 		{i18n.T("shell style knobs"), reconcileLegacyStyleKnobs},
 		{i18n.T("bar style"), reconcileBarStyle},
 		{i18n.T("retired shell menus"), reconcileRetiredMenus},
-		{i18n.T("retired wallpaper keys"), reconcileRetiredWallpaperKeys},
-		{i18n.T("retired wallpaper-engine keys"), reconcileRetiredPaperKeys},
-		{i18n.T("retired filter bar keys"), reconcileRetiredFilterBarKeys},
 		{i18n.T("window width cycle"), reconcileWidthCycle},
-		{i18n.T("Ryogami user paths"), reconcileRyogamiHome},
-		{i18n.T("ryogami wallpaper daemon"), reconcileRyogamiWallpaper},
 		{i18n.T("ryowalls app leftovers"), reconcileRyowallsRemoval},
+		{i18n.T("retired ryogami daemon"), reconcileRyogamiRemoved},
 		{i18n.T("duplicate launcher entries"), reconcileLauncherDuplicates},
 		{i18n.T("quick-settings capture tab"), reconcileCaptureModule},
-		{i18n.T("quick-settings stage tab"), reconcileStageModule},
-		{i18n.T("ryostage cache"), reconcileRyostageCache},
-		{i18n.T("stage migration leftovers"), reconcileStageLeftovers},
 		{i18n.T("retired sidebar settings"), reconcileSidebarRework},
-		{i18n.T("retired panel keybind"), reconcileAskKeybind},
 		{i18n.T("shipped app packages"), reconcileShippedApps},
 		{i18n.T("kernel header packages"), reconcileKernelHeaders},
 		{i18n.T("retired app packages"), reconcileRetiredApps},
@@ -363,11 +363,7 @@ func reconcilers() []reconciler {
 		{i18n.T("desktop loads"), reconcileShellLoad},
 		{i18n.T("ryoku shell daemon"), reconcileShellDaemon},
 		{i18n.T("duplicate desktop instances"), reconcileShellInstances},
-		{i18n.T("rashin agent daemon"), reconcileRashinDaemon},
 		{i18n.T("hermes agent"), reconcileHermesAgent},
-		{i18n.T("AI usage collector timer"), reconcileAiUsageTimer},
-		{i18n.T("prowl for rashin"), reconcileProwl},
-		{i18n.T("Prowl gateway for rashin"), reconcileProwlGateway},
 		{i18n.T("recordings directory"), reconcileRecordingsDir},
 		{i18n.T("memory pressure"), reconcileMemoryHealth},
 		{i18n.T("failed services"), reconcileFailedUnits},
@@ -585,9 +581,6 @@ func Run(args []string) error {
 			noun = i18n.T("issues")
 		}
 		fmt.Fprintf(os.Stderr, "\n  %s %s\n", sys.Brand("➜"), sys.Bold(fmt.Sprintf(i18n.T("found %d %s"), warns+fails, noun)))
-		if rashinOn() {
-			fmt.Fprintf(os.Stderr, "    %s  %s\n", sys.Brand("ryoku-rashin fix doctor"), sys.Dim(i18n.T("let Rashin's agent investigate and fix these")))
-		}
 		fmt.Fprintf(os.Stderr, "    %s  %s\n", sys.Brand("ryoku doctor --explain"), sys.Dim(i18n.T("AI diagnosis and a suggested fix")))
 		if path != "" {
 			fmt.Fprintf(os.Stderr, "    %s\n", sys.Dim(i18n.Tf("report saved: %s", path)))
@@ -1727,36 +1720,6 @@ func reconcileIconFont(checkOnly bool) recResult {
 	return fixedRes(i18n.T("installed the Material Symbols icon font; `ryoku reload` picks it up"))
 }
 
-// ---- reconciler: ryostore cache directory ------------------------------------
-
-// reconcileRyostoreCache migrates the fetched-catalogue cache from its former
-// ryoku/extras location to ryoku/ryostore after the ryostore rename. It is a
-// same-filesystem rename, so the archive survives with no re-download and the
-// store still renders offline right after the upgrade. Idempotent: it acts only
-// when the old directory exists and the new one does not.
-func reconcileRyostoreCache(checkOnly bool) recResult {
-	cacheHome := os.Getenv("XDG_CACHE_HOME")
-	if cacheHome == "" {
-		cacheHome = filepath.Join(sys.Home(), ".cache")
-	}
-	old := filepath.Join(cacheHome, "ryoku", "extras")
-	cur := filepath.Join(cacheHome, "ryoku", "ryostore")
-	if !sys.Exists(old) || sys.Exists(cur) {
-		return okRes(i18n.T("ryostore cache is on the current path"))
-	}
-	if checkOnly {
-		return wouldRes(i18n.T("the store cache still lives at the pre-rename %s"), old).
-			withFix(i18n.T("ryoku doctor moves it to %s"), cur)
-	}
-	if err := os.MkdirAll(filepath.Dir(cur), 0o755); err != nil {
-		return failRes(i18n.T("could not create %s: %v"), filepath.Dir(cur), err)
-	}
-	if err := os.Rename(old, cur); err != nil {
-		return failRes(i18n.T("could not move %s to %s: %v"), old, cur, err)
-	}
-	return fixedRes(i18n.T("moved the store cache from %s to %s"), old, cur)
-}
-
 // ---- reconciler: shell config schema -------------------------------------------
 
 func reconcileShellConfig(checkOnly bool) recResult {
@@ -2041,7 +2004,7 @@ func defaultFrameBarsFromLegacy(_ map[string]any) map[string]any {
 var frameBarAxes = map[string][]string{
 	"audio-input": {"horizontal", "vertical"}, "audio-output": {"horizontal", "vertical"},
 	"battery": {"horizontal", "vertical"}, "bluetooth": {"horizontal", "vertical"},
-	"clock": {"horizontal", "vertical"},
+	"clock":      {"horizontal", "vertical"},
 	"workspaces": {"horizontal", "vertical"}, "lock": {"horizontal", "vertical"},
 	"logout": {"horizontal", "vertical"}, "music": {"horizontal", "vertical"},
 	"network": {"horizontal", "vertical"}, "notifications": {"horizontal", "vertical"},

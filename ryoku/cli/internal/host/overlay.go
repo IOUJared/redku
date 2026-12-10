@@ -5,9 +5,9 @@ import (
 	"os"
 )
 
-// The catalogue overlay names packages Ryoku's edition tables never list: the
-// RyoStore bundles map their own Arch catalogue names to each edition in a
-// table of the same format. `pkg --overlay PATH` (or RYOKU_HOST_PKG_OVERLAY)
+// The catalogue overlay names packages Ryoku's edition tables never list: a
+// package bundle maps its own Arch catalogue names to each edition in a table
+// of the same format. `pkg --overlay PATH` (or RYOKU_HOST_PKG_OVERLAY)
 // lays it under the edition table, so Ryoku's own mapping wins and a name in
 // neither table keeps its identity fallback. The option crosses sudo, which
 // drops the environment.

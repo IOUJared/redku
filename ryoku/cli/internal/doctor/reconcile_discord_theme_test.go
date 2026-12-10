@@ -14,31 +14,28 @@ func TestSwitchedDiscordThemes(t *testing.T) {
 	cases := []struct {
 		name   string
 		themes []string
-		store  string
 		want   []string
 		change bool
 	}{
-		{"no theme gains the default", nil, "", []string{ours}, true},
-		{"Midnight gives way", []string{"matugen.css"}, "", []string{ours}, true},
-		{"the first Ryoku theme's place is kept", []string{"tweak.css", "matugen.css", "midnight-ryoku.theme.css"}, "", []string{"tweak.css", ours}, true},
-		{"the Ryostore copy gives way", []string{"Ryoku.theme.css"}, "Ryoku.theme.css", []string{ours}, true},
-		{"a theme from elsewhere stays", []string{"ClearVision.theme.css"}, "", []string{"ClearVision.theme.css"}, false},
-		{"a hand-installed Ryoku theme stays", []string{"Ryoku.theme.css"}, "", []string{"Ryoku.theme.css"}, false},
-		{"the shipped theme stays beside Midnight", []string{ours, "matugen.css"}, "", []string{ours, "matugen.css"}, false},
+		{"no theme gains the default", nil, []string{ours}, true},
+		{"Midnight gives way", []string{"matugen.css"}, []string{ours}, true},
+		{"the first Ryoku theme's place is kept", []string{"tweak.css", "matugen.css", "midnight-ryoku.theme.css"}, []string{"tweak.css", ours}, true},
+		{"a theme from elsewhere stays", []string{"ClearVision.theme.css"}, []string{"ClearVision.theme.css"}, false},
+		{"a hand-installed Ryoku theme stays", []string{"Ryoku.theme.css"}, []string{"Ryoku.theme.css"}, false},
+		{"the shipped theme stays beside Midnight", []string{ours, "matugen.css"}, []string{ours, "matugen.css"}, false},
 	}
 	for _, c := range cases {
-		got, changed := switchedDiscordThemes(c.themes, c.store)
+		got, changed := switchedDiscordThemes(c.themes)
 		if changed != c.change || !slices.Equal(got, c.want) {
-			t.Fatalf("%s: switchedDiscordThemes(%q, %q) = %q, %v; want %q, %v", c.name, c.themes, c.store, got, changed, c.want, c.change)
+			t.Fatalf("%s: switchedDiscordThemes(%q) = %q, %v; want %q, %v", c.name, c.themes, got, changed, c.want, c.change)
 		}
 	}
 }
 
 type discordFixture struct {
-	home, shipped, settings, marker, receipt   string
+	home, shipped, settings, marker            string
 	flatpakSettings, flatpakTheme, flatpakMark string
 	instance, flatpak                          string
-	retired                                    int
 }
 
 func newDiscordFixture(t *testing.T, settings string) *discordFixture {
@@ -53,23 +50,18 @@ func newDiscordFixture(t *testing.T, settings string) *discordFixture {
 		shipped:         filepath.Join(config, "vesktop", "themes", ryokuDiscordTheme),
 		settings:        filepath.Join(config, "vesktop", "settings", "settings.json"),
 		marker:          filepath.Join(state, "ryoku", "migrations", "vesktop-ryoku-discord-theme"),
-		receipt:         filepath.Join(state, "ryoku", "store", "vesktop-themes", "ryoku-discord.json"),
 		flatpakSettings: filepath.Join(flatpak, "settings", "settings.json"),
 		flatpakTheme:    filepath.Join(flatpak, "themes", ryokuDiscordTheme),
 		flatpakMark:     filepath.Join(state, "ryoku", "migrations", "vesktop-flathub-ryoku-discord-theme"),
 	}
 	writeFile(t, f.shipped, "/* shipped */\n")
 	writeFile(t, f.settings, settings)
-	instance, flatpakInstance, remove := discordClientInstance, flatpakAppInstance, removeRyostoreDiscordTheme
+	instance, flatpakInstance := discordClientInstance, flatpakAppInstance
 	t.Cleanup(func() {
-		discordClientInstance, flatpakAppInstance, removeRyostoreDiscordTheme = instance, flatpakInstance, remove
+		discordClientInstance, flatpakAppInstance = instance, flatpakInstance
 	})
 	discordClientInstance = func(string, string) string { return f.instance }
 	flatpakAppInstance = func(string) string { return f.flatpak }
-	removeRyostoreDiscordTheme = func() error {
-		f.retired++
-		return os.Remove(f.receipt)
-	}
 	return f
 }
 
@@ -135,31 +127,15 @@ func TestDiscordThemeSwitchesOnceAndWaitsForAnOpenClient(t *testing.T) {
 	}
 }
 
-func TestDiscordThemeRetiresTheRyostoreCopy(t *testing.T) {
-	f := newDiscordFixture(t, `{"enabledThemes": ["Ryoku.theme.css"]}`)
-	writeFile(t, f.receipt, `{"category":"vesktop-themes","id":"ryoku-discord","files":[{"destination":"Ryoku.theme.css"}]}`)
-
-	// Open, the client still shows the store copy, so the copy stays for now.
-	f.instance = "7:70"
-	for range 2 {
-		reconcileDiscordTheme(false)
-	}
-	if f.retired != 0 || !slices.Equal(f.themes(t), []string{ryokuDiscordTheme}) {
-		t.Fatalf("under the open client: retired %d, themes %q; want the switch written and the copy kept", f.retired, f.themes(t))
-	}
-
-	f.instance = ""
-	if r := reconcileDiscordTheme(false); r.status != recFixed || f.retired != 1 {
-		t.Fatalf("closed client = %+v, retired %d; want the store copy removed", r, f.retired)
-	}
-	if r := reconcileDiscordTheme(false); r.status != recOK || f.retired != 1 {
-		t.Fatalf("after the retirement = %+v, retired %d; want nothing left to do", r, f.retired)
-	}
+func TestDiscordThemeStopsLayeringBridgeMidnight(t *testing.T) {
+	f := newDiscordFixture(t, `{"enabledThemes": ["ryoku-discord.theme.css", "midnight-ryoku.theme.css"]}`)
 
 	// A palette bridge setup layers its Midnight base under the theme again.
-	f.setThemes(t, ryokuDiscordTheme, "midnight-ryoku.theme.css")
 	if r := reconcileDiscordTheme(false); r.status != recFixed || !slices.Equal(f.themes(t), []string{ryokuDiscordTheme}) {
 		t.Fatalf("layered bridge Midnight = %+v, themes %q", r, f.themes(t))
+	}
+	if r := reconcileDiscordTheme(false); r.status != recOK {
+		t.Fatalf("converged = %+v; want nothing left to do", r)
 	}
 }
 
@@ -213,25 +189,5 @@ func TestDiscordThemeReachesTheFlathubVesktop(t *testing.T) {
 	}
 	if r := reconcileDiscordTheme(false); r.status != recOK {
 		t.Fatalf("converged = %+v; want nothing left to do", r)
-	}
-}
-
-func TestDiscordThemeKeepsTheStoreCopyForAnOpenFlathubVesktop(t *testing.T) {
-	f := newDiscordFixture(t, `{"enabledThemes": ["ryoku-discord.theme.css"]}`)
-	writeFile(t, f.receipt, `{"category":"vesktop-themes","id":"ryoku-discord","files":[{"destination":"Ryoku.theme.css"}]}`)
-	writeFile(t, f.flatpakSettings, `{"enabledThemes": ["Ryoku.theme.css"]}`)
-
-	// The Store copied its theme into the Flathub Vesktop, which is open on it.
-	f.flatpak = "flatpak:77"
-	for range 2 {
-		reconcileDiscordTheme(false)
-	}
-	if got := discordThemesIn(t, f.flatpakSettings); f.retired != 0 || !slices.Equal(got, []string{ryokuDiscordTheme}) {
-		t.Fatalf("under the open Flathub Vesktop: retired %d, themes %q; want the switch written and the copy kept", f.retired, got)
-	}
-
-	f.flatpak = ""
-	if r := reconcileDiscordTheme(false); r.status != recFixed || f.retired != 1 {
-		t.Fatalf("closed Flathub Vesktop = %+v, retired %d; want the store copy removed", r, f.retired)
 	}
 }

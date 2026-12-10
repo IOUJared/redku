@@ -1,8 +1,8 @@
 package doctor
 
 // A Ryoku session is Ryoku because ~/.config/<compositor>/ holds Ryoku's tree:
-// its keybinds and the autostart line that starts the session target, the shell
-// daemon and the wallpaper daemon. A package lays that tree under
+// its keybinds and the autostart line that starts the session target and the
+// shell daemon. A package lays that tree under
 // /usr/share/ryoku/config and writes nothing into ~/.config, and only the
 // installer, the dev deploy, and an update on a box that already has it ever
 // materialize -- so a plain package install boots a bare compositor: the

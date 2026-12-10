@@ -1165,7 +1165,7 @@ func TestMaximizeFitsAndRestores(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{
 			"id": 7, "title": "term", "app-id": "kitty", "output-name": "HEADLESS-1",
 			"geometry": map[string]float64{"x": x, "y": y, "width": w, "height": h},
-			"mapped": true, "role": "toplevel", "tiled-edges": edges, "wset-index": 1,
+			"mapped":   true, "role": "toplevel", "tiled-edges": edges, "wset-index": 1,
 		})
 		return string(b)
 	}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,28 +85,6 @@ type CatalogBind struct {
 	// pad instead, KP_1..KP_9 then KP_0.
 	Family bool
 	Numpad bool
-	// Needs is the program the bind launches when that program is an optional
-	// app the user may remove. A provider registers no chord for a bind whose
-	// program is absent, so a key never opens a surface that can only say the
-	// app is missing, and the legend row names the program instead of listing
-	// a dead key.
-	Needs string
-}
-
-// HasProgram reports whether name resolves on PATH. It is the lookup Missing
-// takes on a live box; a test passes its own.
-func HasProgram(name string) bool {
-	_, err := exec.LookPath(name)
-	return err == nil
-}
-
-// Missing is the legend line for a bind whose program is not installed, or ""
-// when the bind needs nothing or has what it needs.
-func (c CatalogBind) Missing(has func(string) bool) string {
-	if c.Needs == "" || has(c.Needs) {
-		return ""
-	}
-	return fmt.Sprintf("%s is not installed.", c.Needs)
 }
 
 // QmlEnv is the module path a bind-spawned qs surface needs: it never passes
@@ -205,22 +182,13 @@ var catalogue = []CatalogBind{
 
 	// Shell
 	{ID: "shell.launcher", Category: "Shell", Label: "App launcher", Chord: "SUPER + Space", Kind: BindShell},
-	{ID: "shell.ask", Category: "Shell", Label: "Ask Rashin", Hint: "AI chat bar", Chord: "ALT + Space", Kind: BindShell, Needs: "ryoku-rashin"},
-	{ID: "shell.rashin", Category: "Shell", Label: "Rashin", Hint: "The AI companion app; a second press focuses it", Chord: "SUPER + ALT + Space", Kind: BindShell, Needs: "rashin-app"},
 	{ID: "shell.cheatsheet", Category: "Shell", Label: "Kit", Hint: "Press again to close", Chord: "SUPER + K", Kind: BindShell},
-	{ID: "shell.gamebar", Category: "Shell", Label: "Game Bar", Hint: "Capture, performance and tasks over a fullscreen game", Chord: "SUPER + SHIFT + G", Kind: BindShell},
 	{ID: "shell.lock", Category: "Shell", Label: "Lock the screen", Chord: "SUPER + L", Kind: BindShell},
 	{ID: "shell.quicksettings", Category: "Shell", Label: "Quick settings", Hint: "Power, logout, restart, shutdown, wifi", Chord: "SUPER + Escape", Kind: BindShell},
 	{ID: "shell.wallpaper", Category: "Shell", Label: "Wallpaper picker", Chord: "SUPER + W", Kind: BindShell},
-	{ID: "shell.wallpaperRandom", Category: "Shell", Label: "Random wallpaper", Hint: "Random wallpaper with a random transition", Chord: "SUPER + SHIFT + W", Kind: BindShell},
-	{ID: "shell.ryovm", Category: "Shell", Label: "Ryovm", Hint: "Summon the VM window to this workspace", Chord: "SUPER + SHIFT + V", Kind: BindShell},
 	{ID: "shell.clipboard", Category: "Shell", Label: "Clipboard", Chord: "SUPER + V", Kind: BindShell},
-	{ID: "shell.visualizer", Category: "Shell", Label: "Audio visualiser", Hint: "Toggle the desktop visualiser", Chord: "SUPER + M", Kind: BindShell},
-	{ID: "shell.visualizerOverlay", Category: "Shell", Label: "Visualiser over windows", Hint: "Raise it above windows; again to flip back", Chord: "SUPER + SHIFT + M", Kind: BindShell},
-	{ID: "shell.visualizerPlace", Category: "Shell", Label: "Place the visualiser", Hint: "Drag the ring or orb into place", Chord: "SUPER + ALT + M", Kind: BindShell},
 	{ID: "shell.voice", Category: "Shell", Label: "Voice typing", Hint: "Speech to text; tap again to stop", Chord: "SUPER + grave", Kind: BindShell},
 	{ID: "shell.settings", Category: "Shell", Label: "Ryoku settings", Chord: "SUPER + comma", Kind: BindShell},
-	{ID: "shell.stageEditor", Category: "Shell", Label: "Stage Editor", Hint: "Edit the desktop on the focused screen", Chord: "SUPER + SHIFT + D", Kind: BindShell},
 	{ID: "shell.screenshot", Category: "Shell", Label: "Capture", Hint: "Screenshot and recording", Chord: "SUPER + SHIFT + S", Kind: BindShell},
 	{ID: "shell.screenshotPrint", Category: "Shell", Label: "Screenshot", Chord: "Print", Kind: BindShell},
 	{ID: "shell.screenshotMonitor", Category: "Shell", Label: "Screenshot, whole screen", Chord: "SHIFT + Print", Kind: BindShell},

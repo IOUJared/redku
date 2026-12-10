@@ -9,24 +9,14 @@ func TestRoute(t *testing.T) {
 		cmd, config, target, fn string
 	}{
 		{"launcher", "shell", "shell", "openSurface"},
-		{"tools", "shell", "shell", "openSurface"},
 		{"overview", "shell", "shell", "openSurface"},
-		{"visualizer", "shell", "shell", "openSurface"},
-		{"visualizer-overlay", "shell", "shell", "openSurface"},
 		{"menu app-launcher", "shell", "shell", "openSurface"},
 		{"menu quick-settings", "shell", "shell", "openSurface"},
 		{"menu theme", "shell", "shell", "openSurface"},
-		{"menu wallpaper", "shell", "shell", "openSurface"},
 		{"menu screenshot", "shell", "shell", "openSurface"},
-		{"install", "shell", "shell", "openSurface"},
-		{"compress", "shell", "shell", "openSurface"},
-		{"ask", "shell", "shell", "openSurface"},
-		{"ask chat", "shell", "shell", "openSurface"},
-		{"ask tools", "shell", "shell", "openSurface"},
 		{"bar-toggle", "shell", "shell", "openSurface"},
-		{"visualizer-place", "shell", "shell", "openSurface"},
 		{"quicksettings", "shell", "shell", "openSurface"},
-		{"wallpaper-menu", "shell", "shell", "openSurface"},
+		{"notifications", "shell", "shell", "openSurface"},
 		{"clipboard", "shell", "shell", "openSurface"},
 		{"settings", "shell", "shell", "openSurface"},
 		{"cheatsheet", "shell", "shell", "openSurface"},
@@ -45,6 +35,8 @@ func TestRoute(t *testing.T) {
 		"link", "inbox", "mixer", "calendar", "battery",
 		"toolkit", "utilities", "system", "workspaces", "sysinfo", "peek", "hide",
 		"voice", "lock", "wallpaper", "wallpaper-switcher", "reload", "status",
+		"tools", "visualizer", "visualizer-overlay", "visualizer-place",
+		"ask", "ask chat", "ask tools", "install", "compress", "wallpaper-menu",
 		"ping", "quit", "bogus", "", "power", "menu system", "menu recording",
 		"menu clipboard", "menu stash", "stash",
 	} {
@@ -144,7 +136,7 @@ func TestDispatchSurfaceRouting(t *testing.T) {
 	if got := d.dispatch("menu quick-settings"); got != "ok" {
 		t.Fatalf("dispatch(menu quick-settings) = %q, want ok", got)
 	}
-	if got := <-calls; got != "openSurface DP-1 sidebar-left" {
+	if got := <-calls; got != "openSurface DP-1 settings" {
 		t.Fatalf("quick-settings alias shell IPC = %q", got)
 	}
 	if got := d.dispatch("voice"); got != "ok" {
@@ -155,23 +147,21 @@ func TestDispatchSurfaceRouting(t *testing.T) {
 	}
 }
 
-// Ask and file-picker verbs land on the requested Ask mode or tool.
+// The Ask surface and its file-picker verbs are retired with the AI chat that
+// owned them; a stale keybind must fail loudly instead of spawning nothing.
 func TestDispatchAskRoutes(t *testing.T) {
 	calls := make(chan string, 4)
 	stubShellIpc(t, calls)
 	d := &daemon{sup: map[string]bool{"shell": true}, activeMon: "DP-1"}
-	for verb, want := range map[string]string{
-		"ask chat":  "openSurface DP-1 ask#chat",
-		"ask tools": "openSurface DP-1 ask#tools",
-		"install":   "openSurface DP-1 ask#tools/install",
-		"compress":  "openSurface DP-1 ask#tools/compress",
-	} {
-		if got := d.dispatch(verb); got != "ok" {
-			t.Fatalf("dispatch(%q) = %q, want ok", verb, got)
+	for _, verb := range []string{"ask", "ask chat", "ask tools", "install", "compress"} {
+		if got := d.dispatch(verb); got == "ok" {
+			t.Fatalf("dispatch(%q) = ok, want rejection", verb)
 		}
-		if got := <-calls; got != want {
-			t.Fatalf("%s shell IPC = %q, want %q", verb, got, want)
-		}
+	}
+	select {
+	case got := <-calls:
+		t.Fatalf("retired verb emitted shell IPC %q", got)
+	default:
 	}
 }
 
@@ -180,19 +170,13 @@ func TestDispatchAskRoutes(t *testing.T) {
 // `ryoku-shell <verb>`, so a missing or misspelled verb here is a dead keybind.
 func TestDispatchSurfaceVerbs(t *testing.T) {
 	want := map[string]string{
-		"bar-toggle":         "openSurface DP-1 barToggle",
-		"launcher":           "openSurface DP-1 launcher",
-		"overview":           "openSurface DP-1 overview",
-		"visualizer":         "openSurface DP-1 visualizer",
-		"visualizer-overlay": "openSurface DP-1 visualizer-overlay",
-		"visualizer-place":   "openSurface DP-1 visualizer-place",
-		"quicksettings":      "openSurface DP-1 sidebar-left",
-		"wallpaper-menu":     "openSurface DP-1 wallpaper",
-		"clipboard":          "openSurface DP-1 clipboard",
-		"screenshot":         "openSurface DP-1 screenshot",
-		"ask":                "openSurface DP-1 ask",
-		"compress":           "openSurface DP-1 ask#tools/compress",
-		"install":            "openSurface DP-1 ask#tools/install",
+		"bar-toggle":    "openSurface DP-1 barToggle",
+		"launcher":      "openSurface DP-1 launcher",
+		"overview":      "openSurface DP-1 overview",
+		"quicksettings": "openSurface DP-1 settings",
+		"notifications": "openSurface DP-1 notifications",
+		"clipboard":     "openSurface DP-1 clipboard",
+		"screenshot":    "openSurface DP-1 screenshot",
 	}
 	calls := make(chan string, 1)
 	stubShellIpc(t, calls)

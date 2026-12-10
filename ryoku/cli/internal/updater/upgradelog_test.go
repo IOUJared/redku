@@ -63,12 +63,12 @@ func TestTransactionErrorNamesTheConflict(t *testing.T) {
 	}
 	keep := os.Stdout
 	os.Stdout = devnull
-	script := `printf '%s\n' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict. Remove limine-entry-tool? [y/N] error: unresolvable package conflicts detected' 'error: failed to prepare transaction (conflicting dependencies)' '' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict' ":: unable to satisfy dependency 'python-databases' required by ryoku-rashin"; exit 1`
+	script := `printf '%s\n' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict. Remove limine-entry-tool? [y/N] error: unresolvable package conflicts detected' 'error: failed to prepare transaction (conflicting dependencies)' '' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict' ":: unable to satisfy dependency 'python-databases' required by ryoku-hub"; exit 1`
 	_, err = runUpgradeCollecting("test", []string{"bash", "-c", script})
 	os.Stdout = keep
 	devnull.Close()
 
-	want := "failed to prepare transaction (conflicting dependencies); limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict; unable to satisfy dependency 'python-databases' required by ryoku-rashin: exit status 1"
+	want := "failed to prepare transaction (conflicting dependencies); limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict; unable to satisfy dependency 'python-databases' required by ryoku-hub: exit status 1"
 	if err == nil || err.Error() != want {
 		t.Fatalf("error = %v\nwant %s", err, want)
 	}

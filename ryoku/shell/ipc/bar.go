@@ -34,11 +34,11 @@ var barCLIVerbs = map[string]bool{
 var barForms = map[string]bool{"full": true, "fit": true, "dock": true, "notch": true, "islands": true}
 
 // shippedOff is the set of catalogue visKeys that ship hidden, mirroring the
-// mod* property defaults in the qsbar Theme.qml (the AI pill, power and
-// bluetooth). Everything else ships shown. `bar defaults` derives the shipped
+// mod* property defaults in the qsbar Theme.qml (power and bluetooth).
+// Everything else ships shown. `bar defaults` derives the shipped
 // visibility from the catalogue using this set, so a terminal reset matches the
 // panel's barLayoutReset exactly.
-var shippedOff = map[string]bool{"claude": true, "power": true, "bluetooth": true}
+var shippedOff = map[string]bool{"power": true, "bluetooth": true}
 
 // catalogWidget is one built-in widget row from widgets.json.
 type catalogWidget struct {
@@ -127,9 +127,9 @@ type pluginState struct {
 func shippedLayout() barLayout {
 	return barLayout{
 		Version: 1,
-		Left:    []string{"launcher", "workspaces", "status", "cpu", "volume", "memory", "ai"},
+		Left:    []string{"launcher", "workspaces", "status", "vitals", "volume"},
 		Center:  []string{"clock"},
-		Right:   []string{"media", "quick", "network", "power", "battery", "brightness", "cputemp", "storage", "gpu", "bluetooth", "layout"},
+		Right:   []string{"media", "quick", "network", "power", "storage", "bluetooth", "layout"},
 	}
 }
 
@@ -388,16 +388,12 @@ func pluginsPlaceTool() string {
 }
 
 // loadInstalledPlugins reads every plugin manifest from the dev-override dirs
-// (RYOSTORE_PLUGINS_DIR, legacy RYOKU_PLUGINS_DIR, colon-separated) and the
-// installed root (~/.local/share/ryoku/plugins), first source wins on a
-// duplicate id, mirroring discover.sh's source order.
+// (RYOKU_PLUGINS_DIR, colon-separated) and the installed root
+// (~/.local/share/ryoku/plugins), first source wins on a duplicate id,
+// mirroring discover.sh's source order.
 func loadInstalledPlugins() []pluginInfo {
 	var dirs []string
-	pd := os.Getenv("RYOSTORE_PLUGINS_DIR")
-	if pd == "" {
-		pd = os.Getenv("RYOKU_PLUGINS_DIR")
-	}
-	if pd != "" {
+	if pd := os.Getenv("RYOKU_PLUGINS_DIR"); pd != "" {
 		for _, d := range strings.Split(pd, ":") {
 			if d != "" {
 				dirs = append(dirs, d)

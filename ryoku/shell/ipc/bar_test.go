@@ -25,12 +25,9 @@ const catalogueFixture = `[
       { "key": "workspaceStyle",    "type": "choice", "label": "Marker",           "options": ["default", "numbers", "magic", "kanji", "rings", "aurora", "pacman"] },
       { "key": "isolateMonitors",   "type": "toggle", "label": "Isolate monitors" } ] },
   { "id": "status",     "gid": "G3",  "label": "Status",          "visKey": "status",   "desc": "Arch update, tray, notifications" },
-  { "id": "memory",     "gid": "G4",  "label": "Memory",          "visKey": "memory" },
-  { "id": "cpu",        "gid": "G5",  "label": "CPU",             "visKey": "cpu" },
+  { "id": "vitals",     "gid": "G20", "label": "CPU & RAM",       "visKey": "vitals" },
   { "id": "volume",     "gid": "G6",  "label": "Volume",          "visKey": "volume",
     "settings": [ { "key": "audioBoost", "type": "toggle", "label": "Allow over 100%" } ] },
-  { "id": "ai",         "gid": "G7",  "label": "AI usage",        "visKey": "claude",
-    "settings": [ { "key": "aiTools", "type": "multi", "label": "Tools", "options": ["claude", "codex", "opencode"] } ] },
   { "id": "clock",      "gid": "G8",  "label": "Clock",           "desc": "weather, clock, date, indicators",
     "settings": [ { "key": "clock12h", "type": "toggle", "label": "12-hour" },
                   { "key": "weatherImperial", "type": "toggle", "label": "Fahrenheit" },
@@ -40,13 +37,8 @@ const catalogueFixture = `[
                   { "key": "mprisTitleWidth", "type": "int", "label": "Title width", "min": 88, "max": 400 } ] },
   { "id": "quick",      "gid": "G10", "label": "Quick",           "visKey": "quick",    "desc": "keep awake, media, theme" },
   { "id": "network",    "gid": "G11", "label": "Network",         "visKey": "network" },
-  { "id": "battery",    "gid": "G12", "label": "Battery",         "visKey": "battery" },
-  { "id": "brightness", "gid": "G13", "label": "Brightness",      "visKey": "brightness" },
   { "id": "power",      "gid": "G14", "label": "Power",           "visKey": "power" },
   { "id": "bluetooth",  "gid": "G15", "label": "Bluetooth",       "visKey": "bluetooth" },
-  { "id": "cputemp",    "gid": "G16", "label": "CPU temperature", "visKey": "cpuTemperature",
-    "settings": [ { "key": "barTemperatureSource", "type": "choice", "label": "Sensor", "options": ["cpu", "core", "gpu", "nvme", "memory"] } ] },
-  { "id": "gpu",        "gid": "G17", "label": "GPU",             "visKey": "gpu" },
   { "id": "storage",    "gid": "G18", "label": "Storage",         "visKey": "storage" },
   { "id": "layout",     "gid": "G19", "label": "Keyboard layout", "visKey": "layout" }
 ]`
@@ -170,7 +162,7 @@ func TestLayoutDefaults(t *testing.T) {
 // every visKey shown except the ship-off set, plus clock's weather toggle.
 func TestVisibilityDefaults(t *testing.T) {
 	vis := visibilityDefaults(testCatalog(t))
-	off := map[string]bool{"claude": true, "power": true, "bluetooth": true}
+	off := map[string]bool{"power": true, "bluetooth": true}
 	for k, v := range vis {
 		if off[k] && v {
 			t.Fatalf("%q ships off but is true", k)
@@ -182,7 +174,7 @@ func TestVisibilityDefaults(t *testing.T) {
 	if _, ok := vis["weather"]; !ok {
 		t.Fatal("clock's weather visKey:true toggle must appear in the shipped visibility")
 	}
-	if !vis["weather"] || !vis["status"] || vis["claude"] || vis["power"] || vis["bluetooth"] {
+	if !vis["weather"] || !vis["status"] || vis["power"] || vis["bluetooth"] {
 		t.Fatalf("visibility off-set wrong: %+v", vis)
 	}
 }
@@ -321,7 +313,6 @@ func barTestDaemon(t *testing.T) *daemon {
 	// Isolate plugin discovery and plugins.json from the developer's real dirs.
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
-	t.Setenv("RYOSTORE_PLUGINS_DIR", "")
 	t.Setenv("RYOKU_PLUGINS_DIR", "")
 
 	d := &daemon{}
@@ -350,10 +341,10 @@ func TestBarVerbsThroughStore(t *testing.T) {
 	if rows[0].ID != "launcher" || rows[0].Section != "left" || rows[0].Index != 0 {
 		t.Fatalf("first row = %+v, want launcher left 0", rows[0])
 	}
-	// The AI pill ships hidden.
+	// Power and Bluetooth ship hidden.
 	for _, r := range rows {
-		if r.ID == "ai" && r.Shown {
-			t.Fatal("ai must ship hidden")
+		if (r.ID == "power" || r.ID == "bluetooth") && r.Shown {
+			t.Fatalf("%s must ship hidden", r.ID)
 		}
 	}
 
@@ -489,7 +480,7 @@ func TestBarCatalogWithPlugin(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(manDir, "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOSTORE_PLUGINS_DIR", pluginsDir)
+	t.Setenv("RYOKU_PLUGINS_DIR", pluginsDir)
 
 	// Enable it on the bar through plugins.json.
 	pj := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "ryoku")

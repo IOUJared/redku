@@ -93,10 +93,6 @@ func (d *daemon) startPowerProfiles() {
 			p.scheduleApply()
 			p.maybeHandleProfileChange()
 			d.kickPalettePark()
-			select {
-			case d.widgetSig <- struct{}{}:
-			default:
-			}
 		}
 		if p.applyTimer != nil {
 			p.applyTimer.Stop()
@@ -147,10 +143,6 @@ func (d *daemon) startPowerProfiles() {
 
 	p.publish()
 	d.kickPalettePark()
-	select {
-	case d.widgetSig <- struct{}{}:
-	default:
-	}
 }
 
 type powerProfilesFrame struct {

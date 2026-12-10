@@ -78,8 +78,13 @@ func TestMenuID(t *testing.T) {
 		t.Errorf("menuID(menu theme) = (%q,%v), want (theme,true)", id, ok)
 	}
 	// #page suffix: the full id (base#page) is returned for QML's deep-link.
-	if id, ok := menuID("menu wallpaper#gallery"); !ok || id != "wallpaper#gallery" {
-		t.Errorf("menuID(menu wallpaper#gallery) = (%q,%v), want (wallpaper#gallery,true)", id, ok)
+	if id, ok := menuID("menu theme#gallery"); !ok || id != "theme#gallery" {
+		t.Errorf("menuID(menu theme#gallery) = (%q,%v), want (theme#gallery,true)", id, ok)
+	}
+	// "wallpaper" left with ryogami; a stale bind must miss instead of opening
+	// the theme menu.
+	if _, ok := menuID("menu wallpaper"); ok {
+		t.Error("menuID(menu wallpaper) accepted, want rejection")
 	}
 	for _, cmd := range []string{"menu", "menu bogus", "menu clock", "menu clipboard", "menu recording", "menu system", "menu quick-settings", "menu quick-settings#clipboard", "menu clock extra", "bar clock", "clipboard", "menu bogus#page"} {
 		if _, ok := menuID(cmd); ok {

@@ -87,8 +87,6 @@ func TestLooksLikeUserApp(t *testing.T) {
 	}{
 		{name: "qs"},
 		{name: "ryoku-shell"},
-		{name: "ryogami"},
-		{name: "ryogami-live"},
 		{name: "wl-clip-persist"},
 		{name: "python3"},
 		{name: "python3.13"},

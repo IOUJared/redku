@@ -178,26 +178,12 @@ type wayfireBind struct {
 	hint                     string
 }
 
-// hasProgram is the PATH lookup behind the catalogue's Needs rule; a test pins
-// it so the rendered config never depends on what the box running it has.
-var hasProgram = wm.HasProgram
-
 // defaultBinds is the whole catalogue mapped onto wayfire's vocabulary: what
-// wayfire performs natively, what it runs through the command plugin, what it
-// honestly cannot do, and what it cannot do right now because the program a
-// bind launches is not installed, which takes the same reason-only shape so it
-// is neither emitted nor hidden. An id absent here is left off entirely, which
-// would be a bug, so the tests assert full coverage.
-func defaultBinds() map[string]wayfireBind {
-	defs := shippedBinds()
-	for _, cb := range wm.ShippedBinds() {
-		if reason := cb.Missing(hasProgram); reason != "" {
-			wb := defs[cb.ID]
-			defs[cb.ID] = wayfireBind{reason: reason, label: wb.label, hint: wb.hint}
-		}
-	}
-	return defs
-}
+// wayfire performs natively, what it runs through the command plugin, and what
+// it honestly cannot do, which carries a reason so it is neither emitted nor
+// hidden. An id absent here is left off entirely, which would be a bug, so the
+// tests assert full coverage.
+func defaultBinds() map[string]wayfireBind { return shippedBinds() }
 
 func shippedBinds() map[string]wayfireBind {
 	return map[string]wayfireBind{
@@ -300,22 +286,13 @@ func shippedBinds() map[string]wayfireBind {
 
 		// Shell
 		"shell.launcher":          {key: "shell_launcher", cmd: "ryoku-shell launcher"},
-		"shell.ask":               {key: "shell_ask", cmd: "ryoku-shell ask"},
-		"shell.rashin":            {key: "shell_rashin", cmd: "ryoku-summon Rashin flock -n -o /tmp/rashin-app.lock rashin-app"},
 		"shell.cheatsheet":        {key: "shell_cheatsheet", cmd: "ryoku-shell cheatsheet"},
-		"shell.gamebar":           {key: "shell_gamebar", cmd: "ryoku-shell gamebar"},
 		"shell.lock":              {key: "shell_lock", cmd: "ryoku-shell lock"},
 		"shell.quicksettings":     {key: "shell_quicksettings", cmd: "ryoku-shell quicksettings"},
-		"shell.wallpaper":         {key: "shell_wallpaper", cmd: "ryogami wallpaper ui"},
-		"shell.wallpaperRandom":   {key: "shell_wallpaper_random", cmd: "ryogami wallpaper random"},
-		"shell.ryovm":             {key: "shell_ryovm", cmd: "ryoku-summon ryovm " + wm.QmlEnv + " flock -n -o /tmp/ryovm.lock qs -c ryovm"},
+		"shell.wallpaper":         {key: "shell_wallpaper", cmd: "ryoku-shell wallpaper"},
 		"shell.clipboard":         {key: "shell_clipboard", cmd: "ryoku-shell clipboard"},
-		"shell.visualizer":        {key: "shell_visualizer", cmd: "ryoku-shell visualizer"},
-		"shell.visualizerOverlay": {key: "shell_visualizer_overlay", cmd: "ryoku-shell visualizer-overlay"},
-		"shell.visualizerPlace":   {key: "shell_visualizer_place", cmd: "ryoku-shell visualizer-place"},
 		"shell.voice":             {key: "shell_voice", cmd: "ryoku-shell voice"},
 		"shell.settings":          {key: "shell_settings", cmd: "ryoku-shell settings"},
-		"shell.stageEditor":       {key: "shell_stage_editor", cmd: "ryoku-shell hub open widgets"},
 		"shell.screenshot":        {key: "shell_screenshot", cmd: wm.QmlEnv + " ryoku-cmd-ryoshot"},
 		"shell.screenshotPrint":   {key: "shell_screenshot_print", cmd: wm.QmlEnv + " ryoku-cmd-ryoshot"},
 		"shell.screenshotMonitor": {key: "shell_screenshot_monitor", cmd: wm.QmlEnv + " RYOSHOT_MODE=monitor ryoku-cmd-ryoshot"},

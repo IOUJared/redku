@@ -123,62 +123,6 @@ func TestStartShellClearsStartLimitBeforeRestart(t *testing.T) {
 	}
 }
 
-func TestRestartWallpaperPreservesStoppedFailure(t *testing.T) {
-	t.Setenv("RYOKU_HOST_INIT", "systemd")
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "ryogami"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-
-	oldService := service
-	active := false
-	var calls [][]string
-	service = func(args ...string) int {
-		calls = append(calls, append([]string(nil), args...))
-		if len(args) == 3 && args[1] == "is-active" && !active {
-			return host.ExitFalse
-		}
-		return host.ExitOK
-	}
-	t.Cleanup(func() { service = oldService })
-
-	restartWallpaper(false)
-	wantStopped := [][]string{
-		{"--user", "daemon-reload"},
-		{"--user", "is-active", "ryogami.service"},
-		{"--user", "try-restart", "ryogami.service"},
-	}
-	if !reflect.DeepEqual(calls, wantStopped) {
-		t.Fatalf("stopped service calls = %v, want %v", calls, wantStopped)
-	}
-
-	active = true
-	calls = nil
-	restartWallpaper(false)
-	wantActive := [][]string{
-		{"--user", "daemon-reload"},
-		{"--user", "is-active", "ryogami.service"},
-		{"--user", "reset-failed", "ryogami.service"},
-		{"--user", "try-restart", "ryogami.service"},
-	}
-	if !reflect.DeepEqual(calls, wantActive) {
-		t.Fatalf("active service calls = %v, want %v", calls, wantActive)
-	}
-
-	active = false
-	calls = nil
-	restartWallpaper(true)
-	wantForced := [][]string{
-		{"--user", "daemon-reload"},
-		{"--user", "reset-failed", "ryogami.service"},
-		{"--user", "restart", "ryogami.service"},
-	}
-	if !reflect.DeepEqual(calls, wantForced) {
-		t.Fatalf("forced service calls = %v, want %v", calls, wantForced)
-	}
-}
-
 func TestVoidSnapshotHelperUsesPackageAndServiceSeams(t *testing.T) {
 	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
 	var calls [][]string
@@ -370,11 +314,11 @@ func TestFilteredDNSUpdateError(t *testing.T) {
 // update, so pin them here.
 func TestRyokuInstallArgsStayInTheRyokuLane(t *testing.T) {
 	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
-	set := []string{"ryoku/ryoku-desktop", "ryoku/ryogami"}
+	set := []string{"ryoku/ryoku-desktop", "ryoku/ryoku-hub"}
 	args := ryokuInstallArgs(set)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"pacman -S", "--needed", "--noconfirm", "--overwrite",
-		"RYOKU_MANAGED_UPDATE=1", "ryoku/ryoku-desktop", "ryoku/ryogami"} {
+		"RYOKU_MANAGED_UPDATE=1", "ryoku/ryoku-desktop", "ryoku/ryoku-hub"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("ryokuInstallArgs missing %q: %v", want, args)
 		}
@@ -452,14 +396,14 @@ func TestRyokuInstallArgsStayInTheRyokuLane(t *testing.T) {
 
 func TestVoidUpdateTransactionsCarryManagedMarker(t *testing.T) {
 	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
-	set := []string{"ryoku-desktop", "ryogami"}
-	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 xbps-install -Syu ryoku-desktop ryogami" {
+	set := []string{"ryoku-desktop", "ryoku-hub"}
+	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 xbps-install -Syu ryoku-desktop ryoku-hub" {
 		t.Fatalf("Ryoku transaction = %q", got)
 	}
 	if got := strings.Join(systemUpgradeArgs(), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 xbps-install -Syu" {
 		t.Fatalf("system transaction = %q", got)
 	}
-	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env RYOKU_MANAGED_UPDATE=1 xbps-install -Sfy ryoku-desktop ryogami" {
+	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env RYOKU_MANAGED_UPDATE=1 xbps-install -Sfy ryoku-desktop ryoku-hub" {
 		t.Fatalf("channel move = %q", got)
 	}
 }
@@ -535,14 +479,14 @@ func TestFedoraUpdateTransactionsUseExactDNFTargets(t *testing.T) {
 	writeExec(t, filepath.Join(bin, "dnf5"), "#!/bin/sh\nexit 0\n")
 	t.Setenv("PATH", bin)
 
-	set := []string{"ryoku-desktop-0:1.2.3-1.fc44", "ryogami-0:1.2.3-1.fc44"}
-	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 dnf5 distro-sync -y ryoku-desktop-0:1.2.3-1.fc44 ryogami-0:1.2.3-1.fc44" {
+	set := []string{"ryoku-desktop-0:1.2.3-1.fc44", "ryoku-hub-0:1.2.3-1.fc44"}
+	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 dnf5 distro-sync -y ryoku-desktop-0:1.2.3-1.fc44 ryoku-hub-0:1.2.3-1.fc44" {
 		t.Fatalf("Ryoku transaction = %q", got)
 	}
 	if got := strings.Join(systemUpgradeArgs(), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 dnf5 upgrade -y --refresh" {
 		t.Fatalf("system transaction = %q", got)
 	}
-	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env RYOKU_MANAGED_UPDATE=1 dnf5 distro-sync -y ryoku-desktop-0:1.2.3-1.fc44 ryogami-0:1.2.3-1.fc44" {
+	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env RYOKU_MANAGED_UPDATE=1 dnf5 distro-sync -y ryoku-desktop-0:1.2.3-1.fc44 ryoku-hub-0:1.2.3-1.fc44" {
 		t.Fatalf("channel move = %q", got)
 	}
 }

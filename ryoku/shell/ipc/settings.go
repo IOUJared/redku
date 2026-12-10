@@ -24,9 +24,9 @@ import (
 // setting silently reverting was the hazard of the Hub and the daemon both
 // writing it directly).
 //
-// The daemon owns a typed schema for the reference namespaces plus Ryoku's Ask
-// and Controls state. Those are validated: enum membership and integer ranges
-// are rejected, float strength/contrast/opacity values clamp into range, and
+// The daemon owns a typed schema for the reference namespaces plus Ryoku's
+// Controls state. Those are validated: enum membership and integer ranges are
+// rejected, float strength/contrast/opacity values clamp into range, and
 // Controls drops unknown or duplicate layouts; unowned top-level keys pass through.
 //
 // The frame is the whole file as one JSON object, so a subscriber sees both the
@@ -37,6 +37,18 @@ import (
 //	subscribe settings                       the current file as JSON, re-pushed on any change
 //	call settings.patch {"path":..,"value":..} set one leaf (validated for schema keys)
 //	call settings.reset {"path":..}            restore a schema key to its shipped default
+
+// retiredNamespaces maps a top-level key a removed subsystem used to own to the
+// error a patch against it gets. The key stays readable as passthrough data so a
+// store written by an older build still loads; the picker for each feature moved
+// to the Hub or the direct wallpaper setter, so nothing writes these any more.
+var retiredNamespaces = map[string]string{
+	"sidebars":  "sidebars settings are retired",
+	"ask":       "ask settings are retired",
+	"phone":     "phone settings are retired",
+	"gamebar":   "gamebar settings are retired",
+	"wallpaper": "wallpaper settings are retired; the wallpaper picker sets the still directly",
+}
 
 // contractKeys is the set of top-level namespaces the daemon owns a schema for.
 // A patch whose first path segment is one of these is validated; anything else is
@@ -50,13 +62,9 @@ var contractKeys = map[string]bool{
 	"bars":              true,
 	"menus":             true,
 	"notifications":     true,
-	"wallpaper":         true,
-	"ask":               true,
-	"phone":             true,
 	"controls":          true,
 	"batteryAlerts":     true,
 	"sounds":            true,
-	"gamebar":           true,
 }
 
 // Value domains, in the display order of contract 14 section 8. Stored as stable
@@ -68,8 +76,6 @@ var (
 	notificationPosValues = []string{"Left", "Right", "Center", "BottomRight"}
 	menuExpansionValues   = []string{"AlwaysExpanded", "ExpandBothWays", "ExpandUp", "ExpandDown"}
 	tempUnitValues        = []string{"Metric", "Imperial"}
-	contentFitValues      = []string{"Contain", "Cover", "Fill", "ScaleDown", "Center", "Tile"}
-	videoEngineValues     = []string{"ryogami", "in_shell"}
 	quickSettingsIconVals = []string{"Arch", "Fedora", "Hyprland", "Nix"}
 	matugenPrefValues     = []string{"Darkness", "Lightness", "Saturation", "LessSaturation", "Value"}
 	matugenTypeValues     = []string{"Content", "Expressive", "Fidelity", "FruitSalad", "Monochrome", "Neutral", "Rainbow", "TonalSpot", "Vibrant"}
@@ -127,41 +133,9 @@ type settings struct {
 	Bars              barsSettings          `json:"bars"`
 	Menus             menusSettings         `json:"menus"`
 	Notifications     notificationsSettings `json:"notifications"`
-	Wallpaper         wallpaperSettings     `json:"wallpaper"`
-	Ask               askSettings           `json:"ask"`
-	Phone             phoneSettings         `json:"phone"`
 	Controls          controlsSettings      `json:"controls"`
 	BatteryAlerts     batteryAlertsSettings `json:"batteryAlerts"`
 	Sounds            soundsSettings        `json:"sounds"`
-	GameBar           gameBarSettings       `json:"gamebar"`
-}
-
-// gameBarSettings is the Game Bar overlay: the master switch, the placement
-// snapping and guide, the settle curve, the look, and the Discord Voice widget.
-type gameBarSettings struct {
-	Enabled   bool    `json:"enabled"`
-	Dim       float64 `json:"dim"`
-	Fade      int     `json:"fade"`
-	Scale     float64 `json:"scale"`
-	Radius    int     `json:"radius"`
-	Snap      bool    `json:"snap"`
-	SnapReach int     `json:"snapReach"`
-	SnapGrid  int     `json:"snapGrid"`
-	GuideGrid bool    `json:"guideGrid"`
-	GridStep  int     `json:"gridStep"`
-	GridAlpha float64 `json:"gridAlpha"`
-	Spring    float64 `json:"spring"`
-	Damping   float64 `json:"damping"`
-	Mass      float64 `json:"mass"`
-	// Voice controls how the Discord card behaves: avatar limit, the fade for
-	// quiet people, and the compact pinned overlay's avatar, names and panel.
-	VoiceAvatars    int     `json:"voiceAvatars"`
-	VoiceDim        bool    `json:"voiceDim"`
-	VoiceDimOpacity float64 `json:"voiceDimOpacity"`
-	VoiceAvatarSize int     `json:"voiceAvatarSize"`
-	VoiceNames      bool    `json:"voiceNames"`
-	VoiceControls   bool    `json:"voiceControls"`
-	VoiceBgOpacity  float64 `json:"voiceBgOpacity"`
 }
 
 type generalSettings struct {
@@ -265,7 +239,6 @@ type menusSettings struct {
 	ClipboardMenu          menuConfig `json:"clipboard_menu"`
 	QuickSettingsMenu      menuConfig `json:"quick_settings_menu"`
 	NotificationMenu       menuConfig `json:"notification_menu"`
-	WallpaperMenu          menuConfig `json:"wallpaper_menu"`
 	LeftMenuExpansionType  string     `json:"left_menu_expansion_type"`
 	RightMenuExpansionType string     `json:"right_menu_expansion_type"`
 }
@@ -295,97 +268,6 @@ type notificationsSettings struct {
 	NotificationPosition string `json:"notification_position"`
 	PopupWindowMargins   int    `json:"popup_window_margins"`
 	ShowImages           bool   `json:"show_images"`
-}
-
-type wallpaperSettings struct {
-	ContentFit          string `json:"content_fit"`
-	TransitionPreset    string `json:"transition_preset"`
-	VideoEngine         string `json:"video_engine"`
-	VideoEnabled        bool   `json:"video_enabled"`
-	VideoTranscode      bool   `json:"video_transcode"`
-	VideoTranscodeFps   int    `json:"video_transcode_fps"`
-	VideoTranscodeWidth int    `json:"video_transcode_width"`
-}
-
-type askSettings struct {
-	Bubble askBubbleSettings `json:"bubble"`
-}
-
-type askBubbleSettings struct {
-	Enabled bool    `json:"enabled"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	Screen  string  `json:"screen"`
-}
-type phoneSettings struct {
-	Enabled              bool                    `json:"enabled"`
-	DesktopNotifications bool                    `json:"desktopNotifications"`
-	Contacts             phoneContactsSettings   `json:"contacts"`
-	Scrcpy               phoneScrcpySettings     `json:"scrcpy"`
-	Webcam               phoneWebcamSettings     `json:"webcam"`
-	Microphone           phoneMicrophoneSettings `json:"microphone"`
-	Alarm                phoneAlarmSettings      `json:"alarm"`
-}
-
-type phoneContactsSettings struct {
-	Enabled     bool `json:"enabled"`
-	HideUnnamed bool `json:"hideUnnamed"`
-}
-
-type phoneScrcpySettings struct {
-	Audio          bool                   `json:"audio"`
-	UseWireless    bool                   `json:"useWireless"`
-	AutoWirelessIP bool                   `json:"autoWirelessIp"`
-	WirelessIP     string                 `json:"wirelessIp"`
-	WirelessPort   int                    `json:"wirelessPort"`
-	PinADBPort     bool                   `json:"pinAdbPort"`
-	MaxSize        int                    `json:"maxSize"`
-	MaxFPS         int                    `json:"maxFps"`
-	VideoBitRate   string                 `json:"videoBitRate"`
-	TurnScreenOff  bool                   `json:"turnScreenOff"`
-	StayAwake      bool                   `json:"stayAwake"`
-	ShowTouches    bool                   `json:"showTouches"`
-	ClipboardSync  bool                   `json:"clipboardSync"`
-	KeyboardMode   string                 `json:"keyboardMode"`
-	AutoResume     bool                   `json:"autoResume"`
-	AppMode        phoneAppModeSettings   `json:"appMode"`
-	Recording      phoneRecordingSettings `json:"recording"`
-}
-
-type phoneAppModeSettings struct {
-	ShowAppIcons  bool   `json:"showAppIcons"`
-	AutoUnlock    bool   `json:"autoUnlock"`
-	FlexDisplay   bool   `json:"flexDisplay"`
-	DisplayWidth  int    `json:"displayWidth"`
-	DisplayHeight int    `json:"displayHeight"`
-	DisplayDPI    int    `json:"displayDpi"`
-	OnSessionEnd  string `json:"onSessionEnd"`
-}
-
-type phoneRecordingSettings struct {
-	Folder string `json:"folder"`
-}
-
-type phoneWebcamSettings struct {
-	CameraFacing string `json:"cameraFacing"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	FPS          int    `json:"fps"`
-	VideoDevice  string `json:"videoDevice"`
-}
-
-type phoneMicrophoneSettings struct {
-	Enabled    bool `json:"enabled"`
-	MicGain    int  `json:"micGain"`
-	Monitor    bool `json:"monitor"`
-	SetDefault bool `json:"setDefault"`
-}
-
-type phoneAlarmSettings struct {
-	Enabled        bool     `json:"enabled"`
-	PollMinutes    int      `json:"pollMinutes"`
-	ClockApps      []string `json:"clockApps"`
-	IgnorePackages []string `json:"ignorePackages"`
 }
 
 type controlsSettings struct {
@@ -470,31 +352,10 @@ func defaultSettings() *settings {
 				spc(20), qa("Logout", "Lock", "Reboot", "Shutdown"),
 			),
 			NotificationMenu:       menu("Left", 410, mw("Notifications")),
-			WallpaperMenu:          menu("Bottom", 1200, mw("ThemePicker"), mw("Wallpaper")),
 			LeftMenuExpansionType:  "AlwaysExpanded",
 			RightMenuExpansionType: "AlwaysExpanded",
 		},
 		Notifications: notificationsSettings{NotificationPosition: "Right", PopupWindowMargins: 0, ShowImages: false},
-		Wallpaper:     wallpaperSettings{ContentFit: "Cover", TransitionPreset: "random", VideoEngine: "ryogami", VideoEnabled: true, VideoTranscodeFps: 24, VideoTranscodeWidth: 1920},
-		Ask:           askSettings{Bubble: askBubbleSettings{Enabled: false, X: 0.94, Y: 0.68, Screen: ""}},
-		Phone: phoneSettings{
-			Enabled: false, DesktopNotifications: true,
-			Contacts: phoneContactsSettings{Enabled: true, HideUnnamed: true},
-			Scrcpy: phoneScrcpySettings{
-				Audio: true, UseWireless: false, AutoWirelessIP: true, WirelessIP: "", WirelessPort: 5555,
-				PinADBPort: false, MaxSize: 0, MaxFPS: 60, VideoBitRate: "8M", TurnScreenOff: false,
-				StayAwake: true, ShowTouches: false, ClipboardSync: true, KeyboardMode: "uhid",
-				AutoResume: true,
-				AppMode: phoneAppModeSettings{
-					ShowAppIcons: true, AutoUnlock: true, FlexDisplay: false,
-					DisplayWidth: 1280, DisplayHeight: 960, DisplayDPI: 240, OnSessionEnd: "home",
-				},
-				Recording: phoneRecordingSettings{Folder: ""},
-			},
-			Webcam:     phoneWebcamSettings{CameraFacing: "back", Width: 1280, Height: 720, FPS: 30, VideoDevice: ""},
-			Microphone: phoneMicrophoneSettings{Enabled: false, MicGain: 100, Monitor: false, SetDefault: false},
-			Alarm:      phoneAlarmSettings{Enabled: true, PollMinutes: 10, ClockApps: []string{}, IgnorePackages: []string{}},
-		},
 		Controls: controlsSettings{
 			Position: "top-left",
 			EdgeGap:  ip(12),
@@ -503,29 +364,6 @@ func defaultSettings() *settings {
 		},
 		BatteryAlerts: batteryAlertsSettings{Enabled: true, WarningEnabled: true, CriticalEnabled: true, WarningPercent: 25, CriticalPercent: 10},
 		Sounds:        defaultSoundsSettings(),
-		GameBar: gameBarSettings{
-			Enabled:         true,
-			Dim:             0.62,
-			Fade:            200,
-			Scale:           1,
-			Radius:          14,
-			Snap:            true,
-			SnapReach:       9,
-			SnapGrid:        24,
-			GuideGrid:       true,
-			GridStep:        48,
-			GridAlpha:       0.28,
-			Spring:          3.2,
-			Damping:         0.58,
-			Mass:            1,
-			VoiceAvatars:    8,
-			VoiceDim:        true,
-			VoiceDimOpacity: 0.5,
-			VoiceAvatarSize: 52,
-			VoiceNames:      true,
-			VoiceControls:   true,
-			VoiceBgOpacity:  0.72,
-		},
 	}
 }
 
@@ -607,32 +445,10 @@ func (s *settings) normalize(strict bool) error {
 	s.Bars.normalize(v)
 	s.Menus.normalize(v)
 	s.Notifications.normalize(v)
-	s.Wallpaper.normalize(v)
-	s.Ask.normalize(v)
-	s.Phone.normalize(v)
 	s.Controls.normalize(v)
 	s.BatteryAlerts.normalize(v)
 	s.Sounds.normalize(v)
-	s.GameBar.normalize(v)
 	return v.err
-}
-
-func (g *gameBarSettings) normalize(v *validator) {
-	v.clampF(&g.Dim, 0, 1)
-	v.rangeI("gamebar.fade", &g.Fade, 0, 2000)
-	v.clampF(&g.Scale, 0.5, 2)
-	v.rangeI("gamebar.radius", &g.Radius, 0, 64)
-	v.rangeI("gamebar.snapReach", &g.SnapReach, 0, 64)
-	v.rangeI("gamebar.snapGrid", &g.SnapGrid, 4, 128)
-	v.rangeI("gamebar.gridStep", &g.GridStep, 8, 256)
-	v.clampF(&g.GridAlpha, 0, 1)
-	v.clampF(&g.Spring, 0.5, 20)
-	v.clampF(&g.Damping, 0.05, 1)
-	v.clampF(&g.Mass, 0.1, 10)
-	v.rangeI("gamebar.voiceAvatars", &g.VoiceAvatars, 1, 8)
-	v.clampF(&g.VoiceDimOpacity, 0.2, 1)
-	v.rangeI("gamebar.voiceAvatarSize", &g.VoiceAvatarSize, 32, 72)
-	v.clampF(&g.VoiceBgOpacity, 0, 1)
 }
 
 func (g *generalSettings) normalize(v *validator) {
@@ -695,7 +511,6 @@ func (m *menusSettings) normalize(v *validator) {
 	m.ClipboardMenu.normalize(v, "menus.clipboard_menu")
 	m.QuickSettingsMenu.normalize(v, "menus.quick_settings_menu")
 	m.NotificationMenu.normalize(v, "menus.notification_menu")
-	m.WallpaperMenu.normalize(v, "menus.wallpaper_menu")
 	v.enum("menus.left_menu_expansion_type", m.LeftMenuExpansionType, menuExpansionValues)
 	v.enum("menus.right_menu_expansion_type", m.RightMenuExpansionType, menuExpansionValues)
 }
@@ -757,45 +572,6 @@ func (w *menuWidget) normalize(v *validator, path string) {
 func (n *notificationsSettings) normalize(v *validator) {
 	v.enum("notifications.notification_position", n.NotificationPosition, notificationPosValues)
 	v.rangeI("notifications.popup_window_margins", &n.PopupWindowMargins, 0, 1000)
-}
-
-func (w *wallpaperSettings) normalize(v *validator) {
-	v.enum("wallpaper.content_fit", w.ContentFit, contentFitValues)
-	// video_engine: "ryogami" (C player, default) or "in_shell" (QtMultimedia).
-	// An empty value reads as the default, so a shell.json with no key keeps
-	// the shipped engine.
-	if w.VideoEngine == "" {
-		w.VideoEngine = "ryogami"
-	}
-	v.enum("wallpaper.video_engine", w.VideoEngine, videoEngineValues)
-	// Clamp the transcode caps so a hand-edited value never runs unbounded.
-	v.rangeI("wallpaper.video_transcode_fps", &w.VideoTranscodeFps, 1, 120)
-	v.rangeI("wallpaper.video_transcode_width", &w.VideoTranscodeWidth, 640, 7680)
-	// wallpaper.transition_preset is Ryogami's now: it reads the key from
-	// shell.json per-apply and falls back to random on an unknown name, so
-	// ryoku-shell keeps the key but no longer duplicates the preset name list.
-}
-
-func (a *askSettings) normalize(v *validator) {
-	v.clampF(&a.Bubble.X, 0, 1)
-	v.clampF(&a.Bubble.Y, 0, 1)
-}
-func (p *phoneSettings) normalize(v *validator) {
-	v.rangeI("phone.scrcpy.wirelessPort", &p.Scrcpy.WirelessPort, 1, 65535)
-	v.rangeI("phone.scrcpy.maxSize", &p.Scrcpy.MaxSize, 0, 7680)
-	v.rangeI("phone.scrcpy.maxFps", &p.Scrcpy.MaxFPS, 1, 240)
-	v.nonEmpty("phone.scrcpy.videoBitRate", p.Scrcpy.VideoBitRate)
-	v.enum("phone.scrcpy.keyboardMode", p.Scrcpy.KeyboardMode, []string{"uhid", "sdk"})
-	v.rangeI("phone.scrcpy.appMode.displayWidth", &p.Scrcpy.AppMode.DisplayWidth, 320, 7680)
-	v.rangeI("phone.scrcpy.appMode.displayHeight", &p.Scrcpy.AppMode.DisplayHeight, 320, 7680)
-	v.rangeI("phone.scrcpy.appMode.displayDpi", &p.Scrcpy.AppMode.DisplayDPI, 72, 640)
-	v.enum("phone.scrcpy.appMode.onSessionEnd", p.Scrcpy.AppMode.OnSessionEnd, []string{"home", "continue", "lock"})
-	v.enum("phone.webcam.cameraFacing", p.Webcam.CameraFacing, []string{"front", "back"})
-	v.rangeI("phone.webcam.width", &p.Webcam.Width, 160, 7680)
-	v.rangeI("phone.webcam.height", &p.Webcam.Height, 120, 4320)
-	v.rangeI("phone.webcam.fps", &p.Webcam.FPS, 1, 120)
-	v.rangeI("phone.microphone.micGain", &p.Microphone.MicGain, 0, 200)
-	v.rangeI("phone.alarm.pollMinutes", &p.Alarm.PollMinutes, 1, 1440)
 }
 
 func (c *controlsSettings) normalize(v *validator) {
@@ -1020,13 +796,9 @@ func buildSettings(raw map[string]any, strict bool) (*settings, error) {
 		"bars":              &s.Bars,
 		"menus":             &s.Menus,
 		"notifications":     &s.Notifications,
-		"wallpaper":         &s.Wallpaper,
-		"ask":               &s.Ask,
-		"phone":             &s.Phone,
 		"controls":          &s.Controls,
 		"batteryAlerts":     &s.BatteryAlerts,
 		"sounds":            &s.Sounds,
-		"gamebar":           &s.GameBar,
 	}
 	for k, ptr := range dst {
 		raw, ok := raw[k]
@@ -1228,28 +1000,14 @@ func lockSettingsFile(path string) (func(), error) {
 	}, nil
 }
 
-// The markers a Store removal leaves beside the setting it moved to its
-// fallback, so a crashed removal's recovery reverts only its own write.
-const (
-	barStyleTransactionKey = "ryoStoreBarStyleTransaction"
-)
-
-// designTransactionKeys names the marker of each overlay design in shell.json's
-// designs, so an edit of one design leaves the other two's recovery alone.
-var designTransactionKeys = map[string]string{
-	"osd":          "ryoStoreOsdTransaction",
-	"notification": "ryoStoreNotificationTransaction",
-	"sidebar":      "ryoStoreSidebarTransaction",
-}
-
 // Persist first so failed writes cannot leave memory ahead of disk.
 func (s *settingsStore) patch(path string, value json.RawMessage) error {
 	segs, err := splitPath(path)
 	if err != nil {
 		return err
 	}
-	if segs[0] == "sidebars" {
-		return fmt.Errorf("sidebars settings are retired")
+	if msg, retired := retiredNamespaces[segs[0]]; retired {
+		return fmt.Errorf("%s", msg)
 	}
 	if len(value) == 0 {
 		return fmt.Errorf("missing value")
@@ -1271,16 +1029,6 @@ func (s *settingsStore) patch(path string, value json.RawMessage) error {
 	contract := contractKeys[segs[0]]
 	if err := setByPath(full, segs, value, !contract); err != nil {
 		return err
-	}
-	if len(segs) == 1 && segs[0] == "barStyle" {
-		delete(full, barStyleTransactionKey)
-	}
-	if segs[0] == "designs" {
-		for design, marker := range designTransactionKeys {
-			if len(segs) == 1 || segs[1] == design {
-				delete(full, marker)
-			}
-		}
 	}
 	newCur := diskCur
 	if contract {

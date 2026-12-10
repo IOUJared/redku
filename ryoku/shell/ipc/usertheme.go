@@ -10,10 +10,10 @@ import (
 	"strings"
 )
 
-// usertheme.go projects RyoStore-installed colour schemes into the daemon's
-// static-theme world. RyoStore installs a scheme (install-only) under
-// userThemeDir()/<id>/ as a Noctalia-format scheme.json ({dark?, light?} of
-// mPrimary/.../mSurface roles) plus a meta.json ({label, provider}). Here the
+// usertheme.go projects colour schemes a user added into the daemon's
+// static-theme world. A scheme lives under userThemeDir()/<id>/ as a
+// Noctalia-format scheme.json ({dark?, light?} of mPrimary/.../mSurface roles)
+// plus a meta.json ({label, provider}). Here the
 // chosen Noctalia block is converted into the 34-role catalog palette every
 // static-theme seam consumes (matugenApplyStatic, resolveThemePalette, the theme
 // catalog projection, and theme.theme validation), so a downloaded scheme
@@ -22,7 +22,7 @@ import (
 // every app. themePalettes (themes_gen.go) stays the built-in source of truth;
 // the library only adds names and never shadows a built-in id.
 
-// userThemeDir is the install root RyoStore writes to and this reads.
+// userThemeDir is the library root a user drops scheme folders into.
 func userThemeDir() string {
 	return filepath.Join(matugenDataHome(), "ryoku", "themes")
 }
@@ -54,7 +54,7 @@ type noctaliaScheme struct {
 }
 
 // userThemeMeta is the on-disk meta.json: the display label and the provider the
-// scheme came from (the RyoStore subtab that offered it).
+// scheme came from.
 type userThemeMeta struct {
 	Label    string `json:"label"`
 	Provider string `json:"provider"`
@@ -230,8 +230,7 @@ func effectiveThemeThemeValues() []string {
 
 // userThemeCards projects the installed library into the switcher/Hub catalog
 // projection, after the built-ins, each tagged with its provider and, when the
-// scheme folder carries preview art (the store installs the catalogue's image
-// beside scheme.json), the path to it.
+// scheme folder carries preview art beside scheme.json, the path to it.
 func userThemeCards() []themeCard {
 	ts := userThemes()
 	cards := make([]themeCard, 0, len(ts))

@@ -29,9 +29,9 @@ type component struct {
 }
 
 var components = []component{
-	// One consolidated instance renders every surface in-process (bar, backdrop,
-	//	launcher, visualizer, widgets, overview), replacing the old
-	// per-surface Quickshell configs. Always-on, as the pill frame was.
+	// One consolidated instance renders every surface in-process (bar, launcher,
+	// overview, lock, osd, notifications), replacing the old per-surface
+	// Quickshell configs. Always-on, as the pill frame was.
 	{"shell", true},
 }
 
@@ -113,16 +113,10 @@ type daemon struct {
 	sup          map[string]bool      // components that already have a supervisor goroutine
 	proc         map[string]*exec.Cmd // current live process per component
 	paintSig     chan struct{}        // coalescing wake for the palette/border worker
-	stageSig     chan struct{}        // coalescing wake for the Stage publish worker
-	stageJobMu   sync.Mutex
-	stageJob     *stageJobRun
-	stageLast    *stageJobResult
-	stageJobNext int64
-	ledsSig      chan struct{} // coalescing wake for the OpenRGB worker
-	widgetSig    chan struct{} // coalescing wake for the widget-occupancy gate
-	guardKick    chan struct{} // coalescing wake for the qylock fallback-guard watcher
-	parkSig      chan struct{} // coalescing wake for palette idle deadlines and saver changes
-	sunSig       chan struct{} // wakes the sun-mode worker on knob/window changes
+	ledsSig      chan struct{}        // coalescing wake for the OpenRGB worker
+	guardKick    chan struct{}        // coalescing wake for the qylock fallback-guard watcher
+	parkSig      chan struct{}        // coalescing wake for palette idle deadlines and saver changes
+	sunSig       chan struct{}        // wakes the sun-mode worker on knob/window changes
 	quit         chan struct{}
 	closed       bool
 	ln           net.Listener
@@ -161,8 +155,6 @@ type daemon struct {
 	calls        map[string]callFunc      // "topic.method" -> control handler
 	clip         *clipState               // clipboard history state (nil until started)
 	tray         *trayState               // system tray watcher/host state (nil until started)
-	ryoWallMu    sync.Mutex               // guards ryoWall
-	ryoWall      ryogamiFrame             // last wallpaper frame seen from ryogami; feeds the stage worker
 	polkit       *polkitAgent             // PolicyKit1 authentication agent (nil when unavailable)
 	settings     *settingsStore           // shell.json store (nil until startSettings)
 	pp           *powerProfilesState      // power-profiles-daemon bus state
@@ -312,9 +304,7 @@ func runDaemon() error {
 		sup:         map[string]bool{},
 		proc:        map[string]*exec.Cmd{},
 		paintSig:    make(chan struct{}, 1),
-		stageSig:    make(chan struct{}, 1),
 		ledsSig:     make(chan struct{}, 1),
-		widgetSig:   make(chan struct{}, 1),
 		guardKick:   make(chan struct{}, 1),
 		parkSig:     make(chan struct{}, 1),
 		sunSig:      make(chan struct{}, 1),
@@ -447,9 +437,8 @@ func setupQmlImportPath() {
 
 // bootstrap brings the shell up: the settings store (sole writer of shell.json,
 // served over the settings topic), the clipboard history and its selection
-// watcher, the tray host, the keyring prompter, the theme workers, the in-shell
-// wallpaper surface and the first wallpaper, then the persistent Quickshell
-// components.
+// watcher, the tray host, the keyring prompter, the theme workers, the last
+// still on hyprpaper, then the persistent Quickshell components.
 func (d *daemon) bootstrap() {
 	d.startSettings()
 	d.startLockRecovery()
@@ -474,15 +463,13 @@ func (d *daemon) bootstrap() {
 	d.startSession()
 	d.startPolkit()
 	d.startUpdates()
+	go d.restoreWallpaper()
 	go d.paintWorker()
-	d.startStage()
-	go d.watchRyogami()
 	go d.watchMatugenKnobs()
 	go d.ledsWorker()
 	d.startWM()
 	go d.watchPowerSounds()
 	go d.watchAutoPowerSaver()
-	go d.widgetGateWorker()
 	go d.idlePark()
 	d.startSleepWake()
 	go d.startComponents()
@@ -981,14 +968,6 @@ func surfaceLog(name string) string {
 	return filepath.Join(dir, name+".log")
 }
 
-// ensureStoreIndexDir makes the folder RyoStore publishes its indexes in. The
-// shell watches those indexes, and a file watch only notices a new file inside a
-// folder that already exists, so on a box that had never installed from the
-// store the first install went unseen until the shell restarted.
-func ensureStoreIndexDir() {
-	_ = os.MkdirAll(filepath.Join(stateDir(), "ryoku", "store"), 0o755)
-}
-
 func tailLine(path string) string {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -1043,7 +1022,6 @@ func (d *daemon) supervise(name string) {
 		// component is a leftover (our own child is tracked, so it is excluded),
 		// and it goes before we draw over it.
 		d.reapStrays()
-		ensureStoreIndexDir()
 		cmd := exec.Command("qs", qsSelect(name)...)
 		cmd.Env = qsEnv()
 		// Keep the surface's own output: a config that fails to load reports on
@@ -1273,28 +1251,17 @@ func (d *daemon) handle(conn net.Conn) {
 
 var surfaceCommands = map[string]string{
 	// Surface verbs resolve to ids handled by the shell's openSurface route.
-	// Ask subcommands deep-link into a mode; menu aliases preserve established
-	// command spellings.
+	// Menu aliases preserve established command spellings.
 	"bar-toggle":          "barToggle",
 	"launcher":            "launcher",
 	"overview":            "overview",
-	"visualizer":          "visualizer",
-	"visualizer-overlay":  "visualizer-overlay",
-	"visualizer-place":    "visualizer-place",
-	"quicksettings":       "sidebar-left",
-	"wallpaper-menu":      "wallpaper",
 	"clipboard":           "clipboard",
-	"gamebar":             "gamebar",
+	"quicksettings":       "settings",
 	"settings":            "settings",
+	"notifications":       "notifications",
 	"cheatsheet":          "cheatsheet",
-	"tools":               "tools",
 	"screenshot":          "screenshot",
-	"ask":                 "ask",
-	"ask chat":            "ask#chat",
-	"ask tools":           "ask#tools",
-	"compress":            "ask#tools/compress",
-	"install":             "ask#tools/install",
-	"menu quick-settings": "sidebar-left",
+	"menu quick-settings": "settings",
 	"menu screenshot":     "screenshot",
 	"menu app-launcher":   "launcher",
 }
@@ -1303,7 +1270,7 @@ var surfaceCommands = map[string]string{
 // target, and function it triggers. The consolidated shell renders every surface
 // in-process, so a matched command always resolves to config and target "shell"
 // and the openSurface entry point on its surface bus. ok is false for commands
-// that need more than one IPC call (wallpaper, reload, status, ...).
+// that need more than one IPC call (reload, status, ...).
 func route(cmd string) (config, target, fn string, ok bool) {
 	if _, ok := surfaceCommands[cmd]; ok {
 		return "shell", "shell", "openSurface", true
@@ -1349,15 +1316,6 @@ func (d *daemon) dispatch(line string) string {
 			}
 			routeCmd = line
 		}
-	case "ask":
-		if len(args) == 0 {
-			break
-		}
-		if len(args) == 1 && (args[0] == "chat" || args[0] == "tools") {
-			routeCmd = line
-			break
-		}
-		return "err ask: expected chat or tools"
 	case "bar":
 		// The data-layout verbs (list/catalog/move/show/hide/set/position/form/
 		// defaults/settings) take a verb first; the reveal grammar takes an edge
@@ -1527,139 +1485,17 @@ func (d *daemon) dispatch(line string) string {
 			return d.hub(args[0], args[1])
 		}
 		return "err hub: expected open [section] or close"
-	case "stage":
-		stageLine, wall, scoped := splitStageWall(line)
-		stageFields := strings.Fields(stageLine)
-		if len(stageFields) < 2 {
-			return "err stage: expected a verb"
+	case "wallpaper":
+		// No args opens the frame-bar image picker; `set <path>` paints the still
+		// through hyprpaper and records it for the palette pipeline. The picker is
+		// a qs IpcHandler target on the shell config, not a surface id.
+		if len(args) == 0 {
+			return ipcCallN("shell", "picker", "wallpaper")
 		}
-		args = stageFields[1:]
-		if !scoped {
-			wall = d.currentWall()
+		if args[0] == "set" && len(args) >= 2 {
+			return d.setWallpaper(strings.Join(args[1:], " "))
 		}
-		switch args[0] {
-		case "set-effect":
-			if len(args) != 2 {
-				return "err stage set-effect: expected off|depth|parallax|spatial"
-			}
-			effect := stageEffect(args[1])
-			if effect != stageEffectOff && effect != stageEffectDepth &&
-				effect != stageEffectParallax && effect != stageEffectSpatial {
-				return "err stage set-effect: expected off|depth|parallax|spatial"
-			}
-			d.stageSetEffect(wall, effect)
-			return "ok"
-		case "generate":
-			if len(args) != 1 {
-				return "err stage generate: takes no arguments"
-			}
-			reply, err := d.stageGenerate(wall)
-			if err != nil {
-				return "err stage generate: " + err.Error()
-			}
-			return reply
-		case "refresh":
-			if len(args) > 2 {
-				return "err stage refresh: expected [cut|fill|depth]"
-			}
-			var step stageStep
-			if len(args) == 2 {
-				step = stageStep(args[1])
-				if step != stageStepCut && step != stageStepFill && step != stageStepDepth {
-					return "err stage refresh: expected [cut|fill|depth]"
-				}
-			}
-			if err := d.stageRefresh(wall, step); err != nil {
-				return "err stage refresh: " + err.Error()
-			}
-			return "ok"
-		case "depth-refresh":
-			if len(args) != 1 {
-				return "err stage depth-refresh: takes no arguments"
-			}
-			if err := d.stageRefresh(wall, stageStepDepth); err != nil {
-				return "err stage depth-refresh: " + err.Error()
-			}
-			return "ok"
-		case "depth-sample":
-			if len(args) < 7 {
-				return "err stage depth-sample: expected <wall> <nx> <ny> <width> <height> <fit>"
-			}
-			value, err := d.stageDepthSampleCall(
-				strings.Join(args[1:len(args)-5], " "),
-				args[len(args)-5], args[len(args)-4], args[len(args)-3],
-				args[len(args)-2], args[len(args)-1])
-			if err != nil {
-				return "err stage depth-sample: " + err.Error()
-			}
-			return "ok " + value
-		case "cancel":
-			if len(args) > 2 || (len(args) == 2 && args[1] != "--force") {
-				return "err stage cancel: expected [--force]"
-			}
-			d.stageCancel(len(args) == 2)
-			return "ok"
-		case "status":
-			return d.stageStatusJSON()
-		case "models":
-			return stageModelsJSON()
-		case "cut-layer":
-			if len(args) < 2 {
-				return "err stage cut-layer: expected a path"
-			}
-			if err := d.stageCutLayer(wall, restField(stageLine, 3)); err != nil {
-				return "err stage cut-layer: " + err.Error()
-			}
-			return "ok"
-		case "cut-region":
-			if len(args) != 5 {
-				return "err stage cut-region: expected <nx> <ny> <nw> <nh>"
-			}
-			var region [4]float64
-			for i, value := range args[1:] {
-				parsed, err := strconv.ParseFloat(value, 64)
-				if err != nil {
-					return "err stage cut-region: expected <nx> <ny> <nw> <nh>"
-				}
-				region[i] = parsed
-			}
-			if err := d.stageCutRegion(wall, region); err != nil {
-				return "err stage cut-region: " + err.Error()
-			}
-			return "ok"
-		case "set-layer":
-			if len(args) < 3 {
-				return "err stage set-layer: expected <index> <json>"
-			}
-			if err := d.stageSetLayer(wall, args[1], restField(stageLine, 4)); err != nil {
-				return "err stage set-layer: " + err.Error()
-			}
-			return "ok"
-		case "add-layer":
-			if len(args) < 2 {
-				return "err stage add-layer: expected a path"
-			}
-			path, err := d.stageAddLayer(wall, restField(stageLine, 3))
-			if err != nil {
-				return "err stage add-layer: " + err.Error()
-			}
-			return "ok " + path
-		case "remove-layer":
-			if len(args) != 2 {
-				return "err stage remove-layer: expected an index"
-			}
-			if err := d.stageRemoveLayer(wall, args[1]); err != nil {
-				return "err stage remove-layer: " + err.Error()
-			}
-			return "ok"
-		case "clear":
-			if len(args) != 1 {
-				return "err stage clear: takes no arguments"
-			}
-			d.stageClear(wall)
-			return "ok"
-		}
-		return "err stage: unknown verb " + args[0]
+		return "err wallpaper: expected no arguments or set <path>"
 	case "theme":
 		// Apply a colour scheme by writing theme.theme through the settings store
 		// (the sole writer of shell.json), which validates the name, persists,

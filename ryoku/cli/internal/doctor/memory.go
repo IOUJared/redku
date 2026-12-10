@@ -335,7 +335,7 @@ func looksLikeUserApp(name string) bool {
 		"ryoku", "lspci", "grep":
 		return false
 	}
-	return !strings.HasPrefix(name, "ryoku-") && !strings.HasPrefix(name, "ryogami") &&
+	return !strings.HasPrefix(name, "ryoku-") &&
 		!strings.HasPrefix(name, "wl-") && !strings.HasPrefix(name, "python3")
 }
 

@@ -1484,7 +1484,7 @@ func TestMigrateShellConfigAcceptsLiveFrameBarsSchema(t *testing.T) {
 }
 
 // Shell config normalization keeps the retired quick-settings record intact so
-// the capture and stage reconcilers can inspect it later in the same doctor run.
+// the capture reconciler can inspect it later in the same doctor run.
 // Other unknown menu ids still drop out against the live frame-bars catalog.
 func TestMigrateShellConfigConvergesMenus(t *testing.T) {
 	before := []byte(`{

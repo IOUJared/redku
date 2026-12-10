@@ -171,8 +171,8 @@ func TestCatalogueParity(t *testing.T) {
 	if custom != 0 {
 		t.Errorf("custom rows on an empty store = %d, want 0", custom)
 	}
-	if len(rows) < 99 {
-		t.Errorf("legend rows = %d, want >= 99", len(rows))
+	if len(rows) != len(wm.ShippedBinds()) {
+		t.Errorf("legend rows = %d, want one per catalogue bind (%d)", len(rows), len(wm.ShippedBinds()))
 	}
 
 	// Every id named in hyprUnhonored must actually be unhonored, so a stale

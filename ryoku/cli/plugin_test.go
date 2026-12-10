@@ -164,20 +164,17 @@ func TestReservedIDsFallback(t *testing.T) {
 	}
 }
 
-// TestPluginListRows merges a store receipt-owned install and a dev override with
-// the plugins.json placement, marking each row's source.
+// TestPluginListRows merges an installed plugin and a dev override with the
+// plugins.json placement, marking each row's source.
 func TestPluginListRows(t *testing.T) {
 	data := t.TempDir()
 	cfg := t.TempDir()
-	state := t.TempDir()
 	devRoot := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("XDG_STATE_HOME", state)
-	t.Setenv("RYOSTORE_PLUGINS_DIR", devRoot)
-	t.Setenv("RYOKU_PLUGINS_DIR", "")
+	t.Setenv("RYOKU_PLUGINS_DIR", devRoot)
 
-	// A store-installed plugin: its manifest in the install root plus a receipt.
+	// An installed plugin: its manifest under the install root.
 	pdir := filepath.Join(data, "ryoku", "plugins", "weathercard")
 	if err := os.MkdirAll(pdir, 0o755); err != nil {
 		t.Fatal(err)
@@ -185,16 +182,8 @@ func TestPluginListRows(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pdir, "manifest.json"), []byte(goodManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	receiptDir := filepath.Join(state, "ryoku", "store", "plugins")
-	if err := os.MkdirAll(receiptDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(receiptDir, "weathercard.json"),
-		[]byte(`{"category":"plugins","id":"weathercard","version":"1.2.0"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
-	// A dev-override plugin under RYOSTORE_PLUGINS_DIR.
+	// A dev-override plugin under RYOKU_PLUGINS_DIR.
 	ddir := filepath.Join(devRoot, "devcard")
 	if err := os.MkdirAll(ddir, 0o755); err != nil {
 		t.Fatal(err)
@@ -219,15 +208,15 @@ func TestPluginListRows(t *testing.T) {
 	for _, r := range rows {
 		byID[r.ID] = r
 	}
-	store, ok := byID["weathercard"]
+	installed, ok := byID["weathercard"]
 	if !ok {
-		t.Fatalf("store plugin missing from list: %+v", rows)
+		t.Fatalf("installed plugin missing from list: %+v", rows)
 	}
-	if store.Source != "store" || store.Version != "1.2.0" || !store.Enabled || store.Host != "topbarGlyph" {
-		t.Fatalf("store row = %+v", store)
+	if installed.Source != "installed" || installed.Version != "1.2.0" || !installed.Enabled || installed.Host != "topbarGlyph" {
+		t.Fatalf("installed row = %+v", installed)
 	}
-	if store.Dir != pdir {
-		t.Fatalf("store dir = %q, want %q", store.Dir, pdir)
+	if installed.Dir != pdir {
+		t.Fatalf("installed dir = %q, want %q", installed.Dir, pdir)
 	}
 	dev, ok := byID["devcard"]
 	if !ok {
@@ -241,25 +230,22 @@ func TestPluginListRows(t *testing.T) {
 	}
 }
 
-// TestPluginListDevShadowsStore checks a dev override shadows a store install of
-// the same id, listed once and marked dev, as discover.sh loads it.
-func TestPluginListDevShadowsStore(t *testing.T) {
+// TestPluginListDevShadowsInstalled checks a dev override shadows an installed
+// copy of the same id, listed once and marked dev, as discover.sh loads it.
+func TestPluginListDevShadowsInstalled(t *testing.T) {
 	data := t.TempDir()
 	cfg := t.TempDir()
-	state := t.TempDir()
 	devRoot := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("XDG_STATE_HOME", state)
-	t.Setenv("RYOSTORE_PLUGINS_DIR", devRoot)
-	t.Setenv("RYOKU_PLUGINS_DIR", "")
+	t.Setenv("RYOKU_PLUGINS_DIR", devRoot)
 
-	receiptDir := filepath.Join(state, "ryoku", "store", "plugins")
-	if err := os.MkdirAll(receiptDir, 0o755); err != nil {
+	pdir := filepath.Join(data, "ryoku", "plugins", "dup")
+	if err := os.MkdirAll(pdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(receiptDir, "dup.json"),
-		[]byte(`{"category":"plugins","id":"dup","version":"1.0.0"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pdir, "manifest.json"),
+		[]byte(`{"id":"dup","name":"Dup","version":"1.0.0","hosts":["topbarGlyph"],"entryPoints":{"main":"a","content":"b"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ddir := filepath.Join(devRoot, "dup")
@@ -276,5 +262,33 @@ func TestPluginListDevShadowsStore(t *testing.T) {
 	}
 	if rows[0].Source != "dev" || rows[0].Version != "2.0.0" {
 		t.Fatalf("dev override must win: %+v", rows[0])
+	}
+}
+
+// TestInstallAndRemovePlugin covers the direct install path: the validated tree
+// lands in the install root and list/remove see it.
+func TestInstallAndRemovePlugin(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("RYOKU_PLUGINS_DIR", "")
+
+	src := writePlugin(t, goodManifest, "service/Main.qml", "content/Widget.qml")
+	if err := installPluginTree(src, "weathercard"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(data, "ryoku", "plugins", "weathercard")
+	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil {
+		t.Fatalf("installed tree missing: %v", err)
+	}
+	rows := pluginListRows()
+	if len(rows) != 1 || rows[0].ID != "weathercard" || rows[0].Source != "installed" {
+		t.Fatalf("list after install = %+v", rows)
+	}
+	if err := cmdPluginRemove([]string{"weathercard"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("install root survived remove: %v", err)
 	}
 }

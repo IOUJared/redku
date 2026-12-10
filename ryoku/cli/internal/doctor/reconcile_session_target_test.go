@@ -20,7 +20,7 @@ func TestReconcileSessionTargetMigratesStaleWants(t *testing.T) {
 	if err := os.MkdirAll(wants, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, u := range []string{"ryoku-shell.service", "ryogami.service"} {
+	for _, u := range []string{"ryoku-shell.service", "ryoku-bt-agent.service"} {
 		if err := os.WriteFile(filepath.Join(wants, u), []byte("stale symlink stand-in\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
