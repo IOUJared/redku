@@ -95,30 +95,18 @@ converge_void_packages() {
   local ledger="${XDG_STATE_HOME:-$HOME/.local/state}/redku/provisioned"
   local table="$repo_root/void/packages/translations.tsv"
   local resolved pkg arch void _lanes notes
-  local repo_configured=0
   local -a resolve_args=(--lane desktop --session --build)
   local -a ledger_names=()
   local -a missing_repos=()
-  local -a missing_ryoku=()
   local -a missing=()
   local -A checkout_packages=()
-  local -A redku_repo_packages=()
 
   while IFS=$'\t' read -r arch void _lanes notes; do
     [[ $arch != arch && $arch != \#* && -n $arch ]] || continue
     if [[ $void == @repo ]]; then
       checkout_packages["$arch"]=1
-    elif [[ $notes == repo=redku ]]; then
-      for pkg in $void; do
-        redku_repo_packages["$pkg"]=1
-      done
     fi
   done <"$table"
-
-  if command -v redku-host >/dev/null 2>&1 &&
-     redku-host repo channel >/dev/null 2>&1; then
-    repo_configured=1
-  fi
 
   if [[ -f $ledger ]]; then
     while read -r -a ledger_names; do
@@ -135,10 +123,6 @@ converge_void_packages() {
   while IFS= read -r pkg; do
     [[ -n $pkg ]] || continue
     [[ -z ${checkout_packages[$pkg]:-} ]] || continue
-    if [[ -n ${redku_repo_packages[$pkg]:-} && $repo_configured -eq 0 ]]; then
-      missing_ryoku+=("$pkg")
-      continue
-    fi
     if ! xbps-query "$pkg" >/dev/null 2>&1; then
       if [[ $pkg == void-repo-* ]]; then
         missing_repos+=("$pkg")
@@ -148,9 +132,6 @@ converge_void_packages() {
     fi
   done <<<"$resolved"
 
-  if (( ${#missing_ryoku[@]} > 0 )); then
-    say "Redku repository is not configured; continuing without: ${missing_ryoku[*]}"
-  fi
   (( ${#missing_repos[@]} + ${#missing[@]} > 0 )) || return 0
   command -v sudo >/dev/null 2>&1 || {
     say "sudo is required to install missing Void packages" >&2
@@ -806,15 +787,13 @@ elif [ ! -d /run/systemd/system ]; then
   exit 1
 fi
 
-# Record the checkout this deploy came from and the commit it laid down, so the
-# deployed `redku` binary (on PATH, far from the repo) can track the update
-# channel in `redku status`: it compares this commit (what is now running)
-# against origin/main. One way, like every step: the repo is the source.
+# Record the checkout this deploy came from, so a later deploy, the Hub or a
+# person in a shell can find the tree that laid this box down. One way, like
+# every step: the repo is the source.
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/redku"
 mkdir -p "$state_dir"
 printf '%s\n' "$repo_root" > "$state_dir/repo"
-git -C "$repo_root" rev-parse HEAD > "$state_dir/deployed" 2>/dev/null || rm -f "$state_dir/deployed"
-say "recorded update-channel checkout -> $state_dir/repo"
+say "recorded the deploy checkout -> $state_dir/repo"
 
 # Build the Ryoku.Blobs QML plugin (the frame's blob renderer) and install the
 # module onto the user's QML import path. redku-shell points QML2_IMPORT_PATH

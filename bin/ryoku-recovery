@@ -59,7 +59,6 @@ is_ryoku() {
   [[ -d /usr/share/redku ]] && return 0
   [[ -d ${XDG_DATA_HOME:-$HOME/.local/share}/redku ]] && return 0
   [[ -d ${XDG_STATE_HOME:-$HOME/.local/state}/redku ]] && return 0
-  grep -qs '^\[redku\]' /etc/pacman.conf && return 0
   return 1
 }
 
@@ -205,7 +204,7 @@ if [[ "$DATA_ROOT/repo" != "$RECOVERY_DIR" ]]; then rm -rf "$DATA_ROOT/repo"; fi
 # but a box whose matugen was dropped needs it put back. a plain package
 # install, gated on the package step (--no-packages skips it) and best-effort,
 # so a fetch failure never blocks the rescue.
-if [[ $DO_PACKAGES == 1 ]] && grep -qs '^\[redku\]' /etc/pacman.conf; then
+if [[ $DO_PACKAGES == 1 ]]; then
   say "ensuring the matugen palette generator"
   sudo pacman -S --needed --noconfirm matugen || warn "could not install matugen (continuing)"
 fi

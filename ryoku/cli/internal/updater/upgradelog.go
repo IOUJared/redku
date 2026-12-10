@@ -17,7 +17,7 @@ import (
 // Package transactions and the per-update raw log. A transaction streams its
 // output untouched to stdout: inside an update the console has pointed stdout
 // at the raw log and shows its own curated view (console.go), and with
-// `redku update -v` (or `redku track`) the raw stream is the point. The scan
+// `redku update -v` the raw stream is the point. The scan
 // in between only collects what a failed transaction needs to heal or explain
 // itself.
 

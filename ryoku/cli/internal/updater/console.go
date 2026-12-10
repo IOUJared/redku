@@ -885,7 +885,7 @@ func (c *console) note(kind noteKind, text string) {
 	c.notes = append(c.notes, conNote{kind, text})
 }
 
-// loose prints narration made outside an update run (`redku track`).
+// loose prints narration made outside an update run.
 func (c *console) loose(line string) {
 	if c == nil || c.mode == conVerbose {
 		fmt.Println(sys.Brand("▸") + " " + line)
