@@ -851,14 +851,13 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 		t.Fatalf("brand mark not rehydrated: %q", mi)
 	}
 	wantWall := filepath.Join(dir, "Pictures", "livewalls", "wave.mp4")
-	found := false
-	for _, c := range calls {
-		if c == "ryogami wallpaper set --screen * "+wantWall {
-			found = true
-		}
-	}
-	if !found || !isFile(wantWall) {
+	if !isFile(wantWall) {
 		t.Fatalf("video wall not routed to livewalls; calls=%v", calls)
+	}
+	for _, c := range calls {
+		if strings.HasPrefix(c, "ryoku-shell wallpaper set") {
+			t.Fatalf("a video wall must stay in the pool, not be painted as a still: %v", calls)
+		}
 	}
 	if !isFile(filepath.Join(ricesDir(), ".previous", "widgets.json")) {
 		t.Fatal(".previous snapshot missing widgets.json")
@@ -1461,5 +1460,26 @@ func TestApplyRefreshesOnlyUntouchedPackagedCopies(t *testing.T) {
 		if string(readout) != "v2 readout" || strings.TrimSpace(string(record)) != sum(manifest(c.slug, "v2")) {
 			t.Fatalf("%s: refreshed copy has readout %q and record %q", c.slug, readout, record)
 		}
+	}
+}
+
+func TestRiceCompatibility(t *testing.T) {
+	cases := map[string]string{
+		"0.19.4|0.19.1": "ok",
+		"0.18.9|0.19.1": "older",
+		"0.20.0|0.19.1": "newer",
+		"dev|0.19.1":    "unknown",
+	}
+	for in, want := range cases {
+		parts := strings.Split(in, "|")
+		if got := riceCompat(parts[0], parts[1]); got != want {
+			t.Fatalf("%s = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestRiceCompatibilityHandlesReleaseSuffixes(t *testing.T) {
+	if got := riceCompat("0.19.0-beta.18", "v0.19.9"); got != "ok" {
+		t.Fatalf("suffixed versions = %q, want ok", got)
 	}
 }

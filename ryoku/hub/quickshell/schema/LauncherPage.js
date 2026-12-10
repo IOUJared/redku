@@ -10,7 +10,7 @@ var rows = [
         "group": "LAUNCHER",
         "key": "variant",
         "label": "Style",
-        "desc": "Picks the launcher Super+Space opens, shipped or from RyoStore",
+        "desc": "Picks the launcher Super+Space opens",
         "ctl": "seg",
         "src": "launcher.json"
     },

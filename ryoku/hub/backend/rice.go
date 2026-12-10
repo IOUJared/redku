@@ -12,8 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"ryostore/compat"
 )
 
 // rice = a named, versioned look document for the whole desktop. it captures a
@@ -707,8 +705,8 @@ func captureRice(name string, layers []string) (Rice, error) {
 			"theme":      readJSONMap(themeStatePath()),
 			"ryogami":    pick(readJSONMap(ryogamiStorePath()), riceRyogamiLook),
 			// the desktop-plugin roster: each placement, its per-widget
-			// settings and its enable flag. The plugin binaries themselves
-			// install through RyoStore; the rice carries how they are set.
+			// settings and its enable flag. Plugin binaries are not part of
+			// a rice; only how they are configured travels with it.
 			"plugins": extractStore(pluginsStorePath(), nil),
 			// the widget stage (edge, shadow, motion, layer order) and the
 			// palette engine (scheme, contrast, per-app templates).
@@ -962,9 +960,7 @@ func restoreRice(slot string) error {
 		return fmt.Errorf("no backup to restore at %q", slot)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "wallpaper.path")); err == nil && isFile(strings.TrimSpace(string(b))) {
-		_ = riceRun("ryogami", "wallpaper", "set", "--screen", "*", strings.TrimSpace(string(b)))
-	} else {
-		_ = riceRun("ryogami", "wallpaper", "repaint")
+		_ = riceRun("ryoku-shell", "wallpaper", "set", strings.TrimSpace(string(b)))
 	}
 	if src := filepath.Join(dir, "fastfetch.jsonc"); isFile(src) {
 		_ = copyFile(src, fastfetchConfigPath())
@@ -1189,8 +1185,9 @@ func applyRice(slug string, layers []string) error {
 	}
 	if r.Assets.Wallpaper != "" {
 		// a video wall lands in the livewalls pool (Super+W cycles it like the
-		// shell's own), a still in the wallpapers pool; `wallpaper set` routes
-		// either to the right daemon.
+		// shell's own), a still in the wallpapers pool. `ryoku-shell wallpaper
+		// set` paints stills only, so a rice's video wall is placed for the pool
+		// and the shell's own picker owns switching to it.
 		destDir := wallpaperDir()
 		if isVideo(r.Assets.Wallpaper) {
 			destDir = liveWallDir()
@@ -1199,7 +1196,9 @@ func applyRice(slug string, layers []string) error {
 		dst := filepath.Join(destDir, r.Slug+filepath.Ext(r.Assets.Wallpaper))
 		src := filepath.Join(dir, r.Assets.Wallpaper)
 		if filesIdentical(src, dst) || copyFile(src, dst) == nil {
-			_ = riceRun("ryogami", "wallpaper", "set", "--screen", "*", dst)
+			if !isVideo(r.Assets.Wallpaper) {
+				_ = riceRun("ryoku-shell", "wallpaper", "set", dst)
+			}
 		}
 	}
 	// Colour is set AFTER the wallpaper: `wallpaper set` re-derives the palette
@@ -1237,7 +1236,6 @@ func applyRice(slug string, layers []string) error {
 		if pal := readPalette(filepath.Join(dir, r.Color.Palette)); pal != nil {
 			writePalette(pal)
 		}
-		_ = riceRun("ryogami", "wallpaper", "repaint")
 	} else {
 		selectShellTheme("Wallpaper")
 		st := riceThemeState()
@@ -1348,7 +1346,7 @@ func listRiceEntries() []riceListEntry {
 	out := []riceListEntry{}
 	for _, r := range listRices() {
 		e := riceListEntry{
-			Rice: r, Compat: compat.Rice(r.CreatedWith, ryokuVersion()), Active: r.Slug == active,
+			Rice: r, Compat: riceCompat(r.CreatedWith, ryokuVersion()), Active: r.Slug == active,
 			Live: isVideo(r.Assets.Wallpaper),
 		}
 		_, dir, _ := loadRice(r.Slug)
@@ -1754,7 +1752,7 @@ func ricePreflight() error { return printJSON(preflightData()) }
 
 func runRice(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("rice needs list|preflight|capture|apply|restore|save|fork|delete|import|publish|setwall|files|export|emblem")
+		return fmt.Errorf("rice needs list|preflight|capture|apply|restore|save|fork|delete|import|setwall|files|export|emblem")
 	}
 	switch args[0] {
 	case "preflight":
@@ -1819,11 +1817,6 @@ func runRice(args []string) error {
 			return err
 		}
 		return printJSON(nr)
-	case "publish":
-		if len(args) < 3 {
-			return fmt.Errorf("rice publish needs a slug and a store path")
-		}
-		return publishRice(args[1], args[2])
 	case "setwall":
 		if len(args) < 3 {
 			return fmt.Errorf("rice setwall needs a slug and an image path")
@@ -1842,4 +1835,40 @@ func runRice(args []string) error {
 	default:
 		return fmt.Errorf("unknown rice subcommand: %s", args[0])
 	}
+}
+
+// riceCompat compares the major/minor version a rice was created with against
+// the running Ryoku version. Patch and prerelease suffixes do not change the
+// rice schema compatibility boundary.
+func riceCompat(createdWith, running string) string {
+	createdMajor, createdMinor, createdOK := riceMajorMinor(createdWith)
+	runningMajor, runningMinor, runningOK := riceMajorMinor(running)
+	if !createdOK || !runningOK {
+		return "unknown"
+	}
+	switch {
+	case createdMajor == runningMajor && createdMinor == runningMinor:
+		return "ok"
+	case createdMajor < runningMajor || createdMajor == runningMajor && createdMinor < runningMinor:
+		return "older"
+	default:
+		return "newer"
+	}
+}
+
+func riceMajorMinor(version string) (int, int, bool) {
+	base := strings.TrimPrefix(version, "v")
+	if i := strings.IndexByte(base, '-'); i >= 0 {
+		base = base[:i]
+	}
+	parts := strings.Split(base, ".")
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	major, majorErr := strconv.Atoi(parts[0])
+	minor, minorErr := strconv.Atoi(parts[1])
+	if majorErr != nil || minorErr != nil {
+		return 0, 0, false
+	}
+	return major, minor, true
 }

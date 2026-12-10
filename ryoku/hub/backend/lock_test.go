@@ -240,9 +240,9 @@ func TestRunLockRejectsMovedStoreCommands(t *testing.T) {
 	}
 }
 
-// writeLockReceipt drops a minimal RyoStore lockscreen receipt: the fields
-// receiptLockSlug reads (destination + file destinations), matching the on-disk
-// shape ryostore writes.
+// writeLockReceipt drops a minimal lockscreen receipt: the fields
+// receiptLockSlug reads (destination + file destinations), matching what an
+// install writes.
 func writeLockReceipt(t *testing.T, receiptsDir, id, destination string, fileDests ...string) {
 	t.Helper()
 	if err := os.MkdirAll(receiptsDir, 0o755); err != nil {

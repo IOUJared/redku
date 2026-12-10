@@ -50,16 +50,6 @@ var rows = [
         "desc": "The bar keeps drifting while nothing plays"
     },
     {
-        "tab": "", "group": "MEMORY", "key": "unloadWidgetsWhenCovered", "ctl": "sw", "src": "performance.json",
-        "label": "Hide covered widgets",
-        "desc": "Parks widgets while every monitor is covered"
-    },
-    {
-        "tab": "", "group": "MEMORY", "key": "unloadVisualizerWhenSilent", "ctl": "sw", "src": "performance.json",
-        "label": "Unload the visualiser",
-        "desc": "Frees ~250 MB after 30s of silence"
-    },
-    {
         "tab": "", "group": "MEMORY", "key": "unloadLauncherWhenIdle", "ctl": "sw", "src": "performance.json",
         "label": "Unload the launcher",
         "desc": "Frees ~250 MB a minute after closing"

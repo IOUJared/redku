@@ -97,36 +97,27 @@ Item {
     }
 
     property var barLive: ({})
-    property var widgetLive: ({})
 
-    function displayFlag(name, kind) {
+    function displayFlag(name) {
         void pg.tick;
         if (!name)
             return true;
-        const live = kind === "bar" ? pg.barLive : pg.widgetLive;
-        if (typeof live[name] === "boolean")
-            return live[name];
-        return kind === "bar"
-            ? Tokens.barEnabledFor(name)
-            : Tokens.widgetsEnabledFor(name);
+        if (typeof pg.barLive[name] === "boolean")
+            return pg.barLive[name];
+        return Tokens.barEnabledFor(name);
     }
 
-    function setDisplayFlag(name, kind, enabled) {
+    function setDisplayFlag(name, enabled) {
         if (!name)
             return;
 
-        const source = kind === "bar" ? pg.barLive : pg.widgetLive;
         const next = {};
-        for (var k in source)
-            next[k] = source[k];
+        for (var k in pg.barLive)
+            next[k] = pg.barLive[k];
         next[name] = !!enabled;
+        pg.barLive = next;
 
-        if (kind === "bar")
-            pg.barLive = next;
-        else
-            pg.widgetLive = next;
-
-        Settings.patch("displays." + kind + "." + name, !!enabled);
+        Settings.patch("displays.bar." + name, !!enabled);
         pg.tick++;
     }
 
@@ -1244,28 +1235,10 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             on: {
                                 void pg.tick;
-                                return pg.sel ? pg.displayFlag(pg.sel.name, "bar") : true;
+                                return pg.sel ? pg.displayFlag(pg.sel.name) : true;
                             }
                             onToggled: value => pg.setDisplayFlag(
-                                pg.sel ? pg.sel.name : "", "bar", value)
-                        }
-                    }
-                    SettingRow {
-                        anchors.left: parent.left; anchors.right: parent.right
-                        divider: true
-                        label: I18n.tr("DESKTOP WIDGETS")
-                        desc: I18n.tr("Show desktop widgets and desktop-widget plugins on this display.")
-                        source: "shell.json"
-                        controlWidth: 54
-                        Sw {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            on: {
-                                void pg.tick;
-                                return pg.sel ? pg.displayFlag(pg.sel.name, "widgets") : true;
-                            }
-                            onToggled: value => pg.setDisplayFlag(
-                                pg.sel ? pg.sel.name : "", "widgets", value)
+                                pg.sel ? pg.sel.name : "", value)
                         }
                     }
                     SettingRow {

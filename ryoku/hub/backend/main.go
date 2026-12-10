@@ -81,28 +81,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
-	case "voxtype":
-		if err := runVoxtype(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
-			os.Exit(1)
-		}
-	case "rashin":
-		if err := runRashin(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
-			os.Exit(1)
-		}
-	case "phone":
-		if err := runPhone(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
-			os.Exit(1)
-		}
 	case "rice":
 		if err := runRice(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
-			os.Exit(1)
-		}
-	case "fastfetch":
-		if err := runFastfetch(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
@@ -126,18 +106,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
-	case "import":
-		if err := runImport(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
-			os.Exit(1)
-		}
 	case "palette-bridge":
 		if err := runPaletteBridge(args[1:]); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
-			os.Exit(1)
-		}
-	case "share":
-		if err := runShare(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
@@ -201,8 +171,6 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop plugins rebuild [--all|--stale] [--checkout <dir>] [<id>...]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop plugins add [--inspect] <git-url> [<plugin>...]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop plugins remove <id>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub rashin status|on|off")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub phone status|on|off|plan-enable|plan-disable|devices|pair|unpair")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub wifi connect <ssid>   (passphrase on stdin)")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub wm list")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub wm preview <name>")
@@ -225,21 +193,11 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  ryoku-hub lighting follow <device>|--all on|off")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub lighting accent [#RRGGBB]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub lighting save|release <device>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub voxtype get|ensure")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub voxtype set <json>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub voxtype download|rmmodel <preset-key>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub palette-bridge status|install|service|integration|doctor [<source>]")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub share status")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub rice list|preflight|capture|apply|restore|save|fork|delete|import|publish|setwall|files|export")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub rice list|preflight|capture|apply|restore|save|fork|delete|import|setwall|files|export")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub rice capture [--force] <name> [all|layer ...]")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub fastfetch get|preview <json>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub fastfetch save <json>|effective <path>|palette <fixed|wallpaper>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub fastfetch import-logo <path>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub starship list|get|set <layout>|palette <fixed|wallpaper>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub reload-cover import <path>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub reload-cover prune [<managed-path>]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub clipboard stats|prune")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub import scan <path|url>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub import apply <decisions.json|->")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub import undo [<ts>]")
 }

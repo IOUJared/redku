@@ -321,3 +321,14 @@ func idleSet(id, value string) error {
 	}
 	return exec.Command("ryoku-idle", "apply").Run()
 }
+
+// firstNonEmpty returns the first non-empty value, so a stored policy falls
+// back to what the hardware currently reports.
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}

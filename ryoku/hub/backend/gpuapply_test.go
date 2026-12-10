@@ -66,7 +66,6 @@ func TestSnapshotWritersSkipUnsupportedHost(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	snapshot("gpu change")
-	snapshotBestEffort("import")
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("snapper ran on an unsupported host (stat err %v)", err)
 	}

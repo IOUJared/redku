@@ -8,9 +8,8 @@ import Quickshell.Io
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
 
-// Lockscreen management. RyoStore owns discovery and installation; this page
-// lists installed qylock themes and keeps activation, live preview, and greeter
-// application in Settings.
+// Lockscreen management. This page lists installed qylock themes and keeps
+// activation, live preview, and greeter application in Settings.
 // page owns the whole content region and draws its own head, states and grid.
 // The pick only swaps the look, never the login. Every value is a Token; the
 // live skin thumbnail is the one permitted specimen of colour (a lock preview),
@@ -32,9 +31,9 @@ Item {
     property bool greeterPending: false   // lock already switched, sign-in screen awaits the admin prompt
     property string error: ""
     // "none installed" is a valid empty result; loadFailed is a read failure.
-    // Kept apart so the page shows a Store nudge for the first and a retry for
-    // the second, never one message that blames the user for a backend that
-    // couldn't answer.
+    // Kept apart so the page points at the themes folder for the first and
+    // offers a retry for the second, never one message that blames the user for
+    // a backend that couldn't answer.
     readonly property bool emptyInstalled: !pg.loading && !pg.loadFailed && pg.skins.length === 0
 
     // The stable launcher enters the generation lease before selecting the
@@ -549,9 +548,6 @@ Item {
         return lines.slice(-2);
     }
 
-    function browseStore() {
-        Spawn.runApp(["ryostore", "open", "lockscreens"], { label: "ryostore" });
-    }
     function reload() {
         pg.loading = pg.skins.length === 0;
         pg.loadFailed = false;
@@ -1048,8 +1044,8 @@ Item {
             Btn {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: I18n.tr("BROWSE RYOSTORE")
-                onAct: pg.browseStore()
+                text: I18n.tr("RESCAN")
+                onAct: pg.reload()
             }
         }
 
@@ -1079,8 +1075,9 @@ Item {
     }
 
     // ── loading / none-installed / read-failure state ───────────────────────
-    // Three outcomes share one centred column: a spinner while loading, a Store
-    // nudge when the list came back empty, and a retry when it couldn't be read.
+    // Three outcomes share one centred column: a spinner while loading, a hint
+    // at the themes folder when the list came back empty, and a retry when it
+    // couldn't be read.
     Column {
         anchors.centerIn: parent
         visible: pg.loading || pg.loadFailed || pg.emptyInstalled
@@ -1113,7 +1110,7 @@ Item {
             visible: pg.emptyInstalled
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: I18n.tr("No lock skins installed yet. Get some from Ryoku Store.")
+            text: I18n.tr("No lock skins installed yet. Put a qylock theme in ~/.local/share/qylock/themes, then rescan.")
             color: Tokens.inkDim; font.family: Tokens.ui; font.pixelSize: Tokens.fBody
         }
         Btn {
@@ -1121,12 +1118,6 @@ Item {
             visible: pg.loadFailed
             text: I18n.tr("TRY AGAIN")
             onAct: pg.reload()
-        }
-        Btn {
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: pg.emptyInstalled
-            text: I18n.tr("BROWSE STORE")
-            onAct: pg.browseStore()
         }
     }
 

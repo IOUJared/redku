@@ -1,19 +1,13 @@
 package main
 
-// The friendly editor behind the Hub's Fastfetch section. config.jsonc stays the
-// source of truth (user-owned, hand-editable, seed-once); this reads it into a
-// small model the GUI edits and writes it back, so GUI edits and hand-edits share
-// one file. Unknown modules pass through verbatim, so a hand-added line is never
-// lost. Custom brand lines (tagline, section headers) are rebuilt from templates
-// that reproduce the shipped styling, so a no-op round-trip is stable.
+// The fastfetch readout, read and rewritten by the rice capture and apply path.
+// config.jsonc stays the source of truth (user-owned, hand-editable, seed-once);
+// this reads it into a small model, normalises the shipped modules, and points
+// the emblem at a rice asset. The Hub no longer edits the readout itself.
 
 import (
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	_ "image/jpeg"
-	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,36 +94,13 @@ func fastfetchDir() string {
 }
 
 func fastfetchConfigPath() string { return filepath.Join(fastfetchDir(), "config.jsonc") }
+
 func fastfetchPalettePath() string {
 	return filepath.Join(cacheHome(), "ryoku", "colors.json")
 }
+
 func fastfetchPaletteStatePath() string {
 	return filepath.Join(filepath.Dir(fastfetchDir()), "ryoku", "fastfetch.json")
-}
-func fastfetchJapaneseGlossEnabled() bool {
-	b, err := os.ReadFile(filepath.Join(configHome(), "ryoku", "shell.json"))
-	if err != nil {
-		return true
-	}
-	var settings struct {
-		ShowJapaneseGloss *bool `json:"showJapaneseGloss"`
-	}
-	if json.Unmarshal(b, &settings) != nil || settings.ShowJapaneseGloss == nil {
-		return true
-	}
-	return *settings.ShowJapaneseGloss
-}
-
-func applyFastfetchJapaneseGloss(b []byte, enabled bool) []byte {
-	if enabled {
-		return b
-	}
-	replacer := strings.NewReplacer(
-		"RYOKU · 力 · ", "RYOKU · ",
-		`RYOKU \u00b7 \u529b \u00b7 `, `RYOKU \u00b7 `,
-		`RYOKU \u00B7 \u529B \u00B7 `, `RYOKU \u00B7 `,
-	)
-	return []byte(replacer.Replace(string(b)))
 }
 
 // stripJSONC removes // line and /* */ block comments from a JSONC document,
@@ -184,8 +155,6 @@ func stripJSONC(b []byte) []byte {
 	}
 	return out
 }
-
-// ---- model ------------------------------------------------------------------
 
 // ffLogo carries the emblem's whole cell box. Padding is three values because
 // fastfetch treats them differently: left and right shift the emblem and the
@@ -275,15 +244,6 @@ func readFastfetchPaletteMode() string {
 	return ffPaletteWallpaper
 }
 
-func setFastfetchPaletteMode(mode string) error {
-	mode = ffPaletteMode(mode)
-	b, err := json.MarshalIndent(ffPaletteState{Palette: mode}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return atomicWrite(fastfetchPaletteStatePath(), append(b, '\n'), 0o644)
-}
-
 func ffHexRGB(value string) (string, bool) {
 	if !ffHexColor.MatchString(value) {
 		return "", false
@@ -344,117 +304,6 @@ func loadFastfetchPalette() (ffPalette, error) {
 	palette.Roles = roles
 	return palette, nil
 }
-
-func runFastfetch(args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("fastfetch needs get|save|reset|preview|effective|palette|import-logo|remove-logo|dither-logo")
-	}
-	switch args[0] {
-	case "get":
-		m, err := loadFastfetch()
-		if err != nil {
-			return err
-		}
-		return printJSON(m)
-	case "save":
-		if len(args) < 2 {
-			return fmt.Errorf("fastfetch save needs a JSON argument")
-		}
-		var m ffModel
-		if err := json.Unmarshal([]byte(args[1]), &m); err != nil {
-			return err
-		}
-		m.Palette = ffPaletteMode(m.Palette)
-		if m.Palette == ffPaletteWallpaper {
-			if _, err := loadFastfetchPalette(); err != nil {
-				return err
-			}
-		}
-		if m.Renderer == "" || m.Recolor == "" {
-			if current, err := os.ReadFile(fastfetchConfigPath()); err == nil {
-				if m.Renderer == "" {
-					m.Renderer = ffRendererLine(current)
-				}
-				if m.Recolor == "" {
-					m.Recolor = ffRecolorLine(current)
-				}
-			}
-		}
-		b, err := buildFastfetch(m)
-		if err != nil {
-			return err
-		}
-		if err := atomicWrite(fastfetchConfigPath(), b, 0o644); err != nil {
-			return err
-		}
-		return setFastfetchPaletteMode(m.Palette)
-	case "preview":
-		if len(args) < 2 {
-			return fmt.Errorf("fastfetch preview needs a JSON argument")
-		}
-		var m ffModel
-		if err := json.Unmarshal([]byte(args[1]), &m); err != nil {
-			return err
-		}
-		return previewFastfetch(m)
-	case "effective":
-		if len(args) != 2 {
-			return fmt.Errorf("fastfetch effective needs an output path")
-		}
-		return writeEffectiveFastfetch(args[1])
-	case "palette":
-		if len(args) != 2 || (args[1] != ffPaletteFixed && args[1] != ffPaletteWallpaper) {
-			return fmt.Errorf("fastfetch palette needs fixed or wallpaper")
-		}
-		if args[1] == ffPaletteWallpaper {
-			if _, err := loadFastfetchPalette(); err != nil {
-				return err
-			}
-		}
-		return setFastfetchPaletteMode(args[1])
-	case "import-logo":
-		if len(args) < 2 {
-			return fmt.Errorf("fastfetch import-logo needs a path")
-		}
-		p, err := importFastfetchLogo(args[1])
-		if err != nil {
-			return err
-		}
-		fmt.Println(p)
-		return nil
-	case "remove-logo":
-		removed, err := removeFastfetchLogo()
-		if err != nil {
-			return err
-		}
-		if removed != "" {
-			fmt.Println(removed)
-		}
-		return nil
-	case "dither-logo":
-		if len(args) < 3 {
-			return fmt.Errorf("fastfetch dither-logo needs <on|off> and a source path")
-		}
-		p, err := ditherFastfetchLogo(args[1], args[2])
-		if err != nil {
-			return err
-		}
-		fmt.Println(p)
-		return nil
-	case "reset":
-		m := defaultFastfetchModel()
-		m.Palette = readFastfetchPaletteMode()
-		b, err := buildFastfetch(m)
-		if err != nil {
-			return err
-		}
-		return atomicWrite(fastfetchConfigPath(), b, 0o644)
-	default:
-		return fmt.Errorf("unknown fastfetch subcommand: %s", args[0])
-	}
-}
-
-// ---- read: config.jsonc -> model --------------------------------------------
 
 func loadFastfetch() (ffModel, error) {
 	raw, err := os.ReadFile(fastfetchConfigPath())
@@ -603,8 +452,6 @@ func ffDisplayAccent(display json.RawMessage) string {
 	return ffAccent
 }
 
-// ---- write: model -> config.jsonc -------------------------------------------
-
 type ffOutLogo struct {
 	Type    string         `json:"type"`
 	Source  string         `json:"source,omitempty"`
@@ -644,307 +491,6 @@ func buildFastfetch(m ffModel) ([]byte, error) {
 		return nil, err
 	}
 	return ffWithMarkers(append(b, '\n'), m.Renderer, m.Recolor), nil
-}
-
-func ffApplyPaletteToRow(raw json.RawMessage, palette ffPalette) (json.RawMessage, error) {
-	if len(raw) == 0 || raw[0] == '"' {
-		return raw, nil
-	}
-	var row map[string]any
-	if err := json.Unmarshal(raw, &row); err != nil {
-		return raw, nil
-	}
-	format, ok := row["format"].(string)
-	if !ok || format == "" {
-		return raw, nil
-	}
-	role := func(color string) string {
-		switch color {
-		case ffAccent:
-			return palette.Section
-		case ffBright:
-			return palette.Title
-		case ffTan:
-			return palette.Muted
-		case ffDim:
-			return palette.Rule
-		default:
-			return ""
-		}
-	}
-	// Literal ANSI codes (the shipped config) and inline {#38;2;R;G;B} colour
-	// placeholders (a rice's config, which fastfetch resolves to literal ANSI)
-	// both carry the brand tones; rewrite each that names a palette role.
-	format = ffTrueColorRe.ReplaceAllStringFunc(format, func(code string) string {
-		match := ffTrueColorRe.FindStringSubmatch(code)
-		if match == nil {
-			return code
-		}
-		mapped := role(match[2])
-		if mapped == "" {
-			return code
-		}
-		return "\x1b[" + match[1] + "38;2;" + mapped + "m"
-	})
-	format = ffSlotTrueColorRe.ReplaceAllStringFunc(format, func(code string) string {
-		match := ffSlotTrueColorRe.FindStringSubmatch(code)
-		if match == nil {
-			return code
-		}
-		mapped := role(match[2])
-		if mapped == "" {
-			return code
-		}
-		return "{#" + match[1] + mapped + "}"
-	})
-	row["format"] = format
-	return json.Marshal(row)
-}
-
-func ffRecolorRoles(config []byte) map[string]string {
-	roles := map[string]string{}
-	for _, line := range ffRecolorLineRe.FindAllSubmatch(config, -1) {
-		for _, pair := range ffRecolorPairRe.FindAllSubmatch(line[1], -1) {
-			roles[string(pair[1])] = string(pair[2])
-		}
-	}
-	return roles
-}
-
-func ffPaletteRole(palette ffPalette, name string) (string, string, bool) {
-	normalize := func(value string) string {
-		value = strings.ToLower(value)
-		return strings.NewReplacer("_", "", "-", "").Replace(value)
-	}
-	wanted := normalize(name)
-	for role, hex := range palette.Roles {
-		if normalize(role) != wanted {
-			continue
-		}
-		rgb, ok := ffHexRGB(hex)
-		return hex, rgb, ok
-	}
-	return "", "", false
-}
-
-func ffDisplayRoleValue(current any, hex, rgb string) string {
-	value, _ := current.(string)
-	switch {
-	case strings.HasPrefix(value, "1;38;2;"):
-		return "1;38;2;" + rgb
-	case strings.HasPrefix(value, "38;2;"):
-		return "38;2;" + rgb
-	default:
-		return hex
-	}
-}
-
-func ffApplyPaletteRolesToDisplay(display json.RawMessage, palette ffPalette, recolor map[string]string) (json.RawMessage, error) {
-	display = ffApplyAccentToDisplay(display, palette.Keys)
-	var doc map[string]any
-	if json.Unmarshal(display, &doc) != nil {
-		doc = map[string]any{}
-	}
-	// fastfetch reads its key/value separator and title-module colour straight
-	// from these named display.color slots (unlike the {#...} format tokens it
-	// strips). Recolour the ones the config sets so the separators and title text
-	// follow the theme; a config without them is left untouched.
-	color, _ := doc["color"].(map[string]any)
-	if color == nil {
-		color = map[string]any{}
-	}
-	if _, ok := color["title"]; ok {
-		color["title"] = "38;2;" + palette.Title
-	}
-	if _, ok := color["separator"]; ok {
-		color["separator"] = "38;2;" + palette.Muted
-	}
-	for field, role := range recolor {
-		hex, rgb, ok := ffPaletteRole(palette, role)
-		if !ok {
-			return nil, fmt.Errorf("Fastfetch recolor role %q is unavailable", role)
-		}
-		color[field] = ffDisplayRoleValue(color[field], hex, rgb)
-	}
-	doc["color"] = color
-	percent, _ := doc["percent"].(map[string]any)
-	if percent == nil {
-		percent = map[string]any{}
-	}
-	colors, _ := percent["color"].(map[string]any)
-	if colors == nil {
-		colors = map[string]any{}
-	}
-	colors["green"] = "38;2;" + palette.Percent.Green
-	colors["yellow"] = "38;2;" + palette.Percent.Yellow
-	colors["red"] = "38;2;" + palette.Percent.Red
-	percent["color"] = colors
-	doc["percent"] = percent
-	b, err := json.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
-	return b, nil
-}
-
-func ffApplyPaletteToDisplay(display json.RawMessage, palette ffPalette) json.RawMessage {
-	applied, err := ffApplyPaletteRolesToDisplay(display, palette, nil)
-	if err != nil {
-		return display
-	}
-	return applied
-}
-
-func buildFastfetchEffective(m ffModel) ([]byte, error) {
-	return buildFastfetchEffectiveWithRoles(m, nil)
-}
-
-func buildFastfetchEffectiveWithRoles(m ffModel, recolor map[string]string) ([]byte, error) {
-	if ffPaletteMode(m.Palette) != ffPaletteWallpaper {
-		return buildFastfetch(m)
-	}
-	palette, err := loadFastfetchPalette()
-	if err != nil {
-		return nil, err
-	}
-	accent := palette.Keys
-	var mods []json.RawMessage
-	for _, row := range m.Rows {
-		if !row.Enabled {
-			continue
-		}
-		var raw json.RawMessage
-		switch row.Kind {
-		case "tagline", "header":
-			// Recolour the row's own format in place so the user's exact layout
-			// survives (a rice's {#...} placeholders included). Only a row with
-			// no stored raw -- one added in the Hub -- is rebuilt from its text.
-			if len(row.Raw) > 0 {
-				raw = row.Raw
-			} else if row.Kind == "tagline" {
-				raw = ffCustomModule(ffTaglineStyled(palette.Section, palette.Muted, ffTaglineBuildText(row)))
-			} else {
-				raw = ffCustomModule(ffHeaderStyled(palette.Section, palette.Title, palette.Rule, row.Text))
-			}
-			if raw != nil {
-				raw, err = ffApplyPaletteToRow(raw, palette)
-				if err != nil {
-					return nil, err
-				}
-			}
-		default:
-			raw, err = ffBuildRow(row, accent)
-			if err != nil {
-				return nil, err
-			}
-			if raw != nil {
-				raw, err = ffApplyPaletteToRow(raw, palette)
-				if err != nil {
-					return nil, err
-				}
-			}
-		}
-		if raw == nil {
-			continue
-		}
-		mods = append(mods, raw)
-	}
-	display, err := ffApplyPaletteRolesToDisplay(m.Display, palette, recolor)
-	if err != nil {
-		return nil, err
-	}
-	out := ffOutConfig{
-		Schema: m.Schema, Logo: ffBuildLogo(m.Logo), Modules: mods,
-		Display: display,
-	}
-	b, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return ffWithMarkers(append(b, '\n'), m.Renderer, m.Recolor), nil
-}
-
-func fastfetchEffectiveFresh(path string, mode string, japaneseGloss bool) bool {
-	out, err := os.Stat(path)
-	if err != nil || out.IsDir() {
-		return false
-	}
-	// The config is always required (a missing one is not a fresh cache). The
-	// palette file is required in wallpaper mode. The resolved mode is recorded in
-	// a sidecar (see effectiveModeMarker): a state-file mtime cannot detect a
-	// removal that returns to the default, so the sidecar is what makes every
-	// mode transition rebuild.
-	required := []string{fastfetchConfigPath()}
-	if mode == ffPaletteWallpaper {
-		required = append(required, fastfetchPalettePath())
-	}
-	for _, input := range required {
-		info, err := os.Stat(input)
-		if err != nil || out.ModTime().Before(info.ModTime()) {
-			return false
-		}
-	}
-	shellStore := filepath.Join(configHome(), "ryoku", "shell.json")
-	if info, err := os.Stat(shellStore); err == nil && out.ModTime().Before(info.ModTime()) {
-		return false
-	}
-	signature := fmt.Sprintf("%s|japanese=%t", mode, japaneseGloss)
-	stored, err := os.ReadFile(effectiveModeMarker(path))
-	if err != nil || strings.TrimSpace(string(stored)) != signature {
-		return false
-	}
-	if executable, err := os.Executable(); err == nil {
-		info, err := os.Stat(executable)
-		if err != nil || out.ModTime().Before(info.ModTime()) {
-			return false
-		}
-	}
-	return true
-}
-
-// effectiveModeMarker is the sidecar path that records which effective inputs
-// produced the config at path. A state-file removal and the Japanese gloss
-// preference cannot be detected reliably by comparing source mtimes alone, so
-// the signature beside the cache makes every mode or preference transition
-// rebuild it.
-func effectiveModeMarker(path string) string { return path + ".mode" }
-
-// writeEffectiveFastfetch renders the config fastfetch should actually read into
-// path. It is the single source of truth for the palette default: the wrapper
-// always runs this and reads the result, so the wallpaper-by-default decision
-// lives here, not in shell. Fixed mode copies the user's config verbatim (a
-// retint never rewrites their layout or comments); wallpaper mode rebuilds it
-func writeEffectiveFastfetch(path string) error {
-	mode := readFastfetchPaletteMode()
-	japaneseGloss := fastfetchJapaneseGlossEnabled()
-	if fastfetchEffectiveFresh(path, mode, japaneseGloss) {
-		return nil
-	}
-	raw, err := os.ReadFile(fastfetchConfigPath())
-	if err != nil {
-		return err
-	}
-	var b []byte
-	if mode != ffPaletteWallpaper {
-		b = applyFastfetchJapaneseGloss(raw, japaneseGloss)
-	} else {
-		model, err := loadFastfetch()
-		if err != nil {
-			return err
-		}
-		model.Palette = mode
-		built, err := buildFastfetchEffectiveWithRoles(model, ffRecolorRoles(raw))
-		if err != nil {
-			return err
-		}
-		b = built
-	}
-	b = applyFastfetchJapaneseGloss(b, japaneseGloss)
-	if err := atomicWrite(path, b, 0o600); err != nil {
-		return err
-	}
-	signature := fmt.Sprintf("%s|japanese=%t\n", mode, japaneseGloss)
-	return atomicWrite(effectiveModeMarker(path), []byte(signature), 0o600)
 }
 
 // ffApplyAccentToDisplay writes the accent into display.color.keys so the key
@@ -1056,32 +602,6 @@ func ffHeaderStyled(section, title, ruleColor, label string) string {
 	return "\x1b[38;2;" + section + "m──\x1b[0m \x1b[1;38;2;" + title + "m" + label + "\x1b[0m \x1b[38;2;" + ruleColor + "m" + rule + "\x1b[0m"
 }
 
-// ---- preview + logo import --------------------------------------------------
-
-func previewFastfetch(m ffModel) error {
-	b, err := buildFastfetchEffective(m)
-	if err != nil {
-		return err
-	}
-	b = applyFastfetchJapaneseGloss(b, fastfetchJapaneseGlossEnabled())
-	tmp, err := os.CreateTemp("", "ryoku-ff-*.jsonc")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(b); err != nil {
-		return err
-	}
-	tmp.Close()
-	// --logo none: the emblem is previewed in the Hub, this is just the readout.
-	// --pipe false keeps the truecolor SGR the Hub parses into rich text.
-	cmd := exec.Command("fastfetch", "--config", tmp.Name(), "--logo", "none", "--pipe", "false")
-	cmd.Env = append(os.Environ(), "RYOKU_BASE_OS="+ffBaseOS())
-	out, _ := cmd.Output()
-	os.Stdout.Write(out)
-	return nil
-}
-
 // importFastfetchLogo copies a chosen logo into the fastfetch config dir so it is
 // self-contained (survives moving the original), rasterizing an SVG to PNG since
 // fastfetch has no SVG type. Prints the resulting path for the logo source.
@@ -1108,116 +628,12 @@ func importFastfetchLogo(src string) (string, error) {
 	return dst, nil
 }
 
-// ---- emblem: 1-bit dither + imported-emblem removal -------------------------
-
 // The bake appends this to the whole source name, so trimming it always recovers
 // the exact original path whatever the extension, and a source that already ends
 // in it is known to be baked (so a re-bake is a no-op, not a double bake).
 const ffDitherSuffix = ".1bit.png"
 
-// ffBone and ffBayer4 reproduce bin/art/ryodither: the decor set's single ink,
-// bone, carried on a transparent ground by an ordered Bayer 4x4 dither.
-var (
-	ffBone   = color.NRGBA{R: 0xe8, G: 0xd8, B: 0xc9, A: 0xff}
-	ffBayer4 = [4][4]int{
-		{0, 8, 2, 10},
-		{12, 4, 14, 6},
-		{3, 11, 1, 9},
-		{15, 7, 13, 5},
-	}
-)
-
 func ffIsDithered(source string) bool { return strings.HasSuffix(source, ffDitherSuffix) }
-
-// ditherFastfetchLogo toggles the 1-bit bake, returning the source to store. The
-// stored form is kept (a leading ~ stays portable); only the filesystem side is
-// expanded. On is a no-op when the source is already the baked sibling; off points
-// back at the original, which the bake never modified.
-func ditherFastfetchLogo(mode, source string) (string, error) {
-	switch mode {
-	case "on":
-		if ffIsDithered(source) {
-			return source, nil
-		}
-		expanded := ffExpandTilde(source)
-		if err := ffBakeDither(expanded, expanded+ffDitherSuffix); err != nil {
-			return "", err
-		}
-		return source + ffDitherSuffix, nil
-	case "off":
-		return strings.TrimSuffix(source, ffDitherSuffix), nil
-	default:
-		return "", fmt.Errorf("dither-logo mode must be on or off, got %q", mode)
-	}
-}
-
-// ffBakeDither writes src as a 1-bit two-colour PNG: bone where the tone clears
-// the tiled Bayer threshold, transparent elsewhere. A two-entry palette makes it a
-// genuine 1-bit indexed PNG. A fully transparent source pixel stays ground, so an
-// emblem's cut-out survives; the original is only read, never written.
-func ffBakeDither(src, dst string) error {
-	f, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("emblem not found: %s", src)
-	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return fmt.Errorf("cannot read emblem image %s: %w", src, err)
-	}
-	b := img.Bounds()
-	out := image.NewPaletted(b, color.Palette{color.NRGBA{}, ffBone})
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
-			if c.A == 0 {
-				continue
-			}
-			// straight (un-premultiplied) ITU-R 601 luma, matching PIL's L.
-			luma := (299*uint32(c.R) + 587*uint32(c.G) + 114*uint32(c.B)) / 1000
-			thr := uint32((ffBayer4[(y-b.Min.Y)&3][(x-b.Min.X)&3]*2 + 1) * 255 / 32)
-			if luma > thr {
-				out.SetColorIndex(x, y, 1)
-			}
-		}
-	}
-	w, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer w.Close()
-	return png.Encode(w, out)
-}
-
-// removeFastfetchLogo deletes the imported emblem (ryoku-logo.*, including any
-// bake) from the fastfetch dir and reports what it removed. It only touches
-// ryoku-logo.* inside that dir, so the shipped fastfetch-emblem.png is never in
-// range. If config.jsonc still points at a deleted file, it repoints the source at
-// the shipped emblem so the live readout does not reference a file that is gone.
-func removeFastfetchLogo() (string, error) {
-	dir := fastfetchDir()
-	matches, err := filepath.Glob(filepath.Join(dir, "ryoku-logo.*"))
-	if err != nil {
-		return "", err
-	}
-	var removed []string
-	for _, m := range matches {
-		// the glob is already rooted in the fastfetch dir; this refuses a match
-		// that a symlink or odd name resolved to somewhere else.
-		if filepath.Dir(m) != dir {
-			continue
-		}
-		if err := os.Remove(m); err != nil && !os.IsNotExist(err) {
-			return "", err
-		}
-		removed = append(removed, m)
-	}
-	if len(removed) == 0 {
-		return "", nil
-	}
-	ffRepointAfterRemoval(dir, removed)
-	return strings.Join(removed, "\n"), nil
-}
 
 // applyFastfetchEmblem installs src as the readout's emblem the way the Hub's
 // import does: copied to ryoku-logo.<ext> in the fastfetch dir, a user-owned
@@ -1255,33 +671,6 @@ func fastfetchOnShippedEmblem() bool {
 		return true
 	}
 	return filepath.Base(ffExpandTilde(m.Logo.Source)) == "fastfetch-emblem.png"
-}
-
-func ffRepointAfterRemoval(dir string, removed []string) {
-	m, err := loadFastfetch()
-	if err != nil {
-		return
-	}
-	src := ffExpandTilde(m.Logo.Source)
-	dangling := false
-	for _, r := range removed {
-		if src == r {
-			dangling = true
-			break
-		}
-	}
-	if !dangling {
-		return
-	}
-	if shipped := filepath.Join(dir, "fastfetch-emblem.png"); fileExists(shipped) {
-		m.Logo.Kind, m.Logo.Source = "image", shipped
-	} else {
-		m.Logo.Kind, m.Logo.Source = "builtin", ""
-	}
-	m.Logo.Dither = false
-	if b, err := buildFastfetch(m); err == nil {
-		_ = atomicWrite(fastfetchConfigPath(), b, 0o644)
-	}
 }
 
 func ffRasterizeSVG(src, out string) error {

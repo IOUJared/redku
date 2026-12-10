@@ -4,7 +4,6 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.UPower
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
 import "../schema/GpuPage.js" as GpuSchema
@@ -93,12 +92,10 @@ Item {
     readonly property var safeTune: (pg.tune || []).filter(t => t.risk === "safe")
     readonly property var advTune: (pg.tune || []).filter(t => t.risk === "advanced")
     readonly property var cpuTune: (pg.cpu || []).filter(t => t.gpu === "cpu")
-    readonly property var batteryTune: (pg.cpu || []).filter(t => t.gpu === "battery")
     // idle policy, also fronted by `ryoku-hub cpu`: two toggles plus per-stage
     // minute steppers split into battery and AC. Neutral across compositors.
     readonly property var idleTune: (pg.cpu || []).filter(t => t.gpu === "idle")
     readonly property var idleGeneral: pg.idleTune.filter(t => t.id === "enabled" || t.id === "onDesktops")
-    readonly property var idleBattery: pg.idleTune.filter(t => t.id.indexOf("battery.") === 0)
     readonly property var idleAc: pg.idleTune.filter(t => t.id.indexOf("ac.") === 0)
     readonly property bool idleOn: {
         var e = (pg.idleTune || []).find(t => t.id === "enabled");
@@ -1051,27 +1048,6 @@ done
                     }
                 }
 
-                // ── BATTERY ──
-                SettingCard {
-                    width: gfxCol.colWidth
-                    visible: pg.batteryTune.length > 0 || UPower.displayDevice.isLaptopBattery
-                    title: I18n.tr("BATTERY")
-
-                    BatteryAlertsSettings {
-                        width: parent.width
-                    }
-
-                    Repeater {
-                        model: pg.batteryTune
-                        delegate: TuneCell {
-                            required property var modelData
-                            tunable: modelData
-                            scope: "battery"
-                            divider: true
-                        }
-                    }
-                }
-
                 // ── IDLE ──
                 SettingCard {
                     width: gfxCol.colWidth
@@ -1080,23 +1056,6 @@ done
 
                     Repeater {
                         model: pg.idleGeneral
-                        delegate: TuneCell {
-                            required property var modelData
-                            tunable: modelData
-                            scope: "idle"
-                            divider: true
-                        }
-                    }
-                }
-
-                // ── ON BATTERY ── (folds away when idle is off)
-                SettingCard {
-                    width: gfxCol.colWidth
-                    visible: pg.idleOn && pg.idleBattery.length > 0
-                    title: I18n.tr("ON BATTERY")
-
-                    Repeater {
-                        model: pg.idleBattery
                         delegate: TuneCell {
                             required property var modelData
                             tunable: modelData
@@ -1133,7 +1092,7 @@ done
                         leftPadding: Tokens.s4; rightPadding: Tokens.s4
                         topPadding: Tokens.s3; bottomPadding: Tokens.s1
                         wrapMode: Text.WordWrap
-                        text: I18n.tr("Free %1 from the desktop and bind it to vfio so a virtual machine can own it for near-native performance. This sets up the host only; you run the VM yourself (libvirt + Looking Glass). Everyday VMs in ryovm need none of this.").arg(pg.dgpuName)
+                        text: I18n.tr("Free %1 from the desktop and bind it to vfio so a virtual machine can own it for near-native performance. This sets up the host only; you run the VM yourself (libvirt + Looking Glass). Everyday VMs need none of this.").arg(pg.dgpuName)
                         color: Tokens.inkMuted; font.family: Tokens.ui; font.pixelSize: Tokens.fSmall
                     }
 

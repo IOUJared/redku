@@ -3,9 +3,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Installed colour schemes (the RyoStore Themes library), read from the daemon's
-// theme catalog so the Hub Appearance picker lists downloaded schemes beside the
-// built-ins. `ryoku-shell theme catalog` prints every card; only library schemes
+// User-added colour schemes, read from the daemon's theme catalog so the Hub
+// Appearance picker lists them beside the built-ins. `ryoku-shell theme catalog` prints every card; only library schemes
 // carry a provider, so filtering to provider-tagged cards yields the user set.
 // A card is { id, label, provider, dark, sw:[7] } -- the SchemeCard shape -- and
 // selecting one writes theme.theme through the same settings seam as a built-in.

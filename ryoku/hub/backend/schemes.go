@@ -128,10 +128,10 @@ func applyScheme(mode string) error {
 		// borders read the master: regen so they follow the wallpaper again.
 		// Best-effort: a box with no provider still persists the choice above.
 		_, _ = desktopClient().Apply(desktopStorePath())
-		// the daemon derives (honouring the per-image tune); no re-animation.
-		// Explicit, not left to the theme patch: when theme.theme already read
-		// Wallpaper the patch is a no-op and nothing else would repaint.
-		_ = exec.Command("ryogami", "wallpaper", "repaint").Run()
+		// the patch reschedules the palette generator when the master changes;
+		// when it already read Wallpaper nothing re-derives the colours, so land
+		// the toolkit side explicitly.
+		repaintPalette()
 	case "light", "dark":
 		pal, err := loadScheme(mode)
 		if err != nil {
@@ -227,14 +227,33 @@ func applyGnomeAccent(on bool) error {
 	return nil
 }
 
-// repaintPalette asks the daemon to re-run the palette pipeline in place, with
-// no re-animation: the single seam that re-resolves and writes the toolkit
-// settings the daemon owns (gtk-theme, color-scheme, accent-color) from
-// theme.json. Best-effort, like applyScheme's own repaint -- the persisted
-// theme.json is the durable truth, and a box with no live daemon picks the
-// choice up at the next login; the setters lean on this only for the live nudge.
+// repaintPalette re-lands the toolkit settings the daemon derives from the
+// current palette -- gtk-theme, color-scheme and the GNOME accent -- without
+// re-deriving the palette itself. `ryoku-shell gtk apply` is the daemon seam
+// that owns those writes. It used to ask ryogami to repaint; with that daemon
+// gone, the palette is re-derived by a wallpaper set or the next login, and
+// this only re-lands the toolkit side. Best-effort: the persisted theme.json is
+// the durable truth, and a box with no live daemon picks the choice up later.
 func repaintPalette() {
-	_ = exec.Command("ryogami", "wallpaper", "repaint").Run()
+	_ = exec.Command("ryoku-shell", "gtk", "apply", toolkitMode()).Run()
+}
+
+// toolkitMode reports light or dark for the palette on screen: a locked curated
+// scheme names it, and a wallpaper-following palette reads it off the colour
+// the shell last wrote (the background's luminance).
+func toolkitMode() string {
+	if st := loadThemeState(); st.Scheme == "light" || st.Scheme == "dark" {
+		return st.Scheme
+	}
+	if hex := readPalette(filepath.Join(ryokuCacheDir(), "colors.json"))["background"]; len(hex) == 7 && hex[0] == '#' {
+		var r, g, b int
+		if _, err := fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b); err == nil {
+			if (299*r+587*g+114*b)/1000 >= 128 {
+				return "light"
+			}
+		}
+	}
+	return "dark"
 }
 
 // themeState persists the palette master: whether colours follow the wallpaper

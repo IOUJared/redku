@@ -14,8 +14,7 @@ import (
 )
 
 // ryoku-hub lock manages installed qylock skins behind Ryoku Settings. Picking
-// one swaps the in-session lock preference plus the SDDM greeter theme. Ryostore
-// owns upstream browsing and install-only downloads; Hub owns activation.
+// one swaps the in-session lock preference plus the SDDM greeter theme.
 //
 //	ryoku-hub lock list                              installed skins + active one, as JSON
 //	ryoku-hub lock set <slug>                        activate an installed skin
@@ -222,16 +221,16 @@ func entryIsDir(parent string, e os.DirEntry) bool {
 	return err == nil && info.IsDir()
 }
 
-// lockReceiptsDir: where RyoStore records installed lockscreen products, one
-// JSON receipt per product. Resolved from the Hub's XDG_STATE_HOME, matching the
-// store's storeStateDir() (stateHome/ryoku/store/<category>).
+// lockReceiptsDir: where a product install records a lockscreen, one JSON
+// receipt per product. Resolved from the Hub's XDG_STATE_HOME under
+// stateHome/ryoku/store/<category>.
 func lockReceiptsDir() string {
 	return filepath.Join(xdgHome("XDG_STATE_HOME", ".local/state"), "ryoku", "store", "lockscreens")
 }
 
-// lockReceipt is the slice of a RyoStore receipt the Hub needs to locate an
-// installed lockscreen: the destination under the data dir and the files laid
-// down, so the one that is Main.qml pins the slug.
+// lockReceipt is the slice of an install receipt the Hub needs to locate a
+// lockscreen: the destination under the data dir and the files laid down, so
+// the one that is Main.qml pins the slug.
 type lockReceipt struct {
 	Destination string `json:"destination"`
 	Files       []struct {
@@ -239,7 +238,7 @@ type lockReceipt struct {
 	} `json:"files"`
 }
 
-// receiptLockSlugs reads the store's lockscreen receipts under receiptsDir and
+// receiptLockSlugs reads the lockscreen receipts under receiptsDir and
 // returns, for each whose Main.qml is present under dir, the slug lock.sh
 // resolves (the directory holding Main.qml, relative to the themes dir). A
 // receipt is proof the product was installed; unioning it with the folder scan
@@ -302,9 +301,9 @@ func receiptLockSlug(receiptPath string) string {
 func lockSkinFor(dir, slug string) LockSkin {
 	s := lockSkinMeta(dir, slug)
 	s.Installed = true
-	// Shipped skins carry preview.gif at the skin root; a RyoStore download lands
-	// it under assets/ (its product manifest maps the preview to assets/preview.gif),
-	// so a downloaded theme showed no preview until we look there too.
+	// Shipped skins carry preview.gif at the skin root; an installed product maps
+	// it to assets/preview.gif, so an installed theme showed no preview until we
+	// look there too.
 	for _, rel := range [][]string{{"preview.gif"}, {"assets", "preview.gif"}} {
 		if p := filepath.Join(append([]string{dir, slug}, rel...)...); fileExists(p) {
 			s.Preview = "file://" + p

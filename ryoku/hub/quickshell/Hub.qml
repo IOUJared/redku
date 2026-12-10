@@ -8,33 +8,26 @@ import Ryoku.Ui.Singletons
 import "Singletons"
 // The pages load by URL, so nothing else imports their directory, and
 // Quickshell writes a qmldir only for directories reached by an import.
-// Without one a page cannot name its siblings (UpdatesPage's UpdateRun) and
-// fails to load.
+// Without one a page cannot name its siblings (a connections tab editor or a
+// studio companion) and fails to load.
 import "pages"
 import "schema/DesktopPage.js" as DesktopSchema
 import "schema/GlobalPage.js" as GlobalSchema
 import "schema/BarStudioPage.js" as BarStudioSchema
 import "schema/ControlsPage.js" as ControlsSchema
-import "schema/GameBarPage.js" as GameBarSchema
 import "schema/WindowSettings.js" as WindowSettingsSchema
-import "schema/PluginsPage.js" as PluginsSchema
 import "schema/InputPage.js" as InputSchema
 import "schema/KeybindsPage.js" as KeybindsSchema
 import "schema/DisplaysPage.js" as DisplaysSchema
 import "schema/GpuPage.js" as GpuSchema
-import "schema/RecordingPage.js" as RecordingSchema
-import "schema/DictationPage.js" as DictationSchema
 import "schema/LauncherPage.js" as LauncherSchema
-import "schema/FastfetchPage.js" as FastfetchSchema
 import "schema/LockscreenPage.js" as LockscreenSchema
 import "schema/AnimationsPage.js" as AnimationsSchema
-import "schema/AddonsPage.js" as AddonsSchema
 import "schema/WindowRulesPage.js" as WindowRulesSchema
 import "schema/AppOverridesPage.js" as AppOverridesSchema
 import "schema/LayerRulesPage.js" as LayerRulesSchema
 import "schema/SessionPage.js" as SessionSchema
 import "schema/PerformancePage.js" as PerformanceSchema
-import "schema/UpdatesPage.js" as UpdatesSchema
 import "ReloadCoverModel.js" as ReloadCoverModel
 import Ryoku.FrameBars
 
@@ -63,18 +56,6 @@ Rectangle {
     // remember the last section so a reopen lands where you left, not the default.
     // Read once at startup by `sectionGet` below; written here on every change.
     onSectionChanged: Quickshell.execDetached(["ryoku-hub", "config", "set", "section", hub.section])
-    // Retired page names stay useful as entry points, but the desktop owns the
-    // editors now. A direct navigation call hands off without changing the
-    // already-open Hub's current page.
-    function editorSectionFor(target) {
-        if (target === "visualizer" || target === "desktop-scene-visualizer")
-            return "visualizer";
-        if (target === "widgets" || target === "desktop-scene-widgets")
-            return "widgets";
-        if (target === "stage" || target === "desktop-scene")
-            return "depth";
-        return "";
-    }
     function canonicalSection(s) {
         if (s === "windows") return "windowmanager";
         if (s === "cursor") return "input";
@@ -85,15 +66,7 @@ Rectangle {
     // An explicit jump must win over the remembered section. `sectionGet` is
     // asynchronous, so navigation latches before changing the current page.
     function navigate(target) {
-        var editorSection = hub.editorSectionFor(target);
-        if (editorSection !== "") {
-            hub.navigated = true;
-            editorHandoff.command = ["qs", "-c", "shell", "ipc", "call",
-                "desktop", "editSection", editorSection, ""];
-            editorHandoff.running = true;
-            return;
-        }
-        if (target === "phone" || target === "ethernet" || target === "vpn" || target === "dns") {
+        if (target === "ethernet" || target === "vpn" || target === "dns") {
             hub.connectionSub = target;
             target = "connections";
         } else if (target === "connections") {
@@ -135,30 +108,24 @@ Rectangle {
     // stays calm until asked. Compositor-owned pages sit together under one group
     // so a compositor's settings live in one place, not sprinkled through the list.
     readonly property var groups: [
-        { name: "OVERVIEW", items: [ { key: "profile", name: "Profile" }, { key: "global", name: "General" }, { key: "updates", name: "Updates" } ] },
+        { name: "OVERVIEW", items: [ { key: "profile", name: "Profile" }, { key: "global", name: "General" } ] },
         { name: "DEVICES", items: [
             { key: "displays", name: "Displays", needs: { cap: "monitorConfig" } }, { key: "connections", name: "Connections" },
             { key: "input", name: "Input" }, { key: "gpu", name: "Graphics & Power" } ] },
         { name: "LOOK", items: [
             { key: "animations", name: "Animations" }, { key: "lockscreen", name: "Lockscreen" } ] },
         { name: "COMPOSITOR", items: [
-            { key: "windowmanager", name: "Window Manager", needs: { provider: true } }, { key: "plugins", name: "Plugins", needs: { cap: "plugins" } },
+            { key: "windowmanager", name: "Window Manager", needs: { provider: true } },
             { key: "layerrules", name: "Layer Rules", adv: true, needs: { rows: true } } ] },
         { name: "DESKTOP", items: [
-            { key: "subshells", name: "Subshells", wired: true }, { key: "bar-studio", name: "Bar Studio", wired: true }, { key: "desktop", name: "Desktop", wired: true },
-            { key: "controls", name: "Controls", wired: true }, { key: "overlays", name: "Overlays", wired: true },
-            { key: "gamebar", name: "Game Bar" },
+            { key: "bar-studio", name: "Bar Studio", wired: true }, { key: "desktop", name: "Desktop", wired: true },
+            { key: "controls", name: "Controls", wired: true },
             { key: "launcher", name: "App Launcher" } ] },
         { name: "KEYS & APPS", items: [
             { key: "keybinds", name: "Keybinds" }, { key: "appoverrides", name: "App Overrides", adv: true },
             { key: "windowrules", name: "Window Rules", adv: true } ] },
         { name: "SYSTEM", items: [
-            { key: "performance", name: "Performance" }, { key: "session", name: "Session" },
-            { key: "recording", name: "Recording" }, { key: "dictation", name: "Dictation" }, { key: "fastfetch", name: "Fastfetch", adv: true },
-            { key: "import", name: "Import config", adv: true, wired: true } ] },
-        { name: "EXTEND", items: [
-            { key: "addons", name: "Add-ons" }, { key: "rashin", name: "Rashin" } ] },
-        { name: "", items: [ { key: "credits", name: "Credits" } ] }
+            { key: "performance", name: "Performance" }, { key: "session", name: "Session" } ] }
     ]
 
     // Each section's terse kanji, paired with its Latin name in the rail. Latin
@@ -167,51 +134,38 @@ Rectangle {
     // 外観 = appearance, 接続 = connections, 演算 = compute (Machine), and so on.
     readonly property var jpName: ({
         "profile": "横顔", "displays": "画面", "input": "入力", "keybinds": "操作",
-        "connections": "接続", "gpu": "演算", "recording": "録画", "dictation": "音声",
-        "plugins": "補", "subshells": "殻", "bar-studio": "帯", "desktop": "卓上", "controls": "操作",
-        "overlays": "重ね", "launcher": "起動", "fastfetch": "情報", "lockscreen": "施錠", "animations": "動き",
-        "gamebar": "遊戯",
-        "addons": "拡張", "windowrules": "規則", "appoverrides": "上書", "layerrules": "階層",
-        "session": "起動", "performance": "性能", "rashin": "羅針",
-        "updates": "更新", "credits": "謝辞", "global": "全般", "import": "取込", "windowmanager": "合成"
+        "connections": "接続", "gpu": "演算",
+        "bar-studio": "帯", "desktop": "卓上", "controls": "操作",
+        "launcher": "起動", "lockscreen": "施錠", "animations": "動き",
+        "windowrules": "規則", "appoverrides": "上書", "layerrules": "階層",
+        "session": "起動", "performance": "性能",
+        "global": "全般", "windowmanager": "合成"
     })
 
     // Extra search vocabulary per section: the words a user actually types that
     // the labels never use. This is what lets the search reach a page with no
-    // schema rows (Connections, Rashin) and cover synonyms the copy avoids
+    // schema rows (Connections) and cover synonyms the copy avoids
     // (transparency->opacity, startup->autostart, screensaver->lockscreen).
     readonly property var sectionKeywords: ({
         "global": "language locale region formats format date time number currency text size font scale icons icon theme appearance location city weather timezone international i18n l10n",
         "profile": "dashboard status overview telemetry hostname cpu gpu memory uptime specs",
         "displays": "monitor screen resolution refresh scale rotation arrange mirror hidpi dual second external multiple",
-        "connections": "wifi wi-fi wireless bluetooth network hotspot tether internet ethernet pair pairing device phone android kde connect scrcpy mirror webcam microphone clipboard adb",
+        "connections": "wifi wi-fi wireless bluetooth network hotspot tether internet ethernet vpn dns",
         "input": "keyboard mouse touchpad pointer trackpad sensitivity scroll layout dvorak remap capslock repeat gesture",
         "keybinds": "shortcuts hotkeys binds keys browser terminal editor files launch super",
         "gpu": "graphics nvidia amd vram passthrough vfio rendering hybrid performance cpu governor epp frequency thermal battery charge ceiling aspm profile",
-        "recording": "screen record capture video screencast screenshot fps codec framerate",
-        "dictation": "voice typing speech transcribe whisper microphone stt",
         "windowmanager": "compositor window manager wm wayland switch change swap session provider window windows rounding corners softness gaps border borders thickness colour tiling layout opacity transparency transparent dim blur shadow float snap resize animation spread offset",
-        "plugins": "plugin plugins hyprland compositor hyprpm title bar titlebar hyprbars glass hyprglass image border imgborders cursor motion dynamic cursors focus flash hyprfocus key sound sounds keyboard keysounds typing click clicky thock creamy cherry mx topre mechvibes switch version abi mismatch rebuild build update add git repository install",
-        "subshells": "subshell full shell gokko caelestia tansu python imi macshell serpantinum desktop panels dock launcher quick settings bar",
-        "bar-studio": "bar frame rails zones widgets menus surfaces style catalogue layout framebars sidebar dock dockapps pinned pin magnify autohide auto-hide media chip peek labels edge taskbar",
+        "bar-studio": "bar frame rails zones widgets menus surfaces style catalogue layout framebars sidebar media chip peek labels edge",
         "desktop": "desktop brand logo mark name wallpaper picker clipboard sidebar sidebars controls today panel corner",
         "controls": "controls quick settings super escape sidebar panel layout sections order graph vitals levels media plugins",
-        "overlays": "osd volume popup brightness popup notifications popups toasts sidebar super escape quick settings design designs store",
-        "gamebar": "game bar gamebar overlay ingame in-game widgets dim snap snapping grid spring damping edges curve pinned pin drag capture performance fps",
         "launcher": "launcher spotlight command palette greeting weather home",
-        "fastfetch": "fetch neofetch terminal system info logo ascii emblem readout",
         "lockscreen": "lock screensaver signin greeter skin theme login",
         "animations": "animation animations motion transition bezier curve speed feel wobbly disable enable toggle",
-        "addons": "installed plugin addon extension manage enable remove update widget bundle extras store marketplace browse",
         "windowrules": "window rule float pin size place opacity class title override",
         "appoverrides": "app override per-app opacity blur corner class inherit opaque transparent",
         "layerrules": "layer rule namespace blur dim bar notification surface",
         "session": "session login startup autostart launch run command boot environment variable env var export",
-        "performance": "performance battery power saving save lowpower potato lag cpu gpu ram memory idle freeze reduce motion fps",
-        "rashin": "rashin agent ai assistant hermes vault memory skills chat code llm needle",
-        "updates": "update upgrade version channel commit behind check origin",
-        "import": "import bring migrate dotfiles config existing kitty fish fastfetch drop folder git backup undo restore adopt",
-        "credits": "credits thanks acknowledgement gratitude contributor"
+        "performance": "performance battery power saving save lowpower potato lag cpu gpu ram memory idle freeze reduce motion fps"
     })
 
     // ── global search ────────────────────────────────────────────────────
@@ -222,18 +176,15 @@ Rectangle {
     // compositor-driving classification, so the two cannot drift apart.
     readonly property var sectionRows: ({
         "bar-studio": BarStudioSchema.rows, "desktop": DesktopSchema.rows, "controls": ControlsSchema.rows,
-        "windowmanager": WindowSettingsSchema.rows, "plugins": PluginsSchema.rows,
+        "windowmanager": WindowSettingsSchema.rows,
         "input": InputSchema.rows, "keybinds": KeybindsSchema.rows,
         "displays": DisplaysSchema.rows, "gpu": GpuSchema.rows,
-        "recording": RecordingSchema.rows, "dictation": DictationSchema.rows,
-        "launcher": LauncherSchema.rows, "fastfetch": FastfetchSchema.rows,
+        "launcher": LauncherSchema.rows,
         "lockscreen": LockscreenSchema.rows,
-        "animations": AnimationsSchema.rows, "addons": AddonsSchema.rows,
+        "animations": AnimationsSchema.rows,
         "windowrules": WindowRulesSchema.rows, "appoverrides": AppOverridesSchema.rows,
         "layerrules": LayerRulesSchema.rows, "session": SessionSchema.rows,
-        "performance": PerformanceSchema.rows,
-        "updates": UpdatesSchema.rows, "global": GlobalSchema.rows,
-        "gamebar": GameBarSchema.rows
+        "performance": PerformanceSchema.rows, "global": GlobalSchema.rows
     })
     readonly property var searchIndex: {
         var srcs = hub.sectionRows;
@@ -268,9 +219,6 @@ Rectangle {
                     pkw += " " + Settings.provider;
                 out.push({ section: it.key, sectionName: it.name, group: "", tab: "", label: it.name, desc: "", kw: pkw, key: "", isPage: true });
             }
-        // Updates left the rail for the top-right corner button, so it has no
-        // page row here; its one setting still surfaces in search, named right.
-        nameOf["updates"] = "Updates";
         for (var k in srcs) {
             // rows on a filtered page never surface either, or the gate is cosmetic.
             if (!hub.sectionAvailable(k)) continue;
@@ -317,16 +265,15 @@ Rectangle {
         "wifi": "connections wireless network", "internet": "connections network", "ethernet": "connections network", "bluetooth": "connections", "hotspot": "connections",
         "brightness": "backlight", "backlight": "brightness", "nightlight": "night comfort backlight", "warmth": "night comfort", "bluelight": "night comfort",
         "volume": "audio sound", "sound": "audio", "font": "typeface appearance", "typeface": "font appearance",
-        "screenshot": "recording capture", "screencast": "recording capture", "screensaver": "lockscreen lock", "lock": "lockscreen",
+        "screensaver": "lockscreen lock", "lock": "lockscreen",
         "startup": "session", "boot": "session", "battery": "performance power", "powersaving": "performance power", "potato": "performance", "lag": "performance",
         "gap": "gaps spacing", "spacing": "gaps", "glass": "blur liquid", "liquid": "glass blur",
-        "titlebar": "titlebars decoration csd", "titlebars": "titlebar decoration csd", "plugin": "plugins addon", "plugins": "plugin addon",
+        "titlebar": "titlebars decoration csd", "titlebars": "titlebar decoration csd",
         "monitor": "displays screen", "monitors": "displays screen", "resolution": "displays screen", "hidpi": "displays scale", "refresh": "displays",
         "mouse": "input pointer", "pointer": "input", "keyboard": "input", "touchpad": "input trackpad", "trackpad": "input touchpad",
         "notifications": "layerrules",
-        "update": "updates upgrade", "upgrade": "updates", "blur": "windows glass", "rounding": "windows corners", "corners": "windows rounding",
-        "animation": "animations motion", "motion": "animations", "gpu": "graphics", "graphics": "gpu",
-        "voice": "dictation", "speech": "dictation voice", "microphone": "dictation", "mic": "dictation"
+        "blur": "windows glass", "rounding": "windows corners", "corners": "windows rounding",
+        "animation": "animations motion", "motion": "animations", "gpu": "graphics", "graphics": "gpu"
     })
     // a query word expands to itself plus its synonyms, so a term is satisfied by
     // any one of them (and never dilutes multi-word coverage).
@@ -444,9 +391,9 @@ Rectangle {
     // `framed` pages keep the rail + bottom action bar; `ledger` pages also get
     // the right write-ledger column. Everything else is full-bleed.
     readonly property var framedSet: ({
-        "subshells": true, "bar-studio": true, "desktop": true, "controls": true, "plugins": true, "input": true, "animations": true, "global": true, "windowmanager": true,
+        "bar-studio": true, "desktop": true, "controls": true, "input": true, "animations": true, "global": true, "windowmanager": true,
         "windowrules": true, "appoverrides": true, "layerrules": true,
-        "session": true, "gamebar": true
+        "session": true
     })
     // A section drives the compositor when any of its rows targets the neutral
     // window-manager store (src desktop.json), derived from the schema so it
@@ -532,21 +479,17 @@ Rectangle {
     }
     function pageFile(s) {
         var map = {
-            "plugins": "PluginsPage", "profile": "ProfilePage",
-            "subshells": "SubshellsPage", "bar-studio": "BarStudioPage", "desktop": "DesktopPage", "controls": "ControlsPage", "overlays": "OverlaysPage", "session": "SessionPage",
+            "profile": "ProfilePage",
+            "bar-studio": "BarStudioPage", "desktop": "DesktopPage", "controls": "ControlsPage", "session": "SessionPage",
             "layerrules": "LayerRulesPage", "windowrules": "WindowRulesPage",
             "appoverrides": "AppOverridesPage", "animations": "AnimationsPage",
             "input": "InputPage", "keybinds": "KeybindsPage",
-            "dictation": "DictationPage", "displays": "DisplaysPage",
+            "displays": "DisplaysPage",
             "connections": "ConnectionsPage", "gpu": "GpuPage",
-            "updates": "UpdatesPage", "rashin": "RashinPage",
-            "recording": "RecordingPage", "performance": "PerformancePage",
-            "launcher": "LauncherPage", "lockscreen": "LockscreenPage",
-            "fastfetch": "FastfetchPage", "addons": "AddonsPage",
-            "credits": "CreditsPage", "gamebar": "GameBarPage"
+            "performance": "PerformancePage",
+            "launcher": "LauncherPage", "lockscreen": "LockscreenPage"
         };
         map.global = "GlobalPage";
-        map["import"] = "ImportPage";
         map.windowmanager = "WindowManagerPage";
         return map[s] ? Qt.resolvedUrl("pages/" + map[s] + ".qml") : "";
     }
@@ -585,20 +528,12 @@ Rectangle {
         "weatherLocation": "", "weatherUnit": "auto", "formatLocale": "",
         "general.clock_format_24_h": false,
         "reloadCover": ReloadCoverModel.empty(),
-        "language": "Auto", "barStyle": "orpheus", "showJapaneseGloss": true, "obi": {}, "nacre": NacreConfig.defaultConfig(), "qsbar": {}, "dock": {},
+        "language": "Auto", "barStyle": "qsbar", "showJapaneseGloss": true, "qsbar": {},
         "notifications.show_images": false,
         "deckFrostEnabled": true, "deckFrost": 0.45,
         "clipboard.widthPercent": 65, "clipboard.heightPercent": 42, "clipboard.bottomPercent": 0,
         "clipboard.panelRadius": 18, "clipboard.paneRadius": 12, "clipboard.cardRadius": 9,
-        "clipboard.pruneWeekly": false,
-        "gamebar.enabled": true, "gamebar.dim": 0.62, "gamebar.fade": 200,
-        "gamebar.scale": 1, "gamebar.radius": 14,
-        "gamebar.snap": true, "gamebar.snapReach": 9, "gamebar.snapGrid": 24,
-        "gamebar.guideGrid": true, "gamebar.gridStep": 48, "gamebar.gridAlpha": 0.28,
-        "gamebar.spring": 3.2, "gamebar.damping": 0.58, "gamebar.mass": 1,
-        "gamebar.voiceAvatars": 8, "gamebar.voiceDim": true, "gamebar.voiceDimOpacity": 0.5,
-        "gamebar.voiceAvatarSize": 52, "gamebar.voiceNames": true,
-        "gamebar.voiceControls": true, "gamebar.voiceBgOpacity": 0.72
+        "clipboard.pruneWeekly": false
     })
 
     // key -> source file, derived from the schema so it cannot drift.
@@ -622,7 +557,6 @@ Rectangle {
     function settingsFiles() {
         var s = hub.section;
         if (hub.pageFile(s) === "") return [];
-        if (s === "import") return [];
         var ce = hub.cfgDir;
         var home = Quickshell.env("HOME") || "";
         var out = [];
@@ -637,8 +571,6 @@ Rectangle {
             out.push({ role: "yours", label: "Your shell config", path: ce + "/shell.json",
                 note: "Every shell setting, with your values, in one full file you edit in place. The GUI writes it and the shell retunes live when you save a hand-edit." });
             if (s === "desktop") {
-                out.push({ role: "yours", label: "Widget visuals", path: ce + "/visualizer.json",
-                    note: "Visualiser and desktop-widget visuals, a full file you edit in place." });
                 out.push({ role: "yours", label: "Brand mark", path: ce + "/brand.json",
                     note: "The brand mark and hero, a full file you edit in place." });
             }
@@ -717,7 +649,7 @@ Rectangle {
     // against liveBaseline: the state at open, re-snapshotted on every Save.
     // Quit and Revert walk the desktop back to that baseline through the same
     // channel, so an unsaved close leaves no residue.
-    readonly property var liveKeys: ["frameBars", "frameEnabled", "frameOpacity", "frameThickness", "frameCorner", "fontFamily", "terminalFontFamily", "fontSize", "barStyle", "obi", "nacre", "qsbar", "dock", "clipboard.widthPercent", "clipboard.heightPercent", "clipboard.bottomPercent", "clipboard.panelRadius", "clipboard.paneRadius", "clipboard.cardRadius"]
+    readonly property var liveKeys: ["frameBars", "frameEnabled", "frameOpacity", "frameThickness", "frameCorner", "fontFamily", "terminalFontFamily", "fontSize", "barStyle", "qsbar", "clipboard.widthPercent", "clipboard.heightPercent", "clipboard.bottomPercent", "clipboard.panelRadius", "clipboard.paneRadius", "clipboard.cardRadius"]
     property var liveBaseline: null
     property var livePending: ({})
     function captureLiveBaseline() {
@@ -876,7 +808,6 @@ Rectangle {
     }
 
     Component.onCompleted: rebase()
-    Process { id: editorHandoff }
     Process {
         id: sectionGet
         command: ["ryoku-hub", "config", "get", "section"]
@@ -1666,62 +1597,13 @@ Rectangle {
     }
 
 
-    // ── updates: a corner button, not a rail row ────────────────────────────
-    // Updates left the rail for a button in the top-right corner: an English
-    // UPDATES chip that opens the Updates page and wears a red dot
-    // (`Tokens.alert`, a fixed attention red) when the channel sits behind
-    // origin. It rides the top strip beside every page's head: same right inset
-    // as the page's content (S6, so it lines up with the last card rather than
-    // floating inside it) and a box tall enough to read as a control next to the
-    // head instead of a scrap of chrome above it. The `Updates` singleton
-    // self-checks on load and on cadence, so the dot is live.
-    Item {
-        id: updatesBtn
-        anchors { top: parent.top; right: parent.right }
-        anchors.topMargin: Tokens.s4; anchors.rightMargin: Tokens.s6
-        z: 60
-        width: ubLabel.implicitWidth + Tokens.s4 * 2
-        height: 30
-        readonly property bool here: hub.section === "updates"
-        Rectangle {
-            anchors.fill: parent
-            radius: Tokens.radius
-            color: updatesBtn.here ? Tokens.bone : (ubh.hovered ? Tokens.paperLift : Tokens.paper)
-            border.width: Tokens.border
-            border.color: (updatesBtn.here || ubh.hovered) ? Tokens.lineStrong : Tokens.line
-            antialiasing: false
-            Behavior on color { ColorAnimation { duration: Tokens.snap } }
-            Behavior on border.color { ColorAnimation { duration: Tokens.snap } }
-        }
-        Text {
-            id: ubLabel
-            anchors.centerIn: parent
-            text: I18n.tr("UPDATES")
-            color: updatesBtn.here ? Tokens.inkOnBone : Tokens.inkDim
-            font.family: Tokens.ui; font.pixelSize: Tokens.fSmall
-            font.weight: Font.Medium; font.letterSpacing: Tokens.trackLabel
-            Behavior on color { ColorAnimation { duration: Tokens.snap } }
-        }
-        // the one red accent: an update is waiting on the channel.
-        Rectangle {
-            visible: Updates.available
-            width: 8; height: 8; radius: 4
-            color: Tokens.alert
-            border.width: 1; border.color: Tokens.paper
-            antialiasing: true
-            anchors { right: parent.right; top: parent.top; rightMargin: -2; topMargin: -2 }
-        }
-        HoverHandler { id: ubh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: hub.section = "updates" }
-    }
-
-    // ── settings files: a masthead chip beside UPDATES ───────────────────────
+    // ── settings files: a masthead chip in the top-right corner ──────────────
     // Opens a popover naming the files that back the current page: the user-owned
     // layer (kept on update, edits win) and the shipped base it overrides.
     Item {
         id: filesBtn
-        anchors { top: parent.top; right: updatesBtn.left }
-        anchors.topMargin: Tokens.s4; anchors.rightMargin: Tokens.s3
+        anchors { top: parent.top; right: parent.right }
+        anchors.topMargin: Tokens.s4; anchors.rightMargin: Tokens.s6
         z: 60
         visible: hub.settingsFiles().length > 0
         width: fbLabel.implicitWidth + Tokens.s4 * 2

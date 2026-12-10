@@ -8,7 +8,6 @@ import Quickshell.Io
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
 import ".."
-import "../LauncherSettings.js" as LauncherSettings
 
 Item {
     id: pg
@@ -39,14 +38,6 @@ Item {
         return cfg + "/quickshell/shell/modules/launcher";
     }
     property var catalog: ({ version: 0, fallback: "", variants: [] })
-    // Launchers from RyoStore, installed or not: the catalogue says which can be
-    // worn here and which to fetch first. Install stays in RyoStore; this page
-    // shows their state, offers their updates, and wears what is yours.
-    property var storeLaunchers: []
-    property string updatingId: ""
-    readonly property string storeRoot: (Quickshell.env("XDG_STATE_HOME")
-        || (Quickshell.env("HOME") + "/.local/state")) + "/ryoku/store"
-
     property var draft: pg.clone(pg.factory)
     property var committed: pg.clone(pg.factory)
     property bool loaded: false
@@ -61,12 +52,9 @@ Item {
         return pg.catalog && Array.isArray(pg.catalog.variants)
             ? pg.catalog.variants : [];
     }
-    // Every launcher Super+Space can open here: the shipped ones, then each one
-    // installed from RyoStore that runs on this desktop.
+    // Every launcher Super+Space can open here, from the shipped catalogue.
     function wearableVariants() {
-        return pg.catalogVariants().concat(pg.storeLaunchers.filter(function (entry) {
-            return entry.installed && !entry.unavailable;
-        }));
+        return pg.catalogVariants();
     }
     function variantEntry(id) {
         var variants = pg.wearableVariants();
@@ -81,46 +69,8 @@ Item {
         return variants.length > 0 ? variants[0]
             : ({ id: "", name: "", description: "", preview: "", capabilities: [] });
     }
-    // A Store launcher runs from its installed view; the store's view path is
-    // checked before it becomes a file path.
-    function storeViewDir(item) {
-        var view = String((item.metadata || {}).view || "");
-        var pattern = new RegExp("^launcher-views/" + item.id + "/[a-f0-9]{64}$");
-        return pattern.test(view) ? pg.storeRoot + "/" + view : "";
-    }
-    // Its Settings preview is the Preview.qml in that view.
-    function storePreviewUrl(item) {
-        var dir = pg.storeViewDir(item);
-        return (item.metadata || {}).preview === "Preview.qml" && dir.length > 0
-            ? "file://" + dir + "/Preview.qml" : "";
-    }
-    // What Settings offers for a Store launcher comes from the settings.json in
-    // its view (see LauncherSettings.js); a shipped launcher's comes from
-    // catalog.json.
-    property var storeSettings: LauncherSettings.parse("")
-    function activeSections() {
-        return pg.variantEntry(pg.draft.variant).store ? pg.storeSettings.sections : [];
-    }
-    function browseStore() {
-        Spawn.runApp(["ryostore", "open", "launchers"], { label: "ryostore" });
-    }
-    // Settings owns updates (docs/store.md): re-running the install replaces the
-    // launcher in place, and the shell swaps the new view in without a reload.
-    function updateLauncher(id) {
-        if (!id || pg.updatingId !== "")
-            return;
-        pg.updatingId = id;
-        launcherUpdate.command = ["ryostore", "install", "launchers", id];
-        launcherUpdate.running = true;
-    }
-    function refreshStoreLaunchers() {
-        storeCatalog.running = false;
-        storeCatalog.running = true;
-    }
     function activeCapabilities() {
         var entry = pg.variantEntry(pg.draft.variant);
-        if (entry.store)
-            return pg.storeSettings.capabilities;
         return Array.isArray(entry.capabilities) ? entry.capabilities : [];
     }
     function supports(capability) {
@@ -199,70 +149,6 @@ Item {
         blockLoading: true
         printErrors: true
         onLoaded: pg.catalog = JSON.parse(text())
-    }
-
-    Process {
-        id: storeCatalog
-        command: ["ryostore", "catalog", "--category", "launchers"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const catalog = JSON.parse(this.text || "{}");
-                    // A launcher written for another compositor that you have
-                    // not installed can neither run nor be fetched here, so it
-                    // is not offered.
-                    pg.storeLaunchers = (catalog.items || [])
-                        .filter(item => item.category === "launchers"
-                            && !(item.unavailable === true && item.installed !== true))
-                        .map(item => ({
-                            id: item.id,
-                            name: item.name || item.id,
-                            description: item.summary || item.description || "",
-                            store: true,
-                            previewUrl: item.installed === true ? pg.storePreviewUrl(item) : "",
-                            art: item.art || "",
-                            capabilities: [],
-                            viewDir: item.installed === true ? pg.storeViewDir(item) : "",
-                            installed: item.installed === true,
-                            version: item.version || "",
-                            installedVersion: item.installedVersion || "",
-                            updateAvailable: item.updateAvailable === true,
-                            unavailable: item.unavailable === true,
-                            unavailableEdition: item.unavailableEdition === true,
-                            unavailableReason: item.unavailableReason || "",
-                            requiredWindowManager: item.requiredWindowManager || "",
-                            downloadPaused: item.downloadPaused === true,
-                            downloadPauseReason: item.downloadPauseReason || ""
-                        }));
-                } catch (e) {
-                    pg.storeLaunchers = [];
-                }
-            }
-        }
-    }
-
-    // An update installs into your own data tree, so it runs in the background
-    // with no terminal; any outcome re-reads the shelf so a failed update keeps
-    // its UPDATE button instead of leaving a dead one.
-    Process {
-        id: launcherUpdate
-        onExited: {
-            pg.updatingId = "";
-            pg.refreshStoreLaunchers();
-        }
-    }
-
-    FileView {
-        id: storeSettingsFile
-        path: {
-            var entry = pg.variantEntry(pg.draft.variant);
-            return entry.store && entry.viewDir ? entry.viewDir + "/settings.json" : "";
-        }
-        printErrors: false
-        onPathChanged: pg.storeSettings = LauncherSettings.parse("")
-        onLoaded: pg.storeSettings = LauncherSettings.parse(text())
-        onLoadFailed: pg.storeSettings = LauncherSettings.parse("")
     }
 
     FileView {
@@ -375,14 +261,10 @@ Item {
                         (previewStage.height - 12) / item.implicitHeight))
                     : 1
                 source: {
-                    var entry = previewStage.entry;
-                    if (entry.store)
-                        return entry.previewUrl || "";
-                    var file = String(entry.preview || "");
+                    var file = String(previewStage.entry.preview || "");
                     return file.length > 0
                         ? "file://" + pg.launcherRoot + "/" + file : "";
                 }
-                // A Store preview may skip the editing half of the contract.
                 onLoaded: {
                     if ("settings" in item)
                         item.settings = Qt.binding(function () { return pg.draft; });
@@ -391,16 +273,6 @@ Item {
                             pg.edit(key, value);
                         });
                 }
-            }
-
-            // A Store launcher that ships no Preview.qml shows its store art.
-            Image {
-                anchors.fill: parent
-                anchors.margins: Tokens.s3
-                visible: previewStage.entry.store === true && variantPreview.source.toString() === ""
-                source: visible ? previewStage.entry.art : ""
-                asynchronous: true
-                fillMode: Image.PreserveAspectFit
             }
         }
     }
@@ -430,8 +302,8 @@ Item {
 
             SettingCard {
                 // The primary choice of the page takes the band across the
-                // columns: the shipped launchers and every one in RyoStore wrap
-                // into as many rows of tiles as they need.
+                // columns: the shipped launchers wrap into as many rows of tiles
+                // as they need.
                 property bool fullWidth: true
                 width: col.colWidth
                 title: I18n.tr("LAUNCHER")
@@ -458,49 +330,17 @@ Item {
                             height: rowCount * tileH + (rowCount - 1) * spacing
                             Repeater {
                                 id: styleRep
-                                model: pg.catalogVariants().concat(pg.storeLaunchers)
+                                model: pg.catalogVariants()
                                 delegate: Rectangle {
                                     id: styleTile
                                     required property var modelData
-                                    readonly property bool fromStore: styleTile.modelData.store === true
-                                    // A shipped launcher is always yours; a Store one
-                                    // once it is installed and runs on this compositor.
-                                    readonly property bool applyable: !styleTile.fromStore
-                                        || (styleTile.modelData.installed && !styleTile.modelData.unavailable)
-                                    readonly property bool on: styleTile.applyable && styleRow.worn === styleTile.modelData.id
-                                    // offered only where re-running the install can succeed
-                                    readonly property bool updatable: styleTile.fromStore
-                                        && styleTile.modelData.updateAvailable === true
-                                        && styleTile.modelData.version.length > 0
-                                        && !styleTile.modelData.unavailable && !styleTile.modelData.downloadPaused
-                                    // the launcher's own blurb when it is yours to wear,
-                                    // otherwise the honest reason it is not
-                                    readonly property string subText: {
-                                        const item = styleTile.modelData;
-                                        if (styleTile.updatable) {
-                                            const from = item.installedVersion.length > 0 ? item.installedVersion : item.version;
-                                            return I18n.tr("%1 \u2192 %2").arg(from).arg(item.version);
-                                        }
-                                        if (styleTile.applyable)
-                                            return String(item.description || "");
-                                        if (item.unavailable) {
-                                            const wm = String(item.requiredWindowManager).toUpperCase();
-                                            const tag = item.unavailableEdition ? I18n.tr("Not on this system")
-                                                : wm.length > 0 ? I18n.tr("%1 only").arg(wm) : I18n.tr("Unavailable");
-                                            return item.unavailableReason.length > 0 ? tag + " \u00b7 " + item.unavailableReason : tag;
-                                        }
-                                        if (item.downloadPaused)
-                                            return item.downloadPauseReason.length > 0
-                                                ? I18n.tr("Under construction") + " \u00b7 " + item.downloadPauseReason
-                                                : I18n.tr("Under construction");
-                                        return I18n.tr("Available \u00b7 install from RyoStore");
-                                    }
+                                    readonly property bool on: styleRow.worn === styleTile.modelData.id
+                                    readonly property string subText: String(styleTile.modelData.description || "")
 
                                     objectName: "launcher-style-" + styleTile.modelData.id
                                     width: Math.floor((styleRow.width - (styleRow.perRow - 1) * Tokens.s2) / styleRow.perRow)
                                     height: styleRow.tileH
                                     radius: Tokens.radius
-                                    opacity: styleTile.applyable ? 1.0 : 0.55
                                     color: styleTile.on ? Tokens.bone : (styleMouse.containsMouse ? Tokens.tint5 : "transparent")
                                     border.width: Tokens.border
                                     border.color: styleTile.on ? Tokens.bone : Tokens.line
@@ -508,33 +348,18 @@ Item {
 
                                     Column {
                                         anchors {
-                                            left: parent.left
-                                            right: updateBtn.visible ? updateBtn.left : parent.right
-                                            margins: Tokens.s3; rightMargin: updateBtn.visible ? Tokens.s2 : Tokens.s3
+                                            left: parent.left; right: parent.right
+                                            margins: Tokens.s3
                                             verticalCenter: parent.verticalCenter
                                         }
                                         spacing: 3
-                                        Row {
-                                            spacing: Tokens.s2
-                                            Text {
-                                                text: String(styleTile.modelData.name || styleTile.modelData.id).toUpperCase()
-                                                color: styleTile.on ? Tokens.inkOnBone : Tokens.inkDim
-                                                font.family: Tokens.ui
-                                                font.pixelSize: 12
-                                                font.weight: Font.Medium
-                                                font.letterSpacing: Tokens.trackLabel
-                                            }
-                                            // marks community work apart from the
-                                            // launchers the shell ships
-                                            Text {
-                                                visible: styleTile.fromStore
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                text: I18n.tr("STORE")
-                                                color: styleTile.on ? Tokens.inkOnBoneDim : Tokens.inkFaint
-                                                font.family: Tokens.mono
-                                                font.pixelSize: Tokens.fTiny
-                                                font.letterSpacing: Tokens.trackLabel
-                                            }
+                                        Text {
+                                            text: String(styleTile.modelData.name || styleTile.modelData.id).toUpperCase()
+                                            color: styleTile.on ? Tokens.inkOnBone : Tokens.inkDim
+                                            font.family: Tokens.ui
+                                            font.pixelSize: 12
+                                            font.weight: Font.Medium
+                                            font.letterSpacing: Tokens.trackLabel
                                         }
                                         Text {
                                             width: parent.width
@@ -551,26 +376,10 @@ Item {
                                         hoverEnabled: true
                                         preventStealing: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: styleTile.applyable ? pg.edit("variant", styleTile.modelData.id) : pg.browseStore()
-                                    }
-                                    // Declared after the MouseArea so it stacks above it:
-                                    // the tile wears the launcher on click, and the update
-                                    // must not be stolen by that handler.
-                                    Btn {
-                                        id: updateBtn
-                                        anchors { right: parent.right; rightMargin: Tokens.s3; verticalCenter: parent.verticalCenter }
-                                        visible: styleTile.updatable
-                                        compact: true
-                                        armed: pg.updatingId === ""
-                                        text: pg.updatingId === styleTile.modelData.id ? I18n.tr("UPDATING") : I18n.tr("UPDATE")
-                                        onAct: pg.updateLauncher(styleTile.modelData.id)
+                                        onClicked: pg.edit("variant", styleTile.modelData.id)
                                     }
                                 }
                             }
-                        }
-                        Btn {
-                            text: I18n.tr("BROWSE RYOSTORE")
-                            onAct: pg.browseStore()
                         }
                     }
                 }
@@ -725,24 +534,6 @@ Item {
                         value: Number(pg.draft.matWidth) || 144
                         from: 90; to: 240; stepBy: 6
                         onModified: (v) => pg.edit("matWidth", v)
-                    }
-                }
-            }
-
-            SettingCard {
-                id: sectionsCard
-                width: col.colWidth
-                title: I18n.tr("SECTIONS")
-                visible: pg.supports("sections") && pg.activeSections().length > 0
-
-                SectionsEditor {
-                    anchors.left: parent.left; anchors.right: parent.right
-                    known: pg.activeSections()
-                    order: pg.listOf(pg.draft, "sectionOrder")
-                    hidden: pg.listOf(pg.draft, "hiddenSections")
-                    onEdited: (order, hidden) => {
-                        pg.edit("sectionOrder", order);
-                        pg.edit("hiddenSections", hidden);
                     }
                 }
             }
@@ -1138,7 +929,6 @@ Item {
                 Btn { text: I18n.tr("HOME"); onAct: pg.gotoDir("") }
                 Btn { text: I18n.tr("PICTURES"); onAct: pg.pickerFolder = "file://" + Paths.picturesDir }
                 Btn { text: I18n.tr("DOWNLOADS"); onAct: pg.gotoDir("Downloads") }
-                Btn { text: I18n.tr("STORE"); onAct: pg.pickerFolder = "file://" + Paths.picturesDir + "/ryoku-launchers" }
             }
 
             GridView {
