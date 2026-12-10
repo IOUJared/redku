@@ -2,10 +2,9 @@
 
 The login screen and the in-session lock. Both render the same qylock skin
 (clockwork/orbital by default): a plain Qt6 QML greeter that needs no Redku
-desktop shell, so it works on a clean session under either supported
-compositor. The in-session lock is compositor-independent: it is a Quickshell
-`WlSessionLock` surface, the Wayland session-lock protocol both Hyprland and
-niri serve, so the same lock runs on both.
+desktop shell, so it works on a clean session. The in-session lock is
+compositor-independent: it is a Quickshell `WlSessionLock` surface, the Wayland
+session-lock protocol Hyprland serves.
 
 ## What's here
 
@@ -112,8 +111,7 @@ hypridle owns the idle timers only -- dim, lock, screen-off, suspend -- and send
 the suspend timer to `redku-shell suspend`. `redku-clamshell` owns lid events
 only while its login1 session is active. Live docked mode stays awake and every
 other close uses the same secure transaction. Hyprland handles the panel
-handoff; niri sends both native close and open switch events and keeps its
-topology. See `system/hardware/README.md` for the machine side.
+handoff. See `system/hardware/README.md` for the machine side.
 
 ## Installing by hand
 

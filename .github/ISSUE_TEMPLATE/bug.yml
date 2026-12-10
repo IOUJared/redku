@@ -26,8 +26,6 @@ body:
       label: Compositor
       options:
         - Hyprland
-        - niri
-        - Wayfire
         - Not sure
     validations:
       required: true
