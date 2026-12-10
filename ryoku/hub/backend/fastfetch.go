@@ -640,8 +640,8 @@ func ffIsDithered(source string) bool { return strings.HasSuffix(source, ffDithe
 // name no package ships, and config.jsonc repointed at it. It returns the
 // stored source. A rice used to copy its emblem over the SHIPPED
 // fastfetch-emblem.png instead, which `redku materialize` re-lays on every
-// update, so the rice's logo reset to the brand mark each time (docs/updates.md:
-// never write into a shipped path).
+// update, so the rice's logo reset to the brand mark each time: never write
+// into a shipped path.
 func applyFastfetchEmblem(src string) (string, error) {
 	p, err := importFastfetchLogo(src)
 	if err != nil {

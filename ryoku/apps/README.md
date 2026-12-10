@@ -44,10 +44,10 @@ Full applications, not `~/.config` seeds, may also live here in two shapes: a
 **compiled app** builds from a `CMakeLists.txt` to `/usr/bin/<name>`. Neither
 ships today; the folder holds shell configuration seeds only.
 
-The music app lives in [Ryotunes](https://github.com/ryoku-dev/ryotunes), with a
-native Quickshell client and libmpv daemon. `release/repo/import-ryotunes.sh`
-imports its checksummed release package unchanged and signs it for `[redku]`;
-the distro does not rebuild a separate music app.
+The music app lives in [Ryotunes](https://github.com/ryoku-dev/ryotunes), outside
+this repo, with a native Quickshell client and libmpv daemon. Redku does not ship
+it and publishes no repository that carries it, so `redku doctor` treats an
+absent Ryotunes as a note rather than a missing package.
 
 A shell *surface* is a fourth thing and does not live here. `ryoshot` and
 `welcome` launch the same single-instance way but ship inside the shell at
@@ -85,22 +85,15 @@ any app may call it.
 
 ## Adding one
 
-`package()` in `release/packages/redku-desktop/PKGBUILD` walks `ryoku/apps/*/`,
-so dropping a directory in ships it and there is nothing to register. The
-directory name is the identity: it becomes the config name, the icon name, and
-the binary name.
+`packaging/arch/stage.sh` installs these seeds by name, so a new file needs its
+own `install -Dm644` line there; nothing walks `ryoku/apps/` for configs. Any
+`ryoku/apps/*/*.desktop` is picked up automatically and lands in
+`/usr/share/applications/`. The directory name is the identity: it becomes the
+config name, the icon name and the binary name.
 
-| Path                | Ships as                                                     |
-| ------------------- | ------------------------------------------------------------ |
-| `quickshell/`       | the package stages it under `/usr/share/redku/config/quickshell/<name>/` and `redku materialize` lays it at `~/.config/quickshell/<name>/`, where it runs as `qs -c <name>` |
-| `quickshell/logo.svg` | the launcher icon, installed as `<name>.svg`                |
-| `<name>.desktop`    | `/usr/share/applications/`, carrying the `flock` line         |
-| `bin/*`             | one `/usr/bin` entry per file                                 |
-| `<helper>/go.mod`   | a Go helper, built to the binary its `module` line names      |
-| `CMakeLists.txt`    | a compiled Qt app at `/usr/bin/<name>`                        |
-
-The loop only looks at a directory holding `quickshell/` or `CMakeLists.txt`.
-Anything else is invisible to it and needs its own install lines.
+A seed reaches `~/.config` only through the package: place it under the staged
+base tree (`/usr/share/redku/config`) and `redku materialize` lays it down at the
+mirrored path.
 
 Two things to know before testing by hand. `~/.config/quickshell` is wholly
 Redku-owned: `redku materialize` converges it against the shipped tree and

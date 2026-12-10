@@ -1,30 +1,21 @@
 # Redku
 
-A hand-built Linux distribution built on Arch Linux: a Hyprland or niri desktop
-(the Redku shell), a guided installer, and the system definition that produces
-both. This repository is the single source of truth. It deploys one way, into a
-live system; live machines are never the source.
+A trimmed Redku desktop for one machine: Arch Linux, Hyprland, the Quickshell
+shell and the Hub. This repository is the single source of truth. It deploys
+one way, into a live system; live machines are never the source.
 
-New here? Read these in order, then keep them open while you work:
-
-- `docs/redku.md` what Redku is, who it is for, and how the parts fit.
-- `docs/structure.md` the repo map: where everything lives and the one job it has.
-- `docs/compositors.md` the window-manager seam: the provider contract, what
-  each compositor can do, and how to add another.
-- `docs/adding-a-window-manager.md` the walkthrough for putting Redku on a
-  compositor it has never met.
-- `docs/conventions.md` how code and configuration are written here.
-- `docs/ui-ux.md` the desktop's look and motion, and how to build or replicate it.
-- `docs/development.md` the workflow: deploy, test, the commit gates, and research.
-- `docs/updates.md` how a change reaches a running machine, and the delivery contract.
+Redku forks [Ryoku-dev/ryoku](https://github.com/Ryoku-dev/ryoku). There is no
+ISO, no installer, no package repository and no support promise: the product is
+one local Arch package that puts a working session on a box that already runs
+Arch. `README.md` is the tour; `CONTRIBUTING.md` is the working loop.
 
 ## Cardinal rules
 
-These are not negotiable. Most are enforced by the git hooks in `.githooks/`.
+These are not negotiable. Most are enforced by the hooks in `.githooks/`.
 
 1. **Organization is the point.** Every file and every folder has exactly one
    purpose. Before adding anything, search the repo first; if it already exists,
-   reuse it. Never keep two copies of the same thing. See `docs/structure.md`.
+   reuse it. Never keep two copies of the same thing.
 
 2. **A compositor's config is authored in that compositor's own language.**
    Hyprland is Lua modules under `ryoku/hyprland/`; niri is KDL under
@@ -32,8 +23,8 @@ These are not negotiable. Most are enforced by the git hooks in `.githooks/`.
    `hyprland.conf`. A standalone daemon or app that cannot read either keeps its
    own native config under its own directory (for example `hypridle.conf`,
    `matugen/config.toml`, `kitty.conf`); that is the only reason another config
-   format exists. Nothing outside `ryoku/wm/` may name a compositor at all:
-   ask capabilities, see `docs/compositors.md`.
+   format exists. Nothing outside `ryoku/wm/` may name a compositor at all: ask
+   capabilities.
 
 3. **One concern per file.** A Lua module does one thing. A QML component is one
    component in one file. Split things out; do not pile unrelated logic together.
@@ -42,46 +33,70 @@ These are not negotiable. Most are enforced by the git hooks in `.githooks/`.
    `~/.config` (and a few system paths). Never hand-copy a live tweak back into
    the repo; change the repo and redeploy.
 
-5. **Always pass the git hooks. Never bypass them** (`--no-verify` is forbidden).
-   Commit subjects start with an area label
-   `[global|installation|system|redku|docs|test|tooling|release]`, stay 72
-   characters or fewer, and end without a period. No em-dash, no
-   authorship/attribution trailers, no filler. For anything a user would notice,
-   add a plain-language `Note: New|Fixed|Removed: ...` trailer; the release bot
-   harvests it into the GitHub release notes. See `CONTRIBUTING.md`.
+5. **Always pass the git hooks. Never bypass them** (`--no-verify` is
+   forbidden), and wire them once in a fresh clone with
+   `git config core.hooksPath .githooks`. Commit subjects read
+   `[area] scope: imperative summary`, stay 72 characters or fewer, and end
+   without a period. No em-dash, no authorship/attribution trailers, no filler.
+   See `CONTRIBUTING.md`.
 
 6. **Do not bury code in comments.** Code and config should read on their own.
    Comment the *why* when it is not obvious, never the *what*. Delete dead code
    instead of commenting it out. A file that is mostly comments is a smell.
 
-7. **The desktop ships as signed packages.** The Go programs and the QML plugin
-   build from source into the `[redku]` pacman repo (`release/packages/`); the
-   installer adds that repo and installs `redku-desktop`, and AUR packages
-   install in the post-install step. The live ISO prebuilds only the installer;
-   the installed target has no build toolchain assumptions. See
-   `docs/development.md`.
+7. **The desktop ships as one local package.** `packaging/arch/PKGBUILD` builds
+   `redku-desktop` from this checkout: the Go programs, the QML plugin and the
+   base config all build at package time. The package `provides`
+   `redku-desktop-hyprland` and `redku-desktop-compositor` so the doctor's
+   variant check is satisfied by the bundle. Never assume a build toolchain on
+   the installed target.
 
-8. **Every change must reach users.** A dev box runs the checkout; users run
-   packages, and `redku update` delivers them through `materialize` (the config)
-   and `doctor` (drift). A user-facing config must be shipped by a package or
-   seeded by the installer; user edits live in the `user_edits` overlay
-   (`~/.config/redku/user_edits`), never in shipped files, and survive updates. A
-   removed or renamed `shell.json` key needs a doctor
-   reconciler, and work reaches users only once `main` fast-forwards. See
-   `docs/updates.md`; `ryoku-dev-verify-delivery` enforces it.
+8. **Every change must reach users.** A dev box runs the checkout; the installed
+   box runs the package, and `redku materialize` lays the shipped base tree into
+   `~/.config` while `redku doctor` reports drift. A user-facing config must be
+   shipped by the package; user edits live in the `user_edits` overlay
+   (`~/.config/redku/user_edits`), never in shipped files, and survive updates.
+   A removed or renamed `shell.json` key needs a doctor reconciler.
+   `bin/ryoku-dev-verify-delivery` enforces it.
+
+## The surface rename
+
+Redku keeps upstream's look and shape. Public names are Redku: the
+binaries, the packages, the XDG paths, the titles and the docs.
+`bin/redku-surface` is the codemod that defines the surface, and it is the
+source of truth for what may be renamed.
+
+- Keep the Go modules' directories and import paths (`ryoku/cli`, `ryoku/wm`,
+  `ryoku/hub`, `ryoku/shell`, `ryoku/i18n`, `ryoku/palette-bridge`) and the QML
+  namespace `Ryoku.Ui` with its install root `/usr/lib/qt6/qml/Ryoku` and the
+  `libryoku-*` plugins beside it. Upstream owns those.
+- Keep upstream URLs, the `Ryoku-dev` organisation, `ryoku.dev`, vendor trees
+  and the third-party asset names the script protects.
+- `bin/redku-surface --check` must report `0 files would change, 0 paths would
+  move`. After every upstream merge, run it with `--apply`, run the gates, and
+  fix anything it cannot express as a rule.
 
 ## Top-level map
 
 | Path | Purpose |
 |---|---|
-| `ryoku/` | The desktop: app configs, the window-manager seam and its per-compositor configs (Hyprland in Lua, niri in KDL), the shell UI, the lockscreen, brand assets. |
-| `system/` | The machine definition: boot chain, hardware policy, package sets. |
-| `installation/` | How a machine is built: the TUI, the backend installer, the ISO profile. |
-| `release/` | Packaging: the desktop PKGBUILDs, the `[redku]` repo, the signing keyring. |
-| `docs/` | These guides. |
-| `.githooks/` | The commit/push gates every change must pass. |
+| `ryoku/` | The desktop: the window-manager seam and the Hyprland config in Lua, the Quickshell surfaces, the Hub, the lockscreen, the CLI, the shared QML kit, app configs, brand assets. |
+| `system/` | The machine-side pieces: units, hardware helpers, boot integration, package sets. |
+| `packaging/arch` | The single `redku-desktop` package, its payload script and its login entry. |
+| `tests/` | The shell, QML and packaging gates. |
+| `bin/` | Repo tooling: the rename codemod, the budget check and the `ryoku-dev-*` verify scripts. |
+| `.githooks/` | The commit and push gates every change must pass. |
 
-Drill into each in `docs/structure.md`.
+`release/` and `docs/` are gone. This file and `README.md` carry what they said.
+
+## Working notes
+
+- The QML plugin builds `Ryoku.Blobs` and `Ryoku.Spatial3D` into the package's
+  `/usr/lib/qt6/qml`.
+- The dynamic palette follows `$XDG_STATE_HOME/redku-wallpaper`, written by the
+  wallpaper picker; `hyprpaper` paints the still.
+- `bin/redku-budget` measures the idle desktop stack against the 250 MB RSS and
+  1% CPU target. Run it ten minutes after login on the live session.
 
 <!-- prowl-agent -->
 ## Prowl project context
@@ -110,18 +125,3 @@ output is token-lean TOON by default; add --format human|toon|json|markdown. If
 your harness also wires Prowl as an MCP server, the same index is reachable
 there; the CLI needs no server and is the first choice.
 <!-- /prowl-agent -->
-
-<!-- prowl-agent:map -->
-## Prowl project map
-
-Auto-generated from the Prowl index, refreshed on each `overview`/`init`. Prefer retrieving from Prowl (and reading the cited files) over grepping or relying on training memory; this is the current shape of the repo.
-
-- size: 6773 files, 539735 symbols, 31135 edges (resolved 15835, external deps 8793, unresolved 6507)
-- languages: qml:2775 go:2149 bash:616 javascript:317 json:271 markdown:149 cpp:123 python:100
-- subsystems: ryoku/shell(2484,qml) · ryoku/hub(80,qml) · ryoku/shell(75,cpp) · ryoku/apps(58,qml) · ryoku/ui(56,qml) · tests/ui(22,qml) · ryoku/shell(20,css)
-- entrypoints: ryoku/shell/quickshell/inir/modules/background/Background.qml · ryoku/shell/quickshell/shell/shell.qml · ryoku/shell/quickshell/stage/modules/ii/background/widgets/media/AndroidMediaWidget.qml · ryoku/shell/quickshell/shell/modules/bar/barstyles/python/media/MusicPopup.qml · ryoku/shell/quickshell/stage/modules/ii/background/widgets/clock/ConcentricClockWidget.qml · ryoku/hub/quickshell/pages/InputPage.qml · ryoku/shell/quickshell/shell/modules/bar/barstyles/python/syspanel/SystemPanel.qml · ryoku/shell/quickshell/stage/modules/ii/background/widgets/media/CircularMediaWidget.qml · (+742 more)
-- central files (most depended-on): ryoku/shell/quickshell/shell/modules/bar/barstyles/python/quickactions/actions/Timer.qml · ryoku/ui/Singletons/Tokens.qml · ryoku/shell/quickshell/shell/modules/bar/barstyles/python/singletons/system/Config.qml · ryoku/shell/quickshell/shell/modules/bar/barstyles/python/singletons/system/I18n.qml · ryoku/shell/quickshell/shell/modules/bar/barstyles/python/singletons/theme/ThemeBackend.qml
-- read these guides first: README.md · AGENTS.md · CONTRIBUTING.md · docs/development.md · docs/structure.md
-
-Depth on demand: `prowl find|def|outline|references <name>`, `search <text>`, `context search "<question>"`, `sketch <ui>`.
-<!-- /prowl-agent:map -->

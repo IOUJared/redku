@@ -12,20 +12,18 @@ package as the base config under `/usr/share/redku/config`, which
   selection watcher and the selection keeper) and the wallpaper helpers, and
   listens on a single Unix socket. As `redku-shell <command>` it is a
   thin client that forwards a command to that socket; Hyprland keybinds use it.
-- `quickshell/` The hand-written QML UI: `pill` (the four-edge frame bars,
-  screen frame, bounded menu manager, power menu, and preserved frame
-  surfaces), `launcher`, `overview`, `ryoshot`, `visualizer`,
-  `welcome`, and `widgets` (the wallpaper clock plus enabled third-party
-  widgets). These render the shell; they hold no daemon logic.
-  `pill/Singletons/Config` and `visualizer/Singletons/Config` watch
-  `~/.config/redku/shell.json` and `~/.config/redku/visualizer.json`, so Redku
-  Settings retunes their live appearance without a reload. The shell store owns
-  frame-bar, type, frame-surface, and weather-data settings.
-  `widgets/Singletons/Config` watches `~/.config/redku/widgets.json` for the
-  clock design, size, shape and placement.
+- `quickshell/` The hand-written QML UI. `shell/` is the one consolidated
+  surface host: the frame bars in the `qsbar` style, the launcher, the workspace
+  overview, the OSD, notifications, clipboard, capture and confirm surfaces, and
+  the bar panels. Its `Singletons/Config` watches `~/.config/redku/shell.json`,
+  so Redku Settings retunes the live appearance without a reload. Beside it sit
+  the small single-purpose hosts: `keys/` and `keys-hint/` (the shortcut
+  cheatsheet), `ryoshot/` (capture and beautify), `welcome/` (first run),
+  `ryopin/` (pinned windows), `reload-cover/` (the reload splash) and `plugins/`
+  (the third-party widget loader). These render the shell; they hold no daemon
+  logic.
 - `plugin/` `Ryoku.Blobs`, the packaged C++/QML SDF module used by the frame and
-  active edge surfaces. `build.sh` builds it onto a QML import path. See
-  `docs/frame.md`.
+  active edge surfaces. `build.sh` builds it onto a QML import path.
 - `matugen/` Palette generation from the current wallpaper (the kitty palette, the
   Hyprland colors, and the shell visualiser palette at `~/.cache/redku/colors.json`).
 - `qt6ct/` The Qt platform theme config (`qt6ct.conf`): the icon theme
@@ -33,10 +31,10 @@ package as the base config under `/usr/share/redku/config`, which
   Hyprland autostart (`gsettings color-scheme`), not a shipped file.
 - `systemd/` The user session target.
 
-Both compositor session entries run `redku-power-cutover session-start`. It
-binds the shared user services to the foreground login1 session under a sleep
-guard, then starts the shell, idle timers, lid owner and wallpaper in that
-order. An inactive session is secured and observed instead of taking ownership.
+The session entry runs `redku-power-cutover session-start`. It binds the shared
+user services to the foreground login1 session under a sleep guard, then starts
+the shell, idle timers, lid owner and wallpaper in that order. An inactive
+session is secured and observed instead of taking ownership.
 
 ## The IPC
 
@@ -46,15 +44,18 @@ socket and one place that knows how to talk to the components:
 | Command | Effect |
 |---|---|
 | `redku-shell daemon` | supervise the persistent components, clipboard history and wallpaper workers, then serve the socket |
-| `launcher`, `power` | toggle the launcher or power surface on the active monitor |
-| `bar <id>` | open a finite frame-bar menu or surface on the active monitor |
-| `overview` | open the workspace overview on the active monitor |
+| `launcher`, `overview`, `clipboard`, `settings`, `quicksettings`, `notifications`, `cheatsheet`, `screenshot` | open the matching shell surface on the active monitor; `settings` and `quicksettings` both open the Hub |
+| `menu <app-launcher\|quick-settings\|screenshot>` | the older spelling of the same surfaces |
+| `plugin <id>` | open a third-party bar widget's surface |
+| `bar <list\|catalog\|move\|show\|hide\|set\|position\|form\|defaults\|settings>` | read and retune the frame bar |
 | `lock` | lock the screen with qylock |
 | `suspend` | from the active login1 session, require compositor-secure qylock, release its sleep block, then ask login1 to suspend |
 | `unlock-prepare session <id>` | internal qylock handoff: require this daemon to own the named active session, acquire the hard block, and reject unlock while login1 is entering sleep |
-| `wallpaper [next\|init\|set <path>]` | change the wallpaper and retheme |
+| `theme [<scheme>\|catalog]` | select a palette by name, or list the catalogue |
+| `wallpaper [set <path>]` | change the wallpaper and retheme |
+| `gtk apply <light\|dark>` | write the GTK colour scheme for the session |
 | `voice` | toggle Voxtype transcription and its live mic surface |
-| `visualizer`, `visualizer-overlay` | toggle the desktop audio visualizer or its overlay mode |
+| `powerprofiles <state\|set PROFILE>` | read or set the power profile |
 | `reload`, `status`, `ping`, `quit` | manage the daemon |
 
 The daemon resolves the active monitor itself, so the client and the keybinds stay
@@ -81,12 +82,15 @@ held keys.
 ## Dependencies
 
 Beyond Hyprland, quickshell, `go` (to build `redku-shell`), and cmake + ninja +
-qt6-shadertools (to build the `Ryoku.Blobs` plugin), the shell calls at
-LED color), `wl-clipboard` (`wl-copy` sets the selection for captures and history
-picks; the daemon watches the clipboard itself), `wl-clip-persist`
+qt6-shadertools (to build the `Ryoku.Blobs` plugin), the shell calls its own
+`redku-cmd-*` helpers (brightness, night light, OCR, QR, recording, radio) and
+the usual Wayland tools: `wl-clipboard` (`wl-copy` sets the selection for
+captures and history picks; the daemon watches the clipboard itself),
+`wl-clip-persist`
 (keeps the selection when the app that copied closes), `imagemagick`
-(wallpaper thumbnails), `hyprpicker`, `hypridle` and `brightnessctl` (laptop
-idle/dim), `upower` (battery state), `wireplumber` (`wpctl`), `pipewire-pulse`
+(wallpaper thumbnails), `hyprpicker`, `hypridle` (idle), and, on hardware that
+wants them, `brightnessctl` (laptop backlight) and `upower` (battery state);
+`wireplumber` (`wpctl`), `pipewire-pulse`
 (`pactl` voice-call state and mic source), `cava` (music, mic, and desktop visualizers), `playerctl` (media keys),
 `jq`, `glib2` (`gio`), `curl` (weather and LocalSend), and `python`/`openssl`/
 `libnotify`/`xdg-utils` (the LocalSend file stash and opening stashed files).
@@ -119,10 +123,9 @@ binaries and the plugin and materializes from a checkout. Both leave user files
 
 ## Install
 
-This tree ships in the `[redku]` packages: `redku-shell` builds the daemon to
-`/usr/bin`; `redku-blobs` installs the `Ryoku.Blobs` plugin onto the QML
-import path (`redku-shell` points
-`QML2_IMPORT_PATH` there for the components it supervises); and `redku-desktop`
-lays the QML and configs under `/usr/share/redku/config` for `redku materialize`
-to copy into `~/.config`. The lock screen is qylock, shipped by
+This tree ships in the single `redku-desktop` package: it builds `redku-shell`
+to `/usr/bin`, installs the `Ryoku.Blobs` plugin onto the QML import path
+(`redku-shell` points `QML2_IMPORT_PATH` there for the components it supervises),
+and lays the QML and configs under `/usr/share/redku/config` for `redku
+materialize` to copy into `~/.config`. The lock screen is qylock, shipped by
 `ryoku/lockscreen`; the shell does not replace it.

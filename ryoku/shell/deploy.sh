@@ -892,8 +892,8 @@ fi
 # Hyprland or aquamarine bump), one that is missing, or keysounds when its
 # source changed, so a redeploy is quick. A plugin that fails to build is
 # skipped, never fatal: its toggle degrades to off (settings.lua leaves the load
-# out and the Plugins page says why). Packaged installs get these from [redku]
-# as redku-desktop deps.
+# out and the Plugins page says why). A packaged install builds them the same
+# way, through that builder (Settings > Plugins > Rebuild, or `redku doctor`).
 rm -f "$HOME/.local/lib/hyprland/plugins/.hyprland-version"   # the pre-receipt stamp; receipts carry the ABI now
 piece hypr-plugins "Hyprland compositor plugins"
 if pkg-config --exists hyprland 2>/dev/null; then
@@ -1113,7 +1113,7 @@ if [[ -z $wm_dir || ! -d "$here/../$wm_name" ]]; then
 else
 # The repo tree replaces the base, but the user's own files and the per-machine
 # generated drop-ins must survive a redeploy, exactly the way a packaged
-# `redku materialize` preserves every unshipped file (docs/updates.md). Two
+# `redku materialize` preserves every unshipped file. Two
 # classes survive: (1) anything the repo tree does NOT ship (the hand-edit
 # display file, the generated settings, and anything else the user dropped in)
 # is user-owned and carried across untouched; (2) the seed drop-ins the repo

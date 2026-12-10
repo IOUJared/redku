@@ -23,6 +23,5 @@ How an installed Redku machine is put together, separate from the desktop in
 ## Networking and services
 
 Networking is NetworkManager with the iwd backend. The only services Redku turns
-on are SDDM and NetworkManager. Both come from `packages/` and are enabled by the
-installer in `installation/backend`, so there is no separate config to keep here
-yet.
+on are SDDM and NetworkManager. Both come from `packages/` and are enabled the
+usual Arch way, so there is no separate config to keep here.

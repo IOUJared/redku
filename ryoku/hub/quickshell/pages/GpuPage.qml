@@ -854,7 +854,7 @@ done
                         leftPadding: Tokens.s4; rightPadding: Tokens.s4
                         topPadding: Tokens.s1; bottomPadding: Tokens.s3
                         wrapMode: Text.WordWrap
-                        text: I18n.tr("CPU boost and PPT/TDP limits are left out on purpose. On this hardware the firmware governs them, so a slider would report success and change nothing (boost measured 95.1 vs 95.0 °C; PPT writes are accepted then ignored). See docs/power.md.")
+                        text: I18n.tr("CPU boost and PPT/TDP limits are left out on purpose. On this hardware the firmware governs them, so a slider would report success and change nothing (boost measured 95.1 vs 95.0 °C; PPT writes are accepted then ignored).")
                         color: Tokens.inkFaint; font.family: Tokens.ui; font.pixelSize: Tokens.fTiny
                     }
                 }

@@ -22,7 +22,7 @@ in the machine, and do not waste power doing it.
     different and lower layer than the `redku-gpu` pin: in discrete mode the
     panel hangs off the dGPU, so the dGPU can never runtime-suspend and no
     `AQ_DRM_DEVICES` value can change that. `redku doctor` reports the idle cost
-    when it sees the condition. See `docs/power.md`.
+    when it sees the condition.
   - `redku-gpu-lib32` Installs the 32-bit (lib32) GPU drivers matching the
     detected hardware, so 32-bit and Proton/DXVK games render on the GPU rather
     than in software. Needs `[multilib]`; the Gaming bundle enables it, then runs
@@ -62,8 +62,7 @@ in the machine, and do not waste power doing it.
     profile is written first (a quiet profile clamps the dynamic
     `cpuinfo_max_freq`), the governor pass finishes before the EPP pass (a governor
     write resets EPP), and the whole apply is a write-verify-retry under a lock
-    (ppd writes asynchronously and a single write loses the race). See
-    `docs/power.md`.
+    (ppd writes asynchronously and a single write loses the race).
   - `47-redku-power.rules` A polkit rule that lets the active wheel user run
     exactly `redku-power` without a password, so the login `apply` and each profile
     switch never throw a prompt (the sysfs writes are root-owned and do not survive
@@ -87,7 +86,7 @@ in the machine, and do not waste power doing it.
     lid close when no Redku session owns the switch, ignores a docked close, and
     gives every shell daemon a 15-second delay budget. The package ships the
     drop-in and a checkout deploy seeds it; an unowned copy is adopted on the
-    next update, per `docs/updates.md`.
+    next update.
   - `redku-power-cutover` Is the session-lifecycle and package-adoption boundary
     for the power policy. It selects one confirmed active Redku session per
     user, binds `redku-session.target` to login1 activity and logout, and

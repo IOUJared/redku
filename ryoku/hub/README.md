@@ -8,13 +8,12 @@ config directory, and `qs -c hub` invocation keep the original `hub` name.
 
 It is where you edit anything the Hyprland (Lua) config drives, plus the Redku
 shell, in one place: monitors, appearance, input, keybinds, window rules,
-autostart, environment, the shell's look, the lock screen, and the update channel.
+autostart, environment, the shell's look and the lock screen.
 
-Every page is built to one design contract: the monochrome instrument sheet
-(palette, type, motion, the control taxonomy, the poster/ornament layer, the
-art pipeline) is specified in `.beta18/DESIGN.md`, and how the brand language
-applies across the whole desktop is in `docs/ui-ux.md`. Read those before
-changing a page's look.
+Every page is built to one design contract, the monochrome instrument sheet:
+one palette, one type scale, one motion vocabulary, the same control taxonomy
+and the same poster/ornament layer. `ryoku/ui/` holds the shared kit; read the
+sibling pages and the kit's Tokens singleton before changing a page's look.
 
 ## Layout
 
@@ -120,8 +119,6 @@ changing a page's look.
   classic fused island, a floating pill, or none, each with an optional
   reveal-on-hover), and the desktop visualiser (writes `~/.config/redku/shell.json`
   and `visualizer.json`).
-- **Updates** the commits the checkout is behind on its channel, with an
-  auto-check cadence.
 
 ## The override model
 
@@ -156,7 +153,7 @@ is a small subsequence scorer in `quickshell/fuzzy.js`.
 ## Deploy
 
 `ryoku/shell/deploy.sh` builds `redku-hub` onto `PATH` and copies the quickshell
-config to `~/.config/quickshell/hub`. The installer installs the prebuilt binary
-and the config; `installation/iso/build.sh` prebuilds the binary into the image
-payload. The `Super + ,` keybind and the float/centre window rule live in
+config to `~/.config/quickshell/hub`; `packaging/arch` builds the binary at
+package time and ships the config under `/usr/share/redku/config`. The
+`Super + ,` keybind and the float/centre window rule live in
 `ryoku/hyprland/modules/binds.lua` and `window_rules.lua`.

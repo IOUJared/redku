@@ -113,7 +113,7 @@ the suspend timer to `redku-shell suspend`. `redku-clamshell` owns lid events
 only while its login1 session is active. Live docked mode stays awake and every
 other close uses the same secure transaction. Hyprland handles the panel
 handoff; niri sends both native close and open switch events and keeps its
-topology. See `system/hardware/README.md` and `docs/compositors.md`.
+topology. See `system/hardware/README.md` for the machine side.
 
 ## Installing by hand
 

@@ -553,7 +553,7 @@ Rectangle {
     // The full config files backing the current page: the source of truth the GUI
     // writes and the user can hand-edit in place (every value present, not a sparse
     // overlay). Plus the shipped base they layer over. Opened from the FILES
-    // masthead chip; the overlay model lives in docs/updates.md.
+    // masthead chip; unshipped edits survive `redku materialize` as user files.
     function settingsFiles() {
         var s = hub.section;
         if (hub.pageFile(s) === "") return [];

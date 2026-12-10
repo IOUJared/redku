@@ -1,23 +1,20 @@
 # Contributing to Redku
 
-Thanks for helping build Redku. This guide covers how to work in this repository
-so your change lands cleanly. It is short on purpose; the deeper detail lives in
-[`docs/`](docs/) and [`AGENTS.md`](AGENTS.md).
+Thanks for helping build Redku. This guide covers how to work in this
+repository so your change lands cleanly. `AGENTS.md` carries the rules;
+`README.md` describes the product.
 
 ## Before you start
 
-Read these first, then keep them open while you work:
+Read [`AGENTS.md`](AGENTS.md) first. Its cardinal rules are enforced by the git
+hooks in `.githooks/`, and a push that fails a hook is a push that does not land.
+A clone does not install them: wire them once with
 
-- [`AGENTS.md`](AGENTS.md) the cardinal rules. They are not negotiable, and most
-  are enforced by the git hooks.
-- [`docs/redku.md`](docs/redku.md) what Redku is and how the parts fit.
-- [`docs/structure.md`](docs/structure.md) where everything lives and the one job
-  it has.
-- [`docs/conventions.md`](docs/conventions.md) how code and config are written
-  here.
-- [`docs/development.md`](docs/development.md) the deploy, test, and commit loop.
+```bash
+git config core.hooksPath .githooks
+```
 
-## The cardinal rules, in brief
+## The rules, in brief
 
 - **Organization is the point.** Every file and folder has one purpose and
   appears once. Search before adding; if a thing exists, reference it rather than
@@ -37,33 +34,37 @@ Read these first, then keep them open while you work:
 
 ## Set up the dev loop
 
-Redku is developed on a running Redku machine, or Arch running Hyprland or niri.
-Edit the repository, deploy, and test live:
+Redku is developed on a running Arch machine with Hyprland and Quickshell. Edit
+the repository, deploy, and test live:
 
 ```bash
-ryoku/shell/dev-run.sh       # build redku-shell and run it from the checkout (hot reload)
-ryoku/shell/dev-binds.sh on  # bind the shell keys for this session
-ryoku/shell/dev-stop.sh      # stop the dev shell
-ryoku/shell/deploy.sh        # lay the repo configs into ~/.config one way
+ryoku/shell/dev-run.sh          # build redku-shell and run it from the checkout
+ryoku/hyprland/dev-binds.sh on  # bind the shell keys for this session
+ryoku/shell/dev-stop.sh         # stop the dev shell
+ryoku/shell/deploy.sh           # lay the repo configs into ~/.config
 ```
 
-`dev-run.sh` leaves your own `~/.config` untouched. Use `deploy.sh` to apply the
-full set, or let the installer's deploy step do it on a fresh machine.
+`dev-run.sh` leaves your own `~/.config` untouched. `deploy.sh` applies the full
+set, keeps a timestamped backup first, and is what a packaged install replaces
+with `redku materialize`.
 
 ## Where changes go
 
-- A **package**: the right set in `system/packages/` (`base` for everyone, `dev`
-  for toolchains, `hardware` per profile, `aur` for the AUR). Prefer the official
-  repositories over the AUR when both have it.
-- A **keybind or compositor concern**: a module in the active compositor's
-  config (`ryoku/hyprland/modules/` in Lua, `ryoku/niri/` in KDL), one concern
-  per file. A capability the desktop must learn is a new field on the provider's
-  `caps`, never a name test outside `ryoku/wm/`.
-- A **shell surface**: a new component under `ryoku/shell/quickshell/`, with any
+- **A dependency**: `packaging/arch/PKGBUILD`, and only when the package cannot
+  work without it. The desktop's dependency list is deliberately short;
+  `bin/ryoku-dev-verify-pkgbuild-deps` resolves every entry.
+- **A keybind or compositor concern**: a module in
+  `ryoku/hyprland/modules/`, one concern per file. A capability the desktop must
+  learn is a new field on the provider's `caps`, never a name test outside
+  `ryoku/wm/`.
+- **A shell surface**: a component under `ryoku/shell/quickshell/`, with any
   state wired through `redku-shell` (`ryoku/shell/ipc/`).
-- A **system helper**: a `redku-<thing>` script under `system/hardware/.../`,
-  installed via `install_bin` in `installation/backend/lib/deploy.sh`, and invoked
-  by name from Lua autostart or a keybind.
+- **A setting**: a row in the matching Hub page schema plus the provider or
+  daemon that writes it. If the key is removed or renamed later, add a doctor
+  reconciler in the same change.
+- **A system helper**: a `redku-<thing>` script under
+  `system/hardware/.../`, staged by `packaging/arch/stage.sh`, and invoked by
+  name from a Lua autostart or a keybind.
 
 ## Working on a compositor
 
@@ -71,47 +72,45 @@ The desktop reaches a compositor only through the seam at `ryoku/wm/`, and that
 is the only place a compositor name may appear. The shell, Hub, CLI and
 lockscreen ask what a compositor *can do*, never which one is running.
 
-| Compositor | Provider | Config payload |
-|---|---|---|
-| niri | `ryoku/wm/niri/` | `ryoku/niri/` (KDL) |
-| Hyprland | `ryoku/wm/hyprland/` | `ryoku/hyprland/` (Lua) |
-
-A provider declares its own settings rows (`schema`), keybinds (`binds`) and
-package list (`caps`). The Hub renders the rows through the shared renderer, so
-a setting is shown only where a provider will write it. Teaching the desktop
-something new about a compositor is a new capability on `caps`, never a branch
-outside the seam.
-
-Adding a third is one directory and one package: the walkthrough is
-[`docs/adding-a-window-manager.md`](docs/adding-a-window-manager.md), and the
-contract it implements is [`docs/compositors.md`](docs/compositors.md).
+Redku ships Hyprland. The niri and Wayfire providers and their config trees
+remain in the source because upstream carries them and the seam is cheap;
+nothing offers them at login and nothing checks for them. Treat them as
+upstream code held in trust, not as surfaces to grow.
 
 ## Verify before you commit
 
 Test behavior on the running system, not only that a file parses:
 
 - Lua: `luac -p <file>` parses every changed Lua file.
-- Shell scripts: `bash -n <file>`; the pre-commit hook also checks staged scripts,
-  and `shellcheck` runs on push.
+- Shell scripts: `bash -n <file>`; the pre-commit hook also checks staged
+  scripts, and `shellcheck` runs on push.
 - QML: `qmllint <file>` when available.
-- Installer: run the backend with `REDKU_DRYRUN=1` and the required `REDKU_*`
-  variables to print every action without touching a disk.
 
-Then run the gates that match what you touched. They are not optional; the hooks
-run them too:
+Then run the gates that match what you touched. They are not optional; the
+hooks run them too:
 
-- `bin/ryoku-dev-verify-wm-isolation` no compositor name leaks outside
-  `ryoku/wm/`.
+- `bin/redku-surface --check` the rename is a no-op.
 - `bin/ryoku-dev-verify-delivery` every shipped config reaches users.
-- `bin/ryoku-dev-lint-qml <config-root>` the QML you changed still loads (on a
-  dev box after `redku deploy`, where the Qt modules resolve).
+- `bin/ryoku-dev-verify-qml-bindings` the QML still resolves its imports.
+- `bin/ryoku-dev-lint-qml <root>` the QML you changed still loads, on a box
+  where the Qt modules resolve.
+- `bin/ryoku-dev-audit-shell-binds --check` the keybinds match the surfaces.
+- `bin/ryoku-dev-verify-pkgbuild-deps` every packaged dependency resolves.
 - `go build ./... && go vet ./... && go test ./...` in each Go module you
   touched (`ryoku/wm`, `ryoku/cli`, `ryoku/shell/ipc`, `ryoku/hub/backend`,
-  ...).
+  `ryoku/palette-bridge`, `ryoku/i18n`).
 
-Go programs (the TUI, `redku-shell`, `redku-hub`) and the `Ryoku.Blobs` QML plugin
-ship prebuilt in the ISO. The target has no build toolchain, so never assume `go`,
-`cmake`, or `ninja` at install time.
+The whole set, as one pass:
+
+```bash
+for t in tests/*.sh; do bash "$t"; done
+```
+
+Build the package before a change that touches the payload:
+
+```bash
+cd packaging/arch && makepkg -f --nodeps --noconfirm
+```
 
 ## Commits
 
@@ -119,70 +118,30 @@ Every commit passes the hooks in `.githooks/`. Never use `--no-verify`.
 
 - Subjects are `[area] scope: imperative summary`, where area is one of
   `global`, `installation`, `system`, `redku`, `docs`, `test`, `tooling`,
-  `release`. Shell changes use `[global]`.
-- Keep the subject short: 72 characters or fewer, no trailing period. Long or
-  technical detail belongs in the body, not the subject.
+  `release`. Use `[redku]` for the desktop and `[global]` for a change that
+  spans areas. Keep the subject 72 characters or fewer and drop the trailing
+  period; `commit-msg` checks the label, the length and the period.
 - No em-dash anywhere in text. No authorship or attribution trailers. No filler.
 - One logical change per commit.
-- Update the matching `CHANGELOG.md` in the area you touched.
+- Update `CHANGELOG.md` when the change is something a user would notice.
 
-### Release notes
+## Upstream merges
 
-When a change is something a user would notice, add a plain-language note as a
-commit trailer. The release bot (`bin/ryoku-release-notes`) harvests these into
-the GitHub release, grouped under New / Fixed / Removed; a commit with no note
-stays internal.
+Redku tracks [Ryoku-dev/ryoku](https://github.com/Ryoku-dev/ryoku). `origin` is
+this fork; `upstream` is `Ryoku-dev/ryoku`. The ritual:
 
-    Note: New: pin an app by right-clicking it in the dock
-    Note: Fixed: right-clicking a dock app now saves or removes the pin
-    Note: Removed: the old instant-replay buffer
+1. `git fetch upstream && git merge upstream/main`
+2. `bin/redku-surface --apply`, then fix what it cannot express as a rule.
+3. `bin/redku-surface --check` reports `0 files would change, 0 paths would
+   move`.
+4. The gates above.
+5. Push.
 
-Write it the way you would tell a friend, not the way you would tell a compiler.
-Attach a demo image or gif with a trailing `| <path-or-url>`, where a
-repo-relative path lives under `release/media/`:
-
-    Note: New: redesigned wallpaper picker | release/media/wallpaper.gif
-
-A note only reaches a release if its commit reaches the tag intact, so `main`
-takes `unstable-dev` through a merge commit, never a squash, and a release is the
-**Stable Release** workflow run on `main` (`bump_type: none` tags the version
-`main` carries). Never squash-merge into a release branch: squashing collapses
-commits and drops their notes.
-
-Nothing reaches `main` except a release, and only when it is ready: work and
-fixes go to `unstable-dev`. Every push there runs the **Testing gate**, which
-waits for all required checks and then records the commit in
-`channels/testing/checked.json`; testers on `redku track unstable` build that
-commit from source on their next `redku update`, about six minutes after the
-push. The package publishers run their own gate on the same checks before they
-upload the testing repositories, so a red check never reaches a channel. Wait
-for the Testing gate, not for the publishers. GitHub accepts changes to `main`
-only through a pull request: a release merges `unstable-dev` into `main` with a
-merge commit and then fast-forwards `unstable-dev` to it, and the `pre-push` hook
-refuses any direct push to `main` that does not name itself with
-`REDKU_RELEASE_PUSH=1`. A `VERSION` bump the workflow commits on `main` is merged
-back into `unstable-dev` before the next release. The sequence is in
-`docs/development.md`, "Branches and pushing".
-
-A release line carries a name (`CODENAME`, its story in `release/names.md`);
-the release is titled with it and a line's first release opens with the story.
-Starting a new line is one commit that changes `CODENAME`, adds the section
-and the line's ASCII mark (`ryoku/cli/internal/updater/art/<name>.txt`),
-before the release that begins it.
-
-## Pull requests
-
-1. Fork the repository and branch off the current development branch.
-2. Make one focused change, with its changelog entry, and verify it on a running
-   system.
-3. Make sure the hooks pass locally; do not bypass them.
-4. Open a pull request describing what changed and how you tested it.
+Never rebase published history. History is not rewritten on this fork.
 
 ## Reporting bugs and ideas
 
-- Bugs: open a [Bug issue](https://github.com/ryoku-dev/ryoku/issues/new/choose)
-  with system details and steps to reproduce.
-- Ideas, questions, and feature suggestions:
-  [Discussions](https://github.com/ryoku-dev/ryoku/discussions).
-- Security reports: see [`SECURITY.md`](SECURITY.md). Do not file them as public
-  issues.
+Open an issue on [this fork](https://github.com/IOUJared/redku/issues). Redku
+does not offer user support and does not track upstream's issue tracker.
+Security reports: see [`SECURITY.md`](SECURITY.md). Do not file them as public
+issues.
