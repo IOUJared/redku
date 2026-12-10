@@ -948,14 +948,6 @@ piece modules "shell and Hub modules"
 say "installing Ryoku.Ui module"
 "$here/../ui/install.sh" "$qmldir"
 
-# Install the translation catalog + langs.json where every surface's I18n looks
-# first on a dev box (~/.local/share/redku/i18n). Without this the shell and Hub
-# fall back to an empty language table -- the Hub's language and regional-format
-# pickers then show only Auto and the two English locales. A packaged system
-# gets the same files at /usr/share/redku/i18n from the redku-desktop PKGBUILD.
-say "installing Redku i18n catalog"
-"$here/../i18n/tools/install.sh"
-
 
 # Install the Redku.PluginKit QML module (the signature kit a plugin imports for
 # its content) onto the same import path. Pure QML, so a plain copy, no toolchain.

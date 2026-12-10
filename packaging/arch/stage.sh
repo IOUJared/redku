@@ -136,18 +136,6 @@ install_tree "$repo/ryoku/wm/hyprland/qml" "$qml/Redku/Wm/Hyprland"
 say "installed the QML modules"
 
 # --------------------------------------------------------------------------- #
-# Translations, flat in one directory beside langs.json: the layout both the Go
-# loader (i18n.load) and the QML surfaces (I18n._trPath) probe for.
-# --------------------------------------------------------------------------- #
-
-install -Dm644 "$repo/ryoku/i18n/langs.json" "$share/i18n/langs.json"
-for f in "$repo/ryoku/i18n/catalog"/*.json; do
-  [[ -f $f ]] || continue
-  install -Dm644 "$f" "$share/i18n/$(basename "$f")"
-done
-say "installed the translation catalog"
-
-# --------------------------------------------------------------------------- #
 # The shipped config base. `redku materialize` and the doctor lay this tree into
 # ~/.config, so it mirrors what deploy.sh writes, one directory per surface.
 # --------------------------------------------------------------------------- #

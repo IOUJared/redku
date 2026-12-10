@@ -33,9 +33,9 @@ working Hyprland session on a machine that already runs Arch.
 ## What it is not
 
 No battery, Wi-Fi or touchpad handling that a desktop does not need, no live
-wallpaper, no app store, no VM manager, no AI panel, no translations beyond
-the catalog that already ships. The runtime goal is a desktop stack at or below
-250 MB RSS and 1% CPU ten minutes after login.
+wallpaper, no app store, no VM manager, no AI panel, no interface translations
+beyond English. The runtime goal is a desktop stack at or below 250 MB RSS and
+1% CPU ten minutes after login.
 
 ## Install
 
