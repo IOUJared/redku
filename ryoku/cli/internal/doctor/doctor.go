@@ -1338,13 +1338,11 @@ func baseSource(s string) string {
 	return s
 }
 
-// ---- reconciler: redku package channel + keyring -----------------------------
+// ---- reconciler: redku package channel --------------------------------------
 
-// ryokuRepoStanza is the [redku] block the installer appends to pacman.conf
-// (installation/backend/lib/deploy.sh redku_repo_pacman_conf). doctor re-adds
-// this exact block when a pacnew merge or a hand-edit drops it, so a package box
-// does not silently fall off the update channel.
-const ryokuRepoStanza = "\n[redku]\nSigLevel = Required\nServer = " + sys.RepoBase + "/$arch\n"
+// repoStanza is a [redku] section header on its own line. Redku publishes no
+// repository, so one can only be left over from a pre-fork install.
+var repoStanza = regexp.MustCompile(`(?m)^\[redku\]\s*$`)
 
 func reconcileRyokuChannel(checkOnly bool) recResult {
 	manager, err := doctorPackageManager()
@@ -1357,52 +1355,19 @@ func reconcileRyokuChannel(checkOnly bool) recResult {
 	if result, applicable := pacmanHost(i18n.T("the Redku pacman channel check")); !applicable {
 		return result
 	}
-	if !sys.PkgInstalled("redku-desktop") {
+	if !doctorPackageInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
 	}
-	conf, err := os.ReadFile("/etc/pacman.conf")
-	if err != nil {
-		return warnRes(i18n.T("could not read /etc/pacman.conf: %v"), err)
+	// Redku is a local package built from its checkout: there is no repository,
+	// no keyring and no channel to converge. Never write a stanza here. The
+	// only thing worth reporting is one carried over from a pre-fork install, because it
+	// points pacman at a server this fork does not publish and a `pacman -Sy`
+	// then fails on it. Name it and leave the file to its owner.
+	if conf, err := os.ReadFile(sys.PacmanConf); err == nil && repoStanza.Match(conf) {
+		return warnRes(i18n.T("pacman.conf carries a [redku] repo that Redku does not publish; package syncs fail while it is there")).
+			withFix(i18n.T("remove the [redku] stanza from %s"), sys.PacmanConf)
 	}
-	if !sys.PkgInstalled("redku-keyring") {
-		// without the trusted key a Required repo fails every fetch, and the key
-		// only comes from the package, so adding the stanza alone would not help.
-		return warnRes(i18n.T("redku-keyring is missing, so the [redku] repo cannot be trusted; updates will fail signature checks")).
-			withFix(i18n.T("sudo pacman -S redku-keyring, then run redku doctor"))
-	}
-	if strings.Contains(string(conf), "[redku]") {
-		// the Server line is the channel. name it, and flag a server Redku
-		// does not publish without touching it: a local build-repo.sh tree or
-		// a private mirror is deliberate, but it means no release reaches here.
-		switch ch := sys.ChannelOfServer(sys.RyokuServer()); {
-		case ch == sys.ChannelStable:
-			return okRes(i18n.T("redku channel: stable packages (named releases); `redku track unstable` follows unstable-dev from source"))
-		case ch == sys.ChannelTesting:
-			return okRes(i18n.T("redku channel: unstable packages (rebuilt on every push); `redku track stable` returns to stable releases"))
-		case sys.IsReleaseTag(ch):
-			return okRes(i18n.T("redku channel: pinned to release %s (packages); `redku track stable` follows releases again"), ch)
-		case sys.IsUnstableBuild(ch):
-			return okRes(i18n.T("redku channel: pinned to unstable build %s (packages); `redku track unstable` switches to the unstable-dev source checkout"), ch)
-		default:
-			return warnRes(i18n.T("the [redku] repo points at %s, which Redku does not publish; releases will not arrive from it"), sys.RyokuServer()).
-				withFix("redku track stable")
-		}
-	}
-	// the keyring is here but the repo stanza is gone (a pacnew merge or a
-	// hand-edit dropped it): re-add it so `redku update` reaches the package
-	// channel again, instead of stranding the box with no way to get updates.
-	if checkOnly {
-		return wouldRes(i18n.T("redku-desktop is installed but the [redku] repo is not in pacman.conf; updates will not arrive")).
-			withFix("redku doctor")
-	}
-	if err := writeRootFile("/etc/pacman.conf", string(conf)+ryokuRepoStanza, "0644"); err != nil {
-		return warnRes(i18n.T("the [redku] repo is missing from pacman.conf and could not be re-added: %v"), err).
-			withFix(i18n.T("add the [redku] repo by hand (see docs/development.md)"))
-	}
-	// a reset trustdb would still fail Required even with the keyring installed;
-	// re-populating is idempotent and cheap.
-	_ = sys.Sudo("pacman-key", "--populate", "redku")
-	return fixedRes(i18n.T("re-added the [redku] repo to pacman.conf so updates arrive again"))
+	return noteRes(i18n.T("redku-desktop is a local build; Redku publishes no package channel"))
 }
 
 func reconcileVoidRyokuChannel(checkOnly bool) recResult {

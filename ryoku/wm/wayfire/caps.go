@@ -95,14 +95,12 @@ var windowRuleActions = []string{
 	"pin", "maximize", "opacity", "workspace",
 }
 
-// The packages redku-desktop-wayfire is made of: the variant package itself,
+// The packages a switch away from Wayfire reclaims: the desktop bundle,
 // wayfire, the X11 bridge wayfire runs natively, the wlroots portal backend
 // that serves screencast and screenshot outside Mutter, wlsunset for gamma,
 // and wlopm for Wayfire's output-power protocol. wlr-randr supplies the mode
-// inventory Wayfire's JSON IPC omits. Kept in step with that package's depends
-// (release/packages/redku-desktop-wayfire/PKGBUILD); this is the list a
-// switch away from wayfire reclaims, minus redku-desktop, which is shared
-// with the compositor that replaces it.
+// inventory Wayfire's JSON IPC omits. redku-desktop is left out because it is
+// shared with the compositor that replaces it.
 var compositorPackages = []string{
 	"redku-desktop-wayfire",
 	"wayfire",

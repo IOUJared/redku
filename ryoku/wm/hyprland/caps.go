@@ -70,13 +70,11 @@ var windowRuleActions = []string{
 	"abovelock", "noshadow", "ignorealpha", "dimaround",
 }
 
-// The packages redku-desktop-hyprland is made of: the variant package itself,
-// Hyprland, its plugins, its portal and its satellites. Kept in step with that
-// package's depends (release/packages/redku-desktop-hyprland/PKGBUILD); this is
-// the list a switch away from Hyprland reclaims, minus redku-desktop, which is
-// shared with the compositor that replaces it. The variant package belongs in
-// the list: on a packaged box it owns every satellite below, so a reclaim that
-// left it out could free none of them.
+// The packages a switch away from Hyprland reclaims: the desktop bundle, the
+// compositor, its portal and its session satellites. redku-desktop is left out
+// because it is shared with the compositor that replaces it. The plugins below
+// are built per user by `redku-hub desktop plugins rebuild`, so they are only
+// named here when a distro package provides them.
 var compositorPackages = []string{
 	"redku-desktop-hyprland",
 	"hyprland",
