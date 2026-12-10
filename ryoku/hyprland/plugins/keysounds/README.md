@@ -5,9 +5,7 @@ compositor sees every key before any application does, so one plugin covers
 every window with no per-app hook and nothing grabbing your input.
 
 Turn it on under Redku Settings > Plugins > Key sounds. The package is
-`redku-keysounds`; the plugin loads as `keysounds.so`. On niri, which has no
-plugins, the same feature comes from the optional `redku-keysounds-niri` engine
-under Settings > Window Manager > Behaviour.
+`redku-keysounds`; the plugin loads as `keysounds.so`.
 
 ## Settings
 
@@ -26,9 +24,8 @@ Every shipped profile is a recording of the real switch, cut from the
 MIT-licensed [Mechvibes](https://github.com/hainguyents13/mechvibes) packs at
 build time (`ryoku/keysounds/profiles.txt` maps each to its pack; the licence
 ships beside the samples). The samples are their own package,
-`redku-keysounds-profiles`, shared with niri's key-sounds daemon; this plugin
-depends on it and reads the profiles from `/usr/share/redku/keysounds`. Named
-for the switch, nothing more:
+`redku-keysounds-profiles`; this plugin depends on it and reads the profiles from
+`/usr/share/redku/keysounds`. Named for the switch, nothing more:
 
 | Profile | Switch | Character |
 |---|---|---|

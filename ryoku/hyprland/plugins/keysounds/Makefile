@@ -5,8 +5,8 @@
 #
 # The profiles (real switch recordings from the MIT-licensed Mechvibes
 # repository) and the importer that cuts them live in the sibling
-# ryoku/keysounds tree, so the plugin and the niri key-sounds daemon read one
-# copy. MECHVIBES and IMPORTER override the checkout and the importer.
+# ryoku/keysounds tree, so the plugin reads that one copy. MECHVIBES and
+# IMPORTER override the checkout and the importer.
 
 ifeq ($(CXX),g++)
     EXTRA_FLAGS = --no-gnu-unique

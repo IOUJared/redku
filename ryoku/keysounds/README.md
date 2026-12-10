@@ -1,8 +1,8 @@
 # keysounds
 
-The shared parts of Redku's key-press sounds: the sample profiles, the importer
-that makes one from any Mechvibes pack, and the standalone engine that plays a
-sound on every key press for a compositor with no plugin system (niri).
+The shared parts of Redku's key-press sounds: the sample profiles and the
+importer that makes one from any Mechvibes pack. The engine itself is the
+`keysounds` Hyprland plugin (`ryoku/hyprland/plugins/keysounds`).
 
 A profile is a directory of short `.wav` / `.oga` / `.ogg` files named by role
 (`down-*`, `up-*`, `space-*`, `enter-*`, `backspace-*`), one picked at random
@@ -18,32 +18,12 @@ Profiles are looked up under `$XDG_DATA_HOME/redku/keysounds` (yours) then
 `/usr/share/redku/keysounds` (the package), so a profile of yours shadows a
 shipped one of the same name.
 
-## The engine (`main.rs`)
+## The engine
 
-On Hyprland the feature is the `keysounds` compositor plugin
+The feature is the `keysounds` compositor plugin
 (`ryoku/hyprland/plugins/keysounds`), which sees every key the compositor sees.
-niri has no plugin system, so this is a small daemon instead: it reads the
-keyboard straight from evdev (the compositor hands it to libinput without
-grabbing it, so reading the same device is the one way to hear every key in
-every window) and plays each press through libcanberra, the freedesktop
-event-sound library. The sound server caches each sample after its first play,
-so a press costs one small request and overlapping presses mix there; nothing is
-decoded or scheduled on the compositor's thread, which is why a burst of keys
-never makes niri stutter.
-
-It holds no compositor knowledge. The session starts it (a guarded line in the
-compositor's autostart) and the window-manager provider writes its settings to a
-neutral `key=value` file, `$XDG_STATE_HOME/redku/keysounds.conf`, which the
-daemon re-reads within a second of a change. The keys `enabled`, `profile`,
-`volume` (0..1) and `release` match the plugin's.
-
-It has no third-party dependencies: `std` reads evdev and the config, and
-libcanberra is reached through a direct FFI declaration, so it builds with a
-single `rustc` call and no crate tree:
-
-```
-rustc -O --edition 2021 -C strip=symbols main.rs -o redku-keysounds
-```
+This tree holds the parts it shares with the importer: the shipped profiles and
+the sample layout they use.
 
 ## Any Mechvibes pack
 

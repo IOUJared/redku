@@ -1,22 +1,17 @@
 # Key sounds
 
-A sound on every key press, in every app. Both Redku desktops have it: Hyprland
-through its `keysounds` plugin, niri through a small engine (`redku-keysounds`)
-that reads the keyboard directly.
+A sound on every key press, in every app, through Hyprland's `keysounds`
+plugin.
 
 It is not installed by default. Turn it on when you want it.
 
-## Turn it on (niri)
+## Turn it on
 
-1. Open **Redku Hub → Window Manager → Behaviour**.
-2. Under **KEY SOUNDS**, press **Install engine**. The install runs in a terminal
-   (it asks for your password) and the engine starts straight away, so keys sound
-   before your next login.
-3. The button becomes **INSTALLED**. From then on the session starts the engine
-   on its own.
-
-On Hyprland the feature is a plugin; install it and set it up from the
-**Plugins** page.
+1. Open **Redku Hub → Plugins**.
+2. Install **Key sounds**. The install runs in a terminal (it asks for your
+   password), and the plugin loads straight away so keys sound before your next
+   login.
+3. Once it is installed, its settings live on the same **Plugins** page.
 
 ## Settings
 
@@ -43,5 +38,5 @@ list. Needs `ffmpeg`. A profile of yours shadows a shipped one of the same name.
 
 ## Turn it off
 
-The switch above silences it and keeps it installed. To remove the engine,
-uninstall its package (`redku-keysounds-niri`) with your package manager.
+The switch above silences it and keeps it installed. To remove it completely,
+uninstall the plugin from the **Plugins** page.
