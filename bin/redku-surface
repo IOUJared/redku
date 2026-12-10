@@ -99,6 +99,8 @@ PROTECTED = [
         r"ryoku-discord",
         r"ryoku-arch",
         r"ryoku-frame",
+        # The released installer tree the README one-liner points at.
+        r"ryoku-shell-installer(?![\w-])",
         r"ryoku-decor",
         r"ryoku-zen-palette",
         r"ryoku-(?:rashin|phone|livewall|ryostore|ryovm|ai-usage)\b",
@@ -446,11 +448,11 @@ def make_rules(samples: int, layout: set[str]) -> list[Rule]:
         # A cache or state file named after the surface: `ryoku_localsend_fp`.
         rule("underscore", r"(?<![A-Za-z0-9_])ryoku(?=_)", "redku"),
         rule("dotted", r"(?<![\w-])ryoku\.", "redku."),
-        rule("env-bare", r"\bRYOKU\b", "REDKU"),
+        rule("env-bare", r"(?:(?<=\\n)|(?<=\\t)|(?<![\w]))RYOKU(?![\w])", "REDKU"),
         # A selector or field named after the project: `s.ryoku`. The lookbehind
         # skips an escaped dot, so a pattern like `dev\.ryoku` keeps its name.
         rule("selector", r"(?<=[^\\]\.)ryoku(?![\w/.-])", "redku"),
-        rule("brand", r"\bRyoku\b", "Redku"),
+        rule("brand", r"(?:(?<=\\n)|(?<=\\t)|(?<![\w]))Ryoku(?![\w])", "Redku"),
         # Remaining bare word: the command name, the config directory, tool ids,
         # window classes and the string literals that hold them. `\n` counts as a
         # line break, so command lists inside `$'...'` strings still rename.
