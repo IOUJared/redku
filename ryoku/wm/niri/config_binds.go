@@ -76,7 +76,7 @@ func shippedBinds() map[string]niriBind {
 		// Windows
 		// The iRiS frame can ask before a window closes; only when that is on and
 		// iRiS is the bar style does the close go through the shell.
-		"window.close":      {action: spawnSh(wm.IrisCloseCheck + " && qs -c shell ipc call closeConfirm trigger || niri msg action close-window"), noRepeat: true},
+		"window.close":      {action: spawnSh("niri msg action close-window"), noRepeat: true},
 		"window.fullscreen": {action: "fullscreen-window"},
 		// The catalogue names this "Float or tile", which is niri's mechanic too.
 		"window.float": {action: "toggle-window-floating"},

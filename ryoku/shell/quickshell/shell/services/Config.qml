@@ -5,8 +5,6 @@ import Quickshell.Io
 import Ryoku.FrameBars
 import Ryoku.Ui.Singletons
 
-import "lib/surface-routes.js" as SurfaceRoutes
-
 // live shell appearance config. one source of truth for the look knobs Ryoku
 // Settings' Shell section edits, plus the shipped defaults the shell falls back
 // to. JSON at ~/.config/ryoku/shell.json, watched, so a save in Settings
@@ -52,70 +50,27 @@ Singleton {
     property alias frameBars: adapter.frameBars
     readonly property var normalizedFrameBars: FrameBars.normalize(frameBars, BarCatalog, MenuCatalog)
 
-    // barStyle: which bar design renders. "orpheus" is the shipped default,
-    // provided by modules/bar/barstyles/orpheus. "sumi" is the built-in painted
-    // left rail; other ids select another shipped or installed folder style.
-    // Each style owns its own bar, popouts and settings.
+    // barStyle: which bar design renders. Redku ships exactly one, the QS Bar
+    // folder at modules/bar/barstyles/qsbar; an old config naming another style
+    // still renders it. The key stays so the Hub and shell.json keep their shape.
     property alias batteryAlerts: adapter.batteryAlerts
     property alias barStyle: adapter.barStyle
     property alias notifications: adapter.notifications
     readonly property var sounds: adapter.sounds
     readonly property var themeSizing: adapter.theme?.attributes?.sizing ?? ({})
 
-    // obi: per-widget visibility for the Obi bar style, edited in Bar Studio.
-    // A map of widgetId -> bool; an absent key reads as shown, so the bar is
-    // full by default and only an explicit false hides a widget. Each folder
-    // style gets its own key here, the extensible per-style settings store.
-    property alias obi: adapter.obi
-    property alias nacre: adapter.nacre
     property alias qsbar: adapter.qsbar
-    property alias kairos: adapter.kairos
-    property alias orpheus: adapter.orpheus
 
-    // Style stores are loaded here, but each style persists through the daemon.
-    property alias python: adapter.python
-    property alias nomarchy: adapter.nomarchy
-    readonly property var inir: adapter.inir
+    // The shipped bar draws no notification banners and no volume/brightness
+    // OSD of its own, so the shell's resident ones always paint, and no shipped
+    // style takes a desktop shortcut for itself.
+    readonly property bool styleOwnsBanners: false
+    readonly property bool styleOwnsNotificationSound: false
+    readonly property bool styleOwnsFeedback: false
+    readonly property int styleNotificationMs: 0
 
-
-    // A folder style may draw its own notification banners and its own volume/
-    // brightness OSD. While it is active and does not opt out, the shell's
-    // resident banners and OSD windows hold back so exactly one of each paints.
-    readonly property bool styleOwnsBanners: (barStyle === "python"
-        && !(root.python && root.python.general && root.python.general.notifications === false))
-        || (barStyle === "nomarchy"
-        && !(root.nomarchy && root.nomarchy.notifications === false))
-        || (barStyle === "iris" && (root.inir?.iris?.modules?.notificationPopup ?? true))
-        || barStyle === "tansu"
-        || barStyle === "caelestia"
-        || barStyle === "imi"
-        || (barStyle === "gokko" && BarProducts.gokkoReady)
-    // Only a style that plays its own notification sound silences the shell's
-    // cue; Nomarchy and Tansu draw banners but play nothing themselves.
-    readonly property bool styleOwnsNotificationSound: (barStyle === "python"
-        && !(root.python && root.python.general && root.python.general.notifications === false))
-        || (barStyle === "gokko" && BarProducts.gokkoReady)
-    readonly property bool styleOwnsFeedback: (barStyle === "python"
-        && !(root.python && root.python.general && root.python.general.osd === false))
-        || (barStyle === "nomarchy"
-        && !(root.nomarchy && root.nomarchy.osd === false))
-        || (barStyle === "iris" && (root.inir?.iris?.modules?.osd ?? true))
-        || barStyle === "caelestia"
-        || barStyle === "imi"
-
-    // Desktop-wide shortcuts stay with Ryoku. Shima substitutes its own
-    // shortcuts sheet because it adds a style-only element view.
     function styleOwns(surface) {
-        return SurfaceRoutes.styleOwns(surface, barStyle)
-    }
-
-    // Shima's banner slider owns the fallback only while Shima draws the banners.
-    readonly property int styleNotificationMs: {
-        if (barStyle !== "iris")
-            return 0
-        const raw = Number(root.inir?.iris?.notifications?.duration ?? 4000)
-        const seconds = isFinite(raw) ? raw / 1000 : 4
-        return Math.round(Math.max(2, Math.min(12, seconds)) * 1000)
+        return false
     }
 
     // dock: the universal app dock store. It is top-level because design,
@@ -383,19 +338,11 @@ Singleton {
                 "show_images": false
             })
             property var sounds: ({})
-            property string barStyle: "orpheus"
+            property string barStyle: "qsbar"
             property string launcherTarget: "studio"
             property var obi: ({})
             property var nacre: NacreConfig.defaultConfig()
             property var qsbar: ({})
-            property var kairos: ({})
-            property var orpheus: ({})
-            property var python: ({})
-            property var nomarchy: ({
-                "notifications": true,
-                "osd": true
-            })
-            property var inir: ({})
             property var dock: ({
                 "enabled": false,
                 "design": "ryoku",

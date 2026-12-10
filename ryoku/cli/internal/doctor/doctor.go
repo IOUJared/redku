@@ -306,11 +306,10 @@ func reconcilers() []reconciler {
 		{i18n.T("Material Symbols icon font"), reconcileIconFont},
 		{i18n.T("frame bar style name"), reconcileFrameBarsStyle},
 		{i18n.T("shell config schema"), reconcileShellConfig},
-		{i18n.T("Nomarchy command activation"), reconcileNomarchyCommands},
 		{i18n.T("login shell source"), reconcileLoginShell},
 		{i18n.T("zsh login config"), reconcileZshrc},
 		{i18n.T("shell style knobs"), reconcileLegacyStyleKnobs},
-		{i18n.T("sumi bar simplification"), reconcileSumiBar},
+		{i18n.T("bar style"), reconcileBarStyle},
 		{i18n.T("dock config store"), reconcileDockStore},
 		{i18n.T("retired shell menus"), reconcileRetiredMenus},
 		{i18n.T("retired wallpaper keys"), reconcileRetiredWallpaperKeys},
@@ -327,8 +326,6 @@ func reconcilers() []reconciler {
 		{i18n.T("stage migration leftovers"), reconcileStageLeftovers},
 		{i18n.T("retired sidebar settings"), reconcileSidebarRework},
 		{i18n.T("retired panel keybind"), reconcileAskKeybind},
-		{i18n.T("retired Shima frame music key"), reconcileShimaFrameMusic},
-		{i18n.T("retired Shima battery warning thresholds"), reconcileIrisBatteryThresholds},
 		{i18n.T("shipped app packages"), reconcileShippedApps},
 		{i18n.T("kernel header packages"), reconcileKernelHeaders},
 		{i18n.T("retired app packages"), reconcileRetiredApps},
@@ -2526,33 +2523,32 @@ func stripLegacyStyleKnobs(raw []byte) ([]byte, bool, error) {
 	return append(out, '\n'), true, nil
 }
 
-// ---- reconciler: sumi bar simplification -------------------------------------
+// ---- reconciler: bar style ---------------------------------------------------
 
-// reconcileSumiBar defaults a persisted shell.json's bar to the shipped Orpheus
-// bar (barStyle "orpheus") when it is absent, meaning a store older than the
-// pluggable bar-style system, which renders nothing until a default, or still
-// names a retired Atoll-era style. This puts an existing box on the current
-// default look after an update. Only the built-in Sumi rail keeps its left-only
-// simplification because its top, bottom, and right rails ship disabled.
-// Surgical and idempotent: a current or installed store style, every zone widget
-// array, and other keys survive untouched.
-func reconcileSumiBar(checkOnly bool) recResult {
+// reconcileBarStyle converges a persisted shell.json's barStyle onto the one bar
+// design Redku ships (the QS Bar folder style, "qsbar"). A store that predates
+// the pluggable bar styles has no key at all, and one carried over from Ryoku
+// may still name a design this build no longer includes; either way the shell
+// would otherwise fall back to whatever the old value resolved to. Surgical and
+// idempotent: only the one string moves, every other key survives untouched,
+// and a store already on "qsbar" is left alone.
+func reconcileBarStyle(checkOnly bool) recResult {
 	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet (seeded on first shell run)"))
 	}
-	migrated, changed, err := migrateSumiBar(raw)
+	migrated, changed, err := migrateBarStyle(raw)
 	if err != nil {
 		return warnRes(i18n.T("shell.json does not parse (%v); the shell falls back to defaults"), err).
 			withFix(i18n.T("delete %s to re-seed it"), path)
 	}
 	if !changed {
-		return okRes(i18n.T("barStyle names a current style; any Sumi frame is left-only"))
+		return okRes(i18n.T("barStyle names the shipped QS Bar design"))
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("shell.json is missing barStyle or names a retired bar style (or a Sumi frame still has extra rails)")).
-			withFix(i18n.T("ryoku doctor converges it to the Orpheus default in place"))
+		return wouldRes(i18n.T("shell.json is missing barStyle or names a design this build does not ship")).
+			withFix(i18n.T("ryoku doctor converges it to the QS Bar default in place"))
 	}
 	tmp := path + ".ryoku-tmp"
 	if err := os.WriteFile(tmp, migrated, 0o644); err != nil {
@@ -2562,103 +2558,39 @@ func reconcileSumiBar(checkOnly bool) recResult {
 		os.Remove(tmp)
 		return failRes(i18n.T("could not replace %s: %v"), path, err)
 	}
-	return fixedRes(i18n.T("defaulted the bar to Orpheus / reduced any Sumi frame to left-only"))
+	return fixedRes(i18n.T("defaulted the bar to the QS Bar design"))
 }
 
-// retiredBarStyles are old top-level barStyle values from the pre-pluggable
-// Atoll/Washi era. The shell can no longer render them (they fall back to the
-// empty Sumi rail), so they migrate to the current default instead.
-var retiredBarStyles = map[string]bool{"atoll": true, "washi": true, "dyad": true, "ilyamiro": true}
-
-// migrateSumiBar defaults a shell store's bar to the shipped Orpheus bar when
-// barStyle is absent (a store older than the pluggable bar-style system) or
-// names a retired Atoll-era style, and only for the built-in Sumi rail reduces
-// the frame to its left rail. A current or installed store style, its zone
-// widget arrays, and every other key are preserved as raw bytes, so a store
-// already on a valid style comes back unchanged.
-func migrateSumiBar(raw []byte) ([]byte, bool, error) {
+// migrateBarStyle rewrites a shell store whose barStyle is absent or names any
+// design other than the shipped one, preserving every other key as its own raw
+// bytes. A store already on the shipped design comes back unchanged.
+func migrateBarStyle(raw []byte) ([]byte, bool, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil {
 		return nil, false, err
 	}
-	changed := false
-	style := ""
+	var style string
 	if b, ok := top["barStyle"]; ok {
 		_ = json.Unmarshal(b, &style)
 	}
-	if _, ok := top["barStyle"]; !ok || retiredBarStyles[style] {
-		next, err := json.Marshal("orpheus")
-		if err != nil {
-			return nil, false, err
-		}
-		top["barStyle"] = next
-		style = "orpheus"
-		changed = true
-	}
-	// Only the built-in Sumi rail keeps the left-only simplification; every other
-	// style owns its own rails.
-	if style == "sumi" {
-		if frameRaw, ok := top["frameBars"]; ok {
-			var frame map[string]json.RawMessage
-			if err := json.Unmarshal(frameRaw, &frame); err != nil {
-				return nil, false, err
-			}
-			if railsRaw, ok := frame["rails"]; ok {
-				var rails map[string]json.RawMessage
-				if err := json.Unmarshal(railsRaw, &rails); err != nil {
-					return nil, false, err
-				}
-				railsChanged := false
-				for _, side := range []string{"top", "bottom", "right"} {
-					railRaw, ok := rails[side]
-					if !ok {
-						continue
-					}
-					var rail map[string]json.RawMessage
-					if err := json.Unmarshal(railRaw, &rail); err != nil {
-						return nil, false, err
-					}
-					var enabled bool
-					if err := json.Unmarshal(rail["enabled"], &enabled); err != nil || !enabled {
-						continue
-					}
-					off, err := json.Marshal(false)
-					if err != nil {
-						return nil, false, err
-					}
-					rail["enabled"] = off
-					railBytes, err := json.Marshal(rail)
-					if err != nil {
-						return nil, false, err
-					}
-					rails[side] = railBytes
-					railsChanged = true
-				}
-				if railsChanged {
-					railsBytes, err := json.Marshal(rails)
-					if err != nil {
-						return nil, false, err
-					}
-					frame["rails"] = railsBytes
-					frameBytes, err := json.Marshal(frame)
-					if err != nil {
-						return nil, false, err
-					}
-					top["frameBars"] = frameBytes
-					changed = true
-				}
-			}
-		}
-	}
-	if !changed {
+	if style == shippedBarStyle {
 		return nil, false, nil
 	}
+	next, err := json.Marshal(shippedBarStyle)
+	if err != nil {
+		return nil, false, err
+	}
+	top["barStyle"] = next
 	out, err := json.MarshalIndent(top, "", "  ")
 	if err != nil {
 		return nil, false, err
 	}
 	return append(out, '\n'), true, nil
 }
+
+// shippedBarStyle is the one bar design Redku ships, in
+// ryoku/shell/quickshell/shell/modules/bar/barstyles/qsbar.
+const shippedBarStyle = "qsbar"
 
 func frameRail(enabled bool, size float64, zones map[string][]any) map[string]any {
 	rail := map[string]any{"enabled": enabled, "size": size, "reveal": true}
@@ -2866,63 +2798,8 @@ func removeRetiredShellFrameKey(cfg map[string]any) bool {
 	return true
 }
 
-func migrateOrpheusGain(raw []byte) ([]byte, bool, error) {
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &top); err != nil {
-		return nil, false, err
-	}
-	orpheusRaw, ok := top["orpheus"]
-	if !ok {
-		return nil, false, nil
-	}
-	var orpheus map[string]json.RawMessage
-	if err := json.Unmarshal(orpheusRaw, &orpheus); err != nil || orpheus == nil {
-		return nil, false, nil
-	}
-	if _, ok := orpheus["gain"]; ok {
-		return nil, false, nil
-	}
-	reactionRaw, ok := orpheus["reaction"]
-	if !ok {
-		return nil, false, nil
-	}
-	var reaction string
-	_ = json.Unmarshal(reactionRaw, &reaction)
-	gain := 1.0
-	switch reaction {
-	case "calm":
-		gain = 0.55
-	case "still":
-		gain = 0
-	}
-	gainRaw, err := json.Marshal(gain)
-	if err != nil {
-		return nil, false, err
-	}
-	delete(orpheus, "reaction")
-	orpheus["gain"] = gainRaw
-	orpheusRaw, err = json.Marshal(orpheus)
-	if err != nil {
-		return nil, false, err
-	}
-	top["orpheus"] = orpheusRaw
-	out, err := json.MarshalIndent(top, "", "  ")
-	if err != nil {
-		return nil, false, err
-	}
-	return append(out, '\n'), true, nil
-}
-
 func migrateShellConfig(raw []byte) ([]byte, []string, error) {
 	var changes []string
-	migrated, changed, err := migrateOrpheusGain(raw)
-	if err != nil {
-		return nil, nil, err
-	}
-	if changed {
-		raw = migrated
-		changes = append(changes, i18n.T("orpheus.reaction became orpheus.gain"))
-	}
 	var cfg map[string]any
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return nil, nil, err

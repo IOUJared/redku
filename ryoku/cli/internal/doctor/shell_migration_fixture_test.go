@@ -70,7 +70,7 @@ func runShellStoreMigrations(t *testing.T, raw []byte) []byte {
 		raw = migrated
 	}
 	apply("stripLegacyStyleKnobs", stripLegacyStyleKnobs)
-	apply("migrateSumiBar", migrateSumiBar)
+	apply("migrateBarStyle", migrateBarStyle)
 	apply("migrateDockStore", migrateDockStore)
 	apply("stripRetiredMenus", stripRetiredMenus)
 	apply("stripRetiredWallpaperKeys", func(in []byte) ([]byte, bool, error) {
@@ -83,8 +83,6 @@ func runShellStoreMigrations(t *testing.T, raw []byte) []byte {
 	})
 	apply("migrateSidebarRework", migrateSidebarRework)
 	apply("migrateAskKeybind", migrateAskKeybind)
-	apply("stripShimaFrameMusicKey", stripShimaFrameMusicKey)
-	apply("stripIrisBatteryThresholds", stripIrisBatteryThresholds)
 	return raw
 }
 
@@ -153,8 +151,8 @@ func TestShellMigrationFrom0755Fixture(t *testing.T) {
 	if err := json.Unmarshal(migrated, &current); err != nil {
 		t.Fatalf("migrated shell fixture does not parse: %v", err)
 	}
-	if got := current["barStyle"]; got != "orpheus" {
-		t.Errorf("retired 0.75.5 bar style reached %v, want current default orpheus", got)
+	if got := current["barStyle"]; got != "qsbar" {
+		t.Errorf("retired 0.75.5 bar style reached %v, want the shipped qsbar design", got)
 	}
 	if got := current["fontScale"]; got != 1.17 {
 		t.Errorf("custom fontScale = %v, want 1.17", got)
