@@ -2,8 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Ryoku.Ui.Singletons
-import "../ryoku/hub/quickshell" as Hub
-import "../ryoku/hub/quickshell/schema/GlobalPage.js" as GlobalSchema
+import "./hub/quickshell" as Hub
+import "./hub/quickshell/schema/GlobalPage.js" as GlobalSchema
 
 Item {
     id: root
