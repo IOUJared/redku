@@ -1,17 +1,9 @@
 name: Go unit tests
 
-# Build + test gates for the Go modules no other workflow covered: the ryoku
-# CLI (update / doctor / materialize, the no-migrations delivery spine), the
-# shell IPC daemon, the window-manager seam (ryoku/wm, vendored into every Go
-# consumer), the standalone shell installer, the ryoport ssh helper, and the
-# four app backends (store, hub, rashin, ryossh). The build step alone is load-bearing: these ship as
-# prebuilt binaries or compile during ISO and package builds, and an ipc
-# compile break once reached unstable-dev unseen because nothing built the
-# package in CI. The store, hub and rashin backends carry 46 test files
-# between them that nothing ran, which is the same hole one step later:
-# ryoku-hub and ryoku-rashin ship as packages, so a break there reaches users.
-# unstable-dev is in the push triggers for the same reason: that is the branch
-# integration happens on.
+# Build + test gates for the Go modules Redku still ships: the CLI, the shell
+# IPC daemon, the window-manager seam (ryoku/wm, vendored into every Go
+# consumer), and the Hub backend. Packaging, installer and app-backend jobs were
+# removed with the trees they covered.
 
 on:
   pull_request:
@@ -19,26 +11,16 @@ on:
       - 'ryoku/cli/**'
       - 'ryoku/shell/ipc/**'
       - 'ryoku/wm/**'
-      - 'ryoku-shell-installer/**'
-      - 'installation/installerplan/**'
-      - 'ryoku/apps/ryostore/backend/**'
-      - 'ryoku/apps/ryovm/remote/**'
       - 'ryoku/hub/backend/**'
-      - 'ryoku/rashin/backend/**'
       - '.github/workflows/go-unit-tests.yml'
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - 'ryoku/cli/**'
       - 'ryoku/shell/ipc/**'
       - 'ryoku/wm/**'
-      - 'ryoku-shell-installer/**'
-      - 'installation/installerplan/**'
-      - 'ryoku/apps/ryostore/backend/**'
       - 'ryoku/hub/backend/**'
-      - 'ryoku/rashin/backend/**'
       - '.github/workflows/go-unit-tests.yml'
   workflow_dispatch:
 
@@ -47,7 +29,7 @@ permissions:
 
 jobs:
   cli:
-    name: ryoku CLI (update/doctor/materialize)
+    name: redku CLI
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -87,7 +69,7 @@ jobs:
           go test -short ./...
 
   wm:
-    name: window-manager seam (ryoku-wm)
+    name: window-manager seam
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -98,84 +80,9 @@ jobs:
         with:
           go-version-file: ryoku/wm/go.mod
 
-      # ryoku/wm is vendored into the CLI, shell IPC, hub, rashin and ryogami
-      # daemons, so a break here compiles nowhere and blocks the wm provider
-      # binaries (ryoku-wm-hyprland / ryoku-wm-niri) the desktop ships.
       - name: Build, vet, and test
         shell: bash
         working-directory: ryoku/wm
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
-
-  installerplan:
-    name: installer choices (ryoku-installerplan)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: installation/installerplan/go.mod
-
-      # One manifest feeds the ISO TUI, the shell installer and both ISO
-      # backends; a break here changes what every installer offers.
-      - name: Build, vet, and test
-        shell: bash
-        working-directory: installation/installerplan
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
-
-  shell-installer:
-    name: shell installer (binary parity)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: ryoku-shell-installer/go.mod
-
-      - name: Committed binary matches its committed checksum
-        shell: bash
-        working-directory: ryoku-shell-installer
-        # install.sh verifies this checksum on every user's machine; a commit
-        # that updates one without the other bricks the curl|bash bootstrap.
-        # runs BEFORE the build: `go build ./...` overwrites the committed
-        # binary in the checkout, so checking afterwards compares the runner's
-        # own (non-reproduced) build and always fails.
-        run: sha256sum -c ryoku-shell-install.sha256
-
-      - name: Build, vet, and test
-        shell: bash
-        working-directory: ryoku-shell-installer
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
-
-  store-backend:
-    name: store backend (catalogue providers)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: ryoku/apps/ryostore/backend/go.mod
-
-      - name: Build, vet, and test
-        shell: bash
-        working-directory: ryoku/apps/ryostore/backend
         run: |
           go build ./...
           go vet ./...
@@ -196,46 +103,6 @@ jobs:
       - name: Build, vet, and test
         shell: bash
         working-directory: ryoku/hub/backend
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
-
-  ryossh:
-    name: ryoport ssh helper
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: ryoku/apps/ryovm/remote/go.mod
-
-      - name: Build, vet, and test
-        shell: bash
-        working-directory: ryoku/apps/ryovm/remote
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
-
-  rashin-backend:
-    name: rashin backend
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: ryoku/rashin/backend/go.mod
-
-      - name: Build, vet, and test
-        shell: bash
-        working-directory: ryoku/rashin/backend
         run: |
           go build ./...
           go vet ./...

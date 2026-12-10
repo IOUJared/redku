@@ -1,3 +1,0 @@
-#!/bin/sh
-# runsv retries a finished oneshot unless it is explicitly parked.
-exec sv down .
