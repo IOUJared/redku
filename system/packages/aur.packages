@@ -26,9 +26,8 @@ catppuccin-cursors-mocha
 # fail to build; best-effort, like every package in this set.
 apple_cursor
 
-# Wallpaper daemon: Ryogami now ships first-class from the [ryoku] repo as a hard
-# ryoku-desktop dependency (see release/packages/ryogami/PKGBUILD). It supersedes
-# awww (the retired swww fork); no wallpaper daemon comes from the AUR anymore.
+# No wallpaper daemon comes from the AUR: hyprpaper paints stills and ships with
+# the Hyprland desktop, so the retired awww (formerly swww) stays out.
 
 # NVIDIA digital vibrance for the pill mixer's DISPLAY saturation fader, on
 # Wayland (ioctls on /dev/nvidia-modeset). AUR-only; a no-op on non-NVIDIA GPUs.

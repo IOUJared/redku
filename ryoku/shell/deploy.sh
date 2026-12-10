@@ -434,15 +434,10 @@ restart_shell() {
   # leftover qs keeps its single-instance lock, so the fresh pill cant come up and
   # the new daemon dies with it. clear any strays before i start again. the
   # pattern is anchored so a user's own longer config name never matches;
-  # plugins/wallpaper are retired residents a stale daemon may still hold.
-  for c in pill launcher visualizer widgets overview plugins wallpaper; do
+  # plugins is a retired resident a stale daemon may still hold.
+  for c in pill launcher overview plugins; do
     pkill -f "qs -c $c(\$| )" >/dev/null 2>&1 || true
   done
-  # kill the video player too: a running livewall satisfies init's liveAlive
-  # early return, so a freshly built binary would never take effect until the
-  # next live switch. the restarted daemon relaunches it from state.
-  pkill -x ryogami-live >/dev/null 2>&1 || true
-  pkill -x ryoku-livewall >/dev/null 2>&1 || true  # pre-rename orphans
   sleep 0.2
 
   mkdir -p "$(dirname -- "$log")"
@@ -645,8 +640,6 @@ ln -sfn "lockscreen-generations/$qylock_installer_revision" \
   "$qylock_installer_root/lockscreen.next"
 mv -Tf "$qylock_installer_root/lockscreen.next" \
   "$qylock_installer_root/lockscreen"
-# ryostage: the wallpaper engine's launcher, not a ryoku-* name.
-install -m755 "$here/scripts/ryostage" "$bindir/ryostage"
 # The .sh helpers the shell drives by bare name: the Stash sidebar's cobalt queue
 # and its compress/install/download backends, the LocalSend LAN transfer, the
 # clipboard-thumbnail generator. Shell scripts, so they ride the shell to PATH.
@@ -654,42 +647,10 @@ for s in "$here/scripts"/*.sh; do
   [[ -f $s ]] || continue
   install -m755 "$s" "$bindir/${s##*/}"
 done
-# Depth and Parallax merged into ryostage; a checkout box that installed the old
-# helpers keeps them on PATH forever otherwise (pacman drops them on packaged boxes).
+# The old depth and parallax helpers are gone from the tree; a checkout box that
+# installed them keeps them on PATH forever otherwise (pacman drops them on
+# packaged boxes).
 rm -f "$bindir"/ryoku-{depth,parallax-engine}
-
-# Build ryogami-live, the software-decode video-wallpaper daemon the shell drives
-# for live wallpapers. Needs wayland-scanner + a C toolchain + ffmpeg/wayland dev
-# libs (build-time only); skip cleanly when absent so a plain config deploy still
-# works (it ships prebuilt on installs, and a missing daemon just leaves the clip's
-# still frame as the wallpaper).
-piece livewall "ryogami-live, the video wallpaper engine"
-if command -v wayland-scanner >/dev/null 2>&1 && command -v cc >/dev/null 2>&1 &&
-   "$here/livewall/build.sh" "$bindir/ryogami-live"; then
-  say "installed $bindir/ryogami-live"
-  piece_end
-else
-  say "skipped ryogami-live (toolchain or ffmpeg/wayland dev libs absent; live falls back to the still)"
-  piece_end skipped
-fi
-
-# Build ryogami, the Go wallpaper daemon (catalog, thumbs, applies, depth
-# surface) the shell and the picker drive over ryogami.sock. Same Go
-# toolchain the rest of the desktop builds with, so no extra gate.
-piece ryogami "ryogami, the wallpaper daemon"
-build_go "$here/ryogami/daemon" ryogami
-piece_end
-install -m755 "$here/ryogami/daemon/ryogami" "$bindir/ryogami"
-say "installed $bindir/ryogami"
-
-# The daemon finds the picker entry from the session's XDG data home at runtime.
-datadir="${XDG_DATA_HOME:-$HOME/.local/share}"
-install -Dm644 "$here/ryogami/picker/shell.qml" "$datadir/ryogami/shell.qml"
-say "installed ryogami picker entry -> $datadir/ryogami/shell.qml"
-# The retired wall-ui picker ran from its own tree; the daemon restart below keeps
-# children (KillMode=process), so stop it here or it answers the next Super+W too.
-pkill -f "quickshell -p $datadir/ryogami/wall-ui/shell.qml" >/dev/null 2>&1 || true
-rm -rf "$datadir/ryogami/wall-ui"
 
 # Build the Ryoku Hub backend (a separate Go binary; the hub's quickshell config
 # shells out to it for the keybind legend and its TOML config).
@@ -698,46 +659,12 @@ build_go "$here/../hub/backend" ryoku-hub
 piece_end
 install -m755 "$here/../hub/backend/ryoku-hub" "$bindir/ryoku-hub"
 say "installed $bindir/ryoku-hub"
-# Build the Ryoku Rashin backend (the optional agent OS daemon; a separate Go
-# binary that serves the dashboard and bridges the Hermes agent over ACP).
-piece rashin "ryoku-rashin, the agent daemon"
-build_go "$here/../rashin/backend" ryoku-rashin
-piece_end
-install -m755 "$here/../rashin/backend/ryoku-rashin" "$bindir/ryoku-rashin"
-# `rashin` is the terminal-lane command: the same binary under a second name
-# (busybox pattern), argv0 routes a bare argument to the terminal ask.
-ln -sf ryoku-rashin "$bindir/rashin"
-say "installed $bindir/ryoku-rashin (and the rashin command)"
-# Pre-index the checkout for the Rashin vault: dev-machine equivalent of the
-# snapshot the package ships to /usr/share/ryoku/rashin.
-"$bindir/ryoku-rashin" repo-index "$here/../.." \
-  "${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/rashin-repo.md"
-say "indexed ryoku repo for rashin"
-# Rashin's user units point at the binaries available in this checkout. The
-# runit translations resolve the same path through RYOKU_BIN_DIR.
-if [ -d /run/systemd/system ]; then
-  mkdir -p "$cfg/systemd/user"
-  sed "s|^ExecStart=.*|ExecStart=$bindir/ryoku-rashin serve --if-enabled|" \
-    "$here/../rashin/systemd/ryoku-rashin.service" > "$cfg/systemd/user/ryoku-rashin.service"
-  say "installed rashin systemd user unit"
-  prowl_bin=$(command -v prowl 2>/dev/null || true)
-  if [[ -n $prowl_bin ]]; then
-    sed "s|/usr/bin/prowl|$prowl_bin|g" \
-      "$here/../rashin/systemd/ryoku-prowl.service" > "$cfg/systemd/user/ryoku-prowl.service"
-    say "installed prowl systemd user unit"
-  else
-    say "skipped prowl systemd user unit: prowl is not installed"
-  fi
-  systemctl --user daemon-reload 2>/dev/null || true
-fi
-# Rashin is on by default: bring it up at boot now unless the user opted out.
-"$bindir/ryoku-rashin" ensure 2>/dev/null || true
 piece cli "the ryoku command"
 build_go "$here/../cli" ryoku
 build_go "$here/../cli" ryoku-host ./cmd/ryoku-host
 # An app may carry Go helper(s): a subdir with a go.mod builds to a bin named
-# for the module (ryovm/fetch -> ryovm-fetch). They compile with the CLI piece
-# because they are command-line helpers rather than part of the app surface.
+# for the module. They compile with the CLI piece because they are command-line
+# helpers rather than part of the app surface.
 for appdir in "$here"/../apps/*/; do
   for gomod in "${appdir}"*/go.mod; do
     [[ -f $gomod ]] || continue
@@ -760,19 +687,7 @@ done
 for s in "$here/../../system/extras"/ryoku-*; do
   install -m755 "$s" "$bindir/${s##*/}"
 done
-# the extras actuator (renamed from ryoku-extras-install); the ryoku-* glob
-# above no longer matches it, so install it by name.
-install -m755 "$here/../../system/extras/ryostore-install" "$bindir/ryostore-install"
 install -m755 "$here/quickshell/plugins/ryoku-plugins-place" "$bindir/ryoku-plugins-place"
-# AI-usage guard and collectors: refresh the caches for the qsbar AI pill,
-# driven by the timer installed below. The package ships them to /usr/bin; the
-# dev loop puts the current copies on PATH.
-for s in "$here/../rashin/usage"/ryoku-ai-usage \
-  "$here/../rashin/usage"/claude-usage "$here/../rashin/usage"/codex-usage \
-  "$here/../rashin/usage"/opencode-usage; do
-  install -m755 "$s" "$bindir/${s##*/}"
-done
-say "installed the AI-usage guard and collectors to $bindir"
 say "installed Ryoku CLI and hardware helpers"
 
 # Privileged network helpers + their polkit rules. A packaged install ships these
@@ -931,25 +846,14 @@ printf '%s\n' "$repo_root" > "$state_dir/repo"
 git -C "$repo_root" rev-parse HEAD > "$state_dir/deployed" 2>/dev/null || rm -f "$state_dir/deployed"
 say "recorded update-channel checkout -> $state_dir/repo"
 
-# The `ryoku` agent skill resolves through the repo pointer just recorded:
-# `ryoku-rashin wire` looks at RYOKU_RASHIN_SKILLS, then /usr/share/ryoku/skills
-# (absent on a checkout), then <repo>/ryoku/rashin/skills via ~/.local/state/
-# ryoku/repo, so it finds THIS checkout's skill dir with no separate symlink.
-# Refresh the links now, but only when a Rashin vault already exists (the user
-# opted in); never wire agents for a box that left Rashin off.
-if [[ -d "$datadir/ryoku/rashin" && -x "$bindir/ryoku-rashin" ]]; then
-  "$bindir/ryoku-rashin" wire >/dev/null 2>&1 || true
-  say "refreshed rashin agent wiring (ryoku skill + vault pointers)"
-fi
-
 # Build the Ryoku.Blobs QML plugin (the frame's blob renderer) and install the
 # module onto the user's QML import path. ryoku-shell points QML2_IMPORT_PATH
 # there for the quickshell processes it supervises. Needs cmake + ninja +
 # qt6-shadertools (build-time only); skip cleanly when the toolchain is absent so
 # a plain config deploy still succeeds (the module ships prebuilt on installs).
 #
-# Always rebuilt, like Ryoku.Ryogami below: the module's types move with the
-# checkout, and a module older than a type the deployed QML names (a recovery
+# Always rebuilt: the module's types move with the checkout, and a module
+# older than a type the deployed QML names (a recovery
 # built from main, then an update onto unstable) fails the whole shell to load.
 # ninja keeps an unchanged tree a no-op. A Qt update still forces a clean build:
 # a module built against another Qt fails to load, and ninja alone may not see
@@ -974,19 +878,6 @@ else
   piece_end skipped
 fi
 
-
-# Built beside Ryoku.Blobs; the daemon adds this dir to the picker's import path.
-# Always rebuilt: the picker changes with the checkout and ninja makes an
-# unchanged tree a no-op.
-piece picker "Ryoku.Ryogami, the wallpaper picker"
-if command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1; then
-  "$here/ryogami/picker/build.sh" "$qmldir"
-  say "installed Ryoku.Ryogami -> $qmldir/Ryoku/Ryogami"
-  piece_end
-else
-  say "skipping Ryoku.Ryogami plugin (cmake/ninja not found)"
-  piece_end skipped
-fi
 
 # Build the optional Hyprland compositor plugins (dynamic-cursors, hyprbars,
 # hyprfocus, hyprglass, imgborders, and this repo's keysounds) through the one
@@ -1047,9 +938,6 @@ for appdir in "$here"/../apps/*/; do
     compile_app "$appdir" "$appname"
   fi
 done
-# The Rashin companion window ships with ryoku-rashin, not with ryoku/apps.
-compile_app "$here/../rashin/app/" rashin-app
-
 piece modules "shell and Hub modules"
 # Install the Ryoku.Ui QML module: the design system every surface imports --
 # the shell's configs, the Hub and the first-party apps. Pure QML, a plain copy.
@@ -1128,13 +1016,6 @@ for appdir in "$here"/../apps/*/; do
   install -Dm644 "$icon" "$appshare/icons/hicolor/scalable/apps/$appname.svg"
   say "installed app $appname"
 done
-if command -v cmake >/dev/null 2>&1; then
-  install -m755 "$here/../rashin/app/build/rashin-app" "$bindir/rashin-app"
-fi
-install -Dm644 "$here/../rashin/app/rashin-app.desktop" "$appshare/applications/rashin-app.desktop"
-install -Dm644 "$here/../rashin/app/logo.svg" "$appshare/icons/hicolor/scalable/apps/rashin-app.svg"
-say "installed app rashin-app"
-
 # Ryoku Hub (hub/): the surface is deployed above; ship a launcher entry so it
 # shows in the app launcher search too, next to the Super+comma keybind.
 install -Dm644 "$here/../hub/ryoku-hub.desktop" "$appshare/applications/ryoku-hub.desktop"
@@ -1245,7 +1126,7 @@ install -Dm644 "$here/../hyprland/hyprland-portals.conf" "$cfg/xdg-desktop-porta
 install -Dm644 "$here/../niri/niri-portals.conf" "$cfg/xdg-desktop-portal/niri-portals.conf"
 install -Dm644 "$here/../wayfire/wayfire-portals.conf" "$cfg/xdg-desktop-portal/wayfire-portals.conf"
 
-# Seed the decor art beside wallpapers and livewalls. Missing-only keeps local
+# Seed the decor art beside the wallpapers. Missing-only keeps local
 # replacements and additions intact across deploys.
 pictures_dir="${XDG_PICTURES_DIR:-}"
 [[ -n $pictures_dir && ${pictures_dir%/} != "$HOME" ]] || pictures_dir="$HOME/Pictures"
@@ -1466,9 +1347,6 @@ mkdir -p "$cfg/wireplumber"; cp -a "$here/../apps/wireplumber/." "$cfg/wireplumb
 mkdir -p "$cfg/environment.d"; cp -a "$here/environment.d/." "$cfg/environment.d/"
 if [ -d /run/systemd/system ]; then
   mkdir -p "$cfg/systemd/user"; cp -a "$here/systemd/user/." "$cfg/systemd/user/"
-  # the AI usage units ship with ryoku-rashin, which the dev loop always builds
-  cp -a "$here/../rashin/systemd/ryoku-ai-usage.service" \
-    "$here/../rashin/systemd/ryoku-ai-usage.timer" "$cfg/systemd/user/"
   # The dev deploy runs these units' binaries from ~/.local/bin; the package ships
   # /usr/bin. The unit stays byte-for-byte as shipped and a drop-in repoints its
   # Exec lines: an edited copy reads as a hand edit to `ryoku materialize`, which
@@ -1488,26 +1366,14 @@ if [ -d /run/systemd/system ]; then
   dev_bin_dropin ryoku-shell.service
   dev_bin_dropin ryoku-idle.service
   dev_bin_dropin ryoku-clamshell.service
-  dev_bin_dropin ryoku-ai-usage.service
   dev_bin_dropin ryoku-bt-agent.service
-  # Ryogami resolves the staged picker from XDG_DATA_HOME when it starts.
-  dev_bin_dropin ryogami.service
   systemctl --user daemon-reload 2>/dev/null || true
-  # daemon-reload only re-reads the unit; it never restarts a running service, so
-  # without this the freshly built ryogami binary sits on disk while the old
-  # daemon keeps running until the next logout ("ran ryoku update, nothing
-  # changed"). try-restart cycles it only when it is already up, so a pre-session
-  # install deploy does not start it early; the restart relaunches the resident
-  # picker too.
-  systemctl --user try-restart ryogami.service 2>/dev/null || true
-  systemctl --user enable --now ryoku-ai-usage.timer 2>/dev/null || true
   # the BlueZ pairing agent (#308): the unit rides the materialized config dir;
   # start it now so a converted dev box pairs BLE HID without a relogin.
   systemctl --user enable --now ryoku-bt-agent.service 2>/dev/null || true
 else
-  # Older deploys pinned the account's home here. The daemon now derives the
-  # picker entry from the session's XDG data home on every start.
-  rm -f "$runit_env_root/RYOGAMI_SHELL_QML"
+  # runit boxes carry no systemd user units to repoint.
+  :
 fi
 # pip (PEP 668 --user): Ryoku-owned, so a dev box tracks it the way the package
 # materializes it for an installed one.
@@ -1643,7 +1509,6 @@ if (( wm_live && reload )); then
       exit "$wm_reload_rc"
     fi
     start_session_power_units
-    systemctl --user restart ryogami.service
     "$bindir/ryoku-power-cutover" session-check
     "$bindir/ryoku-power-cutover" generation-guard-stop
     stop_power_cutover_guard
@@ -1684,7 +1549,6 @@ if (( wm_live && reload )); then
       exit "$wm_reload_rc"
     fi
     start_session_power_units
-    runit_restart_service ryogami
     "$bindir/ryoku-power-cutover" session-check
     "$bindir/ryoku-power-cutover" generation-guard-stop
     stop_power_cutover_guard

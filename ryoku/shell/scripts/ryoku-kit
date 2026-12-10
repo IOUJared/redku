@@ -18,7 +18,7 @@ fi
 tab=${1:-keys}
 rail=${2:-}
 case "$tab" in
-  keys|commands|phone|devtools|typing) ;;
+  keys|commands|devtools|typing) ;;
   *)
     usage
     exit 2

@@ -101,7 +101,7 @@ fi
 
 # A staged generation carries its core theme beside the wrapper. Prefer that
 # complete generation; optional user themes deliberately fall back through the
-# live themes_link because they are owned by RyoStore, not this installer.
+# live themes_link because this installer does not own them.
 staged_theme="$DIR/../themes/$QS_THEME"
 linked_theme="$DIR/themes_link/$QS_THEME"
 if [ -f "$staged_theme/Main.qml" ]; then

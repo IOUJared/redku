@@ -2044,7 +2044,7 @@ start_session_lifecycle() {
   fi
   if [[ $init_system == systemd ]]; then
     user_unit_reset_failed \
-      ryoku-shell.service ryogami.service ryoku-idle.service \
+      ryoku-shell.service ryoku-idle.service \
       ryoku-clamshell.service >/dev/null 2>&1 || true
   fi
   if ! start_session_services; then
@@ -2455,14 +2455,6 @@ start_target_session() {
   for _ in {1..150}; do
     if ryoku-shell "$ready" >/dev/null 2>&1; then
       start_target_clamshell "$ready"
-      # The wallpaper is cosmetic: a start-limit-hit here used to abort the
-      # cutover through errexit before its guards were released, leaving a
-      # durable sleep block behind that denied every later suspend (#282).
-      if [[ $init_system == systemd ]]; then
-        user_unit_reset_failed ryogami.service >/dev/null 2>&1 || true
-      fi
-      user_unit_restart ryogami.service >/dev/null 2>&1 ||
-        log "ryogami did not restart; the wallpaper waits for the next login"
       return 0
     fi
     sleep 0.1
@@ -2538,7 +2530,6 @@ start_login_session() {
   fi
   start_target_idle
   start_target_clamshell sleep-ready
-  user_unit_restart ryogami.service
   if ! session_still_open "$sid"; then
     log "login1 session closed before startup protection could be released" >&2
     return 1

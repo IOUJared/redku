@@ -92,10 +92,6 @@ hl.window_rule({
   no_blur = true,
 })
 
--- Sidebar panels stay mapped at a 1 px floor, like ryoku-frame-edge. Their QML
--- resize and exclusive-zone motion never remaps the layer, so no_anim would only
--- affect startup. The clear dismiss layer is not matched by any blur rule.
-
 -- the launcher is a translucent layer-shell overlay; blur its backdrop so the
 -- card reads against any wallpaper. its open/close is QML-driven, so suppress
 -- Hyprland's own layer animation to avoid a double move. no_anim covers both
@@ -173,28 +169,3 @@ hl.layer_rule({
   ignore_alpha = 0.05,
 })
 
--- the wallpaper switcher (Super+W) is a translucent bottom-centre picker card on
--- a full-screen layer: blur only the card (ignore_alpha keeps the frost off the
--- clear surround), so it reads as frosted glass floating over the desktop with
--- no full-screen dim. QML owns the open/close morph, so suppress the layer anim.
-hl.layer_rule({
-  name    = "wallpaper-picker-noanim",
-  match   = { namespace = "^ryogami-picker$" },
-  no_anim = true,
-})
-hl.layer_rule({
-  name         = "wallpaper-picker-blur",
-  match        = { namespace = "^ryogami-picker$" },
-  blur         = not no_blur,
-  ignore_alpha = 0.05,
-})
-
--- Wallpaper surfaces (the in-shell backdrop ryoku-wallpaper and the ryoku-livewall
--- video, plus legacy mpvpaper/phonto/awww) ride the background layer. The global
--- `layers` popin scale-pops them and reads as a flicker, so fade them instead:
--- image<->live crossfades cleanly.
-hl.layer_rule({
-  name      = "wallpaper-crossfade",
-  match     = { namespace = "^(ryoku-wallpaper|awww-daemon|ryoku-livewall|mpvpaper|phonto)$" },
-  animation = "fade",
-})

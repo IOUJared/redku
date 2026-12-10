@@ -5,8 +5,8 @@
 # logos and falls back to ASCII -- so in kitty and ghostty we force
 # `--pipe false` to keep the image. Outside those: chafa if present, else no logo.
 #
-# A Ryostore preset may hand drawing to its own renderer (for image formats
-# fastfetch cannot show, such as icat PNGs) with a comment in its config:
+# A user's config may hand drawing to its own renderer (for image formats
+# fastfetch cannot show, such as icat PNGs) with a comment in it:
 #   // ryoku:renderer <product-id>/<relative-executable>
 # The renderer must stay inside ~/.local/share/ryoku/fastfetch/<product-id>/
 # and be executable; anything else falls through to fastfetch.

@@ -130,13 +130,6 @@ hl.window_rule({
 
 
 hl.window_rule({
-    name   = "float-rashin-app",
-    match  = { title = "^(Rashin)$" },
-    float  = true,
-    size   = fit(1280, 820),
-    center = true,
-})
-hl.window_rule({
     name   = "float-phone-tools",
     match  = { title = "^ryoku-phone-.*$" },
     float  = true,
@@ -157,26 +150,6 @@ hl.window_rule({
     float  = true,
     size   = fit(1180, 760),
     center = true,
-})
-
-hl.window_rule({
-    name   = "float-ryostore",
-    match  = { title = "^(Ryostore)$" },
-    float  = true,
-    size   = fit(1180, 760),
-    center = true,
-})
-
-hl.window_rule({
-    name   = "float-ryovm",
-    match  = { title = "^(ryovm)$" },
-    float  = true,
-    size   = fit(1180, 760),
-    center = true,
-    -- qs paints its first frame slowly on this hybrid GPU (Mesa falls back off
-    -- the NVIDIA node), so the pop-in would reveal the uninitialised surface as
-    -- horizontal streaks; skip it and the (opaque, see shell.qml) window snaps in.
-    no_anim = true,
 })
 
 hl.window_rule({
@@ -205,22 +178,6 @@ hl.window_rule({
     name   = "float-ryoport-vnc",
     match  = { class = "^Vncviewer$" },
     float  = true,
-    center = true,
-})
-
-hl.window_rule({
-    name   = "float-ryostore",
-    match  = { class = "ryostore" },
-    float  = true,
-    size   = fit(900, 600),
-    center = true,
-})
-
-hl.window_rule({
-    name   = "float-ryoku-rashin-setup",
-    match  = { class = "ryoku-rashin-setup" },
-    float  = true,
-    size   = fit(900, 600),
     center = true,
 })
 
