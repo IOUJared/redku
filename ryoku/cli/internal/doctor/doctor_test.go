@@ -2325,14 +2325,6 @@ func TestReconcileHyprlandConfigRepairsCorruptKeyboard(t *testing.T) {
 	}
 }
 
-func TestManifestReportsPackagesSatisfiedByProviders(t *testing.T) {
-	result := withProvidedManifestPackages(okRes("the box matches the manifest"), []string{"yay-bin"})
-	if !strings.Contains(result.detail, "yay-bin") ||
-		!strings.Contains(result.detail, "already provided by installed packages") {
-		t.Fatalf("result = %+v", result)
-	}
-}
-
 func TestTransientAppUnitsAreFilteredFromFailedServices(t *testing.T) {
 	transient := []string{
 		"app-discord-155691.scope",
@@ -2468,28 +2460,6 @@ func TestUpgradeFastfetchOSLine(t *testing.T) {
 	}
 }
 
-func TestStaleUserRyotunesSpotsTheWrapperOnly(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "share"))
-	bin := filepath.Join(dir, "ryotunes")
-	os.WriteFile(bin, []byte("#!/usr/bin/env bash\nexec chromium --app=https://music.youtube.com\n"), 0o755)
-	if got := staleUserRyotunes(bin); got != "the Chromium YouTube Music wrapper" {
-		t.Fatalf("wrapper not recognised: %q", got)
-	}
-	os.WriteFile(bin, []byte("\x7fELF..."), 0o755)
-	if got := staleUserRyotunes(bin); got != "" {
-		t.Fatalf("a user's own binary must be left alone, got %q", got)
-	}
-	os.MkdirAll(filepath.Join(dir, "share", "redku"), 0o755)
-	os.WriteFile(filepath.Join(dir, "share", "redku", "ryotunes.commit"), []byte("abc\n"), 0o644)
-	if got := staleUserRyotunes(bin); got != "a locally built ryotunes" {
-		t.Fatalf("dev-deploy build not recognised: %q", got)
-	}
-	if got := staleUserRyotunes(filepath.Join(dir, "missing")); got != "" {
-		t.Fatalf("missing file must be nothing, got %q", got)
-	}
-}
-
 // The portal frontend a session needs is the one its compositor declares
 // (wm.Caps.PortalBackend): the package follows the declared backend, not the
 // provider name.
@@ -2572,27 +2542,6 @@ func TestPacmanReconcilersAreNeutralOnXBPS(t *testing.T) {
 				t.Fatalf("result = %+v", result)
 			}
 		})
-	}
-}
-
-func TestVoidPackageChannelUsesXBPSRepository(t *testing.T) {
-	oldManager, oldInstalled := doctorPackageManager, doctorPackageInstalled
-	t.Cleanup(func() {
-		doctorPackageManager = oldManager
-		doctorPackageInstalled = oldInstalled
-	})
-	doctorPackageManager = func() (host.PackageManager, error) { return host.XBPS, nil }
-	doctorPackageInstalled = func(string) bool { return true }
-	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
-	configDir := t.TempDir()
-	t.Setenv("REDKU_XBPS_CONFIG_DIR", configDir)
-	if err := os.WriteFile(filepath.Join(configDir, "20-redku.conf"), []byte("repository="+sys.VoidChannelURL(sys.ChannelStable)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	result := reconcileRyokuChannel(true)
-	if result.status != recOK || strings.Contains(result.detail, "pacman") {
-		t.Fatalf("result = %+v", result)
 	}
 }
 

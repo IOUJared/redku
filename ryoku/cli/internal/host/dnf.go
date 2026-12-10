@@ -10,6 +10,9 @@ import (
 )
 
 const (
+	// ryokuRepoName names the repo directory/cache entries a package manager
+	// creates for a Redku repo stanza, so a stale one can be cleared.
+	ryokuRepoName      = "redku"
 	fedoraPackageTable = "/usr/share/redku/packages/fedora.tsv"
 	dnfNameQueryFormat = "%{name}\n"
 	dnfRepoQueryFormat = "%{name}\t%{epoch}:%{version}-%{release}\n"

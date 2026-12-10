@@ -15,18 +15,17 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// The boot guard reverts a packaged update whose next boots never bring the
+// The boot guard escalates a --system update whose next boots never bring the
 // desktop up. The pieces:
 //
-//   - stage2 arms it: pendingFile records the releases, snapshot, and current
-//     boot.
+//   - the update arms it: pendingFile records the versions, snapshot, and
+//     current boot, only when redku-desktop actually changed.
 //   - the shell daemon records a good boot after its crash window.
 //   - redku-boot-guard.service judges the boot that just ended, never the one
 //     currently starting. On the second completed boot without a good marker it
-//     tracks the previous release back, re-materializes every user's config,
-//     and leaves a notice the doctor surfaces. On a third it points the boot
-//     menu at the pre-update snapshot, which is the last resort when the
-//     packages were not the problem.
+//     points the boot menu at the pre-update snapshot and leaves a notice the
+//     doctor surfaces. That is the last resort: the packages themselves are not
+//     moved back, because this install has no earlier release to move to.
 //
 // Nothing here needs the user session, so it works when the session is what
 // broke.
@@ -44,19 +43,14 @@ var (
 var effectiveUID = os.Geteuid
 
 var (
-	readBootID          = bootID
-	removePendingFile   = os.Remove
-	materializeHomeGlob = "/home/*/.config/redku"
-	runUserMaterialize  = materializeUser
+	readBootID        = bootID
+	removePendingFile = os.Remove
 )
 
 type pendingUpdate struct {
 	From string `json:"from"`
 	To   string `json:"to"`
-	// Channel is what the box tracked before the update (stable, testing, or a
-	// frozen version). The revert pins the previous version, but the user gets
-	// back onto updates with `redku track <Channel>`.
-	Channel     string `json:"channel,omitempty"`
+	// Snapshot is the pre-update snapshot the boot menu falls back to.
 	Snapshot    string `json:"snapshot,omitempty"`
 	ArmedBoot   string `json:"armedBoot"`
 	CheckedBoot string `json:"checkedBoot,omitempty"`
@@ -66,10 +60,9 @@ type pendingUpdate struct {
 
 // bootNotice is what the doctor shows after the guard acted.
 type bootNotice struct {
-	Action   string `json:"action"` // reverted, snapshot-default, revert-failed
+	Action   string `json:"action"` // snapshot-default, snapshot-failed, snapshot-restored
 	From     string `json:"from"`
 	To       string `json:"to"`
-	Channel  string `json:"channel,omitempty"` // the channel to `redku track` back to
 	Snapshot string `json:"snapshot,omitempty"`
 	Detail   string `json:"detail,omitempty"`
 	At       string `json:"at"`
@@ -104,23 +97,23 @@ func writePendingUpdate(p pendingUpdate) error {
 	return os.WriteFile(pendingFile, append(body, '\n'), 0o644)
 }
 
-// armBootGuard is called by stage2 on a packaged box once the packages are in.
-// REDKU_UPDATE_FROM carries the version the first stage read before the package
-// move; the marker is written only when a frozen version actually changed.
+// armBootGuard is called after a --system run's package transactions.
+// REDKU_UPDATE_FROM carries the installed redku-desktop version the run read
+// before the system lane moved it; the marker is written only when that version
+// actually changed.
 func armBootGuard(snapshot string) {
 	if sys.ResolveRepo() != "" {
 		return
 	}
 	from := strings.TrimSpace(os.Getenv("REDKU_UPDATE_FROM"))
-	to := sys.ReadRelease().Release
-	if from == "" || to == "" || from == to || !sys.IsFrozenVersion(from) {
+	to := sys.InstalledVersion()
+	if from == "" || to == "" || from == to {
 		return
 	}
 	armedBoot := readBootID()
 	p := pendingUpdate{
 		From:        from,
 		To:          to,
-		Channel:     packagedChannel(),
 		Snapshot:    snapshot,
 		ArmedBoot:   armedBoot,
 		CheckedBoot: armedBoot,
@@ -180,14 +173,13 @@ func BootGuard(args []string) error {
 		return err
 	}
 	fmt.Printf(i18n.T("boot guard: boot %d after %s -> %s without the desktop coming up\n"), p.Boots, p.From, p.To)
-	switch {
-	case p.Boots < 2:
+	if p.Boots < 2 {
 		return nil
-	case p.Boots == 2:
-		return revertRelease(p)
-	default:
-		return pointBootMenuAtSnapshot(p)
 	}
+	// The second failed boot is the last resort: send the boot menu to the
+	// pre-update snapshot. There is no earlier release on this install to move
+	// the packages back to.
+	return pointBootMenuAtSnapshot(p)
 }
 
 func disarmBootGuard(why string) error {
@@ -200,101 +192,14 @@ func disarmBootGuard(why string) error {
 	return nil
 }
 
-// revertRelease puts the Redku set back on the release the box ran before and
-// re-materializes every user's config from it. It goes through the same
-// transactional set-aware move an interactive `redku track` uses
-// (channelmove.go): the pin is written, the whole set (split metas dropped)
-// moves in one transaction, and on ANY failure the previous pin is restored and
-// the databases re-synced -- so a downgrade that cannot satisfy the new split
-// packages never leaves the pin, sync db, and installed set disagreeing (#291,
-// the bug this file caused). Package moves need the network: the guard waits for
-// it here (only on this boot, so a healthy boot never pays for it), and when the
-// channel is still unreachable it restores the pin and hands the boot back so
-// the next one retries the revert instead of escalating to the snapshot.
-func revertRelease(p pendingUpdate) error {
-	fmt.Printf(i18n.T("boot guard: reverting to %s\n"), p.From)
-	if sys.Has("nm-online") {
-		_ = sys.Run("nm-online", "-q", "--timeout=90")
-	}
-	err := retargetChannel(p.From, func() error {
-		_, err := moveRyokuSetToChannel()
-		return err
-	})
-	if err != nil {
-		if errors.Is(err, errChannelUnreachable) {
-			// retargetChannel already put the pin back; retry the whole revert
-			// next boot rather than escalating to the snapshot.
-			fmt.Println(i18n.T("boot guard: package channel unreachable; retrying the revert next boot"))
-			p.Boots--
-			if writeErr := writePendingUpdate(p); writeErr != nil {
-				return writeErr
-			}
-			return nil
-		}
-		return writeNotice(bootNotice{Action: "revert-failed", From: p.From, To: p.To, Channel: p.Channel, Snapshot: p.Snapshot, Detail: err.Error(), At: now()})
-	}
-	if err := rematerializeUsers(); err != nil {
-		p.Boots--
-		if writeErr := writePendingUpdate(p); writeErr != nil {
-			return errors.Join(err, writeErr)
-		}
-		return fmt.Errorf(i18n.T("boot guard: packages reverted but user configuration was not repaired: %w"), err)
-	}
-	if err := disarmBootGuard(""); err != nil {
-		return err
-	}
-	back := p.Channel
-	if back == "" {
-		back = sys.ChannelStable
-	}
-	detail := fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Redku set is back on %s (Arch untouched). `redku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
-	switch updatePackageManager() {
-	case host.XBPS:
-		detail = fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Redku set is back on %s (Void untouched). `redku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
-	case host.DNF:
-		detail = fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Redku set is back on %s (Fedora untouched). `redku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
-	}
-	return writeNotice(bootNotice{Action: "reverted", From: p.From, To: p.To, Channel: p.Channel, Snapshot: p.Snapshot,
-		Detail: detail,
-		At:     now()})
-}
-
-// rematerializeUsers lays the (now previous) release's base config into every
-// home that has a Redku config, as that user, so the session matches the
-// packages it will start under.
-func rematerializeUsers() error {
-	homes, err := filepath.Glob(materializeHomeGlob)
-	if err != nil {
-		return err
-	}
-	var failures []error
-	for _, config := range homes {
-		home := filepath.Dir(filepath.Dir(config))
-		user := filepath.Base(home)
-		if err := runUserMaterialize(user, home); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", user, err))
-		}
-	}
-	return errors.Join(failures...)
-}
-
-func materializeUser(user, home string) error {
-	return sys.Run("runuser", "-u", user, "--", "env",
-		"HOME="+home,
-		"USER="+user,
-		"LOGNAME="+user,
-		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
-		"redku", "materialize")
-}
-
-// pointBootMenuAtSnapshot makes the pre-update snapshot the default boot
-// entry, for the case where the packages were not what broke the boot.
+// pointBootMenuAtSnapshot makes the pre-update snapshot the default boot entry
+// after two boots failed to bring the desktop up.
 func pointBootMenuAtSnapshot(p pendingUpdate) error {
 	if updatePackageManager() == host.DNF {
 		return grubBootSnapshot(p)
 	}
 	if p.Snapshot == "" {
-		return writeNotice(bootNotice{Action: "revert-failed", From: p.From, To: p.To, Detail: "no pre-update snapshot to boot; restore from the Limine Snapshots menu by hand", At: now()})
+		return writeNotice(bootNotice{Action: "snapshot-failed", From: p.From, To: p.To, Detail: "no pre-update snapshot to boot; restore from the Limine Snapshots menu by hand", At: now()})
 	}
 	raw, err := os.ReadFile(limineConf)
 	if err != nil {
@@ -302,7 +207,7 @@ func pointBootMenuAtSnapshot(p pendingUpdate) error {
 	}
 	entry := snapshotEntryPath(string(raw), p.Snapshot)
 	if entry == "" {
-		return writeNotice(bootNotice{Action: "revert-failed", From: p.From, To: p.To, Snapshot: p.Snapshot, Detail: "snapshot " + p.Snapshot + " has no boot entry; restore from the Limine Snapshots menu by hand", At: now()})
+		return writeNotice(bootNotice{Action: "snapshot-failed", From: p.From, To: p.To, Snapshot: p.Snapshot, Detail: "snapshot " + p.Snapshot + " has no boot entry; restore from the Limine Snapshots menu by hand", At: now()})
 	}
 	if err := setLimineDefault(raw, entry); err != nil {
 		return err
@@ -312,7 +217,7 @@ func pointBootMenuAtSnapshot(p pendingUpdate) error {
 	}
 	_ = os.Remove(pendingFile)
 	return writeNotice(bootNotice{Action: "snapshot-default", From: p.From, To: p.To, Snapshot: p.Snapshot,
-		Detail: "three boots failed after the update, so the boot menu now defaults to pre-update snapshot " + p.Snapshot + ". Boot it, then run `sudo limine-snapper-restore` to make it permanent, and `sudo redku boot-guard --disarm` clears this.",
+		Detail: "two boots failed after the update, so the boot menu now defaults to pre-update snapshot " + p.Snapshot + ". Boot it, then run `sudo limine-snapper-restore` to make it permanent, and `sudo redku boot-guard --disarm` clears this.",
 		At:     now()})
 }
 
@@ -323,7 +228,7 @@ func pointBootMenuAtSnapshot(p pendingUpdate) error {
 func grubBootSnapshot(p pendingUpdate) error {
 	_ = os.Remove(pendingFile)
 	fail := func(detail string) error {
-		return writeNotice(bootNotice{Action: "revert-failed", From: p.From, To: p.To, Channel: p.Channel,
+		return writeNotice(bootNotice{Action: "snapshot-failed", From: p.From, To: p.To,
 			Snapshot: p.Snapshot, Detail: detail, At: now()})
 	}
 	if p.Snapshot == "" {
@@ -335,8 +240,8 @@ func grubBootSnapshot(p pendingUpdate) error {
 	if err := sys.Run("grub2-reboot", snapshotEntryID(p.Snapshot)); err != nil {
 		return fail(fmt.Sprintf(i18n.T("could not send the next boot to snapshot %s: %v; `redku rollback %s` shows how to recover"), p.Snapshot, err, p.Snapshot))
 	}
-	return writeNotice(bootNotice{Action: "snapshot-default", From: p.From, To: p.To, Channel: p.Channel, Snapshot: p.Snapshot,
-		Detail: fmt.Sprintf(i18n.T("three boots failed after the update, so the next boot opens pre-update snapshot %s read-only. If it works, `sudo redku boot-menu restore` there keeps it."), p.Snapshot),
+	return writeNotice(bootNotice{Action: "snapshot-default", From: p.From, To: p.To, Snapshot: p.Snapshot,
+		Detail: fmt.Sprintf(i18n.T("two boots failed after the update, so the next boot opens pre-update snapshot %s read-only. If it works, `sudo redku boot-menu restore` there keeps it."), p.Snapshot),
 		At:     now()})
 }
 

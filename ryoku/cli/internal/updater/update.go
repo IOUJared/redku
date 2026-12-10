@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"ryoku-cli/internal/host"
 	"ryoku-cli/internal/sys"
 	i18n "ryoku-i18n"
@@ -23,51 +24,26 @@ import (
 
 const snapperConfig = "root"
 
-// gitSteps / pkgSteps are the ordered stages the GUI renders as a determinate
-// multi-segment bar. The git-channel path (a dev/mirror checkout) and the
-// packaged path (pacman) run different stages; stage2 re-begins pkgSteps and
-// marks the pre-handoff steps done so the exec handoff keeps one continuous bar.
-var (
-	gitSteps = []runStep{
-		{Key: "snapshot", Label: i18n.T("Taking a snapshot")},
-		{Key: "channel", Label: i18n.T("Pulling the latest commits")},
-		{Key: "deploy", Label: i18n.T("Deploying the desktop")},
-		{Key: "doctor", Label: i18n.T("Healing the system")},
-		{Key: "finalize", Label: i18n.T("Finishing up")},
-	}
-	// The Redku lane, the default: only the packages Redku publishes move (see
-	// ryokuset.go). The base system, its kernel, the AUR and Flatpak are the
-	// user's lane, reported at the end and taken with `sudo pacman -Syu`.
-	pkgSteps = []runStep{
-		{Key: "snapshot", Label: i18n.T("Taking a snapshot")},
-		{Key: "packages", Label: i18n.T("Updating the Redku packages")},
-		{Key: "apply", Label: i18n.T("Applying the new configuration")},
-		{Key: "reload", Label: i18n.T("Reloading the desktop")},
-		{Key: "doctor", Label: i18n.T("Healing the system")},
-		{Key: "finalize", Label: i18n.T("Finishing up")},
-	}
-	// `redku update --system`: the same run plus the user's lane, for a box
-	// that wants one command. The extra steps sit where they used to.
-	systemSteps = []runStep{
-		{Key: "snapshot", Label: i18n.T("Taking a snapshot")},
-		{Key: "packages", Label: i18n.T("Updating the Redku packages")},
-		{Key: "system", Label: i18n.T("Updating the system packages")},
-		{Key: "aur", Label: i18n.T("Updating AUR packages")},
-		{Key: "flatpak", Label: i18n.T("Updating Flatpak apps")},
-		{Key: "apply", Label: i18n.T("Applying the new configuration")},
-		{Key: "reload", Label: i18n.T("Reloading the desktop")},
-		{Key: "doctor", Label: i18n.T("Healing the system")},
-		{Key: "finalize", Label: i18n.T("Finishing up")},
-	}
-)
+// updateSteps are the ordered stages the GUI renders as a determinate
+// multi-segment bar: a snapshot, the optional system lane, then the local
+// configuration and desktop steps.
+var updateSteps = []runStep{
+	{Key: "snapshot", Label: i18n.T("Taking a snapshot")},
+	{Key: "system", Label: i18n.T("Updating the system packages")},
+	{Key: "aur", Label: i18n.T("Updating AUR packages")},
+	{Key: "flatpak", Label: i18n.T("Updating Flatpak apps")},
+	{Key: "apply", Label: i18n.T("Applying the new configuration")},
+	{Key: "reload", Label: i18n.T("Reloading the desktop")},
+	{Key: "doctor", Label: i18n.T("Healing the system")},
+	{Key: "finalize", Label: i18n.T("Finishing up")},
+}
 
 // updateOptions is every user option `redku update` acts on. An option outside
 // this set used to be ignored, so a mistyped flag, or `--help`, ran a full
 // system update instead of being answered: the password prompt, the whole
 // config tree re-laid, the desktop restarted.
 var updateOptions = map[string]bool{
-	"-v": true, "--verbose": true, "--channel-switch": true, "--system": true,
-	"--full": true, "--wait": true, "--force": true, "--unchecked": true,
+	"-v": true, "--verbose": true, "--system": true, "--full": true,
 	// The Hub's plumbing. It is answered above, where only the first argument
 	// is read, so these are named here too rather than refused in any other
 	// position.
@@ -89,46 +65,24 @@ func readUpdateOptions(args []string) (help bool, unknown string) {
 	return false, ""
 }
 
-// readUpdateInvocation keeps the internal stage2 handoff out of user option
-// parsing. A newer stage1 may pass flags an older installed binary does not
-// know, after the package transaction is already complete.
-func readUpdateInvocation(args []string) (stage2, help bool, unknown string) {
-	if len(args) > 0 && args[0] == "--stage2" {
-		return true, false, ""
-	}
-	help, unknown = readUpdateOptions(args)
-	return false, help, unknown
-}
-
 func updateUsage() string {
 	return i18n.T(`usage: redku update [options]
 
-Updates the Redku packages, re-lays the configuration, reloads the desktop and
-heals what the doctor finds. The base system stays as it is unless --system.
+Re-lays the configuration, reloads the desktop and heals what the doctor
+finds. The packages this box has installed stay as they are unless --system.
 
-  --system, --full    update the base system packages too
-  --channel-switch    allow the run to move between release channels
-  --force, --unchecked  update even when the release checks say to wait
-  --wait              wait for a run that is already in progress
+  --system, --full    update the system packages too
   -v, --verbose       keep the full package output on screen
   -h, --help          show this
 `)
 }
 
-// Update runs the whole safe update. On hosts that provide Redku's snapshot
-// stack it wraps the run in a snapper pre/post pair; elsewhere the snapshot
-// step explains why it is skipped. A checkout box follows the git channel and
-// redeploys. A packaged box updates the Redku packages, then hands off to the
-// binary pacman just installed (--stage2) so the new release's deploy and
-// doctor semantics apply during this same update. Stage2 quiesces the shell,
-// materializes, brings the desktop back, and runs `redku doctor` before the
-// optional post snapshot. Each stage is published to the run-state file so the
-// update island and Hub show real, determinate progress.
-//
-// It updates the Redku set only (ryokuset.go). The base system and its kernel
-// come from Arch or CachyOS, whichever the box installed, and stay the user's
-// to take with `sudo pacman -Syu`; the run reports what is waiting there.
-// `--system` runs that lane too, in one command.
+// Update runs the local update: take a snapshot, optionally move the system
+// packages, lay the configuration down again, bring the desktop back, and heal
+// what the doctor finds. The packages this box has installed stay as they are
+// unless --system was asked for, which is the only path that can move the
+// kernel. Each stage is published to the run-state file so the update island
+// and Hub show real, determinate progress.
 func Update(args []string) (err error) {
 	// The Hub's plumbing: start a background run, hand it the password, stop it.
 	if len(args) > 0 {
@@ -143,7 +97,7 @@ func Update(args []string) (err error) {
 			return cancelRun()
 		}
 	}
-	stage2, help, unknown := readUpdateInvocation(args)
+	help, unknown := readUpdateOptions(args)
 	if unknown != "" {
 		return fmt.Errorf(i18n.T("`redku update` does not take %s; `redku update --help` lists what it does take"), unknown)
 	}
@@ -151,28 +105,13 @@ func Update(args []string) (err error) {
 		fmt.Print(updateUsage())
 		return nil
 	}
-	if stage2 && len(args) < 2 {
-		return errors.New(i18n.T("the update stage2 handoff is missing its snapshot value"))
-	}
-	channelSwitch := false
 	withSystem := false
-	updateWait = false
-	updateForce = false
 	for _, a := range args {
 		if a == "-v" || a == "--verbose" {
 			verboseLog = true
 		}
-		if a == "--channel-switch" {
-			channelSwitch = true
-		}
 		if a == "--system" || a == "--full" {
 			withSystem = true
-		}
-		if a == "--wait" {
-			updateWait = true
-		}
-		if a == "--force" || a == "--unchecked" {
-			updateForce = true
 		}
 	}
 
@@ -185,10 +124,6 @@ func Update(args []string) (err error) {
 	}
 	if lock != nil {
 		defer lock.Close()
-	}
-
-	if stage2 {
-		return updateStage2(args[1], withSystem)
 	}
 
 	// Stop before starting if the disk is too full: a pacman transaction or a
@@ -204,55 +139,21 @@ func Update(args []string) (err error) {
 	// through the Hub (authorizeGUI).
 	primeSudo()
 
-	checkout := sys.ResolveRepo() != ""
-	var failedBuild channelBuild
-	if !checkout {
-		channel := ryokuChannel()
-		if build, ok := channelBuildStatus(channel); ok {
-			if build.inProgress(time.Now()) && !updateForce {
-				if updateWait {
-					build = waitForChannelBuild(channel, 45*time.Minute, func(line string) { fmt.Println(line) })
-				}
-				if build.inProgress(time.Now()) {
-					return fmt.Errorf(i18n.T("the %s channel is being rebuilt for %s (started %d min ago): %s. Run again when it finishes, or redku update --wait"),
-						sys.DisplayChannel(channel), shortSHA(build.Commit), channelBuildAgeMinutes(build, time.Now()), build.Run)
-				}
-			}
-			if build.State == "failed" {
-				failedBuild = build
-			}
-		}
-	}
-
 	// The raw firehose lands in the per-update log on every path: the terminal
 	// only ever shows the curated console, and a run that fails must still
 	// leave the real output behind for support to read.
-	logPath := startUpdateLog(false)
+	startUpdateLog(false)
 	defer stopUpdateLog()
 
-	con = openConsole(verboseLog, channelLine(checkout), releaseLine(checkout),
-		func() string { return i18n.T("now on ") + releaseLine(checkout) })
+	con = openConsole(verboseLog, i18n.T("Local"), releaseLine(),
+		func() string { return i18n.T("now on ") + releaseLine() })
 	// Piece markers are consumed by the captured console; verbose mode has no
 	// capture and would expose those protocol lines as raw output.
 	if con.mode != conVerbose {
 		os.Setenv("REDKU_UPDATE_PROGRESS", "1")
 	}
 	defer settleConsole(&err)
-	switch {
-	case checkout:
-		progress.begin(gitSteps)
-	case withSystem:
-		progress.begin(systemSteps)
-	default:
-		progress.begin(pkgSteps)
-	}
-	if failedBuild.State == "failed" {
-		progress.logf(i18n.T("The last build of %s failed for %s (%s); this update takes the previous good build"),
-			sys.DisplayChannel(failedBuild.Channel), shortSHA(failedBuild.Commit), failedBuild.Run)
-	}
-	if !checkout && ryokuChannel() == sys.ChannelTesting {
-		progress.logf(i18n.T("unstable now follows the source checkout; redku track unstable switches this box to it"))
-	}
+	progress.begin(updateSteps)
 	trapStop()
 	if updateUI() == "hub" {
 		if err := authorizeGUI(); err != nil {
@@ -277,141 +178,25 @@ func Update(args []string) (err error) {
 		progress.skip("snapshot")
 	}
 
-	// checkout: update through the git channel. packaged: pacman + a hand-off
-	// to the freshly installed binary (stage2).
-	if checkout {
-		if err := channelUpdate(); err != nil {
-			progress.fail(err)
-			return err
-		}
-		prowlRefresh()
-		upgradeRyotunes()
-		progress.at("doctor")
-		offerSnapperHelpers()
-		runFreshDoctor(true)
-		progress.at("finalize")
-		snapperPost(pre, "redku-update")
-		return finishRun()
-	}
-
-	progress.at("packages")
-	// the release this box runs before pacman moves it; stage2 (the new
-	// binary) reads it from the environment to arm the boot guard.
-	if from := sys.ReadRelease().Release; from != "" {
+	// The version the system lane starts from; the boot guard arms only when a
+	// --system run actually moves redku-desktop.
+	if from := sys.InstalledVersion(); from != "" {
 		os.Setenv("REDKU_UPDATE_FROM", from)
 	}
-	var set []string
-	if channelSwitch {
-		// A channel move / rollback goes through the one transactional path the
-		// boot guard's revert also uses: force-refresh, drop the split metas the
-		// target does not serve, then move the whole set in one transaction so a
-		// pin change and the packages can never end up disagreeing (#291).
-		s, err := moveRyokuSetToChannel()
-		if err != nil {
-			progress.fail(err)
-			return err
-		}
-		set = s
-	} else {
-		clearStalePacmanLock()
-		// Refresh first, then read the set: an ordinary update drops names the
-		// box already carries at a newer version than [redku] serves (a distro
-		// repo ahead of our vendored copy, a split package whose pinned dep a
-		// forced downgrade would break).
-		if err := sys.Sudo(refreshDBArgs(false)[1:]...); err != nil {
-			if filteredErr := filteredDNSUpdateError(packagedRepoURL()); filteredErr != nil {
-				progress.fail(filteredErr)
-				return filteredErr
-			}
-			progress.logf(i18n.T("Could not refresh the package databases: %v"), err)
-		}
-		s, held, err := installedRyokuSet(false)
-		if err != nil {
-			e := fmt.Errorf(i18n.T("cannot read the [redku] repository, so there is nothing safe to update: %w"), err)
-			progress.fail(e)
-			return e
-		}
-		set = s
-		switch {
-		case len(set) == 0 && held == 0:
-			message := fedoraReleaseNotice()
-			if message == "" {
-				message = i18n.T("no packages from the [redku] repository are installed; `redku doctor` checks the repo setup")
-			}
-			e := errors.New(message)
-			progress.fail(e)
-			return e
-		case len(set) == 0:
-			// Every served package is already newer here than [redku] publishes
-			// (a distro repo ahead of our vendored copies). Forcing them down
-			// would flip-flop versions and churn .pacnew files every run, so the
-			// Redku lane has nothing to do; the rest of the update still runs.
-			progress.logf(i18n.T("%d Redku package(s) are already newer than the [redku] repository serves; leaving them as they are"), held)
-		default:
-			if held > 0 {
-				progress.logf(i18n.T("Updating %d Redku package(s); %d already newer than the repository serves stay as they are"), len(set), held)
-			} else {
-				progress.logf(i18n.T("Updating %d Redku package(s); the base system stays as it is"), len(set))
-			}
-			if conflicts, err := runRyokuUpgrade(set); err != nil {
-				// One in-place recovery, then a single retry: clear the unowned files a
-				// new package now claims (an installer/deploy stray), or, with nothing to
-				// clear, drop a stale [redku] db whose signature no longer matches and
-				// refresh it clean.
-				healPackageUpgrade(conflicts, err)
-				if _, err = runRyokuUpgrade(set); err != nil {
-					// only advertise `redku rollback` when the pre snapshot it needs exists;
-					// snapperPre is best-effort and returns "" when it was skipped.
-					hint := i18n.T("no pre-update snapshot exists (snapper was unavailable), so `redku rollback` cannot revert this; recover with pacman directly")
-					switch updatePackageManager() {
-					case host.XBPS:
-						hint = i18n.T("no pre-update snapshot exists (snapper was unavailable), so `redku rollback` cannot revert this; recover with XBPS directly")
-					case host.DNF:
-						hint = i18n.T("no pre-update snapshot exists (snapper was unavailable), so `redku rollback` cannot revert this; recover with DNF directly")
-					}
-					if pre != "" {
-						hint = i18n.T("see `redku rollback` (pre-update snapshot ") + pre + ")"
-					}
-					if logPath != "" {
-						hint += i18n.T("; the full package output is in ") + logPath
-					}
-					e := fmt.Errorf(i18n.T("the Redku package upgrade failed; %s: %w"), hint, err)
-					progress.fail(e)
-					return e
-				}
-			}
-		}
-	}
 
-	// The user's lane. Off by default: the kernel and the base come from Arch
-	// or CachyOS on the user's schedule, and this run must not decide that for
-	// them. Reported either way, so nobody has to guess whether something is
-	// waiting; `--system` takes it here instead.
-	pendingSystem := systemLanePending(set)
+	// The system lane is the user's: off by default, so the kernel and the base
+	// stay on their schedule. Either way it is reported here, so nobody has to
+	// guess whether something is waiting.
+	pending := systemLanePending()
 	if withSystem {
-		runSystemLane(pendingSystem)
+		runSystemLane(pending)
 	} else {
-		reportSystemLane(pendingSystem)
+		progress.skip("system")
+		progress.skip("aur")
+		progress.skip("flatpak")
+		reportSystemLane(pending)
 	}
-
-	// exec replaces this process with the freshly installed binary; on any
-	// failure fall through and finish in-process, exactly as before. The
-	// console hands the terminal back first: the captured descriptors close on
-	// exec, and stage2 captures anew.
-	if sys.Exists("/usr/bin/redku") {
-		hand := []string{"redku", "update", "--stage2", pre}
-		if withSystem {
-			hand = append(hand, "--system")
-		}
-		if verboseLog {
-			hand = append(hand, "--verbose")
-		}
-		con.handoff()
-		if err := syscall.Exec("/usr/bin/redku", hand, os.Environ()); err != nil {
-			fmt.Fprintf(os.Stderr, i18n.T("warning: could not hand off to the updated binary: %v\n"), err)
-		}
-	}
-	return updateStage2(pre, withSystem)
+	return applyAndReload(pre, withSystem)
 }
 
 // --- update safeguards (concurrency, disk, sleep, snapshot noise) -----------
@@ -421,7 +206,7 @@ func Update(args []string) (err error) {
 // holds it (the caller aborts); (nil, nil) when the lock file cannot even be
 // created (proceed best-effort, like the snapshot); (f, nil) when acquired -- the
 // caller keeps f open for the update's lifetime and closes it to release. The fd
-// is close-on-exec, so the stage1->stage2 handoff re-acquires cleanly.
+// is close-on-exec, so a later run re-acquires it cleanly.
 func acquireUpdateLock() (*os.File, error) {
 	f, err := os.OpenFile(filepath.Join(sys.Xdg("XDG_RUNTIME_DIR", ".cache"), "redku-update.lock"),
 		os.O_CREATE|os.O_RDWR, 0o644)
@@ -485,8 +270,7 @@ func primeSudo() {
 // transaction (a large AUR compile) cannot let it lapse mid-run and re-prompt
 // where the prompt is invisible. `-n` never prompts; once the credential is gone
 // the console stops animating, so the prompt sudo will print next stays
-// readable. The returned stop func ends the refresher; the stage1->stage2 exec
-// replaces the process, so a stop it never reaches leaks nothing.
+// readable. The returned stop func ends the refresher when the run finishes.
 func sudoKeepalive() func() {
 	if !sys.StdinIsTTY() {
 		return func() {}
@@ -513,53 +297,25 @@ func sudoKeepalive() func() {
 // with the version being updated from, so a user restoring after a bad update can
 // tell the snapshots apart instead of a row of identical "redku-update".
 func snapshotDesc() string {
-	v := ""
-	if repo := sys.ResolveRepo(); repo != "" {
-		v = gitShort(repo, "HEAD")
-	} else {
-		v = shortCommit(sys.InstalledVersion())
-	}
+	v := shortCommit(sys.InstalledVersion())
 	if v == "" {
 		return "redku-update"
 	}
 	return "redku-update (from " + v + ")"
 }
 
-// channelLine heads the console: the channel this box follows, and whether it
-// builds from a checkout.
-func channelLine(checkout bool) string {
-	if checkout {
-		return ryokuChannel() + " · " + i18n.T("source checkout")
+// releaseLine names what the box runs: the installed package version.
+func releaseLine() string {
+	if v := sys.InstalledVersion(); v != "" {
+		return v
 	}
-	return sys.DisplayChannel(ryokuChannel())
-}
-
-// releaseLine names what the box runs: the release and its name on a packaged
-// install, the checkout's version and commit on a source box.
-func releaseLine(checkout bool) string {
-	if checkout {
-		repo := sys.ResolveRepo()
-		return "v" + readVersion(repo) + " · " + gitShort(repo, "HEAD")
-	}
-	rel := sys.ReadRelease()
-	if rel.Release == "" {
-		return sys.InstalledVersion()
-	}
-	return strings.TrimSpace(withSpace(rel.Name) + rel.Release)
-}
-
-// runRyokuUpgrade moves the Redku set, sleep-inhibited (a lid-close or idle
-// suspend mid-transaction cannot corrupt it). It returns any "exists in
-// filesystem" conflict paths so a failed run can clear unowned strays and
-// retry. The argv, and why it is not a sysupgrade, live in ryokuset.go.
-func runRyokuUpgrade(set []string) ([]string, error) {
-	return runUpgradeCollecting("Redku package upgrade", ryokuInstallArgs(set))
+	return i18n.T("Local")
 }
 
 // runSystemLane is `redku update --system`: the user's lane, opted into. It is
 // the full sysupgrade, so it can move the kernel; that is the point of asking
 // for it. Failures warn and continue, like the AUR and Flatpak steps: the
-// Redku set is already in, and stage2 still has to bring the desktop back.
+// configuration still has to be laid down and the desktop brought back.
 func runSystemLane(pending []updateItem) {
 	progress.at("system")
 	manager := updatePackageManager()
@@ -612,33 +368,6 @@ func reportSystemLane(pending []updateItem) {
 	progress.logf(i18n.T("%d system package(s) waiting from your distribution (kernel included): take them with `%s`"), len(pending), command)
 }
 
-// healPackageUpgrade recovers from a failed Redku upgrade in place, once. Files
-// that block the transaction and that no package owns ("exists in filesystem"
-// for an installer/deploy stray a new package now claims) are removed so the
-// package adopts them; a file another package owns is a real conflict and is
-// left untouched for the retry to surface. With nothing to clear, a stale
-// [redku] db whose signature no longer matches is dropped for a clean refresh,
-// but ONLY when the failure actually names the database: dropping it after a
-// dependency or conflict failure destroys the evidence and turns the next run
-// into a "target not found" storm (#271).
-func healPackageUpgrade(conflicts []string, err error) {
-	if strays := unownedFiles(conflicts); len(strays) > 0 {
-		progress.logf(i18n.T("Clearing %d unowned file(s) blocking the upgrade, then retrying"), len(strays))
-		_ = sys.Sudo(append([]string{"rm", "-f"}, strays...)...)
-		return
-	}
-	if !dbRejection(err) {
-		progress.logf(i18n.T("The Redku transaction failed for a reason that is not the package database; keeping the [redku] db so the error stays readable"))
-		return
-	}
-	progress.logf(i18n.T("Package database rejected; refreshing the Redku repository and retrying"))
-	if updatePackageManager() == host.Pacman {
-		_ = sys.DropRyokuSyncDB()
-	} else {
-		_ = repoSync(true)
-	}
-}
-
 // dbRejection reports whether a pacman failure is a database/signature
 // rejection rather than a dependency, conflict or download error. Only
 // pacman's own error: lines count: the package names a transaction error also
@@ -659,50 +388,6 @@ func dbRejection(err error) bool {
 		}
 	}
 	return false
-}
-
-// splitMetapackages are compositor variants that may have exact-version pins
-// the target channel cannot satisfy. Removing an unserved meta with -Rdd lets
-// the channel transaction replace it without touching the compositor itself.
-var splitMetapackages = []string{
-	"redku-desktop-hyprland",
-	wm.RetiredCompositor().VariantPackage,
-}
-
-// Seams over the live box, replaced in tests.
-var (
-	splitMetaInstalled = func(name string) bool {
-		return host.Default().Package([]string{"installed", name}) == host.ExitOK
-	}
-	splitMetaRemove = func(name string) error {
-		switch updatePackageManager() {
-		case host.XBPS:
-			return privileged("redku-host", "pkg", "remove", name)
-		case host.DNF:
-			return privileged("rpm", "-e", "--nodeps", name)
-		default:
-			return privileged("pacman", "-Rdd", "--noconfirm", name)
-		}
-	}
-)
-
-// dropSplitMetasNotServed removes installed split metapackages the currently
-// pointed [redku] repo does not serve. -Rdd: the meta's own dependencies are
-// exactly what the transaction is about to move, and pacman's walk cannot see
-// past the meta's exact pins. Returns what it removed, for the log.
-func dropSplitMetasNotServed(served map[string]bool) []string {
-	var dropped []string
-	for _, meta := range splitMetapackages {
-		if !splitMetaInstalled(meta) || served[meta] {
-			continue
-		}
-		if err := splitMetaRemove(meta); err != nil {
-			progress.logf(i18n.T("could not remove %s, which the target release does not serve; the downgrade may fail on its exact pins (%v)"), meta, err)
-			continue
-		}
-		dropped = append(dropped, meta)
-	}
-	return dropped
 }
 
 // unownedFiles keeps only the paths no installed package owns: pacman -Qo fails
@@ -728,8 +413,8 @@ func unownedFiles(paths []string) []string {
 // redku-wifi-powersave, redku-hub), their polkit rules, the Plymouth splash
 // theme, the redku-owned systemd units, the mkinitcpio install hooks the HOOKS
 // drop-in names, the shipped boot configs under /usr/share/redku/boot, the
-// logind lid-switch drop-in, the boot hook, the uinput modules-load drop-in,
-// the backlight udev rule, the lockscreen
+// Wayfire plugin and its metadata, the logind lid-switch drop-in, the boot hook,
+// the uinput modules-load drop-in, the backlight udev rule, the lockscreen
 // greeter bundle, the default-apps mimeapps map, and the keyring's D-Bus
 // environment drop-in and Secret Service override. Every redku-desktop
 // (re)install --overwrites these, or the first upgrade that starts owning a
@@ -740,11 +425,16 @@ func unownedFiles(paths []string) []string {
 const RyokuOverwriteGlob = "/usr/bin/redku-*," +
 	"/usr/lib/systemd/system/redku-*," +
 	"/usr/lib/initcpio/install/redku-*," +
+	"/usr/lib/wayfire/libryoku-*," +
 	"/usr/share/polkit-1/rules.d/*redku*.rules," +
 	"/usr/share/plymouth/themes/redku/*," +
 	"/usr/share/redku/boot/*," +
 	"/usr/share/redku/lockscreen/redku-*," +
 	"/usr/share/redku/lockscreen/install-qylock," +
+	"/usr/share/redku/config/wayfire/*," +
+	"/usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf," +
+	"/usr/share/wayfire/metadata/redku-*," +
+	"/usr/share/wayfire/metadata/ryoku-decor.xml," +
 	"/etc/systemd/logind.conf.d/10-redku-lid.conf," +
 	"/etc/boot/hooks/post.d/*redku*," +
 	"/etc/modules-load.d/*redku*," +
@@ -752,6 +442,16 @@ const RyokuOverwriteGlob = "/usr/bin/redku-*," +
 	"/usr/local/share/applications/mimeapps.list," +
 	"/usr/lib/environment.d/*redku*," +
 	"/usr/share/redku/xdg/dbus-1/services/*"
+
+// privileged runs argv as root: directly when the process already is root (the
+// boot-guard service), else through sudo. So the same helper works from the
+// guard and from a user command, and a test can record the exact argv.
+var privileged = func(argv ...string) error {
+	if os.Geteuid() == 0 {
+		return sys.Run(argv[0], argv[1:]...)
+	}
+	return sys.Sudo(argv...)
+}
 
 // systemUpgradeArgs is the user's lane, run only by `redku update --system`:
 // the full sysupgrade, kernel included, exactly what `sudo pacman -Syu` does
@@ -880,61 +580,16 @@ func settleConsole(err *error) {
 	}
 }
 
-// updateStage2 finishes an update after the package transactions: deploy the
-// new configs with the shell quiesced, bring the desktop back, heal drift. It
-// runs in the freshly installed binary (a new process after the exec handoff),
-// so it re-begins the packaged step list and marks the pre-handoff steps done
-// to keep one continuous progress bar.
-func updateStage2(pre string, withSystem bool) (err error) {
-	// A fresh process after the exec handoff: re-cache the credential (a no-op
-	// inside the timeout) so materialize, the post snapshot and doctor never
-	// prompt where it cannot be seen.
-	primeSudo()
-	// The exec handoff closed stage1's log handle, so re-open the same file in
-	// append mode: a deploy or doctor failure after the package transaction
-	// must land in the one log support asks for.
-	startUpdateLog(true)
-	defer stopUpdateLog()
-	con = openConsole(verboseLog, channelLine(false), releaseLine(false),
-		func() string { return i18n.T("now on ") + releaseLine(false) })
-	defer settleConsole(&err)
-	// Re-begin the SAME step list stage1 published, or the island would lose
-	// the steps that already ran when a --system run hands over.
-	steps := pkgSteps
+// applyAndReload lays the configuration down with the shell quiesced, brings
+// the desktop back, and heals drift: the local half of an update, run in this
+// process.
+func applyAndReload(pre string, withSystem bool) (err error) {
+	// A --system run that moved redku-desktop arms the boot guard: if the next
+	// two boots never bring the desktop up, it points the boot menu at the
+	// pre-update snapshot.
 	if withSystem {
-		steps = systemSteps
+		armBootGuard(pre)
 	}
-	progress.begin(steps)
-	trapStop()
-	stopKeepalive := sudoKeepalive()
-	defer stopKeepalive()
-	progress.setSnapshot(pre)
-	progress.markDone("packages")
-	if pre != "" {
-		progress.markDone("snapshot")
-	} else {
-		progress.skip("snapshot")
-	}
-	if withSystem {
-		progress.markDone("system")
-		if updatePackageManager() == host.Pacman && sys.Has("yay") {
-			progress.markDone("aur")
-		} else {
-			progress.skip("aur")
-		}
-		if flatpakUpdatable() {
-			progress.markDone("flatpak")
-		} else {
-			progress.skip("flatpak")
-		}
-	}
-
-	// The packages are in. From here the boot guard watches: if the next two
-	// boots never bring the desktop up, it puts the Redku set back on the
-	// release this box ran before. Armed only for a real move (the release
-	// changed) so a no-op update never leaves a marker behind.
-	armBootGuard(pre)
-
 	progress.at("apply")
 	progress.detailf(i18n.T("Applying the new configuration"))
 	if err := ensurePackagePowerCutover(); err != nil {
@@ -1117,7 +772,6 @@ func updateStage2(pre string, withSystem bool) (err error) {
 	_ = powerCutoverLock.Close()
 	powerCutoverLock = nil
 	prowlRefresh()
-	upgradeRyotunes()
 
 	progress.at("doctor")
 	offerSnapperHelpers()
@@ -1686,8 +1340,8 @@ func runFreshDoctor(checkout bool) {
 // ~/.local/bin residue there is a STALE CLI whose doctor predates the
 // reconcilers this release ships, including the residue scan that would clear
 // that very shadow. A checkout box is the reverse: deploy.sh just built the
-// CLI into ~/.local/bin, and /usr/bin holds whatever release the box was
-// installed from, which a channel update never moves.
+// CLI into ~/.local/bin, and /usr/bin holds whatever package the box was last
+// installed from, which a checkout update never moves.
 func doctorBin(checkout bool) string {
 	if checkout {
 		if home, err := os.UserHomeDir(); err == nil {
@@ -1699,14 +1353,9 @@ func doctorBin(checkout bool) string {
 	return pkgBin("redku")
 }
 
-// Rollback is the way back, on two levels. `--to <version>` moves the Redku set
-// (its packages and config) to a frozen stable release or unstable build without
-// a reboot: the package repository is pinned at that immutable directory and the
-// update runs, so the set moves in one transaction while the distribution stays
-// current. `redku track stable` or `redku track unstable` follows that channel
-// again afterwards. A snapshot id guides a whole-system restore from the boot
-// menu on hosts that provide snapshots. With no argument it always shows package
-// versions, then either the snapshots on disk or the availability reason.
+// Rollback is the way back to a snapshot. A snapshot id guides a whole-system
+// restore from the boot menu; with no argument it lists the snapshots on disk
+// and explains how to restore one.
 //
 // The snapshot path is a boot-menu restore, not a live one: Redku pins the
 // root subvolume on the kernel cmdline and in fstab (rootflags=subvol=@), and
@@ -1716,56 +1365,26 @@ func doctorBin(checkout bool) string {
 // 'snapper rollback'". So the command teaches that flow instead of running a
 // snapper command that cannot restore the system.
 func Rollback(args []string) error {
-	to := ""
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--to" && i+1 < len(args) {
-			to = args[i+1]
-			i++
-		}
-	}
-	// A look boot's changes stay in RAM, so neither way back can start here;
-	// the one step left is the restore, which the reason names.
+	// A look boot's changes stay in RAM, so a restore cannot start here; the
+	// one step left is the restore, which the reason names.
 	if supported, reason := snapshotCapability(); !supported && snapshotPreview() != "" {
-		if to != "" {
+		if len(args) > 0 {
 			return errors.New(reason)
 		}
 		fmt.Println(reason)
 		return nil
 	}
-	if to != "" {
-		if !sys.IsFrozenVersion(to) {
-			return fmt.Errorf(i18n.T("--to takes a release tag or unstable build (see `redku rollback` for the list), got %q"), to)
-		}
-		if sys.IsUnstableBuild(to) {
-			fmt.Printf(i18n.T("==> Moving the Redku set to unstable build %s\n"), to)
-		} else {
-			fmt.Printf(i18n.T("==> Moving the Redku set to release %s\n"), to)
-		}
-		return Track(to)
-	}
 	if len(args) > 0 {
+		if strings.HasPrefix(args[0], "-") {
+			return fmt.Errorf(i18n.T("`redku rollback` takes a snapshot id, not %s; `redku rollback` lists them"), args[0])
+		}
 		return restoreGuide(args[0])
 	}
 
 	supported, reason := snapshotCapability()
 	if supported {
-		fmt.Println(i18n.T("Two ways back:"))
-		fmt.Println(i18n.T("  the Redku set (its packages and config) to a published release, live;"))
-		switch updatePackageManager() {
-		case host.XBPS:
-			fmt.Println(i18n.T("  the whole system (Void included) to a snapshot, from the boot menu."))
-		case host.DNF:
-			fmt.Println(i18n.T("  the whole system (Fedora included) to a snapshot, from the boot menu."))
-		default:
-			fmt.Println(i18n.T("  the whole system (Arch included) to a snapshot, from the boot menu."))
-		}
+		fmt.Println(i18n.T("The whole system, from the boot menu, to a snapshot:"))
 	} else {
-		fmt.Println(i18n.T("Published Redku releases can be restored live."))
-	}
-	fmt.Println()
-	printReleaseChoices()
-	fmt.Println()
-	if !supported {
 		fmt.Println(i18n.T("SNAPSHOTS  not on this box"))
 		fmt.Println("  " + reason)
 		return nil
@@ -1775,80 +1394,6 @@ func Rollback(args []string) error {
 		return err
 	}
 	return nil
-}
-
-// printReleaseChoices keeps stable-channel output unchanged and adds the
-// testing ledger only for boxes that follow or are pinned within that channel.
-func printReleaseChoices() {
-	printReleases()
-	if sys.ResolveRepo() != "" {
-		return
-	}
-	channel := packagedChannel()
-	if channel != sys.ChannelTesting && !sys.IsUnstableBuild(channel) {
-		return
-	}
-	fmt.Println()
-	printUnstableBuilds()
-}
-
-func printUnstableBuilds() {
-	channel := packagedChannel()
-	release := sys.ReadRelease()
-	fmt.Printf(i18n.T("UNSTABLE BUILDS  repo.ryoku.dev, channel: %s\n"), orDash(sys.DisplayChannel(channel)))
-	l, reachable := unstableLedger()
-	switch {
-	case !reachable:
-		fmt.Println(i18n.T("  unstable build ledger is unreachable and no cached copy is available"))
-	case len(l.Releases) == 0:
-		fmt.Println(i18n.T("  no frozen unstable builds are published yet"))
-	default:
-		w := tabwriter.NewWriter(os.Stdout, 0, 2, 3, ' ', 0)
-		for _, r := range l.Releases {
-			mark := " "
-			if r.Tag == release.Release {
-				mark = "*"
-			}
-			fmt.Fprintf(w, "  %s %s\t%s\t%s\n", mark, r.Tag, r.Date[:min(10, len(r.Date))], r.Name)
-		}
-		w.Flush()
-	}
-	fmt.Println(i18n.T("  redku rollback --to <build>   moves the Redku set to that unstable build, no reboot"))
-	fmt.Println(i18n.T("  redku track unstable          follows new unstable builds again afterwards"))
-}
-
-// printReleases is the RELEASES block of `redku rollback`: what a packaged box
-// runs, what it can move to, and how; a checkout box is told releases do not
-// apply to it instead of being shown nothing.
-func printReleases() {
-	if sys.ResolveRepo() != "" {
-		fmt.Println(i18n.T("RELEASES  not on this box"))
-		fmt.Printf(i18n.T("  this box builds from a source checkout of %s; releases apply to packaged installs.\n"), ryokuChannel())
-		fmt.Println(i18n.T("  redku track stable|unstable   moves it onto stable|unstable packages (with releases)"))
-		return
-	}
-	ch := packagedChannel()
-	rel := sys.ReadRelease()
-	fmt.Printf(i18n.T("RELEASES  repo.ryoku.dev, channel: %s\n"), orDash(sys.DisplayChannel(ch)))
-	if rel.Release != "" {
-		fmt.Printf(i18n.T("  running    %s%s\n"), withSpace(rel.Name), rel.Release)
-	}
-	l := ledger()
-	if len(l.Releases) == 0 {
-		fmt.Println(i18n.T("  no published releases yet"))
-		return
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 2, 3, ' ', 0)
-	for _, r := range l.Releases {
-		mark := " "
-		if r.Tag == rel.Release {
-			mark = "*"
-		}
-		fmt.Fprintf(w, "  %s %s\t%s\t%s\n", mark, r.Tag, r.Date[:min(10, len(r.Date))], r.Name)
-	}
-	w.Flush()
-	fmt.Println(i18n.T("  redku rollback --to <tag>   moves the Redku set to that release, no reboot"))
-	fmt.Println(i18n.T("  redku track stable          follows new releases again afterwards"))
 }
 
 // restoreGuide is `redku rollback <id>`: the boot-menu restore, step by step,
@@ -2078,50 +1623,7 @@ func Status(args []string) error {
 	}
 
 	fmt.Printf(i18n.T("config base:   %s\n"), sys.BaseConfigDir())
-	fmt.Printf(i18n.T("channel:       %s\n"), orDash(r.Channel))
-	if build := r.ChannelBuild; build != nil {
-		switch {
-		case build.inProgress(time.Now()):
-			fmt.Printf(i18n.T("build:         in progress for %s since %d min (%s)\n"),
-				shortSHA(build.Commit), channelBuildAgeMinutes(*build, time.Now()), build.Run)
-		case build.State == "failed":
-			fmt.Printf(i18n.T("build:         last build failed for %s (%s)\n"), shortSHA(build.Commit), build.Run)
-		}
-	}
-	if check := r.ChannelCheck; check != nil && r.Latest != "" && (check.State != "passed" || shortSHA(check.Commit) != shortSHA(r.Latest)) {
-		switch check.State {
-		case "failed":
-			fmt.Printf(i18n.T("checked:       tip %s failed its checks (%s)\n"), shortSHA(r.Latest), check.Run)
-		case "passed":
-			fmt.Printf(i18n.T("checked:       tip %s is newer than checked %s (%s)\n"), shortSHA(r.Latest), shortSHA(check.Commit), check.Run)
-		default:
-			fmt.Printf(i18n.T("checked:       tip %s is being checked (%s)\n"), shortSHA(r.Latest), check.Run)
-		}
-	}
-	if r.Release != "" {
-		if r.ChannelRelease != "" && r.ChannelRelease != r.Release {
-			fmt.Printf(i18n.T("release:       %s%s -> %s%s\n"), withSpace(r.ReleaseName), r.Release, withSpace(r.ChannelReleaseName), r.ChannelRelease)
-		} else {
-			fmt.Printf(i18n.T("release:       %s%s\n"), withSpace(r.ReleaseName), r.Release)
-		}
-	}
 	fmt.Printf(i18n.T("installed:     %s\n"), orDash(r.Installed))
-	switch {
-	case r.ChannelPinStale:
-		// The pin is a frozen release OLDER than what is installed (#291): the box
-		// can take no updates, and "behind N commit(s)" reads exactly backwards.
-		fmt.Printf(i18n.T("channel pin:   %s is older than the installed %s; run `redku track %s` to reconcile\n"), orDash(r.Channel), orDash(r.Release), sys.TrackName(r.RecoverChannel))
-	case r.RepositoryNotice != "":
-		fmt.Println(r.RepositoryNotice)
-	case r.Available:
-		fmt.Printf(i18n.T("available:     %s\n"), orDash(r.Latest))
-		fmt.Printf(i18n.T("behind:        %d commit(s)\n"), r.Behind)
-	default:
-		fmt.Println(i18n.T("behind:        up to date"))
-	}
-	// the other lane, named as such: `redku update` never moves these, so a
-	// box that reads "up to date" above can still owe its distribution a
-	// kernel.
 	if r.SystemPending > 0 {
 		switch updatePackageManager() {
 		case host.XBPS:
@@ -2154,165 +1656,40 @@ func Status(args []string) error {
 }
 
 // statusReport = what the Hub and the update island read from
-// `redku status --json`. installed + available versions, how far behind,
-// per-item list. from the git update channel on a Redku checkout (the live
-// mirror), else from the [redku] pacman repo.
+// `redku status --json`: the installed version, the packages the system lane
+// has waiting, and the snapshot count.
 type statusReport struct {
 	Installed string       `json:"installedVersion"`
-	Latest    string       `json:"latestVersion"`
 	Available bool         `json:"available"`
 	Behind    int          `json:"pendingUpdates"`
 	Updates   []updateItem `json:"updates"`
-	Recent    []updateItem `json:"recent"`
-	Channel   string       `json:"channel"`
 	Snapshots int          `json:"snapshots"`
 	// SnapshotsKnown is false when the count could not be read (no snapper access,
 	// cold sudo) rather than genuinely zero, so a consumer never reads a failed
 	// query as "no safety net". A bare `snapshots: 0` used to conflate the two.
 	SnapshotsKnown bool `json:"snapshotsKnown"`
-	// Packages is the OTHER lane: what the distribution (Arch or CachyOS) has
-	// waiting, kernel included. `sudo pacman -Syu` takes those; `redku update`
-	// deliberately does not, so Available stays about the Redku lane alone and
-	// the update button never offers a run that would move none of them.
+	// Packages is what the distribution has waiting, kernel included. `sudo
+	// pacman -Syu` takes those (or `redku update --system` in one command).
 	Packages      []updateItem `json:"packages"`
 	SystemPending int          `json:"systemUpdates"`
-	// packaged boxes: the release this box runs (/etc/redku-release) and the
-	// one its channel serves now (release.json beside the channel's db), so
-	// the island and the Hub can say "v0.55.7 -> v0.55.9" instead of a sha.
-	Release            string `json:"release,omitempty"`
-	ReleaseName        string `json:"releaseName,omitempty"`
-	ChannelRelease     string `json:"channelRelease,omitempty"`
-	ChannelReleaseName string `json:"channelReleaseName,omitempty"`
-	// ChannelPinStale is set when the [redku] pin is a frozen release OLDER than
-	// the installed release (the boot-guard-revert wedge, #291): the box can take
-	// no updates and "behind N" would read backwards. RecoverChannel names the
-	// channel `redku track` moves back to.
-	ChannelPinStale  bool            `json:"channelPinStale,omitempty"`
-	RecoverChannel   string          `json:"recoverChannel,omitempty"`
-	RepositoryNotice string          `json:"repositoryNotice,omitempty"`
-	ChannelBuild     *channelBuild   `json:"channelBuild,omitempty"`
-	ChannelCheck     *checkedPointer `json:"channelCheck,omitempty"`
 }
 
-// withSpace is a release name as a prefix: "Onogoro " or "" when unnamed.
-func withSpace(name string) string {
-	if name == "" {
-		return ""
-	}
-	return name + " "
-}
-
-// buildStatus is the full Updates report: the Redku channel (baseStatus) plus,
-// listed separately, what the distribution has waiting. baseStatus prefers the
-// git update channel (a checkout tracking main); a packaged install reads the
-// running and available commits from the [redku] repo's package versions and
-// lists what is incoming via the public GitHub compare API, so the Hub's list
-// is the same commit subjects a dev box shows, not bare package names.
+// buildStatus is the full status report: the installed version, the pending
+// system packages, and the snapshot count. Availability follows the system
+// lane, since that is the only lane an update can move.
 func buildStatus() statusReport {
-	r := baseStatus()
-	r.RepositoryNotice = fedoraReleaseNotice()
-	// The user's lane, check-only. It never sets Available: `redku update`
-	// would not move any of it, and a button that promises otherwise is how a
-	// box ends up looking updated while its kernel never moves.
-	r.Packages = systemPackageUpdates()
-	r.SystemPending = len(r.Packages)
-	addRyotunesUpdate(&r)
-	return r
-}
-
-// baseStatus builds the Redku-channel report: the git update channel on a
-// checkout, else the [redku] repo package versions on a packaged install.
-func baseStatus() statusReport {
-	checkout := sys.ResolveRepo() != ""
-	if r, ok := channelStatus(); ok {
-		// a checkout has no release, but it runs a named line (CODENAME)
-		r.ReleaseName = ReleaseName()
-		if check, ok := readCheckedPointer(); ok {
-			r.ChannelCheck = &check
-		}
-		return r
-	}
-	installed, _ := host.Default().PackageVersion("redku-desktop")
-	latest := latestAvailable("redku-desktop")
-	if updatePackageManager() != host.DNF {
-		for _, u := range pendingUpdates() {
-			if u.Name == "redku-desktop" {
-				latest = u.New
-			}
-		}
-	}
-	r := packagedStatus(installed, latest)
-	if checkout {
-		if check, ok := readCheckedPointer(); ok {
-			r.ChannelCheck = &check
-		}
-		return r
-	}
-	if build, ok := channelBuildStatus(ryokuChannel()); ok {
-		r.ChannelBuild = &build
-	}
-	return r
-}
-
-// packagedStatus builds the report for a packaged install from the running and
-// available package versions. The GitHub lookups are best-effort and stubbable
-// (REDKU_GITHUB_API), so the sha/compare/recent branching is unit-testable
-// without pacman, the same reason wantedSnapperHelpers is split out.
-func packagedStatus(installed, latest string) statusReport {
-	installedSha := shortCommit(installed)
-	latestSha := shortCommit(latest)
-
 	snaps, snapsKnown := snapshotCount()
 	r := statusReport{
-		Installed:      installedSha,
-		Latest:         latestSha,
-		Updates:        []updateItem{}, // non-nil, so a current box marshals [] like the git path
-		Recent:         []updateItem{}, // non-nil, so the JSON stays stable when nothing is fetched
-		Channel:        sys.DisplayChannel(ryokuChannel()),
+		Installed:      sys.InstalledVersion(),
+		Updates:        []updateItem{}, // non-nil, so an up-to-date box marshals []
 		Snapshots:      snaps,
 		SnapshotsKnown: snapsKnown,
-		Release:        sys.ReadRelease().Release,
-		ReleaseName:    ReleaseName(),
+		Packages:       systemPackageUpdates(),
 	}
-	if channel := packagedChannel(); channel != "" {
-		serves := channelServes(channel)
-		r.ChannelRelease, r.ChannelReleaseName = serves.Release, serves.Name
-	}
-	// #291: a frozen pin older than the installed version means a failed
-	// channel move changed the pin but the packages never followed. Surface it
-	// plainly, since a backwards "behind N commit(s)" reads exactly backwards.
-	if pin := packagedChannel(); sys.IsFrozenVersion(pin) {
-		if order, comparable := sys.CompareFrozenVersions(pin, sys.ReadRelease().Release); comparable && order < 0 {
-			r.ChannelPinStale = true
-			r.RecoverChannel = sys.ReadChannelIntent()
-			if r.RecoverChannel == "" {
-				r.RecoverChannel = sys.ChannelStable
-			}
-		}
-	}
-	// up to date: nothing incoming, but list the recent history the installed
-	// version contains (best-effort, newest-first) so the Hub's Updates page
-	// still shows meaningful content instead of a blank section.
-	if installedSha != "" && installedSha == latestSha {
-		if rec := recentCommits(installedSha); len(rec) > 0 {
-			r.Recent = rec
-		}
-		return r
-	}
-	// the [redku] repo isn't synced yet: nothing to compare.
-	if installedSha == "" || latestSha == "" {
-		return r
-	}
-	r.Available = true
-	if ups, behind := incomingCommits(installedSha, latestSha); len(ups) > 0 {
-		r.Updates = ups
-		r.Behind = behind
-	} else {
-		// compare unreachable (offline / rate-limited): still surface the
-		// pending Redku bump so the section isn't empty and available holds.
-		r.Updates = []updateItem{{Name: "redku-desktop", Old: installed, New: latest}}
-		r.Behind = 1
-	}
+	r.SystemPending = len(r.Packages)
+	r.Available = r.SystemPending > 0
+	r.Behind = r.SystemPending
+	r.Updates = r.Packages
 	return r
 }
 
@@ -2338,14 +1715,8 @@ func isHex(s string) bool {
 	return s != ""
 }
 
-// latestAvailable: version of pkg in the [redku] repo, or "" when the repo
-// isn't synced/configured. `pacman -Sl redku` = "<repo> <pkg> <ver>".
-func latestAvailable(pkg string) string {
-	return repoAvailableVersion(pkg)
-}
-
-// updateItem = one row in the update list. pacman -> a package (name,
-// old -> new). git channel -> a commit (subject in Name, short hash in New).
+// updateItem = one row in the update list: a package and its old -> new
+// versions.
 type updateItem struct {
 	Name string `json:"name"`
 	Old  string `json:"old"`
@@ -2356,12 +1727,6 @@ type updateItem struct {
 // (pacman-contrib). syncs to a private db, so no root needed. empty when
 // the system is current or checkupdates is absent.
 func pendingUpdates() []updateItem {
-	switch updatePackageManager() {
-	case host.XBPS:
-		return filterXBPSUpdates(true)
-	case host.DNF:
-		return filterDNFUpdates(true)
-	}
 	updates := []updateItem{}
 	if !sys.Has("checkupdates") {
 		return updates
@@ -2372,40 +1737,85 @@ func pendingUpdates() []updateItem {
 	scanner := bufio.NewScanner(strings.NewReader(string(out)))
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
-		if len(fields) >= 4 && fields[2] == "->" && !externalReleasePkgs[fields[0]] {
+		if len(fields) >= 4 && fields[2] == "->" {
 			updates = append(updates, updateItem{Name: fields[0], Old: fields[1], New: fields[3]})
 		}
 	}
 	return updates
 }
 
-// systemPackageUpdates lists what a system upgrade would pull outside the Redku
-// channel: repo packages (checkupdates) and AUR packages (yay -Qua). Check-only.
+// systemPackageUpdates lists what a system upgrade would pull: repo packages
+// (checkupdates) and AUR packages (yay -Qua). Check-only.
 func systemPackageUpdates() []updateItem {
 	switch updatePackageManager() {
 	case host.XBPS:
-		return filterXBPSUpdates(false)
+		return xbpsPendingUpdates(nil)
 	case host.DNF:
-		return filterDNFUpdates(false)
+		return dnfPendingUpdates(nil)
 	default:
 		return append(pendingUpdates(), aurUpdates()...)
 	}
 }
 
-func filterXBPSUpdates(redku bool) []updateItem {
-	names := map[string]bool{}
-	if packages, err := host.Default().RepoPackages(); err == nil {
-		for _, pkg := range packages {
-			names[pkg.Name] = true
+// systemLanePending: what the user's lane would take, after our own database
+// refresh. `pacman -Qu` needs no root and no second sync, unlike checkupdates,
+// which is why status uses that and the update run uses this.
+func systemLanePending() []updateItem {
+	switch updatePackageManager() {
+	case host.XBPS:
+		return xbpsPendingUpdates(nil)
+	case host.DNF:
+		return dnfPendingUpdates(nil)
+	}
+	out, err := sys.RunOut("pacman", "-Qu")
+	if err != nil {
+		return nil
+	}
+	var updates []updateItem
+	for _, line := range lines(out) {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[2] != "->" {
+			continue
+		}
+		updates = append(updates, updateItem{Name: fields[0], Old: fields[1], New: fields[3]})
+	}
+	return updates
+}
+
+var xbpsPkgverPattern = regexp.MustCompile(`^(.+)-([^-]+_[0-9]+)$`)
+
+func xbpsPendingUpdates(exclude map[string]bool) []updateItem {
+	out, err := sys.RunOut("xbps-install", "-Mun")
+	if err != nil {
+		return nil
+	}
+	var updates []updateItem
+	for _, line := range lines(out) {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[1] != "update" {
+			continue
+		}
+		match := xbpsPkgverPattern.FindStringSubmatch(fields[0])
+		if len(match) != 3 || exclude[match[1]] {
+			continue
+		}
+		old, _ := sys.RunOut("xbps-query", "-p", "pkgver", match[1])
+		old = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(old), match[1]+"-"))
+		updates = append(updates, updateItem{Name: match[1], Old: old, New: match[2]})
+	}
+	return updates
+}
+
+// lines splits command output into non-empty trimmed lines.
+func lines(out string) []string {
+	var xs []string
+	sc := bufio.NewScanner(strings.NewReader(out))
+	for sc.Scan() {
+		if l := strings.TrimSpace(sc.Text()); l != "" {
+			xs = append(xs, l)
 		}
 	}
-	var filtered []updateItem
-	for _, update := range xbpsPendingUpdates(nil) {
-		if names[update.Name] == redku {
-			filtered = append(filtered, update)
-		}
-	}
-	return filtered
+	return xs
 }
 
 var runDNFCheckUpdate = func(ctx context.Context) (string, int, error) {
@@ -2481,24 +1891,6 @@ func dnfUpdateName(value string) string {
 	return ""
 }
 
-func filterDNFUpdates(redku bool) []updateItem {
-	packages, err := repositoryHost().RepoPackages()
-	if err != nil {
-		return nil
-	}
-	names := make(map[string]bool, len(packages))
-	for _, pkg := range packages {
-		names[pkg.Name] = true
-	}
-	var filtered []updateItem
-	for _, update := range dnfPendingUpdates(nil) {
-		if names[update.Name] == redku {
-			filtered = append(filtered, update)
-		}
-	}
-	return filtered
-}
-
 // aurUpdates lists AUR packages with a newer version via `yay -Qua` (no install).
 func aurUpdates() []updateItem {
 	if updatePackageManager() != host.Pacman {
@@ -2550,8 +1942,8 @@ func orDash(s string) string {
 }
 
 // Deploy = the DEV loop: build the Go binaries + plugin and materialize
-// from a repo checkout. production installs never see this; they pull
-// everything from the [redku] pacman repo.
+// from a repo checkout. Production installs never see this; they run the
+// packaged binary.
 func Deploy(_ []string) error {
 	repo := os.Getenv("REDKU_REPO")
 	if repo == "" {
@@ -2570,8 +1962,8 @@ func Deploy(_ []string) error {
 // Fedora, so the dnf hook (fedora/system/snapshots/redku-dnf-snapshot) adds no
 // pair inside it for the dnf runs the update and its doctor make through sudo,
 // which drops REDKU_MANAGED_UPDATE from the environment. It holds the pid and
-// that process's start time: the pid survives the stage2 exec, and a pid
-// reused by another process does not match the time.
+// that process's start time: the pid is stable across the update's later
+// steps, and a pid reused by another process does not match the time.
 const updateSnapshotMarker = "/run/redku/update-snapshot"
 
 // procStartTime is field 22 of /proc/<pid>/stat, the process's start time in
@@ -2654,10 +2046,9 @@ func pauseConfigAutoreload() {
 }
 
 // reloadConfig applies materialized config in one clean pass where the provider
-// exposes an imperative reload. A provider that watches its own config
-// deliberately has no reload action, so unsupported means the file watcher owns
-// this step. Any other live provider failure is fatal while the sleep guard is
-// held:
+// exposes an imperative reload. Niri watches its KDL and deliberately has no
+// reload action, so unsupported means the file watcher owns this step. Any
+// other live provider failure is fatal while the update sleep guard is held:
 // starting the lid inhibitor without its compositor event producer would turn
 // every close into a no-op.
 func configReloadResult(err error) error {
@@ -2677,9 +2068,9 @@ func reloadConfig() error {
 
 // regenerateConfig re-authors the live provider's generated config from the
 // store. Those files are a pure function of the store and the provider that
-// wrote them, so a provider update that emits a block differently has to
-// rewrite them, or the old output stays in force until a Hub edit happens to
-// apply again. A box with
+// wrote them, so a provider update that emits a block differently (niri's
+// border only draws with an explicit on flag) has to rewrite them, or the old
+// output stays in force until a Hub edit happens to apply again. A box with
 // no store yet is left to the first Hub save.
 func regenerateConfig() error {
 	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")

@@ -2,11 +2,8 @@ package updater
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"github.com/godbus/dbus/v5"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -149,7 +146,7 @@ func TestVoidSnapshotHelperUsesPackageAndServiceSeams(t *testing.T) {
 // stale answers, run-state carries the prompt, awaitAnswer reads + consumes.
 func TestPromptAnswerRoundTrip(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	progress.begin(pkgSteps) // a prompt is only ever raised inside a run
+	progress.begin(updateSteps) // a prompt is only ever raised inside a run
 	t.Cleanup(progress.idle)
 
 	// stale answer from a previous prompt must not satisfy this one.
@@ -183,224 +180,30 @@ func TestPromptAnswerRoundTrip(t *testing.T) {
 	}
 }
 
-func TestPackagedBuildVersionComparison(t *testing.T) {
+// systemUpgradeArgs is the opt-in --system lane: a full distro upgrade, kernel
+// included, with the overwrite glob on pacman so a seeded path a Redku package
+// now owns cannot abort the transaction.
+func TestSystemUpgradeArgs(t *testing.T) {
 	tests := []struct {
-		name      string
-		installed string
-		latest    string
-		wantSame  bool
+		manager string
+		want    string
 	}{
-		{
-			name:      "reporter stable package matches channel build",
-			installed: "1.0.6.r5626.ge24972a-3",
-			latest:    "1.0.6.r5626.ge24972a",
-			wantSame:  true,
-		},
-		{
-			name:      "fresh stable box",
-			installed: "1.0.6.r5626.ge24972a-3",
-			latest:    "1.0.6.r5626.ge24972a-3",
-			wantSame:  true,
-		},
-		{
-			name:      "new channel build",
-			installed: "1.0.6.r5626.ge24972a-3",
-			latest:    "1.0.7.r5639.g4042923-1",
-			wantSame:  false,
-		},
+		{"pacman", "sudo env SNAP_PAC_SKIP=y REDKU_MANAGED_UPDATE=1 pacman -Syu --noconfirm --overwrite " + RyokuOverwriteGlob},
+		{"xbps", "sudo env REDKU_MANAGED_UPDATE=1 xbps-install -Syu"},
+		{"dnf", "sudo env REDKU_MANAGED_UPDATE=1 dnf5 upgrade -y --refresh"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotSame := shortCommit(tt.installed) == shortCommit(tt.latest)
-			if gotSame != tt.wantSame {
-				t.Errorf("builds match = %v, want %v (%q vs %q)",
-					gotSame, tt.wantSame, tt.installed, tt.latest)
+	for _, test := range tests {
+		t.Run(test.manager, func(t *testing.T) {
+			t.Setenv("REDKU_HOST_PKGMGR", test.manager)
+			bin := t.TempDir()
+			for _, name := range []string{"pacman", "xbps-install", "dnf5", "dnf"} {
+				writeExec(t, filepath.Join(bin, name), "#!/bin/sh\nexit 0\n")
+			}
+			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			if got := strings.Join(systemUpgradeArgs(), " "); got != test.want {
+				t.Fatalf("systemUpgradeArgs = %q, want %q", got, test.want)
 			}
 		})
-	}
-}
-
-// An up-to-date packaged box (installed == latest) reports nothing pending but
-// lists the recent history the installed commit contains, so the Hub's Updates
-// page still has content. packagedStatus is the pure core of buildStatus, so
-// this exercises the sha branching and the recent lookup without pacman.
-func TestPackagedStatusUpToDatePopulatesRecent(t *testing.T) {
-	srv, _ := stubRecent(t, [][2]string{
-		{"latest work", "86a91f4aaaa"},
-		{"earlier work", "1184abcdddd"},
-	})
-	t.Setenv("REDKU_GITHUB_API", srv.URL)
-	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-
-	ver := "0.12.6.r1184.g86a91f4-1" // installed == latest: shortCommit -> 86a91f4
-	r := packagedStatus(ver, ver)
-
-	if r.Behind != 0 {
-		t.Errorf("pendingUpdates = %d, want 0 when up to date", r.Behind)
-	}
-	if r.Available {
-		t.Error("available = true, want false when up to date")
-	}
-	if len(r.Updates) != 0 {
-		t.Errorf("updates = %d, want 0 (nothing incoming)", len(r.Updates))
-	}
-	if len(r.Recent) != 2 {
-		t.Fatalf("recent = %d, want 2 (from the stub)", len(r.Recent))
-	}
-	if r.Recent[0].Name != "latest work" || r.Recent[0].New != "86a91f4" {
-		t.Errorf("recent[0] = %+v, want {latest work, 86a91f4}", r.Recent[0])
-	}
-	// The Hub reads these JSON keys off `redku status --json`; pin them.
-	b, err := json.Marshal(r)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if js := string(b); !strings.Contains(js, `"pendingUpdates":0`) || !strings.Contains(js, `"recent":[{`) {
-		t.Errorf("status JSON = %s, want pendingUpdates:0 and a non-empty recent[]", js)
-	}
-}
-
-// Offline / rate-limited: the recent lookup fails, so the up-to-date report
-// degrades to an empty (non-nil) recent list with no error or hang, keeping the
-// JSON shape stable.
-func TestPackagedStatusUpToDateOfflineEmptyRecent(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	t.Cleanup(srv.Close)
-	t.Setenv("REDKU_GITHUB_API", srv.URL)
-	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-
-	ver := "0.12.6.r1184.g86a91f4-1"
-	r := packagedStatus(ver, ver)
-
-	if r.Behind != 0 {
-		t.Errorf("pendingUpdates = %d, want 0 when up to date", r.Behind)
-	}
-	if r.Recent == nil {
-		t.Error("recent = nil, want a non-nil empty slice so the JSON stays stable")
-	}
-	if len(r.Recent) != 0 {
-		t.Errorf("recent = %d, want 0 on a failed lookup", len(r.Recent))
-	}
-}
-
-func TestFilteredDNSUpdateError(t *testing.T) {
-	oldCheck := updaterFilteredRyokuDNS
-	t.Cleanup(func() { updaterFilteredRyokuDNS = oldCheck })
-
-	updaterFilteredRyokuDNS = func(repository string) bool {
-		return repository == "https://repo.ryoku.dev/stable/$arch"
-	}
-	err := filteredDNSUpdateError("https://repo.ryoku.dev/stable/$arch")
-	if err == nil || !strings.Contains(err.Error(), "DNS for ryoku.dev is being filtered") ||
-		!strings.Contains(err.Error(), "docs/updates.md#filtered-dns") {
-		t.Fatalf("filtered DNS error = %v", err)
-	}
-	if err := filteredDNSUpdateError("https://mirror.example.org/redku/$arch"); err != nil {
-		t.Fatalf("custom mirror error = %v", err)
-	}
-}
-
-// The Redku lane must never be a sysupgrade: the kernel and the base come from
-// the distribution the box was installed from, on the user's schedule. It must
-// also --overwrite the Redku system paths the ISO installer and deploy.sh seed
-// unowned (redku-dns / redku-wifi-powersave + their polkit rules, the Plymouth
-// splash theme, the initcpio hook, the logind lid drop-in). Once a package owns
-// one of those paths a
-// file conflict otherwise aborts the whole transaction and blocks every user
-// update, so pin them here.
-func TestRyokuInstallArgsStayInTheRyokuLane(t *testing.T) {
-	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
-	set := []string{"redku/redku-desktop", "redku/redku-hub"}
-	args := ryokuInstallArgs(set)
-	joined := strings.Join(args, " ")
-	for _, want := range []string{"pacman -S", "--needed", "--noconfirm", "--overwrite",
-		"REDKU_MANAGED_UPDATE=1", "redku/redku-desktop", "redku/redku-hub"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("ryokuInstallArgs missing %q: %v", want, args)
-		}
-	}
-	// -Su/-Syu here would upgrade the whole system, kernel included, which is
-	// exactly what this lane exists not to do.
-	for _, banned := range []string{"-Su", "-Syu", "-Syyu", "-u"} {
-		for _, a := range args {
-			if a == banned {
-				t.Errorf("ryokuInstallArgs runs %q: that is a system upgrade, not the Redku set", banned)
-			}
-		}
-	}
-	// The database refresh is its own step, and a channel move forces it: pacman
-	// skips a db that is not newer than its cache, and a frozen release is older
-	if got := strings.Join(refreshDBArgs(false), " "); got != "sudo redku-host repo sync" {
-		t.Errorf("refreshDBArgs = %q, want host repository sync", got)
-	}
-	if got := strings.Join(refreshDBArgs(true), " "); got != "sudo redku-host repo sync --force" {
-		t.Errorf("refreshDBArgs(force) = %q, want forced host repository sync", got)
-	}
-
-	var glob string
-	for i, a := range args {
-		if a == "--overwrite" && i+1 < len(args) {
-			glob = args[i+1]
-		}
-	}
-	if glob == "" {
-		t.Fatalf("no --overwrite glob in %v", args)
-	}
-	for _, p := range []string{
-		"/usr/bin/redku-dns",
-		"/usr/bin/redku-wifi-powersave",
-		"/usr/bin/redku-hub",
-		"/usr/share/polkit-1/rules.d/50-redku-dns.rules",
-		"/usr/share/polkit-1/rules.d/49-redku-wifi-powersave.rules",
-		"/usr/share/plymouth/themes/redku/bullet.png",
-		"/usr/share/plymouth/themes/redku/logo.png",
-		"/usr/lib/systemd/system/redku-network-kill-guard.service",
-		"/usr/lib/initcpio/install/redku-gpu-trim",
-		"/usr/share/redku/boot/default.conf",
-		"/usr/share/redku/lockscreen/redku-greeter",
-		"/etc/systemd/logind.conf.d/10-redku-lid.conf",
-		"/etc/boot/hooks/post.d/45-redku-windows",
-		"/etc/modules-load.d/99-redku-uinput.conf",
-		"/usr/lib/udev/rules.d/90-redku-backlight.rules",
-		"/usr/local/share/applications/mimeapps.list",
-		"/usr/lib/environment.d/98-redku-dbus.conf",
-		"/usr/share/redku/xdg/dbus-1/services/org.freedesktop.secrets.service",
-	} {
-		covered := false
-		for _, g := range strings.Split(glob, ",") {
-			if ok, _ := filepath.Match(g, p); ok {
-				covered = true
-				break
-			}
-		}
-		if !covered {
-			t.Errorf("--overwrite %q does not cover deploy.sh-seeded path %q", glob, p)
-		}
-	}
-
-	// The opt-in lane is the only place a sysupgrade may appear.
-	if got := strings.Join(systemUpgradeArgs(), " "); !strings.Contains(got, "pacman -Syu") {
-		t.Errorf("systemUpgradeArgs = %q, want the full -Syu it exists for", got)
-	} else if !strings.Contains(got, "REDKU_MANAGED_UPDATE=1") {
-		t.Errorf("systemUpgradeArgs = %q, want first-rollout scheduling owned by stage2", got)
-	}
-}
-
-func TestVoidUpdateTransactionsCarryManagedMarker(t *testing.T) {
-	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
-	set := []string{"redku-desktop", "redku-hub"}
-	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env REDKU_MANAGED_UPDATE=1 xbps-install -Syu redku-desktop redku-hub" {
-		t.Fatalf("Redku transaction = %q", got)
-	}
-	if got := strings.Join(systemUpgradeArgs(), " "); got != "sudo env REDKU_MANAGED_UPDATE=1 xbps-install -Syu" {
-		t.Fatalf("system transaction = %q", got)
-	}
-	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env REDKU_MANAGED_UPDATE=1 xbps-install -Sfy redku-desktop redku-hub" {
-		t.Fatalf("channel move = %q", got)
 	}
 }
 
@@ -466,24 +269,6 @@ func TestPrimeSudoPromptsAfterNonInteractiveSudoFails(t *testing.T) {
 	want := [][]string{{"sudo", "-n", "true"}, {"sudo", "-v"}}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("sudo calls = %v, want %v", calls, want)
-	}
-}
-
-func TestFedoraUpdateTransactionsUseExactDNFTargets(t *testing.T) {
-	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
-	bin := t.TempDir()
-	writeExec(t, filepath.Join(bin, "dnf5"), "#!/bin/sh\nexit 0\n")
-	t.Setenv("PATH", bin)
-
-	set := []string{"redku-desktop-0:1.2.3-1.fc44", "redku-hub-0:1.2.3-1.fc44"}
-	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env REDKU_MANAGED_UPDATE=1 dnf5 distro-sync -y redku-desktop-0:1.2.3-1.fc44 redku-hub-0:1.2.3-1.fc44" {
-		t.Fatalf("Redku transaction = %q", got)
-	}
-	if got := strings.Join(systemUpgradeArgs(), " "); got != "sudo env REDKU_MANAGED_UPDATE=1 dnf5 upgrade -y --refresh" {
-		t.Fatalf("system transaction = %q", got)
-	}
-	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env REDKU_MANAGED_UPDATE=1 dnf5 distro-sync -y redku-desktop-0:1.2.3-1.fc44 redku-hub-0:1.2.3-1.fc44" {
-		t.Fatalf("channel move = %q", got)
 	}
 }
 
@@ -559,7 +344,7 @@ func TestLogin1GraphicalUserProperties(t *testing.T) {
 		want       bool
 	}{
 		{"wayland Hyprland user", properties("wayland", "user", "Hyprland"), true},
-		{"x11 early user", properties("x11", "user-early", "Hyprland"), false},
+		{"x11 niri early user", properties("x11", "user-early", "niri"), false},
 		{"tty user", properties("tty", "user", "Hyprland"), false},
 		{"wayland greeter", properties("wayland", "greeter", "Hyprland"), false},
 		{"wayland lock screen", properties("wayland", "lock-screen", "Hyprland"), false},
@@ -841,26 +626,6 @@ func TestDbRejection(t *testing.T) {
 	}
 	if dbRejection(nil) {
 		t.Fatal("a nil error is not a database rejection")
-	}
-}
-
-func TestDropSplitMetasNotServed(t *testing.T) {
-	installed := map[string]bool{"redku-desktop-hyprland": true, wm.RetiredCompositor().VariantPackage: false}
-	var removed []string
-	oldI, oldR := splitMetaInstalled, splitMetaRemove
-	splitMetaInstalled = func(n string) bool { return installed[n] }
-	splitMetaRemove = func(n string) error { removed = append(removed, n); return nil }
-	t.Cleanup(func() { splitMetaInstalled, splitMetaRemove = oldI, oldR })
-
-	// A release that predates the split serves neither meta: the installed one
-	// goes, the absent one is untouched.
-	if got := dropSplitMetasNotServed(map[string]bool{"redku-desktop": true}); len(got) != 1 || got[0] != "redku-desktop-hyprland" {
-		t.Fatalf("across the split the installed meta must be dropped, got %v", got)
-	}
-	// A release that serves the metas keeps them.
-	removed = nil
-	if got := dropSplitMetasNotServed(map[string]bool{"redku-desktop-hyprland": true}); len(got) != 0 || len(removed) != 0 {
-		t.Fatalf("a served meta must stay, got %v removed %v", got, removed)
 	}
 }
 

@@ -4,13 +4,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"ryoku-cli/internal/sys"
 	"strings"
+
+	"ryoku-cli/internal/sys"
+
+	i18n "ryoku-i18n"
 )
 
 // Version prints the running Redku version. Plain form feeds fastfetch's OS
 // line ("Redku v0.1.0-beta.14"); `--branch` feeds its BRANCH line as
-// "<channel> · <sha>" (e.g. "main · dcd7b80"). Deliberately fast: it runs on
+// "<local> · <sha>" (e.g. "local · dcd7b80"). Deliberately fast: it runs on
 // every shell launch, so it never touches the network or `pacman -Sl`. A
 // checkout reads git, a packaged box parses the local pacman version. Any
 // unknown piece degrades gracefully rather than erroring.
@@ -40,11 +43,11 @@ func Version(args []string) error {
 	}
 
 	if branch {
-		ch := sys.DisplayChannel(ryokuChannel())
+		label := i18n.T("Local")
 		if sha != "" {
-			fmt.Printf("%s · %s\n", ch, sha)
+			fmt.Printf("%s · %s\n", label, sha)
 		} else {
-			fmt.Println(ch)
+			fmt.Println(label)
 		}
 		return nil
 	}

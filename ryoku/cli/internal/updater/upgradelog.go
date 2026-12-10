@@ -126,7 +126,7 @@ func inhibited(why string, argv []string) []string {
 }
 
 // runInhibited runs a transaction whose conflicts nobody heals (the system
-// lane, the AUR, Flatpak, a channel move). With -v it keeps the terminal, so
+// lane, the AUR, Flatpak). With -v it keeps the terminal, so
 // pacman draws its own progress bars.
 func runInhibited(why string, argv []string) error {
 	if verboseLog {

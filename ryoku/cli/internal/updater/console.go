@@ -78,7 +78,7 @@ type console struct {
 	color   bool
 	cap     *capture
 	started time.Time
-	channel string
+	lane    string
 	release string
 	footer  func() string
 	steps   []conStep
@@ -103,12 +103,13 @@ type console struct {
 // a no-op (or a plain print, for narration).
 var con *console
 
-// openConsole starts the console for an update. channel and release head the
-// view; footer, called at the end, names what the box now runs.
-func openConsole(verbose bool, channel, release string, footer func() string) *console {
+// openConsole starts the console for an update. lane and release head the
+// view; footer, called at the end, names what the box now runs. A local-only
+// Redku has no channel to name, so lane is the "Local" label.
+func openConsole(verbose bool, lane, release string, footer func() string) *console {
 	c := &console{
 		mode: conVerbose, w: os.Stdout, tty: os.Stdout, color: sys.StdoutIsTTY() && os.Getenv("NO_COLOR") == "",
-		channel: channel, release: release, footer: footer, cur: -1, seen: map[string]bool{},
+		lane: lane, release: release, footer: footer, cur: -1, seen: map[string]bool{},
 		started: time.Now(),
 	}
 	if verbose || updateLogFile == nil {
@@ -500,7 +501,7 @@ func (c *console) bar(frac float64, cells int) string {
 func (c *console) header() {
 	in := c.inner()
 	word := "R Y O K U"
-	right := c.channel
+	right := c.lane
 	gap := in - utf8.RuneCountInString(word) - utf8.RuneCountInString(i18n.T("update")) - 4 - utf8.RuneCountInString(right)
 	fmt.Fprintln(c.w)
 	fmt.Fprintln(c.w, "  "+c.bold(c.ramp(word, 0, utf8.RuneCountInString(word)))+"  "+c.dim("·")+"  "+i18n.T("update")+pad(gap)+c.dim(right))
@@ -534,7 +535,7 @@ func (c *console) begin(steps []runStep, resumed bool, started time.Time) {
 	case conLive, conVerbose:
 		c.header()
 	case conPlain:
-		fmt.Fprintf(c.w, "Redku update · %s\n", c.channel)
+		fmt.Fprintf(c.w, "Redku update · %s\n", c.lane)
 	}
 }
 

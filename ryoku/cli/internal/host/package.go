@@ -4,8 +4,12 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"regexp"
 	"strings"
 )
+
+// xbpsPackagePattern splits an XBPS pkgver ("name-1.2_3") into name and version.
+var xbpsPackagePattern = regexp.MustCompile(`^(.+)-([^-]+_[0-9]+)$`)
 
 func (a *App) Package(args []string) int {
 	args, ok := a.packageOverlayArgs(args)

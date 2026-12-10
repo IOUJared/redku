@@ -38,8 +38,8 @@ func writeReport(override string, findings []finding) (string, error) {
 
 // diagnosticPackages: the desktop stack whose versions decide whether the shell
 // renders and how the session behaves. `redku status` reports only the
-// redku-desktop channel commit, so these per-component and third-party versions
-// are otherwise absent from a report a maintainer reads.
+// redku-desktop version, so these per-component and third-party versions are
+// otherwise absent from a report a maintainer reads.
 var diagnosticPackages = []string{
 	"redku-desktop", "redku", "redku-shell", "redku-hub", "redku-blobs",
 	"quickshell",
@@ -175,17 +175,10 @@ func gatherReport(findings []finding) string {
 	cmd("redku", "status")
 	line("state dir:\n%s", captureOut("ls", "-la", filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku")))
 	if packageErr != nil {
-		line("package channel: unknown (%v)", packageErr)
-	} else if packageManager == host.Pacman {
-		line("[redku] repo configured: %v", strings.Contains(readFileSafe("/etc/pacman.conf"), "[redku]"))
-	} else if packageManager == host.DNF {
-		repository, err := host.Default().RepoURL()
-		line("Redku RPM repository: %s", repository)
-		if err != nil {
-			line("Redku RPM repository error: %v", err)
-		}
+		line("package manager: unknown (%v)", packageErr)
 	} else {
-		line("package channel: managed by %s", packageManager)
+		line("package channel: none (local redku-desktop package)")
+		line("[redku] repo stanza in /etc/pacman.conf: %v", strings.Contains(readFileSafe("/etc/pacman.conf"), "[redku]"))
 	}
 
 	if sys.IsBtrfs("/") {

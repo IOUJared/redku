@@ -107,7 +107,6 @@ func TestPacmanReconcilersAreNeutralOnOtherPackageManagers(t *testing.T) {
 		run  func() recResult
 	}{
 		{"boot guard", func() recResult { return reconcileBootGuard(true) }},
-		{"channel pin", func() recResult { return reconcileChannelPin(true) }},
 		{"pacman progress", func() recResult { return reconcilePacmanCandy(true) }},
 		{"multilib", func() recResult { return reconcileMultilibRepo(true) }},
 	}

@@ -19,7 +19,7 @@ func TestUpdateAnswersHelpInsteadOfUpdating(t *testing.T) {
 
 func TestAnOptionUpdateDoesNotKnowIsRefused(t *testing.T) {
 	// The whole point: this used to be ignored, and the machine was updated.
-	for _, flag := range []string{"--dry-run", "--sytem", "--n"} {
+	for _, flag := range []string{"--dry-run", "--sytem", "--n", "--channel-switch", "--wait", "--force", "--unchecked"} {
 		help, unknown := readUpdateOptions([]string{flag})
 		if help {
 			t.Errorf("%s was read as a request for help", flag)
@@ -31,18 +31,8 @@ func TestAnOptionUpdateDoesNotKnowIsRefused(t *testing.T) {
 }
 
 func TestEveryOptionUpdateActsOnIsAccepted(t *testing.T) {
-	known := []string{"-v", "--verbose", "--channel-switch", "--system", "--full", "--wait", "--force", "--unchecked", "--gui", "--gui-host", "--auth", "--cancel"}
+	known := []string{"-v", "--verbose", "--system", "--full", "--gui", "--gui-host", "--auth", "--cancel"}
 	if help, unknown := readUpdateOptions(known); help || unknown != "" {
 		t.Errorf("a run with every valid option was turned away: help=%v unknown=%q", help, unknown)
-	}
-}
-
-func TestStage2HandoffSkipsUserOptionParsing(t *testing.T) {
-	stage2, help, unknown := readUpdateInvocation([]string{
-		"--stage2", "--whatever-the-run-hands-itself", "--future-handoff-flag",
-	})
-	if !stage2 || help || unknown != "" {
-		t.Fatalf("stage2 handoff was parsed as user input: stage2=%v help=%v unknown=%q",
-			stage2, help, unknown)
 	}
 }

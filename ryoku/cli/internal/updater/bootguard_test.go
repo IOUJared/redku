@@ -5,12 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
-
-	"ryoku-cli/internal/host"
-	"ryoku-cli/internal/sys"
 )
 
 const (
@@ -117,14 +113,10 @@ func TestSnapshotEntryPathSupportsTopLevelSnapshotsAndEscaping(t *testing.T) {
 func setupBootDecisionSeams(t *testing.T) {
 	t.Helper()
 	oldBootID, oldRemove := readBootID, removePendingFile
-	oldGlob, oldRun := materializeHomeGlob, runUserMaterialize
 	readBootID = bootID
 	removePendingFile = os.Remove
-	materializeHomeGlob = filepath.Join(t.TempDir(), "home", "*", ".config", "redku")
-	runUserMaterialize = func(string, string) error { return nil }
 	t.Cleanup(func() {
 		readBootID, removePendingFile = oldBootID, oldRemove
-		materializeHomeGlob, runUserMaterialize = oldGlob, oldRun
 	})
 }
 
@@ -151,6 +143,7 @@ func readPendingForTest(t *testing.T) pendingUpdate {
 	}
 	return p
 }
+
 func setupBootGuardPaths(t *testing.T) string {
 	t.Helper()
 	setupBootDecisionSeams(t)
@@ -250,62 +243,6 @@ func TestBootGuardDisarmReportsReadOnlyPendingState(t *testing.T) {
 	}
 }
 
-func TestRematerializeUsersRunsForEveryRyokuHome(t *testing.T) {
-	setupBootDecisionSeams(t)
-	root := t.TempDir()
-	materializeHomeGlob = filepath.Join(root, "*", ".config", "redku")
-	for _, name := range []string{"alice", "bob"} {
-		if err := os.MkdirAll(filepath.Join(root, name, ".config", "redku"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var calls []string
-	runUserMaterialize = func(user, home string) error {
-		calls = append(calls, user+"="+home)
-		return nil
-	}
-
-	if err := rematerializeUsers(); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"alice=" + filepath.Join(root, "alice"), "bob=" + filepath.Join(root, "bob")}
-	if !reflect.DeepEqual(calls, want) {
-		t.Fatalf("materialize calls = %v, want %v", calls, want)
-	}
-}
-
-func TestRevertRetriesWhenMaterializeFails(t *testing.T) {
-	isolateHome(t)
-	packagedConf(t, sys.ChannelTesting)
-	capturePackageMove(t)
-	setupBootGuardPaths(t)
-	homeRoot := t.TempDir()
-	config := filepath.Join(homeRoot, "alice", ".config", "redku")
-	if err := os.MkdirAll(config, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	materializeHomeGlob = filepath.Join(homeRoot, "*", ".config", "redku")
-	materializeFailure := errors.New("materialize failed")
-	runUserMaterialize = func(string, string) error { return materializeFailure }
-	p := pendingUpdate{
-		From: olderUnstableBuild, To: newerUnstableBuild, Channel: sys.ChannelTesting,
-		ArmedBoot: "update-boot", CheckedBoot: "failed-boot", Boots: 2,
-	}
-	writePendingForTest(t, p)
-
-	err := revertRelease(p)
-	if !errors.Is(err, materializeFailure) {
-		t.Fatalf("revert error = %v, want materialize failure", err)
-	}
-	got := readPendingForTest(t)
-	if got.Boots != 1 {
-		t.Fatalf("boots = %d, want retry at 1", got.Boots)
-	}
-	if _, err := os.Stat(noticeFile); !os.IsNotExist(err) {
-		t.Fatalf("terminal notice written before config was repaired: %v", err)
-	}
-}
-
 func TestPointBootMenuAtSnapshotWritesFullPathAndClearsEFIEntry(t *testing.T) {
 	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	setupBootGuardPaths(t)
@@ -395,138 +332,30 @@ func TestBootGuardRestoredDoesNothingWithoutRestoreMarker(t *testing.T) {
 	}
 }
 
-// Arming records the moving unstable channel while retaining the exact frozen
-// builds on either side of the update.
-func TestArmBootGuardRecordsChannel(t *testing.T) {
+// Arming records the versions on either side of a system update and the
+// snapshot the boot menu can fall back to on a local install.
+func TestArmBootGuardRecordsTheVersionChange(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("REDKU_REPO", "")
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
 	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 
-	dir := t.TempDir()
-	oldPending, oldBootOK := pendingFile, bootOKDir
-	pendingFile = filepath.Join(dir, "update-pending.json")
-	bootOKDir = filepath.Join(dir, "boot")
-	t.Cleanup(func() { pendingFile, bootOKDir = oldPending, oldBootOK })
-	if err := os.MkdirAll(bootOKDir, 0o777); err != nil {
-		t.Fatal(err)
-	}
-
-	conf := filepath.Join(dir, "pacman.conf")
-	if err := os.WriteFile(conf, []byte("[options]\n\n[redku]\nServer = "+sys.ChannelServer(sys.ChannelTesting)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rel := filepath.Join(dir, "redku-release")
-	if err := os.WriteFile(rel, []byte("RELEASE="+newerUnstableBuild+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	oldConf, oldRel := sys.PacmanConf, sys.ReleaseFile
-	sys.PacmanConf, sys.ReleaseFile = conf, rel
-	t.Cleanup(func() { sys.PacmanConf, sys.ReleaseFile = oldConf, oldRel })
-
-	t.Setenv("REDKU_UPDATE_FROM", olderUnstableBuild)
-	armBootGuard("")
-
-	raw, err := os.ReadFile(pendingFile)
-	if err != nil {
-		t.Fatalf("pending marker not written: %v", err)
-	}
-	var p pendingUpdate
-	if err := json.Unmarshal(raw, &p); err != nil {
-		t.Fatal(err)
-	}
-	if p.Channel != sys.ChannelTesting {
-		t.Fatalf("recorded channel = %q, want testing", p.Channel)
-	}
-	if p.From != olderUnstableBuild || p.To != newerUnstableBuild {
-		t.Fatalf("From/To = %q/%q, want %s/%s", p.From, p.To, olderUnstableBuild, newerUnstableBuild)
-	}
-}
-
-func setupXBPSReleaseHost(t *testing.T) string {
-	t.Helper()
-	home := isolateHome(t)
-	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
-	t.Setenv("REDKU_HOST_PKG_TABLE", filepath.Join(home, "void.tsv"))
-	t.Setenv("REDKU_RELEASE_BASE", "")
-	if err := os.WriteFile(filepath.Join(home, "void.tsv"), []byte("arch\tvoid\tlanes\tnotes\nredku-desktop\tredku-desktop\tdesktop\trepo=redku\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "xbps-query"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "pacman"), []byte("#!/bin/sh\necho 'redku-desktop "+newerUnstableBuild+"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
 
 	dir := t.TempDir()
-	configDir := filepath.Join(dir, "xbps.d")
-	shipped := filepath.Join(dir, "20-redku.conf")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(shipped, []byte("repository=https://repo.ryoku.dev/stable/void/x86_64\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("REDKU_XBPS_CONFIG_DIR", configDir)
-	t.Setenv("REDKU_XBPS_SHIPPED_CONFIG", shipped)
-
-	release := filepath.Join(dir, "redku-release")
-	if err := os.WriteFile(release, []byte("RELEASE=v0.75.3-beta.20\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	oldRelease, oldIntent := sys.ReleaseFile, sys.ChannelIntentFile
-	sys.ReleaseFile = release
-	sys.ChannelIntentFile = filepath.Join(dir, "channel-intent")
-	t.Cleanup(func() {
-		sys.ReleaseFile = oldRelease
-		sys.ChannelIntentFile = oldIntent
-	})
-	return dir
-}
-
-func capturePackageMove(t *testing.T) *[][]string {
-	return capturePackageMoveSet(t, []string{"redku-desktop", "redku-hub"})
-}
-
-func capturePackageMoveSet(t *testing.T, set []string) *[][]string {
-	t.Helper()
-	var calls [][]string
-	oldSync, oldSet, oldServed := syncRepoForMove, ryokuSetForMove, servedSetForMove
-	oldInstalled, oldSplit, oldMove := pkgInstalledForMove, splitMetaInstalled, runRyokuMove
-	syncRepoForMove = func(bool) error { return nil }
-	ryokuSetForMove = func() ([]string, error) { return set, nil }
-	servedSetForMove = func() map[string]bool { return map[string]bool{"redku-desktop": true, "redku-hub": true} }
-	pkgInstalledForMove = func(string) bool { return true }
-	splitMetaInstalled = func(string) bool { return false }
-	runRyokuMove = func(set []string) error {
-		calls = append(calls, ryokuMoveArgs(set))
-		return nil
-	}
-	t.Cleanup(func() {
-		syncRepoForMove, ryokuSetForMove, servedSetForMove = oldSync, oldSet, oldServed
-		pkgInstalledForMove, splitMetaInstalled, runRyokuMove = oldInstalled, oldSplit, oldMove
-	})
-	return &calls
-}
-
-func TestArmBootGuardOnXBPSUnstableBuildChange(t *testing.T) {
-	dir := setupXBPSReleaseHost(t)
 	oldPending, oldBootOK := pendingFile, bootOKDir
 	pendingFile = filepath.Join(dir, "update-pending.json")
 	bootOKDir = filepath.Join(dir, "boot")
 	t.Cleanup(func() { pendingFile, bootOKDir = oldPending, oldBootOK })
 	if err := os.MkdirAll(bootOKDir, 0o777); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "xbps.d", "20-redku.conf"), []byte("repository="+sys.VoidChannelURL(sys.ChannelTesting)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(sys.ReleaseFile, []byte("RELEASE="+newerUnstableBuild+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -541,95 +370,45 @@ func TestArmBootGuardOnXBPSUnstableBuildChange(t *testing.T) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.From != olderUnstableBuild || p.To != newerUnstableBuild || p.Channel != sys.ChannelTesting || p.Snapshot != "1362" {
+	if p.From != olderUnstableBuild || p.To != newerUnstableBuild || p.Snapshot != "1362" {
 		t.Fatalf("pending marker = %+v", p)
 	}
 }
 
-func TestRollbackToUnstableBuildRunsXBPSMove(t *testing.T) {
-	setupXBPSReleaseHost(t)
-	calls := capturePackageMove(t)
-	oldUpdate := runChannelUpdate
-	runChannelUpdate = func() error {
-		_, err := moveRyokuSetToChannel()
-		return err
-	}
-	t.Cleanup(func() { runChannelUpdate = oldUpdate })
-
-	if err := Rollback([]string{"--to", olderUnstableBuild}); err != nil {
+func TestArmBootGuardSkipsWhenTheVersionDidNotChange(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("REDKU_REPO", "")
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"env", "REDKU_MANAGED_UPDATE=1", "xbps-install", "-Sfy", "redku-desktop", "redku-hub"}
-	if len(*calls) != 1 || !reflect.DeepEqual((*calls)[0], want) {
-		t.Fatalf("XBPS move calls = %v, want [%v]", *calls, want)
+	if err := os.WriteFile(filepath.Join(bin, "pacman"), []byte("#!/bin/sh\necho 'redku-desktop "+newerUnstableBuild+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if channel := packagedChannel(); channel != olderUnstableBuild {
-		t.Fatalf("XBPS channel = %q, want %q", channel, olderUnstableBuild)
-	}
-}
+	t.Setenv("PATH", bin)
 
-func TestBootGuardRevertsXBPSUnstableBuild(t *testing.T) {
-	setupBootDecisionSeams(t)
-	dir := setupXBPSReleaseHost(t)
-	calls := capturePackageMove(t)
-	oldPending, oldBootOK, oldNotice, oldUID := pendingFile, bootOKDir, noticeFile, effectiveUID
+	dir := t.TempDir()
+	oldPending := pendingFile
 	pendingFile = filepath.Join(dir, "update-pending.json")
-	bootOKDir = filepath.Join(dir, "boot")
-	noticeFile = filepath.Join(bootOKDir, "notice.json")
-	effectiveUID = func() int { return 0 }
-	t.Cleanup(func() {
-		pendingFile, bootOKDir, noticeFile, effectiveUID = oldPending, oldBootOK, oldNotice, oldUID
-	})
-	if err := os.MkdirAll(bootOKDir, 0o777); err != nil {
-		t.Fatal(err)
-	}
-	p := pendingUpdate{
-		From: olderUnstableBuild, To: newerUnstableBuild, Channel: sys.ChannelTesting,
-		Snapshot: "1362", ArmedBoot: "earlier-boot", CheckedBoot: "failed-boot", Boots: 1,
-	}
-	body, _ := json.Marshal(p)
-	if err := os.WriteFile(pendingFile, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { pendingFile = oldPending })
 
-	if err := BootGuard(nil); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"env", "REDKU_MANAGED_UPDATE=1", "xbps-install", "-Sfy", "redku-desktop", "redku-hub"}
-	if len(*calls) != 1 || !reflect.DeepEqual((*calls)[0], want) {
-		t.Fatalf("XBPS revert calls = %v, want [%v]", *calls, want)
-	}
-	if channel := packagedChannel(); channel != olderUnstableBuild {
-		t.Fatalf("XBPS revert channel = %q, want %q", channel, olderUnstableBuild)
-	}
+	t.Setenv("REDKU_UPDATE_FROM", newerUnstableBuild)
+	armBootGuard("1362")
+
 	if _, err := os.Stat(pendingFile); !os.IsNotExist(err) {
-		t.Fatalf("pending marker survived successful revert: %v", err)
-	}
-	raw, err := os.ReadFile(noticeFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"action": "reverted"`) || !strings.Contains(string(raw), "Void untouched") ||
-		!strings.Contains(string(raw), "`redku track unstable`") {
-		t.Fatalf("revert notice = %s", raw)
+		t.Fatalf("an unchanged version must not arm the guard: %v", err)
 	}
 }
 
-func TestBootGuardRevertsPacmanAfterTwoCompletedBootsWithoutOK(t *testing.T) {
-	isolateHome(t)
-	packagedConf(t, sys.ChannelTesting)
-	calls := capturePackageMove(t)
+// On the second completed boot without a good marker the guard points the boot
+// menu at the pre-update snapshot instead of moving packages back.
+func TestBootGuardPointsTheMenuAtTheSnapshotAfterTwoCompletedBootsWithoutOK(t *testing.T) {
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	setupBootGuardPaths(t)
-	homeRoot := t.TempDir()
-	materializeHomeGlob = filepath.Join(homeRoot, "*", ".config", "redku")
-	config := filepath.Join(homeRoot, "alice", ".config", "redku")
-	if err := os.MkdirAll(config, 0o755); err != nil {
+	if err := os.WriteFile(limineConf, []byte(limineFixture), 0o644); err != nil {
 		t.Fatal(err)
-	}
-	var materialized []string
-	runUserMaterialize = func(user, home string) error {
-		materialized = append(materialized, user+"="+home)
-		return nil
 	}
 	if err := os.MkdirAll(bootOKDir, 0o777); err != nil {
 		t.Fatal(err)
@@ -637,7 +416,7 @@ func TestBootGuardRevertsPacmanAfterTwoCompletedBootsWithoutOK(t *testing.T) {
 	current := "update-boot"
 	readBootID = func() string { return current }
 	writePendingForTest(t, pendingUpdate{
-		From: olderUnstableBuild, To: newerUnstableBuild, Channel: sys.ChannelTesting,
+		From: olderUnstableBuild, To: newerUnstableBuild, Snapshot: "570",
 		ArmedBoot: current, CheckedBoot: current,
 	})
 
@@ -652,142 +431,54 @@ func TestBootGuardRevertsPacmanAfterTwoCompletedBootsWithoutOK(t *testing.T) {
 	if got := readPendingForTest(t); got.Boots != 1 {
 		t.Fatalf("boots after first completed failure = %d, want 1", got.Boots)
 	}
-	if len(*calls) != 0 {
-		t.Fatalf("reverted before two completed failures: %v", *calls)
+	raw, err := os.ReadFile(limineConf)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if !strings.Contains(string(raw), "default_entry: Redku Linux/linux\n") {
+		t.Fatalf("boot menu moved before the second completed failure:\n%s", raw)
+	}
+
 	current = "boot-after-two-failures"
 	if err := BootGuard(nil); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"env", "SNAP_PAC_SKIP=y", "REDKU_MANAGED_UPDATE=1", "pacman", "-S", "--needed", "--noconfirm", "--overwrite", RyokuOverwriteGlob, "redku-desktop", "redku-hub"}
-	if len(*calls) != 1 || !reflect.DeepEqual((*calls)[0], want) {
-		t.Fatalf("pacman revert calls = %v, want [%v]", *calls, want)
+	if _, err := os.Stat(pendingFile); !os.IsNotExist(err) {
+		t.Fatalf("pending marker survived successful escalation: %v", err)
 	}
-	if channel := packagedChannel(); channel != olderUnstableBuild {
-		t.Fatalf("pacman revert channel = %q, want %q", channel, olderUnstableBuild)
-	}
-	wantMaterialized := []string{"alice=" + filepath.Join(homeRoot, "alice")}
-	if !reflect.DeepEqual(materialized, wantMaterialized) {
-		t.Fatalf("materialize calls = %v, want %v", materialized, wantMaterialized)
-	}
-	raw, err := os.ReadFile(noticeFile)
+	raw, err = os.ReadFile(limineConf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), "Arch untouched") || !strings.Contains(string(raw), "`redku track unstable`") {
-		t.Fatalf("revert notice = %s", raw)
+	if !strings.Contains(string(raw), "default_entry: Redku Linux/Snapshots/2026-09-03 14:07:46/linux") {
+		t.Fatalf("boot menu was not pointed at the snapshot:\n%s", raw)
+	}
+	notice, err := os.ReadFile(noticeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(notice), `"action": "snapshot-default"`) || !strings.Contains(string(notice), "570") {
+		t.Fatalf("escalation notice = %s", notice)
 	}
 }
 
-func setupDNFReleaseHost(t *testing.T) string {
-	t.Helper()
-	home := isolateHome(t)
+// A DNF host has no Limine menu to retarget; a missing snapshot entry still
+// stops with a notice that points at `redku rollback`.
+func TestBootGuardDNFEscalationStopsWithoutLimine(t *testing.T) {
 	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
-	t.Setenv("REDKU_RELEASE_BASE", "")
-	t.Setenv("REDKU_DNF_CACHE_DIR", t.TempDir())
-	osRelease := filepath.Join(home, "os-release")
-	if err := os.WriteFile(osRelease, []byte("ID=fedora\nVERSION_ID=44\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("REDKU_OS_RELEASE", osRelease)
-	bin := filepath.Join(home, "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeExec(t, filepath.Join(bin, "dnf5"), "#!/bin/sh\nexit 0\n")
-	writeExec(t, filepath.Join(bin, "rpm"), "#!/bin/sh\nexit 0\n")
-	t.Setenv("PATH", bin)
-
+	setupBootGuardPaths(t)
 	dir := t.TempDir()
-	repo := filepath.Join(dir, "redku.repo")
-	body := "[redku]\nname=Redku\nbaseurl=" + host.RepoURLFor(host.DNF, sys.ChannelTesting) + "\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku\n"
-	if err := os.WriteFile(repo, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("REDKU_DNF_REPO_CONFIG", repo)
-	release := filepath.Join(dir, "redku-release")
-	if err := os.WriteFile(release, []byte("RELEASE="+newerUnstableBuild+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	oldRelease, oldIntent := sys.ReleaseFile, sys.ChannelIntentFile
-	sys.ReleaseFile = release
-	sys.ChannelIntentFile = filepath.Join(dir, "channel-intent")
-	t.Cleanup(func() {
-		sys.ReleaseFile = oldRelease
-		sys.ChannelIntentFile = oldIntent
-	})
-	return dir
-}
-
-func TestBootGuardRevertsDNFUnstableBuild(t *testing.T) {
-	setupBootDecisionSeams(t)
-	dir := setupDNFReleaseHost(t)
-	set := []string{"redku-desktop-0:1.2.3-1.fc44", "redku-hub-0:1.2.3-1.fc44"}
-	calls := capturePackageMoveSet(t, set)
-	oldPending, oldBootOK, oldNotice, oldUID := pendingFile, bootOKDir, noticeFile, effectiveUID
-	pendingFile = filepath.Join(dir, "update-pending.json")
-	bootOKDir = filepath.Join(dir, "boot")
-	noticeFile = filepath.Join(bootOKDir, "notice.json")
-	effectiveUID = func() int { return 0 }
-	t.Cleanup(func() {
-		pendingFile, bootOKDir, noticeFile, effectiveUID = oldPending, oldBootOK, oldNotice, oldUID
-	})
-	if err := os.MkdirAll(bootOKDir, 0o777); err != nil {
-		t.Fatal(err)
-	}
-	p := pendingUpdate{
-		From: olderUnstableBuild, To: newerUnstableBuild, Channel: sys.ChannelTesting,
-		ArmedBoot: "earlier-boot", CheckedBoot: "failed-boot", Boots: 1,
-	}
-	body, _ := json.Marshal(p)
-	if err := os.WriteFile(pendingFile, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := BootGuard(nil); err != nil {
-		t.Fatal(err)
-	}
-	want := append([]string{"env", "REDKU_MANAGED_UPDATE=1", "dnf5", "distro-sync", "-y"}, set...)
-	if len(*calls) != 1 || !reflect.DeepEqual((*calls)[0], want) {
-		t.Fatalf("DNF revert calls = %v, want [%v]", *calls, want)
-	}
-	if channel := packagedChannel(); channel != olderUnstableBuild {
-		t.Fatalf("DNF revert channel = %q, want %q", channel, olderUnstableBuild)
-	}
-	raw, err := os.ReadFile(noticeFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "Fedora untouched") || !strings.Contains(string(raw), "`redku track unstable`") {
-		t.Fatalf("revert notice = %s", raw)
-	}
-}
-
-func TestBootGuardDNFSnapshotEscalationStopsWithoutLimine(t *testing.T) {
-	setupBootDecisionSeams(t)
-	dir := setupDNFReleaseHost(t)
-	oldPending, oldBootOK, oldNotice, oldUID := pendingFile, bootOKDir, noticeFile, effectiveUID
-	pendingFile = filepath.Join(dir, "update-pending.json")
-	bootOKDir = filepath.Join(dir, "boot")
-	noticeFile = filepath.Join(bootOKDir, "notice.json")
-	effectiveUID = func() int { return 0 }
 	oldBoot := bootDir
 	bootDir = filepath.Join(dir, "esp")
-	t.Cleanup(func() {
-		pendingFile, bootOKDir, noticeFile, effectiveUID = oldPending, oldBootOK, oldNotice, oldUID
-		bootDir = oldBoot
-	})
+	t.Cleanup(func() { bootDir = oldBoot })
 	if err := os.MkdirAll(bootOKDir, 0o777); err != nil {
 		t.Fatal(err)
 	}
 	p := pendingUpdate{
-		From: olderUnstableBuild, To: newerUnstableBuild, Channel: sys.ChannelTesting,
+		From: olderUnstableBuild, To: newerUnstableBuild,
 		ArmedBoot: "earlier-boot", CheckedBoot: "failed-boot", Boots: 2, Snapshot: "42",
 	}
-	body, _ := json.Marshal(p)
-	if err := os.WriteFile(pendingFile, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writePendingForTest(t, p)
 
 	if err := BootGuard(nil); err != nil {
 		t.Fatal(err)
@@ -797,16 +488,16 @@ func TestBootGuardDNFSnapshotEscalationStopsWithoutLimine(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	if !strings.Contains(text, `"action": "revert-failed"`) || !strings.Contains(text, "not in the boot menu") {
-		t.Fatalf("Fedora escalation notice = %s", raw)
+	if !strings.Contains(text, `"action": "snapshot-failed"`) || !strings.Contains(text, "not in the boot menu") {
+		t.Fatalf("DNF escalation notice = %s", raw)
 	}
 	if !strings.Contains(text, "`redku rollback 42`") {
-		t.Fatalf("Fedora escalation does not point at the snapshot restore: %s", raw)
+		t.Fatalf("DNF escalation does not point at the snapshot restore: %s", raw)
 	}
 	if strings.Contains(strings.ToLower(text), "limine") {
-		t.Fatalf("Fedora escalation names Limine: %s", raw)
+		t.Fatalf("DNF escalation names Limine: %s", raw)
 	}
 	if _, err := os.Stat(pendingFile); !os.IsNotExist(err) {
-		t.Fatalf("pending marker survived terminal Fedora escalation: %v", err)
+		t.Fatalf("pending marker survived terminal DNF escalation: %v", err)
 	}
 }

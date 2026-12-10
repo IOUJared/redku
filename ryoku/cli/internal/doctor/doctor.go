@@ -16,7 +16,6 @@ import (
 	"ryoku-cli/internal/updater"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -240,10 +239,7 @@ func reconcilers() []reconciler {
 	checks := []reconciler{}
 	if fedora {
 		checks = append(checks,
-			reconciler{i18n.T("Fedora release"), reconcileFedoraRelease},
 			reconciler{i18n.T("earlier Fedora boot-menu leftovers"), reconcileFedoraLegacyBoot},
-			reconciler{i18n.T("Redku release key"), reconcileFedoraKeyring},
-			reconciler{i18n.T("revoked Redku release keys"), reconcileFedoraRevokedKeys},
 		)
 	}
 	if !fedora {
@@ -283,10 +279,7 @@ func reconcilers() []reconciler {
 		{i18n.T("leaked update sleep guard"), reconcileLeakedSleepGuard},
 		{i18n.T("stale install crypt mapper"), reconcileStaleCryptMapper},
 		{i18n.T("redku package channel"), reconcileRyokuChannel},
-		{i18n.T("redku package database"), reconcileRyokuSyncDB},
-		{i18n.T("redku channel pin"), reconcileChannelPin},
 		{i18n.T("boot guard"), reconcileBootGuard},
-		{i18n.T("update channel checkout"), reconcileUpdateChannel},
 		{i18n.T("update checkout pointer"), reconcileRepoPointer},
 		{i18n.T("stale dev residue"), reconcileDevResidue},
 		{i18n.T("desktop settings store"), reconcileDesktopStore},
@@ -325,7 +318,6 @@ func reconcilers() []reconciler {
 		{i18n.T("kernel header packages"), reconcileKernelHeaders},
 		{i18n.T("retired app packages"), reconcileRetiredApps},
 		{i18n.T("retired compositor"), reconcileRetiredCompositor},
-		{i18n.T("release control manifest"), reconcileManifest},
 		{i18n.T("ghostty theme include"), reconcileGhostty},
 		{i18n.T("obsidian palette snippet"), reconcileObsidianSnippet},
 		{i18n.T("Vesktop palette preservation"), reconcileVesktopPalette},
@@ -344,7 +336,6 @@ func reconcilers() []reconciler {
 		{i18n.T("login screen cursor"), reconcileGreeterCursor},
 		{i18n.T("fastfetch readout emblem"), reconcileFastfetchEmblem},
 		{i18n.T("rice fastfetch emblem"), reconcileRiceEmblem},
-		{i18n.T("ryotunes"), reconcileRyotunes},
 		{i18n.T("fastfetch OS line"), reconcileFastfetchOSLine},
 		{i18n.T("brand mark image"), reconcileBrandLogo},
 		{i18n.T("this account's Redku files"), reconcileAccountSeed},
@@ -396,9 +387,6 @@ type finding struct {
 }
 
 func runReconcilers(checkOnly bool) []finding {
-	fetchFedoraReleaseStatus := doctorFedoraReleaseStatus
-	doctorFedoraReleaseStatus = sync.OnceValues(fetchFedoraReleaseStatus)
-	defer func() { doctorFedoraReleaseStatus = fetchFedoraReleaseStatus }()
 	saved, err := loadDismissals()
 	var out []finding
 	if err != nil {
@@ -1342,13 +1330,6 @@ func baseSource(s string) string {
 var repoStanza = regexp.MustCompile(`(?m)^\[redku\]\s*$`)
 
 func reconcileRyokuChannel(checkOnly bool) recResult {
-	manager, err := doctorPackageManager()
-	if err == nil && manager == host.DNF {
-		return reconcileFedoraRyokuChannel(checkOnly)
-	}
-	if err == nil && manager == host.XBPS {
-		return reconcileVoidRyokuChannel(checkOnly)
-	}
 	if result, applicable := pacmanHost(i18n.T("the Redku pacman channel check")); !applicable {
 		return result
 	}
@@ -1357,298 +1338,14 @@ func reconcileRyokuChannel(checkOnly bool) recResult {
 	}
 	// Redku is a local package built from its checkout: there is no repository,
 	// no keyring and no channel to converge. Never write a stanza here. The
-	// only thing worth reporting is one carried over from a pre-fork install, because it
-	// points pacman at a server this fork does not publish and a `pacman -Sy`
-	// then fails on it. Name it and leave the file to its owner.
+	// only thing worth reporting is one carried over from a pre-fork install,
+	// because it points pacman at a server this fork does not publish and a
+	// `pacman -Sy` then fails on it. Name it and leave the file to its owner.
 	if conf, err := os.ReadFile(sys.PacmanConf); err == nil && repoStanza.Match(conf) {
 		return warnRes(i18n.T("pacman.conf carries a [redku] repo that Redku does not publish; package syncs fail while it is there")).
 			withFix(i18n.T("remove the [redku] stanza from %s"), sys.PacmanConf)
 	}
 	return noteRes(i18n.T("redku-desktop is a local build; Redku publishes no package channel"))
-}
-
-func reconcileVoidRyokuChannel(checkOnly bool) recResult {
-	if !doctorPackageInstalled("redku-desktop") {
-		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
-	}
-	if !doctorPackageInstalled("redku-keyring") {
-		return warnRes(i18n.T("redku-keyring is missing, so the Redku XBPS repository cannot be trusted; updates will fail signature checks")).
-			withFix(i18n.T("sudo xbps-install -S redku-keyring, then run redku doctor"))
-	}
-	app := host.Default()
-	repository, err := app.RepoURL()
-	if err != nil || repository == "" {
-		if checkOnly {
-			return wouldRes(i18n.T("redku-desktop is installed but the Redku XBPS repository is not configured; updates will not arrive")).
-				withFix("redku doctor")
-		}
-		stable := sys.VoidChannelURL(sys.ChannelStable)
-		if err := sys.Sudo("redku-host", "repo", "set-url", stable); err != nil {
-			return warnRes(i18n.T("the Redku XBPS repository is missing and could not be restored: %v"), err).
-				withFix(i18n.T("add repository=%s to /etc/xbps.d/20-redku.conf"), stable)
-		}
-		return fixedRes(i18n.T("restored the signed Redku XBPS repository so updates arrive again"))
-	}
-	channel, _ := app.RepoChannel()
-	switch {
-	case channel == sys.ChannelStable:
-		return okRes(i18n.T("redku channel: stable packages (named releases); `redku track unstable` follows unstable-dev from source"))
-	case channel == sys.ChannelTesting:
-		return okRes(i18n.T("redku channel: unstable packages (rebuilt on every push); `redku track stable` returns to stable releases"))
-	case sys.IsReleaseTag(channel):
-		return okRes(i18n.T("redku channel: pinned to release %s (packages); `redku track stable` follows releases again"), channel)
-	case sys.IsUnstableBuild(channel):
-		return okRes(i18n.T("redku channel: pinned to unstable build %s (packages); `redku track unstable` switches to the unstable-dev source checkout"), channel)
-	default:
-		return warnRes(i18n.T("the Redku XBPS repository points at %s, which Redku does not publish; releases will not arrive from it"), repository).
-			withFix("redku track stable")
-	}
-}
-
-func dnfRepoConfigPath() string {
-	if path := strings.TrimSpace(os.Getenv("REDKU_DNF_REPO_CONFIG")); path != "" {
-		return path
-	}
-	return "/etc/yum.repos.d/redku.repo"
-}
-
-const dnfRepoKeyPath = "/etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku"
-
-func dnfRepoConfig(channel string) string {
-	return fmt.Sprintf("[redku]\nname=Redku\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://%s\n",
-		host.RepoURLFor(host.DNF, channel), dnfRepoKeyPath)
-}
-
-// dnfRestoreChannel is the channel the installer or `redku track` recorded, so
-// a restored repository does not move a testing box onto stable.
-func dnfRestoreChannel() string {
-	if channel := sys.ReadChannelIntent(); host.RepoURLFor(host.DNF, channel) != "" {
-		return channel
-	}
-	return sys.ChannelStable
-}
-
-var dnfRepoKeyPresent = func() bool { return sys.Exists(dnfRepoKeyPath) }
-
-var writeDNFRepoConfig = func(path, contents string) error {
-	return writeRootFile(path, contents, "0644")
-}
-
-func reconcileFedoraRyokuChannel(checkOnly bool) recResult {
-	if !doctorPackageInstalled("redku-desktop") {
-		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
-	}
-	app := host.Default()
-	repository, err := app.RepoURL()
-	if err != nil || repository == "" {
-		// Without the key file dnf cannot read the repository, not even to
-		// reinstall redku-keyring, so only the installer can bring it back.
-		if !dnfRepoKeyPresent() {
-			return warnRes(i18n.T("redku-desktop is installed but the signed Redku RPM repository and its release key %s are missing; updates will not arrive"), dnfRepoKeyPath).
-				withFix(fedoraKeyReinstallAdvice())
-		}
-		if checkOnly {
-			return wouldRes(i18n.T("redku-desktop is installed but the signed Redku RPM repository is not configured; updates will not arrive")).
-				withFix("redku doctor")
-		}
-		if err := writeDNFRepoConfig(dnfRepoConfigPath(), dnfRepoConfig(dnfRestoreChannel())); err != nil {
-			return warnRes(i18n.T("the signed Redku RPM repository is missing and could not be restored: %v"), err).
-				withFix(i18n.T("restore %s, then run `%s makecache -y --refresh --repo=redku`"), dnfRepoConfigPath(), host.DNFCommand())
-		}
-		if err := refreshDNFRepoMetadata(); err != nil {
-			return warnRes(i18n.T("restored the signed Redku RPM repository, but its metadata could not be refreshed: %v"), err).
-				withFix(dnfRepoRefreshAdvice())
-		}
-		return fixedRes(i18n.T("restored the signed Redku RPM repository so updates arrive again"))
-	}
-	channel, _ := app.RepoChannel()
-	switch {
-	case channel == sys.ChannelStable:
-		return okRes(i18n.T("redku channel: stable packages (named releases); `redku track unstable` follows unstable-dev from source"))
-	case channel == sys.ChannelTesting:
-		return okRes(i18n.T("redku channel: unstable packages (rebuilt on every push); `redku track stable` returns to stable releases"))
-	case sys.IsReleaseTag(channel):
-		return okRes(i18n.T("redku channel: pinned to release %s (packages); `redku track stable` follows releases again"), channel)
-	case sys.IsUnstableBuild(channel):
-		return okRes(i18n.T("redku channel: pinned to unstable build %s (packages); `redku track unstable` switches to the unstable-dev source checkout"), channel)
-	default:
-		return warnRes(i18n.T("the Redku RPM repository points at %s, which Redku does not publish; releases will not arrive from it"), repository).
-			withFix("redku track stable")
-	}
-}
-
-var (
-	// dnf5 exits 0 when a repository fails to load ("Usable URL not found"),
-	// so only a redku-desktop row proves the metadata loaded.
-	checkDNFRepoMetadata = func() (string, error) {
-		out, err := sys.RunOut(host.DNFCommand(), "repoquery", "-y", "--repo=redku", "--available", "redku-desktop")
-		if err == nil && !servesRyokuDesktop(out) {
-			err = errDNFRepoEmpty
-		}
-		return out, err
-	}
-	refreshDNFRepoMetadata = func() error {
-		return sys.Run("sudo", host.DNFCommand(), "makecache", "-y", "--refresh", "--repo=redku")
-	}
-)
-
-var errDNFRepoEmpty = errors.New("the Redku RPM repository serves no redku-desktop")
-
-func servesRyokuDesktop(out string) bool {
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "redku-desktop" || strings.HasPrefix(line, "redku-desktop-") {
-			return true
-		}
-	}
-	return false
-}
-
-func dnfRepoRefreshAdvice() string {
-	return fmt.Sprintf("sudo %s makecache -y --refresh --repo=redku", host.DNFCommand())
-}
-
-var doctorFilteredRyokuDNS = host.FilteredRyokuDNS
-
-func filteredDNSDoctorResult(repository string) (recResult, bool) {
-	if !doctorFilteredRyokuDNS(repository) {
-		return recResult{}, false
-	}
-	return failRes("%s", host.FilteredDNSAdvice), true
-}
-
-func reconcileFedoraRyokuSyncDB(checkOnly bool) recResult {
-	if !doctorPackageInstalled("redku-desktop") {
-		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
-	}
-	repository, err := host.Default().RepoURL()
-	if err != nil {
-		return okRes(i18n.T("Redku RPM repository absent; nothing to verify"))
-	}
-	out, err := checkDNFRepoMetadata()
-	if err == nil {
-		return okRes(i18n.T("the Redku RPM repository metadata loads and verifies"))
-	}
-	if errors.Is(err, errDNFRepoEmpty) {
-		if status, _ := doctorFedoraReleaseStatus(); status.RepositoryChecked && !status.Published {
-			return noteRes("%s", status.UnpublishedNotice())
-		}
-	}
-	detail := firstLine(out)
-	if detail == "" {
-		detail = err.Error()
-	}
-	if result, filtered := filteredDNSDoctorResult(repository); filtered {
-		return result
-	}
-	if checkOnly {
-		return wouldRes(i18n.T("the Redku RPM repository metadata does not load: %s"), detail).
-			withFix(dnfRepoRefreshAdvice())
-	}
-	if err := refreshDNFRepoMetadata(); err != nil {
-		if result, filtered := filteredDNSDoctorResult(repository); filtered {
-			return result
-		}
-		return failRes(i18n.T("could not refresh the Redku RPM repository metadata: %v"), err).
-			withFix(dnfRepoRefreshAdvice())
-	}
-	if out, err := checkDNFRepoMetadata(); err != nil {
-		detail := firstLine(out)
-		if detail == "" {
-			detail = err.Error()
-		}
-		return failRes(i18n.T("the Redku RPM repository metadata still does not load after refresh: %s"), detail).
-			withFix(dnfRepoRefreshAdvice())
-	}
-	return fixedRes(i18n.T("refreshed the Redku RPM repository metadata"))
-}
-
-// ---- reconciler: redku sync database health ----------------------------------
-
-// reconcileRyokuSyncDB heals a cached [redku] sync db wedged against its
-// signature. The db is non-reproducible and its detached .sig is fetched fresh
-// on every refresh even when the db itself is unchanged (a 304), so any box
-// that syncs while the mirror briefly serves a db and .sig from different
-// builds caches a mismatched pair. pacman then rejects it -- "invalid or
-// corrupted database (PGP signature)" -- on every transaction, and -Sy will not
-// replace a db it thinks is current, so `pacman -S <anything>` stays wedged
-// until the cache is dropped. `redku update` self-heals on the spot; this
-// catches a box a user only ever drives through plain pacman. Detection is
-// read-only (`pacman -Sl` loads and verifies the cached db); the fix drops it
-// and pulls a fresh, matched pair.
-func reconcileRyokuSyncDB(checkOnly bool) recResult {
-	manager, err := doctorPackageManager()
-	if err == nil && manager == host.DNF {
-		return reconcileFedoraRyokuSyncDB(checkOnly)
-	}
-	if err == nil && manager == host.XBPS {
-		return reconcileVoidRyokuSyncDB(checkOnly)
-	}
-	if result, applicable := pacmanHost(i18n.T("the Redku pacman database check")); !applicable {
-		return result
-	}
-	if !sys.PkgInstalled("redku-desktop") {
-		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
-	}
-	// a missing key is a keyring problem the channel reconciler owns; dropping
-	// the db would only refetch one that fails the same way.
-	if !sys.PkgInstalled("redku-keyring") || sys.RyokuServer() == "" {
-		return okRes(i18n.T("[redku] repo or keyring absent; nothing to verify"))
-	}
-	if !sys.Exists("/var/lib/pacman/sync/redku.db") {
-		return okRes(i18n.T("no cached [redku] sync db to check"))
-	}
-	out, err := sys.RunOut("sh", "-c", "LC_ALL=C pacman -Sl redku 2>&1")
-	if err == nil {
-		return okRes(i18n.T("the [redku] sync db loads and verifies"))
-	}
-	if !strings.Contains(out, "invalid or corrupted database") && !strings.Contains(out, "signature") {
-		if result, filtered := filteredDNSDoctorResult(sys.RyokuServer()); filtered {
-			return result
-		}
-		// another failure (offline, transient); not the stale-signature wedge.
-		return okRes(i18n.T("the [redku] sync db is present; no signature wedge"))
-	}
-	if checkOnly {
-		return wouldRes(i18n.T("the cached [redku] sync db no longer matches its signature; every pacman transaction fails until it is refreshed")).
-			withFix("redku doctor")
-	}
-	if err := sys.DropRyokuSyncDB(); err != nil {
-		return failRes(i18n.T("could not drop the stale [redku] sync db: %v"), err).
-			withFix("sudo rm -f /var/lib/pacman/sync/redku.* && sudo pacman -Syy")
-	}
-	// the db is gone now, so a plain -Sy pulls a fresh, matched pair; best-effort
-	// so an offline box simply refetches on its next update.
-	_ = sys.Sudo("pacman", "-Sy", "--noconfirm")
-	return fixedRes(i18n.T("dropped the stale [redku] sync db so pacman refetches a matched db and signature"))
-}
-
-func reconcileVoidRyokuSyncDB(checkOnly bool) recResult {
-	if !doctorPackageInstalled("redku-desktop") {
-		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
-	}
-	app := host.Default()
-	repository, err := app.RepoURL()
-	if err != nil {
-		return okRes(i18n.T("Redku XBPS repository absent; the channel check owns its repair"))
-	}
-	if _, err := app.RepoPackages(); err == nil {
-		return okRes(i18n.T("the Redku XBPS repository index loads and verifies"))
-	} else if !strings.Contains(strings.ToLower(err.Error()), "signature") {
-		if result, filtered := filteredDNSDoctorResult(repository); filtered {
-			return result
-		}
-		return noteRes(i18n.T("the Redku XBPS repository index could not be checked: %v"), err)
-	}
-	if checkOnly {
-		return wouldRes(i18n.T("the cached Redku XBPS repository index fails signature verification")).
-			withFix("redku doctor")
-	}
-	if err := sys.Sudo("redku-host", "repo", "sync", "--force"); err != nil {
-		return failRes(i18n.T("could not refresh the signed Redku XBPS repository index: %v"), err).
-			withFix("sudo xbps-install -S")
-	}
-	return fixedRes(i18n.T("refreshed the signed Redku XBPS repository index"))
 }
 
 // ---- reconciler: Material Symbols icon font ------------------------------------

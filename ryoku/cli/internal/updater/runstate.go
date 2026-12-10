@@ -23,9 +23,9 @@ import (
 // never blocks the update.
 //
 // Only a run that has begun writes the file. Code that narrates outside an
-// update (`redku track`, tests driving the channel helpers) prints and nothing
-// more: a "running" document with no live owner is exactly what pinned the Hub
-// on a phantom run it could never leave.
+// update (tests driving the helpers) prints and nothing more: a "running"
+// document with no live owner is exactly what pinned the Hub on a phantom run
+// it could never leave.
 
 const runLogCap = 12
 

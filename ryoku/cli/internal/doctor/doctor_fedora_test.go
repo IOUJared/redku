@@ -1,27 +1,21 @@
 package doctor
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"ryoku-cli/internal/host"
-	"ryoku-cli/internal/sys"
-	"ryoku-cli/internal/updater"
 )
 
 func stubDoctorDNF(t *testing.T) {
 	t.Helper()
 	oldManager := doctorPackageManager
-	oldFilteredDNS := doctorFilteredRyokuDNS
 	doctorPackageManager = func() (host.PackageManager, error) { return host.DNF, nil }
-	doctorFilteredRyokuDNS = func(string) bool { return false }
 	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
 	t.Cleanup(func() {
 		doctorPackageManager = oldManager
-		doctorFilteredRyokuDNS = oldFilteredDNS
 	})
 }
 
@@ -117,232 +111,6 @@ func TestFstabMountsIgnoresComments(t *testing.T) {
 	}
 	if !fstabMounts(fstab, "/") {
 		t.Fatal("the root entry was not found")
-	}
-}
-
-func TestFedoraManifestUsesNativePackageLane(t *testing.T) {
-	plan := updater.Plan{
-		Install: []string{"base-package"},
-		AUR:     []string{"community-tool"},
-	}
-	got := planSummary(host.DNF, &plan)
-	if got != "install base-package, community-tool" {
-		t.Fatalf("manifest plan = %q", got)
-	}
-}
-
-func TestFedoraManifestSkipsUnavailableNativePackages(t *testing.T) {
-	oldAvailability := doctorPackageAvailability
-	doctorPackageAvailability = func(pkg string) int {
-		if pkg == "blesh" || pkg == "songrec" {
-			return host.ExitNotProvided
-		}
-		return host.ExitOK
-	}
-	t.Cleanup(func() { doctorPackageAvailability = oldAvailability })
-
-	supported, unavailable := supportedManifestPackages(host.DNF, []string{"blesh", "quickshell", "songrec"})
-	if got := strings.Join(supported, ","); got != "quickshell" {
-		t.Fatalf("supported packages = %q", got)
-	}
-	if got := strings.Join(unavailable, ","); got != "blesh,songrec" {
-		t.Fatalf("unavailable packages = %q", got)
-	}
-}
-
-func TestFedoraPackageChannelReadsRPMRepo(t *testing.T) {
-	stubDoctorDNF(t)
-	oldInstalled := doctorPackageInstalled
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	t.Cleanup(func() { doctorPackageInstalled = oldInstalled })
-
-	path := t.TempDir() + "/redku.repo"
-	t.Setenv("REDKU_DNF_REPO_CONFIG", path)
-	if err := writeTestFile(path, dnfRepoConfig("stable")); err != nil {
-		t.Fatal(err)
-	}
-
-	result := reconcileRyokuChannel(true)
-	if result.status != recOK || !strings.Contains(result.detail, "stable packages") {
-		t.Fatalf("channel result = %+v", result)
-	}
-	assertNoForeignPackageAdvice(t, result)
-}
-
-func TestFedoraPackageChannelRestoresSignedStableRepo(t *testing.T) {
-	stubDoctorDNF(t)
-	oldInstalled, oldKey := doctorPackageInstalled, dnfRepoKeyPresent
-	oldWrite, oldRefresh := writeDNFRepoConfig, refreshDNFRepoMetadata
-	oldIntent := sys.ChannelIntentFile
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	dnfRepoKeyPresent = func() bool { return true }
-	sys.ChannelIntentFile = filepath.Join(t.TempDir(), "channel-intent")
-	t.Cleanup(func() {
-		doctorPackageInstalled, dnfRepoKeyPresent = oldInstalled, oldKey
-		writeDNFRepoConfig, refreshDNFRepoMetadata = oldWrite, oldRefresh
-		sys.ChannelIntentFile = oldIntent
-	})
-
-	path := t.TempDir() + "/redku.repo"
-	t.Setenv("REDKU_DNF_REPO_CONFIG", path)
-	t.Setenv("REDKU_RELEASE_BASE", "https://repo.example")
-	var gotPath, gotConfig string
-	refreshed := false
-	writeDNFRepoConfig = func(path, contents string) error {
-		gotPath, gotConfig = path, contents
-		return nil
-	}
-	refreshDNFRepoMetadata = func() error {
-		refreshed = true
-		return nil
-	}
-
-	result := reconcileRyokuChannel(false)
-	if result.status != recFixed || !refreshed {
-		t.Fatalf("channel repair result = %+v refreshed=%v", result, refreshed)
-	}
-	const wantConfig = "[redku]\nname=Redku\nbaseurl=https://repo.example/x86_64\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku\n"
-	if gotPath != path || gotConfig != wantConfig {
-		t.Fatalf("repo config = path %q body %q", gotPath, gotConfig)
-	}
-	assertNoForeignPackageAdvice(t, result)
-}
-
-func TestFedoraMetadataQueryAcceptsRepositoryKeys(t *testing.T) {
-	argsPath := t.TempDir() + "/dnf-args"
-	t.Setenv("DNF_ARGS", argsPath)
-	script := `printf '%s\n' "$@" > "$DNF_ARGS"; echo redku-desktop`
-	stubPath(t, map[string]string{"dnf": script, "dnf5": script})
-
-	if _, err := checkDNFRepoMetadata(); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(argsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const want = "repoquery\n-y\n--repo=redku\n--available\nredku-desktop\n"
-	if string(raw) != want {
-		t.Fatalf("dnf metadata args = %q, want %q", raw, want)
-	}
-}
-
-func TestFedoraMetadataRefreshAcceptsRepositoryKeys(t *testing.T) {
-	argsPath := t.TempDir() + "/sudo-args"
-	t.Setenv("DNF_ARGS", argsPath)
-	stubPath(t, map[string]string{
-		"dnf5": ":",
-		"sudo": `printf '%s\n' "$@" > "$DNF_ARGS"`,
-	})
-
-	if err := refreshDNFRepoMetadata(); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(argsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const want = "dnf5\nmakecache\n-y\n--refresh\n--repo=redku\n"
-	if string(raw) != want {
-		t.Fatalf("dnf metadata refresh args = %q, want %q", raw, want)
-	}
-}
-
-func TestFedoraPackageDatabaseRefreshesBrokenMetadata(t *testing.T) {
-	stubDoctorDNF(t)
-	oldInstalled := doctorPackageInstalled
-	oldCheck, oldRefresh := checkDNFRepoMetadata, refreshDNFRepoMetadata
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	t.Cleanup(func() {
-		doctorPackageInstalled = oldInstalled
-		checkDNFRepoMetadata, refreshDNFRepoMetadata = oldCheck, oldRefresh
-	})
-
-	path := t.TempDir() + "/redku.repo"
-	t.Setenv("REDKU_DNF_REPO_CONFIG", path)
-	if err := writeTestFile(path, dnfRepoConfig("stable")); err != nil {
-		t.Fatal(err)
-	}
-
-	healthy := false
-	checkDNFRepoMetadata = func() (string, error) {
-		if healthy {
-			return "redku-desktop", nil
-		}
-		return "repository metadata is unavailable", errors.New("metadata load failed")
-	}
-	refreshDNFRepoMetadata = func() error {
-		healthy = true
-		return nil
-	}
-
-	check := reconcileRyokuSyncDB(true)
-	if check.status != recWouldFix || !strings.Contains(check.remedy, "makecache -y --refresh --repo=redku") {
-		t.Fatalf("check result = %+v", check)
-	}
-	assertNoForeignPackageAdvice(t, check)
-
-	applied := reconcileRyokuSyncDB(false)
-	if applied.status != recFixed || !healthy {
-		t.Fatalf("apply result = %+v healthy=%v", applied, healthy)
-	}
-	assertNoForeignPackageAdvice(t, applied)
-}
-
-func TestFedoraPackageDatabaseReportsRefreshFailure(t *testing.T) {
-	stubDoctorDNF(t)
-	oldInstalled := doctorPackageInstalled
-	oldCheck, oldRefresh := checkDNFRepoMetadata, refreshDNFRepoMetadata
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	checkDNFRepoMetadata = func() (string, error) {
-		return "repository metadata is unavailable", errors.New("metadata load failed")
-	}
-	refreshDNFRepoMetadata = func() error { return errors.New("network unavailable") }
-	t.Cleanup(func() {
-		doctorPackageInstalled = oldInstalled
-		checkDNFRepoMetadata, refreshDNFRepoMetadata = oldCheck, oldRefresh
-	})
-
-	path := t.TempDir() + "/redku.repo"
-	t.Setenv("REDKU_DNF_REPO_CONFIG", path)
-	if err := writeTestFile(path, dnfRepoConfig("stable")); err != nil {
-		t.Fatal(err)
-	}
-
-	result := reconcileRyokuSyncDB(false)
-	if result.status != recFailed || !strings.Contains(result.detail, "network unavailable") ||
-		!strings.Contains(result.remedy, "makecache -y --refresh --repo=redku") {
-		t.Fatalf("refresh failure result = %+v", result)
-	}
-	assertNoForeignPackageAdvice(t, result)
-}
-
-func TestFedoraPackageDatabaseReportsFilteredDNS(t *testing.T) {
-	stubDoctorDNF(t)
-	oldInstalled := doctorPackageInstalled
-	oldCheck := checkDNFRepoMetadata
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	checkDNFRepoMetadata = func() (string, error) {
-		return "repository metadata is unavailable", errors.New("TLS connection failed")
-	}
-	doctorFilteredRyokuDNS = func(repository string) bool {
-		return strings.Contains(repository, "repo.ryoku.dev")
-	}
-	t.Cleanup(func() {
-		doctorPackageInstalled = oldInstalled
-		checkDNFRepoMetadata = oldCheck
-	})
-
-	path := t.TempDir() + "/redku.repo"
-	t.Setenv("REDKU_DNF_REPO_CONFIG", path)
-	if err := writeTestFile(path, dnfRepoConfig("stable")); err != nil {
-		t.Fatal(err)
-	}
-
-	result := reconcileRyokuSyncDB(true)
-	if result.status != recFailed || !strings.Contains(result.detail, "DNS for ryoku.dev is being filtered") ||
-		!strings.Contains(result.detail, "docs/updates.md#filtered-dns") {
-		t.Fatalf("filtered DNS result = %+v", result)
 	}
 }
 
@@ -560,93 +328,6 @@ func TestFedoraShippedAndRetiredAppsUseNativePackageAdvice(t *testing.T) {
 		t.Fatalf("retired app result = %+v", retired)
 	}
 	assertNoForeignPackageAdvice(t, retired)
-}
-
-func writeTestFile(path, body string) error {
-	return os.WriteFile(path, []byte(body), 0o644)
-}
-
-func TestFedoraPackageChannelRestoresTheRecordedChannel(t *testing.T) {
-	stubDoctorDNF(t)
-	oldInstalled, oldKey := doctorPackageInstalled, dnfRepoKeyPresent
-	oldWrite, oldRefresh := writeDNFRepoConfig, refreshDNFRepoMetadata
-	oldIntent := sys.ChannelIntentFile
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	dnfRepoKeyPresent = func() bool { return true }
-	sys.ChannelIntentFile = filepath.Join(t.TempDir(), "channel-intent")
-	t.Cleanup(func() {
-		doctorPackageInstalled, dnfRepoKeyPresent = oldInstalled, oldKey
-		writeDNFRepoConfig, refreshDNFRepoMetadata = oldWrite, oldRefresh
-		sys.ChannelIntentFile = oldIntent
-	})
-	if err := os.WriteFile(sys.ChannelIntentFile, []byte("testing\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("REDKU_DNF_REPO_CONFIG", t.TempDir()+"/redku.repo")
-	var gotConfig string
-	writeDNFRepoConfig = func(_, contents string) error {
-		gotConfig = contents
-		return nil
-	}
-	refreshDNFRepoMetadata = func() error { return nil }
-
-	if result := reconcileRyokuChannel(false); result.status != recFixed {
-		t.Fatalf("channel repair result = %+v", result)
-	}
-	if !strings.Contains(gotConfig, "baseurl="+host.RepoURLFor(host.DNF, sys.ChannelTesting)+"\n") {
-		t.Fatalf("a testing box was restored onto another channel: %q", gotConfig)
-	}
-}
-
-func TestFedoraPackageChannelDoesNotRestoreARepoWithoutItsKey(t *testing.T) {
-	stubDoctorDNF(t)
-	oldInstalled, oldKey, oldWrite := doctorPackageInstalled, dnfRepoKeyPresent, writeDNFRepoConfig
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	dnfRepoKeyPresent = func() bool { return false }
-	wrote := false
-	writeDNFRepoConfig = func(string, string) error {
-		wrote = true
-		return nil
-	}
-	t.Cleanup(func() {
-		doctorPackageInstalled, dnfRepoKeyPresent, writeDNFRepoConfig = oldInstalled, oldKey, oldWrite
-	})
-	t.Setenv("REDKU_DNF_REPO_CONFIG", t.TempDir()+"/redku.repo")
-
-	result := reconcileRyokuChannel(false)
-	if wrote || result.status != recWarn || !strings.Contains(result.remedy, "installer") {
-		t.Fatalf("restored a repository that names a missing key: %+v wrote=%v", result, wrote)
-	}
-}
-
-func TestFedoraMetadataWithoutRyokuDesktopIsNotHealthy(t *testing.T) {
-	stubPath(t, map[string]string{"dnf5": "echo 'Updating and loading repositories:'"})
-	if _, err := checkDNFRepoMetadata(); !errors.Is(err, errDNFRepoEmpty) {
-		t.Fatalf("an empty repository passed the metadata check: %v", err)
-	}
-}
-
-func TestFedoraEmptyStableBeforeTheFirstReleaseIsANote(t *testing.T) {
-	stubDoctorDNF(t)
-	oldInstalled, oldCheck, oldStatus := doctorPackageInstalled, checkDNFRepoMetadata, doctorFedoraReleaseStatus
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	checkDNFRepoMetadata = func() (string, error) { return "", errDNFRepoEmpty }
-	doctorFedoraReleaseStatus = func() (host.FedoraReleaseStatus, error) {
-		return host.FedoraReleaseStatus{Version: "44", RepositoryChecked: true, Supported: []string{"44", "45"}, AwaitingFirstRelease: true}, nil
-	}
-	t.Cleanup(func() {
-		doctorPackageInstalled, checkDNFRepoMetadata, doctorFedoraReleaseStatus = oldInstalled, oldCheck, oldStatus
-	})
-	path := t.TempDir() + "/redku.repo"
-	t.Setenv("REDKU_DNF_REPO_CONFIG", path)
-	if err := writeTestFile(path, dnfRepoConfig("stable")); err != nil {
-		t.Fatal(err)
-	}
-
-	result := reconcileRyokuSyncDB(false)
-	if result.status != recNote || !strings.Contains(result.detail, "first Fedora release") {
-		t.Fatalf("empty pre-release stable result = %+v", result)
-	}
 }
 
 func TestFedoraNvidiaAdviceFollowsTheLoadedModule(t *testing.T) {

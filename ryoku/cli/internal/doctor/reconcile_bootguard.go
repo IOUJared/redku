@@ -29,8 +29,8 @@ var (
 // reconcileBootGuard keeps redku-boot-guard.service enabled on a packaged box
 // (the redku package ships the unit; enabling it here is how boxes installed
 // before it get it, since doctor runs after every update) and surfaces the
-// guard's last notice: an update it reverted, or a boot menu it repointed at
-// the pre-update snapshot. The notice is a one-time report and is cleared
+// guard's last notice: the pre-update snapshot it pointed the boot menu at
+// after two failed boots. The notice is a one-time report and is cleared
 // once shown, so it never nags.
 func reconcileBootGuard(checkOnly bool) recResult {
 	manager, err := doctorPackageManager()
