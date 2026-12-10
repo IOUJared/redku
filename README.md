@@ -77,8 +77,7 @@ remain experimental while those editions get wider hardware coverage.
 
 Every edition is `x86_64` and ships the same shell from a signed native
 repository (pacman, XBPS or RPM). The Arch edition keeps an Arch userland and
-can opt into **Gaming with CachyOS** during installation or add the same
-**CachyOS Gaming** bundle from RyoStore later. The CachyOS ISO is CachyOS from
+can opt into **Gaming with CachyOS** during installation. The CachyOS ISO is CachyOS from
 the live kernel through the installed system: CachyOS repositories, kernels,
 identity, tuning, hooks, and tools with Ryoku as its desktop. The Void ISO can
 add Steam and its 32-bit graphics stack with the installer Gaming question.
@@ -173,8 +172,8 @@ runs straight from the repo at a TTY:
 curl -fsSL https://raw.githubusercontent.com/ryoku-dev/ryoku/main/bin/ryoku-recovery | bash
 ```
 
-On Arch, **Gaming with CachyOS** is offered during installation and the same
-bundle is available later in RyoStore ([`docs/kernels.md`](docs/kernels.md)).
+On Arch, **Gaming with CachyOS** is offered during installation
+([`docs/kernels.md`](docs/kernels.md)).
 [`docs/updates.md`](docs/updates.md) is how a change reaches you;
 [`docs/cli.md`](docs/cli.md) is every `ryoku` command.
 

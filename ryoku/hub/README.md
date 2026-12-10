@@ -49,8 +49,8 @@ changing a page's look.
     `list` is the local inventory, `set` writes the in-session preference and
     applies the SDDM greeter, and `apply-greeter` carries the global 12/24-hour
     preference through the privileged install under
-    `/usr/share/sddm/themes/ryoku`. RyoStore owns remote discovery and
-    installation; Settings owns activation only.
+    `/usr/share/sddm/themes/ryoku`. Settings owns activation only; themes are
+    installed by hand.
 - `quickshell/` The UI, hand-written Quickshell (QML), deployed to
   `~/.config/quickshell/hub` and launched with `qs -c hub`:
   - `shell.qml` the `FloatingWindow`; `Hub.qml` the app (rail + content + the data
@@ -93,16 +93,11 @@ changing a page's look.
   the shell's sidebar theme picker reads and writes), plus the Material You
   (Matugen) engine and per-app theming; a **Comfort** tab controls backlight and
   the night light, and a **Rices** tab captures, imports, applies, exports, and
-  removes installed whole-desktop looks. Its RyoStore action opens the separate
-  catalogue for discovery and installation.
-- **Lockscreen** lists installed qylock themes from RyoStore. Each tile previews
-  the real lockscreen and can activate it for both the session lock and SDDM
-  greeter; the system-path greeter step asks for a password through pkexec. The
-  login/auth flow is untouched. RyoStore owns browsing and installation.
-- **Add-ons** manages installed shell plugins and bundle components. Plugin
-  enablement, placement, and settings remain live here; RyoStore owns plugin
-  updates/removal assets and all browsing, while `ryostore-install` owns
-  bundle component state and removal.
+  removes installed whole-desktop looks.
+- **Lockscreen** lists installed qylock themes. Each tile previews the real
+  lockscreen and can activate it for both the session lock and SDDM greeter; the
+  system-path greeter step asks for a password through pkexec. The login/auth
+  flow is untouched.
 - **Animations** the live Hyprland animation tree (read via `hyprctl animations`)
   with per-leaf enable, speed, bezier, and style (pop-in, slide, fade variants),
   plus a visual bezier-curve editor that

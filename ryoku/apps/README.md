@@ -39,15 +39,10 @@ maps to a place under `~/.config` (except the small helper script noted below).
 
 ## GUI apps
 
-These are full applications, not `~/.config` seeds. Two shapes live here:
-
-- a **Quickshell app** ships its `quickshell/` tree as `qs -c <name>`
-  (`ryovm`, `ryostore`);
-- a **compiled app** builds from a `CMakeLists.txt` to `/usr/bin/<name>`.
-
-The Rashin companion window (`rashin-app`) is not here: it lives in
-`ryoku/rashin/app/` and ships with `ryoku-rashin`, so a box without Rashin has
-no Rashin window either.
+Full applications, not `~/.config` seeds, may also live here in two shapes: a
+**Quickshell app** ships its `quickshell/` tree as `qs -c <name>`, and a
+**compiled app** builds from a `CMakeLists.txt` to `/usr/bin/<name>`. Neither
+ships today; the folder holds shell configuration seeds only.
 
 The music app lives in [Ryotunes](https://github.com/ryoku-dev/ryotunes), with a
 native Quickshell client and libmpv daemon. `release/repo/import-ryotunes.sh`
@@ -58,23 +53,8 @@ A shell *surface* is a fourth thing and does not live here. `ryoshot` and
 `welcome` launch the same single-instance way but ship inside the shell at
 `ryoku/shell/quickshell/<name>/`, with no `.desktop` and no launcher entry.
 
-- Wallpaper browsing, grading, sources and the theme surface now live in the
-  shell's wallpaper picker (Super+W), not here; ryowalls was sunset.
-- `ryovm/` **Ryoport**, the fleet dashboard for local virtual machines, remote
-  servers and SSH connections. Open it with Super+Shift+V or `qs -c ryovm`.
-  The runtime name stays `ryovm` for launch and single-instance compatibility;
-  the visible application identity is Ryoport.
-  The dashboard keeps a single resource list beside a fleet summary, live
-  CPU, memory, disk-I/O and network-I/O history, facts and activity. Machine
-  and remote details split overview, access, networking, snapshots or
-  workloads, settings and activity into focused tabs. The **Machines** page
-  uses quickemu/quickget for create, import, launch, console, snapshots, USB
-  and port forwarding. **Remotes** reads `~/.ssh/config`, adds health probes,
-  tunnels, web apps and Proxmox controls through `ryossh`. **Looking Glass**
-  manages GPU-passthrough guests and reads their live libvirt metrics. Sampling
-  stops when its plate is hidden. Engines: `ryovm`, `ryovm-mon` and `ryossh`.
-- `ryostore/` The store: discover and install lockscreens, rices, bar styles,
-  plugins and bundles. Engine: the `ryostore` Go backend.
+Wallpaper browsing, grading, sources and the theme surface live in the shell's
+wallpaper picker (Super+W), not here; ryowalls was sunset.
 
 ## Single-instance launch
 
@@ -127,7 +107,7 @@ Ryoku-owned: `ryoku materialize` converges it against the shipped tree and
 deletes whatever the repo does not ship, so an app dropped there by hand
 disappears on the next update. And a keybind belongs in
 `ryoku/hyprland/modules/binds.lua`, while a window that should float wants a rule
-in `window_rules.lua` (see `float-ryostore`).
+in `window_rules.lua` (see `float-ryoku-settings`).
 
 ## Install paths
 
