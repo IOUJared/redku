@@ -604,7 +604,7 @@ piece_end
 # Every shell leaf script the bar, launcher, Hub, keybinds, recorder and the
 # daemon call by bare name (redku-app, redku-cmd-*, redku-sysinfo, the recorder
 # helpers, ...). They ride the shell to PATH with no compositor config tree, so
-# a niri box that ships no compositor scripts still gets every one. One glob,
+# a box that ships no compositor scripts still gets every one. One glob,
 # mirroring the redku-shell package.
 for s in "$here/scripts"/redku-*; do
   [[ -f $s ]] || continue
@@ -747,36 +747,6 @@ if command -v sudo >/dev/null 2>&1; then
     _priv_install "$here/../lockscreen/sddm/redku-greeter-guard.service" \
       /usr/lib/systemd/system/redku-greeter-guard.service 644
     sudo systemctl enable --quiet redku-greeter-guard.service || true
-  fi
-  # Wayfire composes its whole config from the shipped baseline, so every later
-  # apply (a Hub save, materialize) reads it from the config base the variant
-  # package installs. A checkout box has no variant package: lay the baseline
-  # and the portal routing the doctor reads where the package would.
-  _priv_install "$here/../wayfire/wayfire.ini" \
-    /usr/share/redku/config/wayfire/wayfire.ini 644
-  _priv_install "$here/../wayfire/wayfire-portals.conf" \
-    /usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf 644
-  # Wayfire's rounded corners, borders and shadows come from Redku's own window
-  # decor plugin, which the variant package builds. A checkout box builds it
-  # here; a failed build leaves square corners, never a stopped deploy.
-  decor_src="$here/../wm/wayfire/decor"
-  decor_build="${XDG_CACHE_HOME:-$HOME/.cache}/redku/build/wayfire-decor"
-  if command -v meson >/dev/null 2>&1 && pkg-config --exists wayfire 2>/dev/null; then
-    mkdir -p "$(dirname "$decor_build")"
-    decor_setup=(meson setup --buildtype=release)
-    [[ -d $decor_build/meson-private ]] && decor_setup+=(--reconfigure)
-    if "${decor_setup[@]}" "$decor_build" "$decor_src" >"$decor_build.log" 2>&1 &&
-      meson compile -C "$decor_build" >>"$decor_build.log" 2>&1; then
-      _priv_install "$decor_build/libryoku-decor.so" \
-        /usr/lib/wayfire/libryoku-decor.so 755
-      _priv_install "$decor_src/metadata/ryoku-decor.xml" \
-        /usr/share/wayfire/metadata/ryoku-decor.xml 644
-      say "installed the Wayfire window decor plugin"
-    else
-      say "the Wayfire window decor plugin did not build (see $decor_build.log)" >&2
-    fi
-  else
-    say "skipped the Wayfire window decor plugin (meson or Wayfire's development files missing)"
   fi
   _priv_install "$netdir/redku-dns" /usr/bin/redku-dns 755
   _priv_install "$netdir/50-redku-dns.rules" /usr/share/polkit-1/rules.d/50-redku-dns.rules 644
@@ -1034,8 +1004,6 @@ piece config "configuration files"
 # Route each compositor to its own portal stack. Every file lands here; the
 # portal reads the one named for the running desktop.
 install -Dm644 "$here/../hyprland/hyprland-portals.conf" "$cfg/xdg-desktop-portal/hyprland-portals.conf"
-install -Dm644 "$here/../niri/niri-portals.conf" "$cfg/xdg-desktop-portal/niri-portals.conf"
-install -Dm644 "$here/../wayfire/wayfire-portals.conf" "$cfg/xdg-desktop-portal/wayfire-portals.conf"
 
 # Seed the decor art beside the wallpapers. Missing-only keeps local
 # replacements and additions intact across deploys.
@@ -1056,8 +1024,7 @@ install -Dm644 "$here/../apps/nautilus/redku-stash-menu.py" \
 say "installed nautilus stash menu -> $appshare/nautilus-python/extensions"
 
 # The compositor config comes from the ACTIVE provider's payload, so a checkout
-# on niri deploys ryoku/niri exactly the way one on Hyprland deploys
-# ryoku/hyprland. `redku wm config` is the single source for the config dir name
+# on Hyprland deploys ryoku/hyprland. `redku wm config` is the single source for the config dir name
 # and the seed list: a second copy of that table here would drift from
 # ryoku/wm/detect.go, which is the one place allowed to know it.
 wm_conf=$("$bindir/redku" wm config 2>/dev/null || true)
@@ -1067,10 +1034,10 @@ mapfile -t seeds < <(jq -r '.seeds[]? | sub("^[^/]+/"; "")' <<<"$wm_conf" 2>/dev
 wm_bin="$bindir/redku-wm-$wm_name"
 
 # Only the LIVE compositor's leaf scripts (redku-monitor and friends) land here,
-# its own payload the way the package ships it: a niri box gets none, a Hyprland
-# box gets Hyprland's. Laying every provider's regardless of the live one is what
-# let a niri checkout look fine while a packaged niri box had them all missing,
-# so the other providers' copies from an earlier deploy are dropped as well.
+# its own payload the way the package ships it. Laying every provider's
+# regardless of the live one is what let a checkout look fine while a packaged
+# box had them all missing, so the other providers' copies from an earlier
+# deploy are dropped as well.
 for d in "$here/../wm"/*/; do
   other=${d%/}; other=${other##*/}
   [[ $other != "$wm_name" ]] || continue
@@ -1118,7 +1085,7 @@ else
 # into place. A slow rm+cp of the config dir leaves a long window where the
 # entry file is missing; anything that reloads then (a manual reload or a fresh
 # login both bypass the autoreload pause) trips the compositor into its error
-# path, and on niri a missing include is fatal. A rename swap closes that window.
+# path, and a missing include is fatal. A rename swap closes that window.
 rm -rf "$cfg/$wm_dir".staging.*
 staging="$cfg/$wm_dir.staging.$$"
 mkdir -p "$staging"
@@ -1162,7 +1129,7 @@ fi
 mv "$staging" "$cfg/$wm_dir"
 # The swap carries the generated settings across, but a box that has none (a
 # recovery clears them with the Hub store) would boot without them, and a
-# missing include is fatal on niri. Author them from the store here, the way
+# missing include is fatal. Author them from the store here, the way
 # the inactive providers below are; an absent store renders the defaults. A
 # provider that composes over a shipped baseline reads it from this checkout:
 # the copy laid under /usr/share above needs sudo, and may be absent.
@@ -1253,7 +1220,7 @@ for discord in vesktop equibop; do
 done
 mkdir -p "$cfg/wireplumber"; cp -a "$here/../apps/wireplumber/." "$cfg/wireplumber/"
 # session environment: read at the next login (by the systemd user manager, or
-# by /etc/profile.d/redku-environment-d.sh on runit), so niri and its spawns
+# by /etc/profile.d/redku-environment-d.sh on runit), so the session and its spawns
 # carry what env.lua gives a Hyprland session
 mkdir -p "$cfg/environment.d"; cp -a "$here/environment.d/." "$cfg/environment.d/"
 if [ -d /run/systemd/system ]; then

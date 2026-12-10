@@ -18,8 +18,8 @@ These are not negotiable. Most are enforced by the hooks in `.githooks/`.
    reuse it. Never keep two copies of the same thing.
 
 2. **A compositor's config is authored in that compositor's own language.**
-   Hyprland is Lua modules under `ryoku/hyprland/`; niri is KDL under
-   `ryoku/niri/`. One concern per file, and never a hand-written
+   Hyprland is Lua modules under `ryoku/hyprland/`. One concern per file, and
+   never a hand-written
    `hyprland.conf`. A standalone daemon or app that cannot read either keeps its
    own native config under its own directory (for example `hypridle.conf`,
    `matugen/config.toml`, `kitty.conf`); that is the only reason another config

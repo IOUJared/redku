@@ -16,9 +16,8 @@ working Hyprland session on a machine that already runs Arch.
 
 ## What it is
 
-- **Hyprland only.** The compositor seam, the niri and Wayfire providers and
-  their config trees are still in the source, but the session, the doctor and
-  the login entry offer Hyprland.
+- **Hyprland only.** The compositor seam ships the Hyprland provider and its
+  config tree; the session, the doctor and the login entry know nothing else.
 - **One bar, one shell.** The `qsbar` bar style, the launcher, the overview,
   the lock screen, the OSD, notifications, clipboard, capture and the
   confirmation surface. The other bar styles, the dock, the sidebar, the chat

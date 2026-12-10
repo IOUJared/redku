@@ -20,8 +20,8 @@ git config core.hooksPath .githooks
   appears once. Search before adding; if a thing exists, reference it rather than
   copying it.
 - **A compositor's config is in its own language.** Hyprland is Lua modules
-  under `ryoku/hyprland/`, niri is KDL under `ryoku/niri/`, one concern per file
-  and never a hand-written `hyprland.conf`. Nothing outside `ryoku/wm/` may name
+  under `ryoku/hyprland/`, one concern per file and never a hand-written
+  `hyprland.conf`. Nothing outside `ryoku/wm/` may name
   a compositor: ask capabilities.
 - **One concern per file.** A Lua module does one thing; a QML component is one
   component in one file.
@@ -72,10 +72,9 @@ The desktop reaches a compositor only through the seam at `ryoku/wm/`, and that
 is the only place a compositor name may appear. The shell, Hub, CLI and
 lockscreen ask what a compositor *can do*, never which one is running.
 
-Redku ships Hyprland. The niri and Wayfire providers and their config trees
-remain in the source because upstream carries them and the seam is cheap;
-nothing offers them at login and nothing checks for them. Treat them as
-upstream code held in trust, not as surfaces to grow.
+Redku ships Hyprland, and its provider is the only one in the seam. Do not add
+a second compositor: the shell, the Hub and the doctor ask what a compositor can
+do, and one provider answers.
 
 ## Verify before you commit
 

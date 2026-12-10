@@ -79,7 +79,7 @@ install_glob() {
 # --------------------------------------------------------------------------- #
 
 for prog in redku redku-host redku-shell redku-hub redku-palette-bridge \
-  redku-wm-hyprland redku-wm-niri redku-wm-wayfire; do
+  redku-wm-hyprland; do
   install_bin "$bins/$prog"
 done
 say "installed the Go programs"
@@ -140,18 +140,14 @@ say "installed the QML modules"
 # ~/.config, so it mirrors what deploy.sh writes, one directory per surface.
 # --------------------------------------------------------------------------- #
 
-# The compositor payloads land under the config dir name each one reads:
-# hyprland -> hypr, niri -> niri, wayfire -> wayfire.
-for wm in hyprland niri wayfire; do
+# The compositor payload lands under the config dir name it reads:
+# hyprland -> hypr.
+for wm in hyprland; do
   install_tree "$repo/ryoku/$wm" "$cfg/${wm%land}"
 done
 
 install -Dm644 "$repo/ryoku/hyprland/hyprland-portals.conf" \
   "$cfg/xdg-desktop-portal/hyprland-portals.conf"
-install -Dm644 "$repo/ryoku/niri/niri-portals.conf" \
-  "$cfg/xdg-desktop-portal/niri-portals.conf"
-install -Dm644 "$repo/ryoku/wayfire/wayfire-portals.conf" \
-  "$cfg/xdg-desktop-portal/wayfire-portals.conf"
 
 install -Dm644 "$repo/ryoku/apps/hyprland-preview-share-picker/config.yaml" \
   "$cfg/hyprland-preview-share-picker/config.yaml"
@@ -294,8 +290,6 @@ install -Dm755 "$repo/ryoku/shell/systemd/user-environment-generators/60-redku-x
 for u in "$repo/ryoku/shell/systemd/user"/*.service "$repo/ryoku/shell/systemd/user"/*.target; do
   install -Dm644 "$u" "$uunit/$(basename "$u")"
 done
-install -Dm644 "$repo/ryoku/shell/systemd/user/niri.service.d/redku-bootstrap.conf" \
-  "$uunit/niri.service.d/redku-bootstrap.conf"
 install -Dm644 "$repo/ryoku/shell/systemd/user/xdg-desktop-portal-gnome.service.d/10-redku.conf" \
   "$uunit/xdg-desktop-portal-gnome.service.d/10-redku.conf"
 install -Dm644 "$repo/system/hardware/bluetooth/redku-bluetooth-reset.service" \
