@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# redku-ci-gate: wait for every required GitHub check run on a commit.
+# ryoku-ci-gate: wait for every required GitHub check run on a commit.
 #
 # A GitHub Actions check is advisory when its job name or workflow name is in
 # the advisory set below. Checks from other GitHub Apps are advisory. Every new
 # GitHub Actions workflow gates by default until it is deliberately exempted.
 #
-# usage: redku-ci-gate <sha> [--timeout-min N] [--grace-sec N] [--json]
+# usage: ryoku-ci-gate <sha> [--timeout-min N] [--grace-sec N] [--json]
 # exit: 0 passed, 1 failed, 2 timed out, 3 invalid usage
 # needs: gh, jq, GITHUB_REPOSITORY, GH_TOKEN
 set -euo pipefail
@@ -38,7 +38,7 @@ advisory_workflows=(
 
 usage() {
   cat <<'EOF'
-usage: redku-ci-gate <sha> [--timeout-min N] [--grace-sec N] [--json]
+usage: ryoku-ci-gate <sha> [--timeout-min N] [--grace-sec N] [--json]
 
 Wait for all required GitHub Actions checks on SHA. A check is advisory when
 its job or workflow name is in the set below; checks from non-GitHub-Actions
@@ -63,7 +63,7 @@ exit codes:
 EOF
 }
 
-log() { printf 'redku-ci-gate: %s\n' "$*" >&2; }
+log() { printf 'ryoku-ci-gate: %s\n' "$*" >&2; }
 die() { log "$*"; exit 1; }
 usage_error() {
   log "$1"

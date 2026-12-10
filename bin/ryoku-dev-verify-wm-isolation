@@ -67,10 +67,10 @@ report 'import Quickshell.Hyprland (import Redku.Wm.Hyprland instead)' \
 #    compositor it is. A name in a string or a path (a migrator naming what it
 #    retires, or the shell installer picking a foreign config format to parse) is
 #    allowed; only the bare name as the whole branched value is a leak. ryoku/hyprland
-#    is the Hyprland payload; redku-shell-installer reads foreign configs by name.
+#    is the Hyprland payload; ryoku-shell-installer reads foreign configs by name.
 report 'isHyprland / isNiri or a compositor name compared or switched on' \
 	'\b[iI]s(Hyprland|Niri)\b|[=!]=+[[:space:]]*"(hyprland|niri)"|"(hyprland|niri)"[[:space:]]*[=!]=+|[=!]=+[[:space:]]*(hyprland|niri)([[:space:]);]|$)|^[[:space:]]*"?(hyprland|niri)"?\)|\bcase[[:space:]]+"?(hyprland|niri)"?[[:space:]:)]' \
-	':(exclude)ryoku/hyprland/*' ':(exclude)redku-shell-installer/*'
+	':(exclude)ryoku/hyprland/*' ':(exclude)ryoku-shell-installer/*'
 
 # 4. a capability named after a compositor (the niriBackdropSupported mistake):
 #    capabilities describe behaviour, never a compositor. Allowed nowhere.

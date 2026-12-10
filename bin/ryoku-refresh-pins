@@ -19,7 +19,7 @@ PRE_RELEASE = re.compile(r"(?:^|[._-])(alpha|beta|rc|pre|preview|dev)(?:[._-]|\d
 
 
 def fail(message):
-    print(f"redku-refresh-pins: {message}", file=sys.stderr)
+    print(f"ryoku-refresh-pins: {message}", file=sys.stderr)
     raise SystemExit(1)
 
 

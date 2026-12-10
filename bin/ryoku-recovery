@@ -21,12 +21,12 @@ DO_PACKAGES=1
 
 say()  { printf '==> %s\n' "$*"; }
 warn() { printf '!!  %s\n' "$*" >&2; }
-die()  { printf 'redku-recovery: %s\n' "$*" >&2; exit 1; }
+die()  { printf 'ryoku-recovery: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing required tool: $1"; }
 
 usage() {
   cat <<EOF
-redku-recovery: last-resort restore of the Redku desktop from origin/$CHANNEL.
+ryoku-recovery: last-resort restore of the Redku desktop from origin/$CHANNEL.
 Resets a clean checkout to the latest commit, reinstalls the base packages, and
 rebuilds + redeploys the desktop, and CLEARS your user_edits overlay and Hub
 settings, OVERWRITING your Redku configs in ~/.config with the shipped defaults.

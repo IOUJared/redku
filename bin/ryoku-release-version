@@ -15,7 +15,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 version_file="$ROOT/VERSION"
-[[ -f $version_file ]] || { echo "redku-release-version: missing $version_file" >&2; exit 1; }
+[[ -f $version_file ]] || { echo "ryoku-release-version: missing $version_file" >&2; exit 1; }
 base=$(tr -d '[:space:]' < "$version_file")
 
 channel=main
@@ -30,7 +30,7 @@ while (($#)); do
     --sha) sha=${2:-}; shift 2 ;;
     --pkgver) pkgver_mode=1; shift ;;
     --superseded) superseded_mode=1; shift ;;
-    *) echo "redku-release-version: unknown argument: $1" >&2; exit 2 ;;
+    *) echo "ryoku-release-version: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
@@ -99,7 +99,7 @@ case "$channel" in
     printf 'v%s.dev.%s+g%s\n' "$base" "$build_number" "$short"
     ;;
   *)
-    echo "redku-release-version: unknown channel: $channel" >&2
+    echo "ryoku-release-version: unknown channel: $channel" >&2
     exit 2
     ;;
 esac

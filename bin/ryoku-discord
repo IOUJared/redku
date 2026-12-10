@@ -27,7 +27,7 @@ repo="${GITHUB_REPOSITORY:-Ryoku-dev/ryoku}"
 server="${GITHUB_SERVER_URL:-https://github.com}"
 repo_base="https://repo.ryoku.dev/stable"
 iso_base="https://iso.ryoku.dev/stable"
-brand="https://raw.githubusercontent.com/$repo/main/redku/assets/brand"
+brand="https://raw.githubusercontent.com/$repo/main/ryoku/assets/brand"
 bot_email="41898282+github-actions[bot]@users.noreply.github.com"
 
 die() {
@@ -282,7 +282,7 @@ kind_commits() {
       end'
 }
 
-# notes_json turns redku-release-notes Markdown into {intro, new, fixed,
+# notes_json turns ryoku-release-notes Markdown into {intro, new, fixed,
 # removed, media}: the story before the first section, the three lists, and the
 # first demo image a New item carries.
 notes_json() {
@@ -322,7 +322,7 @@ kind_unstable() {
   local from to notes version
   from="$(git rev-parse --verify "${opt[from]}^{commit}")" || die "unknown commit: ${opt[from]}"
   to="$(git rev-parse --verify "${opt[to]}^{commit}")" || die "unknown commit: ${opt[to]}"
-  notes="$("$here/redku-release-notes" "$from" "$to" | notes_json)"
+  notes="$("$here/ryoku-release-notes" "$from" "$to" | notes_json)"
   version="$(git show "$to:VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
   jqx --argjson notes "$notes" --arg to "$to" --arg version "$version" \
     --argjson amber "$amber" "$lib$changes_md"'
@@ -386,7 +386,7 @@ kind_release() {
       # no published release yet: build the same notes release-notes.yml would
       from="$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2>/dev/null || true)"
       name="$(git show "$tag:CODENAME" 2>/dev/null | tr -d '[:space:]' || true)"
-      body="$("$here/redku-release-notes" "$from" "$tag")"
+      body="$("$here/ryoku-release-notes" "$from" "$tag")"
       [[ -n $title ]] || title="Redku ${name:+$name }$version"
     fi
   fi

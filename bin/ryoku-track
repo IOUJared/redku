@@ -18,7 +18,7 @@ case "$CHANNEL" in
     echo "usage: redku track unstable | redku track stable --source"
     exit 0
     ;;
-  *) echo "redku-track: unknown channel '$CHANNEL' (use: main or unstable-dev)" >&2; exit 1 ;;
+  *) echo "ryoku-track: unknown channel '$CHANNEL' (use: main or unstable-dev)" >&2; exit 1 ;;
 esac
 
 REPO="$HOME/ryoku-arch"
@@ -67,13 +67,13 @@ case "$package_manager" in
       gcc gcc-c++ make meson pkgconf-pkg-config redku-extras vulkan-headers
     )
     command -v redku-host >/dev/null 2>&1 || {
-      echo "redku-track: redku-host is required to install the Fedora build toolchain" >&2
+      echo "ryoku-track: redku-host is required to install the Fedora build toolchain" >&2
       exit 1
     }
     sudo redku-host pkg install "${fedora_tools[@]}"
     ;;
   *)
-    echo "redku-track: no supported package manager found" >&2
+    echo "ryoku-track: no supported package manager found" >&2
     exit 1
     ;;
 esac
@@ -85,7 +85,7 @@ if [[ -d $REPO/.git ]]; then
   cur=$(git -C "$REPO" remote get-url origin 2>/dev/null || true)
   case "$cur" in
     *ryoku-dev/ryoku* | *ryoku-arch*) ;;
-    *) echo "redku-track: $REPO is a git repo but its origin ($cur) is not Redku; move it aside and re-run." >&2; exit 1 ;;
+    *) echo "ryoku-track: $REPO is a git repo but its origin ($cur) is not Redku; move it aside and re-run." >&2; exit 1 ;;
   esac
   git -C "$REPO" remote set-url origin "$REPO_URL" 2>/dev/null || true
   git -C "$REPO" fetch origin "$CHANNEL"

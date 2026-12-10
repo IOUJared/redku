@@ -137,7 +137,7 @@ Void glibc or Fedora system in place. It backs up your configs (with a
 shells and daemons, and wires up the full desktop. It never partitions a disk.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ryoku-dev/ryoku/main/redku-shell-installer/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ryoku-dev/ryoku/main/ryoku-shell-installer/install.sh | bash
 ```
 
 Append `-s -- --dry-run` after `bash` to see everything it would do first.

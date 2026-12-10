@@ -2,7 +2,7 @@
 # next Redku version after the repo-root VERSION file, or after the version
 # given as the third argument.
 #
-#   redku-release-bump <patch|minor|major|roll> <alpha|beta|stable|keep> [version]
+#   ryoku-release-bump <patch|minor|major|roll> <alpha|beta|stable|keep> [version]
 #
 # prints the bumped version, no leading "v". stable = bare semver; alpha/beta
 # append "-<stage>.0"; keep preserves the current pre-release suffix. roll bumps
@@ -12,11 +12,11 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-bump=${1:?usage: redku-release-bump <patch|minor|major|roll> <alpha|beta|stable|keep> [version]}
-stage=${2:?usage: redku-release-bump <patch|minor|major|roll> <alpha|beta|stable|keep> [version]}
+bump=${1:?usage: ryoku-release-bump <patch|minor|major|roll> <alpha|beta|stable|keep> [version]}
+stage=${2:?usage: ryoku-release-bump <patch|minor|major|roll> <alpha|beta|stable|keep> [version]}
 base=${3:-$(tr -d '[:space:]' < "$ROOT/VERSION")}
 [[ $base =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] \
-  || { echo "redku-release-bump: not a version: $base" >&2; exit 2; }
+  || { echo "ryoku-release-bump: not a version: $base" >&2; exit 2; }
 
 IFS=. read -r major minor patch <<<"${base%%-*}"
 
@@ -31,7 +31,7 @@ case "$bump" in
       patch=$((patch + 1))
     fi
     ;;
-  *) echo "redku-release-bump: unknown bump type: $bump" >&2; exit 2 ;;
+  *) echo "ryoku-release-bump: unknown bump type: $bump" >&2; exit 2 ;;
 esac
 
 next="${major}.${minor}.${patch}"
@@ -44,5 +44,5 @@ case "$stage" in
     [[ $base == *-* ]] && suffix="-${base#*-}"
     printf '%s%s\n' "$next" "$suffix"
     ;;
-  *) echo "redku-release-bump: unknown stage: $stage" >&2; exit 2 ;;
+  *) echo "ryoku-release-bump: unknown stage: $stage" >&2; exit 2 ;;
 esac

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# redku-release-notes: build a GitHub release body from Note: trailers.
+# ryoku-release-notes: build a GitHub release body from Note: trailers.
 #
 # Walks the commits in a range and collects the user-facing release notes their
 # authors wrote as commit trailers:
@@ -18,8 +18,8 @@
 # of every commit subject.
 #
 # Usage:
-#   redku-release-notes <from-ref> <to-ref> [--title TITLE] [--intro FILE]
-#   redku-release-notes --stdin [--title TITLE]   # read commit bodies from stdin
+#   ryoku-release-notes <from-ref> <to-ref> [--title TITLE] [--intro FILE]
+#   ryoku-release-notes --stdin [--title TITLE]   # read commit bodies from stdin
 #
 # --intro prints FILE (Markdown) between the title and the notes: the release
 # workflow passes the line's story from release/names.md on the first release

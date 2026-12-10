@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# redku-checked-pointer: publish the testing gate state while retaining the most
+# ryoku-checked-pointer: publish the testing gate state while retaining the most
 # recent commit that passed. The pointer is shared by every packaged edition.
 #
-# usage: redku-checked-pointer <rclone-remote> <checking|passed|failed> <sha> --run <url> [--checks <comma-list>]
+# usage: ryoku-checked-pointer <rclone-remote> <checking|passed|failed> <sha> --run <url> [--checks <comma-list>]
 # needs: rclone (configured, see bin/ryoku-r2-config), jq
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-usage: redku-checked-pointer <rclone-remote> <checking|passed|failed> <sha> \
+usage: ryoku-checked-pointer <rclone-remote> <checking|passed|failed> <sha> \
        --run <url> [--checks <comma-list>]
 
 Write channels/testing/checked.json, carrying the most recent passed commit
@@ -21,9 +21,9 @@ flags:
 EOF
 }
 
-die() { printf 'redku-checked-pointer: %s\n' "$*" >&2; exit 1; }
+die() { printf 'ryoku-checked-pointer: %s\n' "$*" >&2; exit 1; }
 usage_error() {
-  printf 'redku-checked-pointer: %s\n' "$1" >&2
+  printf 'ryoku-checked-pointer: %s\n' "$1" >&2
   usage >&2
   exit 2
 }

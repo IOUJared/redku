@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# redku-project-bootstrap: one-time setup for the "Redku Roadmap" Projects v2 board.
+# ryoku-project-bootstrap: one-time setup for the "Redku Roadmap" Projects v2 board.
 #
 # prerequisites:
 #   - the gh CLI and jq installed locally.
@@ -29,7 +29,7 @@ if [[ -z "${GH_TOKEN:-}" && -n "${PROJECTS_TOKEN:-}" ]]; then
 fi
 
 die() {
-  echo "redku-project-bootstrap: $1" >&2
+  echo "ryoku-project-bootstrap: $1" >&2
   exit 1
 }
 

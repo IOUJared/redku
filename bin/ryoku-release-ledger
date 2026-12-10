@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# redku-release-ledger: rebuild one edition's stable or testing ledger.
+# ryoku-release-ledger: rebuild one edition's stable or testing ledger.
 #
 # Stable ledgers are derived from <prefix>releases/<tag>/x86_64/release.json
 # and include matching ISO images. Testing ledgers are derived from
@@ -15,10 +15,10 @@
 # would fetch. Arch carries plain and cachyos; Void carries void. Fedora editions
 # do not carry images.
 #
-# usage: redku-release-ledger <rclone remote:bucket> [arch|void|fedora/<N>] [stable|testing]
+# usage: ryoku-release-ledger <rclone remote:bucket> [arch|void|fedora/<N>] [stable|testing]
 # needs: rclone (configured, see bin/ryoku-r2-config), jq
 set -euo pipefail
-remote=${1:?usage: redku-release-ledger <rclone remote:bucket> [arch|void|fedora/<N>] [stable|testing]}
+remote=${1:?usage: ryoku-release-ledger <rclone remote:bucket> [arch|void|fedora/<N>] [stable|testing]}
 edition=${2:-arch}
 channel=${3:-stable}
 
@@ -34,14 +34,14 @@ case "$edition" in
   fedora/*)
     fedora_release=${edition#fedora/}
     if [[ ! $fedora_release =~ ^[0-9]+$ ]]; then
-      echo "redku-release-ledger: Fedora edition must be fedora/<N>, got: $edition" >&2
+      echo "ryoku-release-ledger: Fedora edition must be fedora/<N>, got: $edition" >&2
       exit 2
     fi
     edition_prefix="fedora/$fedora_release/"
     variants=
     ;;
   *)
-    echo "redku-release-ledger: edition must be arch, void, or fedora/<N>, got: $edition" >&2
+    echo "ryoku-release-ledger: edition must be arch, void, or fedora/<N>, got: $edition" >&2
     exit 2
     ;;
 esac
@@ -56,7 +56,7 @@ case "$channel" in
     ledger_root="${edition_prefix}channels/testing"
     ;;
   *)
-    echo "redku-release-ledger: channel must be stable or testing, got: $channel" >&2
+    echo "ryoku-release-ledger: channel must be stable or testing, got: $channel" >&2
     exit 2
     ;;
 esac
@@ -84,7 +84,7 @@ collect_iso_images() {
   for name in "${names[@]}"; do
     [[ -n $name ]] || continue
     if ! rclone cat "$remote/$name" > "$tmp/manifest.json" 2>/dev/null || [[ ! -s "$tmp/manifest.json" ]]; then
-      echo "redku-release-ledger: could not read $name; skipped" >&2
+      echo "ryoku-release-ledger: could not read $name; skipped" >&2
       continue
     fi
     # An ISO manifest names its release (installer_ref) and variant, and points
@@ -92,7 +92,7 @@ collect_iso_images() {
     if ! jq -e '(.installer_ref | type == "string")
                 and (.variant | type == "string")
                 and (.files | type == "object")' "$tmp/manifest.json" >/dev/null 2>&1; then
-      echo "redku-release-ledger: $name is not an ISO manifest; skipped" >&2
+      echo "ryoku-release-ledger: $name is not an ISO manifest; skipped" >&2
       continue
     fi
     variant=$(jq -r '.variant' "$tmp/manifest.json")
@@ -147,12 +147,12 @@ entries=()
 for directory in "${directories[@]}"; do
   metadata="$tmp/$directory.json"
   if ! rclone cat "$remote/$release_root/$directory/x86_64/release.json" > "$metadata" 2>/dev/null || [[ ! -s "$metadata" ]]; then
-    echo "redku-release-ledger: $directory has no release.json; skipped" >&2
+    echo "ryoku-release-ledger: $directory has no release.json; skipped" >&2
     continue
   fi
   if [[ $channel == testing ]]; then
     if ! tag=$(jq -er '.release | select(type == "string" and length > 0)' "$metadata"); then
-      echo "redku-release-ledger: $directory has no release name; skipped" >&2
+      echo "ryoku-release-ledger: $directory has no release name; skipped" >&2
       continue
     fi
   else
@@ -187,6 +187,6 @@ else
     sort_by(.date) | reverse
     | {schema: 1, latest: (.[0].tag // ""), releases: .}' > "$tmp/index.json"
 fi
-[[ -s "$tmp/index.json" ]] || { echo "redku-release-ledger: produced an empty ledger; refusing to upload" >&2; exit 1; }
+[[ -s "$tmp/index.json" ]] || { echo "ryoku-release-ledger: produced an empty ledger; refusing to upload" >&2; exit 1; }
 rclone copyto "$tmp/index.json" "$remote/$ledger_root/index.json" --header-upload "Cache-Control: no-cache, must-revalidate"
 cat "$tmp/index.json"

@@ -142,7 +142,7 @@ the same path and edit it. redku doctor then warns when an update changes the
 original, and redku reset <path> hands it back.
 `)
 	if gen := liveGeneratedFiles(active); len(gen) > 0 {
-		b.WriteString("\nRyoku Settings (Super + ,) writes these here; change them in the GUI, not by\nhand:\n\n")
+		b.WriteString("\nRedku Settings (Super + ,) writes these here; change them in the GUI, not by\nhand:\n\n")
 		for _, p := range gen {
 			b.WriteString("    ~/.config/" + p + "\n")
 		}

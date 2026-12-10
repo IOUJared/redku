@@ -44,7 +44,7 @@ jq -n --arg long "$long" '{action: "opened", issue: {
   number: 501, title: "@everyone the bar vanished", html_url: "https://github.com/Ryoku-dev/ryoku/issues/501",
   created_at: "2026-10-24T10:00:00Z", labels: [{name: "bug"}],
   user: {login: "someone", html_url: "https://github.com/someone", avatar_url: "https://avatars.githubusercontent.com/u/1"},
-  body: ("### System details\n\nRyoku Amaterasu 1.0.2 | niri\n\n### What'"'"'s wrong?\n\n<!-- hidden note -->\n#### Steps\n"
+  body: ("### System details\n\nRedku Amaterasu 1.0.2 | niri\n\n### What'"'"'s wrong?\n\n<!-- hidden note -->\n#### Steps\n"
     + "Click [the bar](https://evil.example/phish) and see ![shot](https://example.com/a.png)\n_No response_\n```\nlog start\n" + $long + "```\n")}}' >"$work/issue.json"
 GITHUB_EVENT_PATH="$work/issue.json" post "$work/issue.out" issue
 truthy "$quiet" "$work/issue.out" "an issue never pings, whatever its title says"
@@ -157,7 +157,7 @@ echo "CI alerts"
 check "$(jq -r '.embeds[0].fields[0].value' "$work/gate.out")" $'Delivery\nShell QML lint' "the failing checks are listed"
 "$SCRIPT" iso --status success --variant plain --image redku.iso --publish true --stage stable --run https://example.com/run --dry-run >"$work/iso.out"
 check "$(jq -r '.embeds[0].title' "$work/iso.out")" "Arch ISO published" "the plain ISO is the Arch edition"
-truthy '[.embeds[0].fields[] | select(.name == "Image")][0].value | contains("https://iso.ryoku.dev/stable/ryoku.iso")' \
+truthy '[.embeds[0].fields[] | select(.name == "Image")][0].value | contains("https://iso.ryoku.dev/stable/redku.iso")' \
   "$work/iso.out" "a published ISO links its download"
 "$SCRIPT" iso --status failure --variant void --publish true --run https://example.com/run --dry-run >"$work/iso-fail.out"
 truthy '.embeds[0].title == "Void ISO build failed" and (.embeds[0] | has("description") | not)' "$work/iso-fail.out" \

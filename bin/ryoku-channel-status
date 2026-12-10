@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# redku-channel-status: publish a channel build's current state beside its
+# ryoku-channel-status: publish a channel build's current state beside its
 # release.json, preserving the original start time for repeated writes from the
 # same commit.
 #
-# usage: redku-channel-status <rclone-remote-dir> <building|published|failed> <sha> --channel <name> --release <release> --run <url>
+# usage: ryoku-channel-status <rclone-remote-dir> <building|published|failed> <sha> --channel <name> --release <release> --run <url>
 # needs: rclone (configured, see bin/ryoku-r2-config), jq
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-usage: redku-channel-status <rclone-remote-dir> <building|published|failed> <sha> \
+usage: ryoku-channel-status <rclone-remote-dir> <building|published|failed> <sha> \
        --channel <name> --release <release> --run <url>
 
 Write status.json in the remote directory. Existing status is read only to keep
@@ -23,9 +23,9 @@ flags:
 EOF
 }
 
-die() { printf 'redku-channel-status: %s\n' "$*" >&2; exit 1; }
+die() { printf 'ryoku-channel-status: %s\n' "$*" >&2; exit 1; }
 usage_error() {
-  printf 'redku-channel-status: %s\n' "$1" >&2
+  printf 'ryoku-channel-status: %s\n' "$1" >&2
   usage >&2
   exit 2
 }
