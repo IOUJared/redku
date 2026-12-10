@@ -31,14 +31,14 @@ body:
       required: true
 
   - type: dropdown
-    id: channel
+    id: source
     attributes:
-      label: Update channel
-      description: Unstable gets fixes first, stable gets them with the next update
+      label: How Redku is installed
+      description: Redku ships as one local redku-desktop package, so the install source is what decides how it updates
       options:
-        - Stable
-        - Unstable
-        - Installing from the ISO
+        - Package (redku-desktop)
+        - Development checkout
+        - Not sure
     validations:
       required: true
 

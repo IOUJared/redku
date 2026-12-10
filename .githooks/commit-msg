@@ -56,10 +56,10 @@ if grep -q $'\xe2\x80\x94' <<<"$msg"; then
   fail "em-dash (U+2014) found in commit message. use : or , or . instead."
 fi
 
-# validate any user-facing release-note trailers. bin/ryoku-release-notes
-# harvests these into the GitHub release grouped by category, so a line that
-# starts with Note: must read "Note: New|Fixed|Removed: plain description" with
-# an optional " | media" reference. a line-leading Note: is reserved for this.
+# validate any user-facing release-note trailers. a line that starts with
+# Note: must read "Note: New|Fixed|Removed: plain description" with an optional
+# " | media" reference, so a line-leading Note: stays a scannable summary of
+# what users see, not free-form text.
 while IFS= read -r line; do
   if [[ $line =~ ^[[:space:]]*[Nn]ote: ]]; then
     if [[ ! $line =~ ^[[:space:]]*[Nn]ote:[[:space:]]*([Nn]ew|[Ff]ixed|[Rr]emoved):[[:space:]]*[^[:space:]] ]]; then

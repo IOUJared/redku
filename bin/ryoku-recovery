@@ -6,13 +6,15 @@
 set -euo pipefail
 
 REPO_URL="${REDKU_RECOVERY_URL:-https://github.com/ryoku-dev/ryoku-arch.git}"
-# Recovery always restores the stable channel. Every Redku machine runs main; a
-# leaked REDKU_CHANNEL (an old ISO that switched to a release branch, or a
-# maintainer shell) must never redirect the rescue onto unstable-dev, or the
-# panic button re-breaks the very box it should save.
+# Recovery always restores main. Every Redku machine runs main; a leaked
+# REDKU_CHANNEL (an old ISO that switched to a release branch, or a maintainer
+# shell) must never redirect the rescue onto unstable-dev, or the panic button
+# re-breaks the very box it should save. CHANNEL is that branch name, not a
+# package channel: a local Redku has no repository to point at.
 CHANNEL="main"
-# Converge every box onto the one checkout `redku track` uses, so update and
-# recovery never track different trees; legacy checkouts are consolidated below.
+# Converge every box onto the one checkout deploy.sh records and `redku`
+# (sys.ResolveRepo) reads, so update and recovery never work different trees;
+# legacy checkouts are consolidated below.
 DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/redku"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/redku"
 RECOVERY_DIR="${REDKU_RECOVERY_DIR:-$HOME/ryoku-arch}"
@@ -79,9 +81,9 @@ if [[ $ASSUME_YES != 1 ]]; then
   [[ $ans == recover ]] || die "aborted (you did not type recover)"
 fi
 
-say "Redku recovery starting on channel $CHANNEL"
+say "Redku recovery starting on $CHANNEL"
 
-# The retired dev-switch layout symlinked the state dir into a per-channel tree;
+# The retired dev-switch layout symlinked the state dir into a per-branch tree;
 # a dangling one blocks recording the update pointer. Make it a real directory
 # (preserving contents) before deploy records repo/deployed.
 if [[ -L $STATE_DIR ]]; then
@@ -182,16 +184,16 @@ deploy="$RECOVERY_DIR/ryoku/shell/deploy.sh"
 say "rebuilding and redeploying the desktop (overwrites Redku configs)"
 "$deploy"
 
-# deploy.sh records the checkout as the update channel, which fits a dev box
-# but silently converts a packaged install into a git-tracking one: `redku
-# update` would fast-forward raw main forever and never run pacman again. a
-# packaged box goes back on the pacman channel; the home-deployed desktop
-# carries it until the next `redku update`, whose doctor then clears the
-# leftover home artifacts once the packages are current.
+# deploy.sh records the checkout as the git lane, which fits a dev box but
+# silently converts a packaged install into one that updates from the checkout:
+# `redku update` would fast-forward raw main forever and never run pacman
+# again. a packaged box goes back to the package lane; the home-deployed
+# desktop carries it until the next `redku update`, whose doctor then clears
+# the leftover home artifacts once the packages are current.
 if pacman -Q redku-desktop >/dev/null 2>&1; then
   state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/redku"
   rm -f "$state_dir/repo" "$state_dir/deployed"
-  say "packaged install detected: staying on the pacman update channel"
+  say "packaged install detected: staying on the package lane"
 fi
 
 # Consolidate: drop the retired dev-switch switcher and any stray recovery/ISO

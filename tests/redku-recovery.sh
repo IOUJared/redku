@@ -3,8 +3,8 @@
 # always drag a machine back to stable main, even when REDKU_CHANNEL is leaked
 # to unstable-dev (the failure that bricked a user: an old ISO updater flipped
 # the checkout to unstable-dev, where the new tree has none of the old helper
-# commands). recovery converges the box on the one checkout `redku track`
-# clones and `redku` (sys.ResolveRepo) tracks -- ~/ryoku-arch -- repairing it
+# commands). recovery converges the box on the one checkout deploy.sh records
+# and `redku` (sys.ResolveRepo) reads -- ~/ryoku-arch -- repairing it
 # in place onto main, consolidating the retired data-root checkouts beside it
 # so nothing re-strands the box, and dropping the dangling runtime-env bridge.
 #
@@ -61,8 +61,8 @@ check() {
 absent() { if [[ ! -e $1 && ! -L $1 ]]; then echo "  ok: $2"; else echo "::error::FAIL: $2" >&2; fail=1; fi; }
 present() { if [[ -e $1 || -L $1 ]]; then echo "  ok: $2"; else echo "::error::FAIL: $2" >&2; fail=1; fi; }
 
-# case 1: the box's tracked checkout (~/ryoku-arch, what `redku track` clones
-# and sys.ResolveRepo tracks) is stranded on unstable-dev while REDKU_CHANNEL is
+# case 1: the box's checkout (~/ryoku-arch, what deploy.sh records and
+# sys.ResolveRepo reads) is stranded on unstable-dev while REDKU_CHANNEL is
 # leaked to unstable-dev, and retired data-root checkouts still sit beside it.
 # recovery must drag ~/ryoku-arch back to main in place and consolidate the
 # stray data-root trees so `redku update` can never re-strand the box.
