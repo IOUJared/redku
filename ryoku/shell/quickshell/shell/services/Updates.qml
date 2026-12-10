@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Ryoku.Ui.Singletons
 
 // Live view of the daemon "updates" topic (redku status --json). The background
 // check lives in the daemon; this just parses the streamed frame so the bar glyph
@@ -13,59 +12,12 @@ Singleton {
     readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     property var frame: ({})
-    property string notificationScope: "redku"
-    readonly property bool notifyRyoku: root.notificationScope !== "system"
-    readonly property bool notifySystem: root.notificationScope === "system" || root.notificationScope === "both"
-    readonly property bool ryokuAvailable: root.frame.available === true
-    readonly property int ryokuPending: root.frame.pendingUpdates || 0
-    readonly property int systemPending: root.frame.systemUpdates || 0
-    readonly property bool available: (root.notifyRyoku && root.ryokuAvailable) || (root.notifySystem && root.systemPending > 0)
-    readonly property int pending: (root.notifyRyoku ? root.ryokuPending : 0) + (root.notifySystem ? root.systemPending : 0)
-    readonly property string notificationSummary: {
-        var lines = [];
-        if (root.notifyRyoku && root.ryokuAvailable)
-            lines.push(I18n.tr("Redku updates: %1").arg(root.ryokuPending));
-        if (root.notifySystem && root.systemPending > 0)
-            lines.push(I18n.tr("System packages: %1").arg(root.systemPending));
-        return lines.join("\n");
-    }
     // A local-only Redku has one lane: the distribution's packages. There is no
     // channel to name and no incoming commit list, so the frame's package list
     // is the whole story.
+    readonly property int systemPending: root.frame.systemUpdates || 0
+    readonly property bool available: root.systemPending > 0
     readonly property var packages: root.frame.packages || []
-
-    function loadNotificationScope() {
-        if (notificationConfig.running)
-            notificationConfig.reloadPending = true;
-        else
-            notificationConfig.running = true;
-    }
-
-    FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/hub.toml"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: root.loadNotificationScope()
-    }
-
-    Process {
-        id: notificationConfig
-        property bool reloadPending: false
-        command: ["redku-hub", "config", "get", "update_notifications"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var scope = this.text.trim();
-                root.notificationScope = scope === "system" || scope === "both" ? scope : "redku";
-            }
-        }
-        onExited: {
-            if (reloadPending) {
-                reloadPending = false;
-                Qt.callLater(() => root.loadNotificationScope());
-            }
-        }
-    }
 
     function check() { root.send("updates.check", {}); }
 

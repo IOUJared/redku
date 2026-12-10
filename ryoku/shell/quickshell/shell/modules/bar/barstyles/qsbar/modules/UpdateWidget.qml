@@ -7,7 +7,7 @@ import shell.services
 // One-click update glyph next to the clock. The daemon runs the background check
 // and streams it on the "updates" topic (via the Updates service), so this only
 // renders it: hovering shows the distribution's pending packages, clicking
-// starts the update and opens Redku Settings on it, right-click forces a re-check.
+// starts the update running detached, right-click forces a re-check.
 Item {
     id: rootMod
     required property var root
@@ -47,14 +47,11 @@ Item {
         function onUpdateRefreshTickChanged() { Updates.check() }
     }
 
-    // The update runs in the background and reports to Redku Settings, which
-    // opens on its Updates page to show the run and ask for the password.
+    // The system packages are the only lane this box has, so the glyph hands the
+    // run to a terminal: sudo asks for the password there, and the steps stay
+    // readable while they happen.
     function startUpdate() {
-        if (Updates.systemPending > 0)
-            Spawn.run(["redku", "update", "--gui", "--system"])
-        else
-            Spawn.run(["redku", "update", "--gui"])
-        Spawn.run(["redku-shell", "hub", "open", "updates"])
+        Spawn.runApp(["kitty", "-e", "redku", "update", "--system"], { label: "Redku update" })
     }
 
     IconText {
