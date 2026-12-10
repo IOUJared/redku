@@ -1,96 +1,80 @@
 package doctor
 
 import (
-	"context"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"ryoku-cli/internal/host"
-	"ryoku-cli/internal/ryotunesrelease"
 )
 
-func TestRyotunesUsesNativeRepositoryOutsidePacman(t *testing.T) {
-	for _, manager := range []host.PackageManager{host.DNF, host.XBPS} {
+// Redku ships no ryotunes package and no repository that carries it, so an
+// absent app is not a desktop problem and nothing may install it behind the
+// user's back.
+func TestRyotunesAbsentIsNotReported(t *testing.T) {
+	for _, manager := range []host.PackageManager{host.Pacman, host.DNF, host.XBPS} {
 		t.Run(string(manager), func(t *testing.T) {
 			oldManager := doctorPackageManager
 			oldInstalled := doctorPackageInstalled
-			oldAdvice := doctorInstallAdvice
-			oldEnsure := ryotunesEnsure
+			oldInstall := doctorPackageInstall
 			t.Cleanup(func() {
 				doctorPackageManager = oldManager
 				doctorPackageInstalled = oldInstalled
-				doctorInstallAdvice = oldAdvice
-				ryotunesEnsure = oldEnsure
+				doctorPackageInstall = oldInstall
 			})
 
-			t.Setenv("HOME", t.TempDir())
-			bin := t.TempDir()
-			sudoLog := filepath.Join(bin, "sudo.log")
-			if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >\"$RYOTUNES_SUDO_LOG\"\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			t.Setenv("RYOTUNES_SUDO_LOG", sudoLog)
+			home := t.TempDir()
+			t.Setenv("HOME", home)
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 			doctorPackageManager = func() (host.PackageManager, error) { return manager, nil }
 			doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-			doctorInstallAdvice = func(names ...string) string {
-				return fmt.Sprintf("native-%s-install %s", manager, strings.Join(names, " "))
+			doctorPackageInstall = func(...string) int {
+				t.Fatal("an optional app was installed")
+				return host.ExitFailure
 			}
 
-			ryotunesEnsure = func(context.Context) (ryotunesrelease.Status, error) {
-				t.Fatal("native repository package used the standalone pacman release lane")
-				return ryotunesrelease.Status{}, nil
-			}
-
-			result := reconcileRyotunes(false)
-			got, err := os.ReadFile(sudoLog)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if command := strings.TrimSpace(string(got)); command != "redku-host pkg install ryotunes" {
-				t.Fatalf("sudo command = %q", command)
-			}
-			if result.status != recFixed {
-				t.Fatalf("status = %s, detail = %q", result.status.label(), result.detail)
-			}
-			if strings.Contains(result.remedy+result.detail, "pacman") {
-				t.Fatalf("native result mentions pacman: %#v", result)
+			for _, checkOnly := range []bool{false, true} {
+				result := reconcileRyotunes(checkOnly)
+				if result.status == recFixed || result.status == recFailed {
+					t.Fatalf("checkOnly=%v: absent ryotunes reported as %s (%q)",
+						checkOnly, result.status.label(), result.detail)
+				}
 			}
 		})
 	}
 }
 
-func TestRyotunesNativeRepositoryCheckOnlyUsesHostAdvice(t *testing.T) {
+// A stale launcher left by an old wrapper or a dev build still shadows the app
+// once it is installed, so the cleanup runs even while the app is absent.
+func TestRyotunesStaleWrapperIsRetiredWhenTheAppIsAbsent(t *testing.T) {
 	oldManager := doctorPackageManager
 	oldInstalled := doctorPackageInstalled
-	oldInstall := doctorPackageInstall
-	oldAdvice := doctorInstallAdvice
 	t.Cleanup(func() {
 		doctorPackageManager = oldManager
 		doctorPackageInstalled = oldInstalled
-		doctorPackageInstall = oldInstall
-		doctorInstallAdvice = oldAdvice
 	})
 
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	doctorPackageManager = func() (host.PackageManager, error) { return host.DNF, nil }
-	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
-	doctorPackageInstall = func(...string) int {
-		t.Fatal("check-only reconciliation installed a package")
-		return host.ExitFailure
-	}
-	doctorInstallAdvice = func(...string) string { return "sudo dnf install -y ryotunes" }
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	doctorPackageManager = func() (host.PackageManager, error) { return host.Pacman, nil }
+	doctorPackageInstalled = func(string) bool { return false }
 
-	result := reconcileRyotunes(true)
-	if result.status != recWouldFix {
-		t.Fatalf("status = %s, want todo", result.status.label())
+	bin := filepath.Join(home, ".local", "bin", "ryotunes")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if result.remedy != "sudo dnf install -y ryotunes" {
-		t.Fatalf("remedy = %q", result.remedy)
+	if err := os.WriteFile(bin, []byte("#!/usr/bin/env bash\nexec chromium --app=https://music.youtube.com\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	result := reconcileRyotunes(false)
+	if result.status != recFixed {
+		t.Fatalf("status = %s, detail = %q", result.status.label(), result.detail)
+	}
+	if _, err := os.Stat(bin); !os.IsNotExist(err) {
+		t.Fatalf("stale launcher left in place: %v", err)
 	}
 }

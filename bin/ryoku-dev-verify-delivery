@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 # verify that what a dev box runs actually reaches an installed box.
 #
-# two ways a change silently fails to reach users:
-#   1. a per-app config lands in the repo but no package/installer/deploy path
-#      ships it, so `redku update` (materialize) never lays it. this catches it.
-#   2. work sits on unstable-dev while main (the [redku] repo publishes from it)
-#      lags, so users are behind until main fast-forwards. this reports the gap.
+# a per-app config can land in the repo but no package/installer/deploy path
+# ships it, so `redku materialize` never lays it and users never get it. this
+# catches it.
 #
 #   ryoku-dev-verify-delivery            run every check (exit 1 on a hard gap)
 #   ryoku-dev-verify-delivery --quiet    same, only print problems
-#
-# see docs/updates.md for the delivery contract this enforces.
 set -euo pipefail
 
 quiet=0
@@ -20,10 +16,9 @@ say() { (( quiet )) || printf '%s\n' "$*"; }
 repo="$(git rev-parse --show-toplevel)"
 cd "$repo"
 
-# delivery paths: the package base config (each PKGBUILD and the payload.sh it
-# shares with the Void template), the installer's one-time seeds, and the dev
-# deploy. an app config is "delivered" if any of them references it.
-sources=(release/packages/*/PKGBUILD release/packages/*/payload.sh installation/backend/lib/deploy.sh ryoku/shell/deploy.sh)
+# delivery paths: the one package's payload script, and the dev deploy. an app
+# config is "delivered" if either references it.
+sources=(packaging/arch/stage.sh ryoku/shell/deploy.sh)
 
 # delivered = the file, or any ancestor dir up to apps/, is named by a delivery
 # path. a wholesale `cp -a apps/foo/.` ships every file under foo, so a match on
@@ -96,8 +91,8 @@ declare -A qml_module_pkg=(
 	[Qt5Compat]=qt6-5compat [QtQuick3D]=qt6-quick3d [Quickshell]=quickshell
 	[org.kde.syntaxhighlighting]=syntax-highlighting
 )
-qml_in_tree=(Redku inir shell stage qs)
-desktop_depends="$(sed -n '/^depends=(/,/^)/p' release/packages/redku-desktop/PKGBUILD)"
+qml_in_tree=(Ryoku Redku shell qs)
+desktop_depends="$(sed -n '/^depends=(/,/^)/p' packaging/arch/PKGBUILD)"
 qml_fail=0
 while IFS=: read -r file module; do
 	root=${module%%.*}
@@ -117,18 +112,6 @@ if (( qml_fail )); then
 	fail=1
 else
 	say "delivery: every QML module the desktop imports is shipped or a redku-desktop dependency"
-fi
-
-# 2. publish lag. the [redku] repo publishes on push to main; unstable-dev work
-# only reaches users once main fast-forwards. report the gap so it is never
-# silent. best-effort: no network / no refs = skip, never a hard failure.
-if git rev-parse --verify -q origin/main >/dev/null && git rev-parse --verify -q origin/unstable-dev >/dev/null; then
-	behind="$(git rev-list --count origin/main..origin/unstable-dev 2>/dev/null || echo 0)"
-	if [[ ${behind:-0} -gt 0 ]]; then
-		say "delivery: origin/main is $behind commit(s) behind origin/unstable-dev; users get them only after main fast-forwards and publish-repo runs"
-	else
-		say "delivery: origin/main is level with origin/unstable-dev"
-	fi
 fi
 
 exit "$fail"

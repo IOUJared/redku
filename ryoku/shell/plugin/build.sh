@@ -28,11 +28,11 @@ done
 cmake -S "$here" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build "$build"
 
-# self-contained modules under <build>/qml/Redku. nuke any prior copy first so a
+# self-contained modules under <build>/qml/Ryoku/. nuke any prior copy first so a
 # renamed / removed file doesn't linger on the import path.
-mkdir -p "$dest/Redku"
+mkdir -p "$dest/Ryoku"
 for module in Blobs Spatial3D; do
-  rm -rf "$dest/Redku/$module"
-  cp -a "$build/qml/Redku/$module" "$dest/Redku/$module"
-  rm -f "$dest/Redku/$module"/*.qrc
+  rm -rf "$dest/Ryoku/$module"
+  cp -a "$build/qml/Ryoku/$module" "$dest/Ryoku/$module"
+  rm -f "$dest/Ryoku/$module"/*.qrc
 done

@@ -129,10 +129,16 @@ PROTECTED = [
         r"RPM-GPG-KEY-ryoku",
         # The install-time account name.
         r"/home/ryoku(?![-\w])",
-        # The QML namespace keeps its name, so its module directories do too.
+        # The QML namespace keeps its name, so its module directories do too:
+        # the modules themselves, and the import root a build script names as a
+        # directory (`$dest/Ryoku`, `$build/qml/Ryoku/$module`).
         r"Ryoku(?:[./](?:Ui|Blobs|Spatial3D))\b",
+        r"(?:qml/|\$(?:dest|build|qmlimport|qmldir)/)Ryoku(?=[/\"\s]|$)",
         # The import root that holds that namespace in a test's temp tree.
         r"imports/Ryoku(?![\w])",
+        # The same root named as a bare word in the delivery check's list of
+        # in-tree QML roots (`qml_in_tree=(Ryoku Redku shell qs)`).
+        r"(?<=qml_in_tree=\()Ryoku\b",
         # Wayland app ids of the desktop's own windows; the rules that match them
         # are written against the same ids.
         r"dev\.ryoku\b",

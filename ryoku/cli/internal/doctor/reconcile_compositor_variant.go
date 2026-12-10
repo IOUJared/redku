@@ -15,6 +15,21 @@ var compositorVariantSessionDirs = func() []string {
 
 var compositorVariantSessionOffered = wm.SessionOffered
 
+// compositorVariantProviders is the set of compositors this distribution
+// packages a Redku desktop for. Redku v1 is Hyprland only: a niri or wayfire
+// login entry belongs to another package, and no Redku variant is missing for
+// it.
+var compositorVariantProviders = []string{wm.ProviderHyprland}
+
+// compositorVariantBundle is one package that declares `provides=` for every
+// variant. `pacman -Q` matches package names, not provides, so an installed
+// bundle satisfies the variant expectation.
+const compositorVariantBundle = "redku-desktop"
+
+var compositorVariantPresent = func(pkg string) bool {
+	return doctorPackageInstalled(pkg) || doctorPackageInstalled(compositorVariantBundle)
+}
+
 type compositorVariantGap struct {
 	provider string
 	pkg      string
@@ -23,12 +38,12 @@ type compositorVariantGap struct {
 func offeredCompositorVariantGaps() []compositorVariantGap {
 	var gaps []compositorVariantGap
 	dirs := compositorVariantSessionDirs()
-	for _, provider := range wm.Providers() {
+	for _, provider := range compositorVariantProviders {
 		if !compositorVariantSessionOffered(provider, dirs) {
 			continue
 		}
 		pkg := wm.VariantPackage(provider)
-		if pkg == "" || doctorPackageInstalled(pkg) {
+		if pkg == "" || compositorVariantPresent(pkg) {
 			continue
 		}
 		gaps = append(gaps, compositorVariantGap{provider: provider, pkg: pkg})
@@ -83,7 +98,7 @@ func reconcileCompositorVariants(checkOnly bool) recResult {
 		}
 		var missed []compositorVariantGap
 		for _, gap := range installable {
-			if !doctorPackageInstalled(gap.pkg) {
+			if !compositorVariantPresent(gap.pkg) {
 				missed = append(missed, gap)
 			}
 		}

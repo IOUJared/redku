@@ -1,0 +1,155 @@
+# Maintainer: Redku <redku@users.noreply.github.com>
+#
+# redku-desktop: the whole Redku desktop in one local package. Redku v1 ships
+# one compositor path (Hyprland), so the release tree's split into a
+# compositor-neutral base plus redku-desktop-{hyprland,niri,wayfire} is folded
+# back into this package. It declares the virtuals the CLI, the installer and
+# the doctor still name, and it carries the base config that `redku materialize`
+# lays into ~/.config.
+#
+# Built from this checkout, no tarball fetch: makepkg runs here, so the repo
+# root is two levels up.
+pkgname=redku-desktop
+pkgver=$(tr -d '[:space:]' <"$startdir/../../VERSION")
+pkgrel=1
+pkgdesc="Redku desktop: Hyprland, the Quickshell surfaces, the Hub and the base configuration"
+arch=('x86_64')
+url="https://github.com/IOUJared/redku"
+license=('GPL-3.0-or-later' 'MIT')
+# The single package answers the names the CLI, `redku update` and the doctor
+# expect. `redku-desktop-compositor` keeps `redku-desktop`'s meta dependency
+# satisfied; `redku-desktop-hyprland` is the variant the Hyprland login entry
+# would otherwise ask for.
+provides=('redku-desktop-hyprland' 'redku-desktop-compositor')
+makedepends=('go' 'cmake' 'ninja')
+depends=(
+  # compositor, its session helpers and its portal
+  'hyprland'
+  'hyprpaper'
+  'hypridle'
+  'hyprpicker'
+  'hyprsunset'
+  'hyprpolkitagent'
+  'xdg-desktop-portal-hyprland'
+  'xdg-desktop-portal-gtk'
+  'hyprland-preview-share-picker'
+  # the renderer and the QML runtime it links
+  'quickshell'
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-quick3d'
+  'qt6-shadertools'
+  'qt6-svg'
+  'qt6-5compat'
+  'qt6-imageformats'
+  'qt6-multimedia'
+  'qt6-wayland'
+  'gtk3'
+  # tools the shipped surfaces and helpers call by name
+  'jq'
+  'python'
+  'curl'
+  'matugen'
+  'ffmpeg'
+  'imagemagick'
+  'wl-clipboard'
+  'wtype'
+  'playerctl'
+  'grim'
+  'slurp'
+  'gpu-screen-recorder'
+  'libnotify'
+  'libqalculate'
+  # session services the desktop drives
+  'networkmanager'
+  'bluez'
+  'bluez-utils'
+  'power-profiles-daemon'
+  'nftables'
+  'rtkit'
+  'pipewire'
+  # fonts and themes the shell UI hardcodes
+  'ttf-jetbrains-mono-nerd'
+  'inter-font'
+  'noto-fonts'
+  'noto-fonts-cjk'
+  'noto-fonts-emoji'
+  'ttf-material-symbols-variable'
+  'adw-gtk-theme'
+  'gnome-themes-extra'
+  'papirus-icon-theme'
+)
+optdepends=(
+  'kitty: the default terminal'
+  'fish: optional interactive shell'
+  'zsh: optional interactive shell'
+  'starship: shell prompt'
+  'fastfetch: system summary'
+  'yazi: terminal file manager'
+  'neovim: the shipped editor'
+  'nautilus: graphical file manager'
+  'nautilus-python: Redku stash actions in the Nautilus right-click menu'
+  'python-gobject: the Nautilus Python bindings the stash menu loads'
+  'mpv: launcher radio playback'
+  'pavucontrol: GUI mixer behind the bar audio button'
+  'bibata-cursor-theme: the pointer theme the desktop is configured against'
+  'sddm: the shipped SDDM login theme and greeter guard'
+)
+install="$pkgname.install"
+source=()
+
+_repo="$startdir/../.."
+
+build() {
+  local out="$srcdir/out" qml="$srcdir/qml"
+  mkdir -p "$out" "$qml"
+
+  # Go helpers. CGO is off so the binaries do not pick up a glibc floor above
+  # the one the rest of the package has; PIE and stripped symbols match the
+  # Arch hardening flags. The vendor trees make the build offline.
+  local -a gobuild=(go build -trimpath -buildmode=pie -ldflags='-s -w')
+  (
+    cd "$_repo/ryoku/cli"
+    export CGO_ENABLED=0
+    "${gobuild[@]}" -mod=vendor -o "$out/redku" .
+    "${gobuild[@]}" -mod=vendor -o "$out/redku-host" ./cmd/ryoku-host
+  )
+  (
+    cd "$_repo/ryoku/hub/backend"
+    export CGO_ENABLED=0
+    "${gobuild[@]}" -mod=vendor -o "$out/redku-hub" .
+  )
+  (
+    cd "$_repo/ryoku/shell/ipc"
+    export CGO_ENABLED=0
+    "${gobuild[@]}" -mod=vendor -o "$out/redku-shell" .
+  )
+  (
+    cd "$_repo/ryoku/wm"
+    export CGO_ENABLED=0
+    for provider in hyprland niri wayfire; do
+      "${gobuild[@]}" -mod=vendor -o "$out/redku-wm-$provider" "./$provider"
+    done
+  )
+  (
+    cd "$_repo/ryoku/palette-bridge"
+    export CGO_ENABLED=0
+    "${gobuild[@]}" -mod=mod -o "$out/redku-palette-bridge" .
+  )
+
+  # Native QML plugins (Ryoku.Blobs, Ryoku.Spatial3D). Keep the build tree in
+  # $srcdir so the checkout stays clean.
+  REDKU_BLOBS_BUILD="$srcdir/blobs-build" \
+    bash "$_repo/ryoku/shell/plugin/build.sh" "$qml"
+}
+
+check() {
+  local module
+  for module in cli hub/backend shell/ipc wm palette-bridge; do
+    ( cd "$_repo/ryoku/$module" && go test -count=1 ./... )
+  done
+}
+
+package() {
+  bash "$startdir/stage.sh" "$pkgdir" "$srcdir/out" "$srcdir/qml" "$_repo"
+}

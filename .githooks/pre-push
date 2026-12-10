@@ -115,19 +115,18 @@ done <"$push_updates"
 
 # 4. PKGBUILD dependency resolution. A depends/provides change that no longer
 #    resolves (a typo, an AUR-only name, a virtual nothing provides) builds fine
-#    with makepkg --nodeps but fails the publish gate AFTER the push, stranding a
-#    whole release on the testing channel. Run the same check the publish uses,
-#    but only when a pushed commit touches release/packages, so an ordinary push
-#    pays nothing. Skips itself when pacman is absent (the script handles that).
+#    with makepkg --nodeps but fails at install time with an unresolvable target.
+#    Run the same check here, but only when a pushed commit touches the PKGBUILD,
+#    so an ordinary push pays nothing. Skips itself when pacman is absent.
 while read -r _ local_sha _ remote_sha; do
   [[ $local_sha == "$zero" ]] && continue
   base=$remote_sha
   [[ $base == "$zero" || -z $base ]] && base=4b825dc642cb6eb9a060e54bf8d69288fbee4904
-  if git diff --name-only "$base" "$local_sha" -- 'release/packages/**/PKGBUILD' | grep -q .; then
+  if git diff --name-only "$base" "$local_sha" -- 'packaging/arch/PKGBUILD' | grep -q .; then
     repo_root="$(git rev-parse --show-toplevel)"
     if [[ -x $repo_root/bin/ryoku-dev-verify-pkgbuild-deps ]]; then
       "$repo_root/bin/ryoku-dev-verify-pkgbuild-deps" \
-        || fail "a PKGBUILD dependency does not resolve; fix it or the publish will fail after this push."
+        || fail "a PKGBUILD dependency does not resolve; fix it before the package build fails."
     fi
     break
   fi

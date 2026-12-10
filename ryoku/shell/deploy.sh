@@ -677,7 +677,7 @@ for appdir in "$here"/../apps/*/; do
   done
 done
 piece_end
-install -m755 "$here/../cli/ryoku" "$bindir/redku"
+install -m755 "$here/../cli/redku" "$bindir/redku"
 # every system helper the package ships to /usr/bin, by the same globs, so a new
 # hardware or container helper reaches a checkout the moment it lands.
 for s in "$here/../../system/hardware"/*/redku-* "$here/../../system/containers"/redku-*; do
@@ -1036,87 +1036,6 @@ stage_qylock_user() {
     REDKU_QYLOCK_GENERATION_GUARDED="$guarded" "$installer"
   say "staged in-session lockscreen for the next daemon start"
 }
-
-# Packaged externals on a checkout box. ryotunes (and every other package
-# release/packages pins to an upstream commit) is a [redku] package users get
-# from pacman; a dev box takes the same signed package from the channel its
-# branch publishes to (unstable-dev -> testing, main -> stable) rather than
-# spending minutes on a local makepkg that could differ from what ships. The
-# release key is in the checkout (release/packages/redku-keyring), so trusting
-# it needs no network; the stanza is added once and repointed when the tracked
-# branch changes, and a [redku] that points somewhere Redku does not publish
-# (a private mirror) is left alone. Skipped cleanly without sudo (CI).
-# The Chromium wrapper this script once laid into ~/.local/bin is retired
-# first so it can never shadow the app.
-if [[ -f "$bindir/ryotunes" ]] && [[ "$(head -c 2 "$bindir/ryotunes" 2>/dev/null)" == '#!' ]] \
-   && grep -q 'music.youtube.com' "$bindir/ryotunes"; then
-  rm -f "$bindir/ryotunes" "$appshare/applications/ryotunes.desktop" \
-    "$appshare/icons/hicolor/scalable/apps/ryotunes.svg"
-  say "retired the ryotunes chromium wrapper"
-fi
-# a locally built copy from the interim makepkg path shadows the package on PATH
-if [[ -x "$bindir/ryotunes" ]] && [[ -f "$HOME/.local/share/redku/ryotunes.commit" ]]; then
-  rm -f "$bindir/ryotunes" "$appshare/applications/ryotunes.desktop" \
-    "$HOME/.local/share/redku/ryotunes.commit" "$appshare"/icons/hicolor/*/apps/ryotunes.png
-  say "retired the locally built ryotunes (the package takes over)"
-fi
-if command -v sudo >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
-  _rkey=EB6D3C0F55A7B3CABA6B2838847B274F025DD6E3
-  _rbase="https://repo.ryoku.dev/stable"
-  case "${REDKU_CHANNEL:-$(sed -n 's/^REDKU_CHANNEL=//p' "$HOME/.config/environment.d/redku.conf" 2>/dev/null)}" in
-    unstable-dev) _rserver="$_rbase/channels/testing/\$arch" ;;
-    *)            _rserver="$_rbase/\$arch" ;;
-  esac
-  _rcur="$(awk '/^\[redku\]/{f=1;next} /^\[/{f=0} f && /^Server/{sub(/^Server *= */,""); print; exit}' /etc/pacman.conf)"
-  if [[ -z "$_rcur" ]]; then
-    say "adding the [redku] repo ($_rserver) so packaged externals install from it"
-    sudo pacman-key --add "$repo_root/release/packages/redku-keyring/redku.gpg" >/dev/null 2>&1 || true
-    sudo pacman-key --lsign-key "$_rkey" >/dev/null 2>&1 || true
-    printf '\n[redku]\nSigLevel = Required\nServer = %s\n' "$_rserver" | sudo tee -a /etc/pacman.conf >/dev/null
-  elif [[ "$_rcur" != "$_rserver" ]] && [[ "$_rcur" == "$_rbase"/* ]]; then
-    say "repointing the [redku] repo at $_rserver"
-    sudo sed -i "/^\[redku\]/,/^\[/ s|^Server *=.*|Server = $_rserver|" /etc/pacman.conf
-  fi
-  # -Syu, not -Sy + -S: a refreshed db with an un-upgraded system is the
-  # partial-upgrade trap, and a packaged box upgrades on every update anyway.
-  _plog="$HOME/.cache/redku/deploy-pacman.log"
-  mkdir -p "$(dirname "$_plog")"
-  # the redirect is the user's file, which is the intent (shellcheck SC2024 is
-  # about root-owned targets); pacman's own output goes to the log for -v.
-  # --overwrite the redku-owned paths the ISO installer and this script seed
-  # unowned (privileged helpers, systemd units, polkit rules, the plymouth theme,
-  # the boot configs); once redku-desktop packages them an unowned copy otherwise
-  # aborts the whole -Syu with "exists in filesystem" and nothing upgrades.
-  # Mirrors updater.RyokuOverwriteGlob / the doctor's ryokuSystemGlobs.
-  _rovw='/usr/bin/redku-*,/usr/lib/systemd/system/redku-*,/usr/lib/initcpio/install/redku-*,/usr/lib/wayfire/libryoku-*,/usr/share/polkit-1/rules.d/*redku*.rules,/usr/share/plymouth/themes/redku/*,/usr/share/redku/boot/*,/usr/share/redku/lockscreen/redku-*,/usr/share/redku/lockscreen/install-qylock,/usr/share/redku/config/wayfire/*,/usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf,/usr/share/wayfire/metadata/redku-*,/usr/share/wayfire/metadata/ryoku-decor.xml,/etc/systemd/logind.conf.d/10-redku-lid.conf,/etc/boot/hooks/post.d/*redku*,/etc/modules-load.d/*redku*,/usr/lib/udev/rules.d/*redku*.rules,/usr/local/share/applications/mimeapps.list,/usr/lib/environment.d/*redku*,/usr/share/redku/xdg/dbus-1/services/*'
-  # LC_ALL=C: the stray parse below reads pacman's English "exists in filesystem"
-  _pac_ryotunes() { sudo env LC_ALL=C pacman -Syu --needed --noconfirm --overwrite "$_rovw" ryotunes; }
-  # shellcheck disable=SC2024
-  if _pac_ryotunes >"$_plog" 2>&1; then
-    say "ryotunes from [redku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}')"
-  elif grep -q 'exists in filesystem' "$_plog"; then
-    # a new package now claims files that exist unowned (an installer/deploy
-    # stray for any package, not just redku): remove the ones no package owns and
-    # retry once. A file another package owns is a real conflict, left in place.
-    _strays=()
-    while IFS= read -r _f; do
-      [ -e "$_f" ] || continue
-      pacman -Qo "$_f" >/dev/null 2>&1 || _strays+=("$_f")
-    done < <(sed -n 's/.*: \(\/[^ ]*\) exists in filesystem.*/\1/p' "$_plog")
-    # shellcheck disable=SC2024
-    if [ "${#_strays[@]}" -gt 0 ] && sudo rm -f "${_strays[@]}" && _pac_ryotunes >>"$_plog" 2>&1; then
-      say "ryotunes from [redku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}') (cleared ${#_strays[@]} unowned file(s))"
-    else
-      say "  ryotunes not installed from [redku] (file conflicts remain; see $_plog)"
-    fi
-  else
-    say "  ryotunes not installed from [redku] (channel unreachable or not published yet); see $_plog"
-  fi
-elif [[ $package_manager == dnf ]]; then
-  say "skipping packaged externals that are not in the Fedora Redku package set"
-else
-  say "skipping packaged externals (sudo or pacman not available)"
-fi
 
 piece config "configuration files"
 

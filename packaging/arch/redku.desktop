@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Redku
+Comment=Redku desktop (Hyprland)
+Exec=/usr/bin/start-hyprland
+Type=Application
+DesktopNames=Hyprland
+Keywords=tiling;wayland;compositor;redku;

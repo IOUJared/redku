@@ -15,12 +15,13 @@ test("real catalog exposes its variants with the promised routing", () => {
 
   assert.deepEqual(
     catalog.variants.map(variant => variant.id),
-    ["main", "hero", "okshell", "kairos", "spotlight", "python"]
+    ["main", "hero", "okshell"]
   );
   assert.equal(Catalog.defaultEntry(catalog).id, "hero");
   assert.equal(Catalog.fallbackEntry(catalog).id, "okshell");
   assert.equal(Catalog.entry(catalog, "main").id, "main");
-  assert.equal(Catalog.entry(catalog, "kairos").id, "kairos");
+  // A saved id from a style Redku no longer ships falls back to the default.
+  assert.equal(Catalog.entry(catalog, "kairos").id, "hero");
   assert.equal(Catalog.entry(catalog, "does-not-exist").id, "hero");
 });
 

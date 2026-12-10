@@ -18,11 +18,7 @@ type compositorVariantFixture struct {
 
 func stubCompositorVariant(t *testing.T, offered, present, available bool) *compositorVariantFixture {
 	t.Helper()
-	providers := wm.Providers()
-	if len(providers) == 0 {
-		t.Fatal("window-manager seam has no providers")
-	}
-	provider := providers[len(providers)-1]
+	provider := wm.ProviderHyprland
 	pkg := wm.VariantPackage(provider)
 	if pkg == "" {
 		t.Fatalf("provider %q has no desktop variant package", provider)
@@ -116,6 +112,45 @@ func TestReconcileCompositorVariantPresentIsOK(t *testing.T) {
 	}
 	if len(fixture.installs) != 0 {
 		t.Fatalf("present variant triggered installs: %v", fixture.installs)
+	}
+}
+
+func TestReconcileCompositorVariantSatisfiedByBundle(t *testing.T) {
+	// The single-package desktop declares provides= for the variant, and
+	// pacman -Q does not match provides, so the bundle must count as present.
+	fixture := stubCompositorVariant(t, true, false, true)
+	fixture.installed[compositorVariantBundle] = true
+
+	if result := reconcileCompositorVariants(false); result.status != recOK {
+		t.Fatalf("result = %s %q, want ok", result.status.label(), result.detail)
+	}
+	if len(fixture.installs) != 0 {
+		t.Fatalf("bundle-provided variant triggered installs: %v", fixture.installs)
+	}
+}
+
+func TestReconcileCompositorVariantIgnoresUnpackagedProvider(t *testing.T) {
+	oldDirs := compositorVariantSessionDirs
+	oldOffered := compositorVariantSessionOffered
+	oldInstalled := doctorPackageInstalled
+	t.Cleanup(func() {
+		compositorVariantSessionDirs = oldDirs
+		compositorVariantSessionOffered = oldOffered
+		doctorPackageInstalled = oldInstalled
+	})
+
+	sessionDir := t.TempDir()
+	compositorVariantSessionDirs = func() []string { return []string{sessionDir} }
+	compositorVariantSessionOffered = func(name string, dirs []string) bool {
+		return name == wm.ProviderNiri
+	}
+	doctorPackageInstalled = func(pkg string) bool {
+		t.Fatalf("a provider Redku does not package must not trigger package probes: %q", pkg)
+		return false
+	}
+
+	if result := reconcileCompositorVariants(false); result.status != recOK {
+		t.Fatalf("result = %s %q, want ok", result.status.label(), result.detail)
 	}
 }
 

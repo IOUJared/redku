@@ -21,17 +21,15 @@ import (
 const ryotunesSocketUnit = "ryotunesd.socket"
 
 var (
-	ryotunesEnsure = ryotunesrelease.Ensure
-	ryotunesOwner  = func(path string) (string, error) {
+	ryotunesOwner = func(path string) (string, error) {
 		return host.Default().PackageOwner(path)
 	}
 )
 
-// Ryotunes is part of the Redku desktop and ships as a native repository package
-// on every supported edition. Arch also follows the app's independently
-// published package between repository imports. The reconcile removes stale
-// user-local launchers, delivers the package once on managed desktops, and keeps
-// socket activation ready where systemd user services are available.
+// Ryotunes is an optional app, not part of the Redku desktop: Redku has no
+// repository that carries it, so the desktop package must never pull it in on
+// its own. The reconcile removes stale user-local launchers and keeps socket
+// activation ready where the package is installed, and stops there.
 func reconcileRyotunes(checkOnly bool) recResult {
 	manager, err := doctorPackageManager()
 	if err != nil || manager != host.Pacman && manager != host.XBPS && manager != host.DNF {
@@ -45,19 +43,12 @@ func reconcileRyotunes(checkOnly bool) recResult {
 
 	bin := filepath.Join(sys.Home(), ".local", "bin", "ryotunes")
 	stale := staleUserRyotunes(bin)
+	if !installed && stale == "" {
+		return noteRes(i18n.T("the ryotunes package is not installed"))
+	}
 	if stale != "" {
 		problems = append(problems, i18n.Tf("%s in ~/.local/bin shadows the packaged app", stale))
 		fixes = append(fixes, "rm -f ~/.local/bin/ryotunes ~/.local/share/applications/ryotunes.desktop")
-	}
-	installFix := doctorInstallAdvice("ryotunes")
-	if manager == host.Pacman {
-		installFix = "redku update"
-	}
-	managedDesktop := sys.ResolveRepo() != "" || doctorPackageInstalled("redku-desktop")
-	desktopMissingRyotunes := managedDesktop && !installed && !removedByUser("ryotunes")
-	if desktopMissingRyotunes {
-		problems = append(problems, i18n.T("the ryotunes package is not installed"))
-		fixes = append(fixes, installFix)
 	}
 	socketMissing := installed && manager != host.XBPS && !ryotunesSocketEnabled()
 	if socketMissing {
@@ -102,18 +93,6 @@ func reconcileRyotunes(checkOnly bool) recResult {
 		icons, _ := filepath.Glob(filepath.Join(appshare, "icons", "hicolor", "*", "apps", "ryotunes.png"))
 		for _, p := range icons {
 			_ = os.Remove(p)
-		}
-	}
-	if desktopMissingRyotunes {
-		if manager == host.Pacman {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-			_, err = ryotunesEnsure(ctx)
-			cancel()
-		} else {
-			err = sys.Sudo("redku-host", "pkg", "install", "ryotunes")
-		}
-		if err != nil {
-			return failRes(i18n.T("could not install ryotunes: %v"), err).withFix(installFix)
 		}
 	}
 	if socketMissing {

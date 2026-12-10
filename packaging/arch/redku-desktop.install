@@ -1,0 +1,50 @@
+# shellcheck shell=bash
+#
+# redku-desktop's scriptlet keeps a first login usable without a relogin and
+# re-applies the in-place tweaks Redku owns (bluez main.conf, the boot art).
+# Every step is guarded: a missing tool or a machine without systemd skips it.
+# Icon and desktop-database refreshes are left to pacman's own hooks, which run
+# them from the packages that provide the tools.
+_hint() {
+  cat <<'EOF'
+==> Run `redku materialize` as your user to lay the Redku base configs into
+    ~/.config. The next login does this on its own (redku-bootstrap.service);
+    running it now means the desktop is complete without a relogin.
+EOF
+}
+
+# libalpm reads hooks before extraction, so the transaction that first adds the
+# post-transaction polkit hook cannot run it. Reload once from here instead.
+_reload_polkit() {
+  local helper="${REDKU_POLKIT_RELOAD_HELPER:-/usr/bin/redku-polkit-reload}"
+  local marker="${REDKU_POLKIT_RELOAD_MARKER:-/var/lib/redku/polkit-reload-hook-active}"
+  [ ! -e "$marker" ] || return 0
+  [ -x "$helper" ] || return 0
+  "$helper" || echo "==> WARNING: could not reload Redku authorization rules" >&2
+  install -d -m 755 "${marker%/*}"
+  : >"$marker"
+}
+
+_bluetooth_tune() {
+  command -v redku-bluetooth-tune >/dev/null 2>&1 || return 0
+  redku-bluetooth-tune >/dev/null 2>&1 || true
+  if [ -d /run/systemd/system ]; then
+    systemctl try-restart bluetooth.service 2>/dev/null || true
+  fi
+}
+
+_boot_theme() {
+  command -v redku-boot-apply >/dev/null 2>&1 || return 0
+  redku-boot-apply >/dev/null 2>&1 || true
+}
+
+post_install() {
+  _reload_polkit
+  _bluetooth_tune
+  _boot_theme
+  _hint
+}
+
+post_upgrade() {
+  post_install
+}
