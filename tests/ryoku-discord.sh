@@ -44,7 +44,7 @@ jq -n --arg long "$long" '{action: "opened", issue: {
   number: 501, title: "@everyone the bar vanished", html_url: "https://github.com/Ryoku-dev/ryoku/issues/501",
   created_at: "2026-10-24T10:00:00Z", labels: [{name: "bug"}],
   user: {login: "someone", html_url: "https://github.com/someone", avatar_url: "https://avatars.githubusercontent.com/u/1"},
-  body: ("### System details\n\nRedku Amaterasu 1.0.2 | niri\n\n### What'"'"'s wrong?\n\n<!-- hidden note -->\n#### Steps\n"
+  body: ("### System details\n\nRedku Amaterasu 1.0.2 | Hyprland\n\n### What'"'"'s wrong?\n\n<!-- hidden note -->\n#### Steps\n"
     + "Click [the bar](https://evil.example/phish) and see ![shot](https://example.com/a.png)\n_No response_\n```\nlog start\n" + $long + "```\n")}}' >"$work/issue.json"
 GITHUB_EVENT_PATH="$work/issue.json" post "$work/issue.out" issue
 truthy "$quiet" "$work/issue.out" "an issue never pings, whatever its title says"
@@ -55,7 +55,7 @@ truthy '.embeds[0].description | contains("the bar (https://evil.example/phish)"
 truthy '.embeds[0].description | startswith("**Steps**")' "$work/issue.out" "a deep heading becomes bold text"
 truthy '.embeds[0].description | ([match("```"; "g")] | length) % 2 == 0' "$work/issue.out" "a cut code block is closed"
 truthy '.embeds[0].description | length < 720' "$work/issue.out" "the excerpt stays short"
-truthy '.embeds[0].fields[0] == {name: "System", value: "Redku Amaterasu 1.0.2 | niri"}' "$work/issue.out" "the form's system details become a field"
+truthy '.embeds[0].fields[0] == {name: "System", value: "Redku Amaterasu 1.0.2 | Hyprland"}' "$work/issue.out" "the form's system details become a field"
 
 echo "pull requests"
 template=$(<"$ROOT/.github/PULL_REQUEST_TEMPLATE.md")

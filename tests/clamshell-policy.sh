@@ -481,11 +481,11 @@ run_helper policy open
 wait "$policy_pid"
 policy_pid=""
 [[ $(<"$event_state") == open ]] || {
-  printf 'niri policy open did not cancel the unreadable-state close retry\n' >&2
+  printf 'policy open did not cancel the unreadable-state close retry\n' >&2
   exit 1
 }
 if grep -q '^redku wm act output.enable' "$events"; then
-  printf 'niri policy open changed compositor-owned output state\n' >&2
+  printf 'policy open changed compositor-owned output state\n' >&2
   exit 1
 fi
 

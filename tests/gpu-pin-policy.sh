@@ -47,9 +47,8 @@ printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$gpu" >"$bin/redku-gpu"
 chmod +x "$bin/redku-gpu"
 
 conf="$tmp/gpu.lua"
-niri="$tmp/gpu.kdl"
 run() { REDKU_GPU_DRM_ROOT="$drm" REDKU_GPU_DRI_DIR="$dri" REDKU_GPU_CONF="$conf" \
-        REDKU_GPU_NIRI_CONF="$niri" REDKU_ASSUME_LAPTOP="${LAPTOP:-1}" "$gpu" "$@"; }
+        REDKU_ASSUME_LAPTOP="${LAPTOP:-1}" "$gpu" "$@"; }
 verdict() { run check-pin; }
 # The AQ_DRM_DEVICES value Hyprland would get from gpu.lua at start, "" for none.
 lua_bin="$(command -v lua5.4 || command -v lua || command -v luajit || true)"
@@ -213,7 +212,7 @@ printf '2000000000\n' >"$drm1/card0/device/mem_info_vram_total"
 printf '2000000000\n' >"$drm1/card0/device/mem_info_vis_vram_total"
 printf 'connected\n' >"$drm1/card0-eDP-1/status"
 [[ "$(REDKU_GPU_DRM_ROOT="$drm1" REDKU_GPU_DRI_DIR="$dri1" REDKU_GPU_CONF="$tmp/conf-solo" \
-     REDKU_GPU_NIRI_CONF="$niri" REDKU_ASSUME_LAPTOP=1 "$gpu" check-pin)" == "ok" ]] \
+     REDKU_ASSUME_LAPTOP=1 "$gpu" check-pin)" == "ok" ]] \
   || fail "single-GPU box must be ok"
 
 # --- 11. an eGPU does not override an iGPU-owned laptop panel by default
@@ -228,7 +227,7 @@ echo removable >"$drme/card9/device/removable"
 ln -s card9 "$dri/redku-gpu-0000-06-00-0"
 rm -f "$tmp/conf-egpu"
 egpu() { REDKU_GPU_DRM_ROOT="$drme" REDKU_GPU_DRI_DIR="$dri" REDKU_GPU_CONF="$tmp/conf-egpu" \
-         REDKU_GPU_NIRI_CONF="$niri" REDKU_ASSUME_LAPTOP=1 "$gpu" "$@"; }
+         REDKU_ASSUME_LAPTOP=1 "$gpu" "$@"; }
 [[ "$(egpu check-pin)" == "ok" ]] || fail "unpinned eGPU laptop must be safe"
 egpu persist >/dev/null
 grep -Eq '^hl\.env\("AQ_DRM_DEVICES"' "$tmp/conf-egpu" 2>/dev/null \

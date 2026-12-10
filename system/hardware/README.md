@@ -79,8 +79,7 @@ in the machine, and do not waste power doing it.
     disappears while its lid is shut. ACPI is the live physical-state source;
     UPower seeds an already-closed daemon startup where ACPI exposes no lid, but
     never vetoes the ordered compositor edge. Hyprland serializes panel handoff
-    and restores only outputs the helper disabled. niri sends both native close
-    and open events through `policy` and retains its topology.
+    and restores only outputs the helper disabled.
   - `logind-redku-lid.conf` The logind drop-in (installed to
     `/etc/systemd/logind.conf.d/10-redku-lid.conf`). It suspends on an undocked
     lid close when no Redku session owns the switch, ignores a docked close, and
@@ -157,8 +156,7 @@ plugged into one of them, so the desktop renders where that monitor is wired
 instead of copying every frame across from the iGPU; with nothing plugged in the
 compositor keeps choosing. Hybrid leaves selection to the compositor, and doctor
 clears unconditional pins with this topology. `REDKU_GPU_FORCE=1` remains an
-advanced override for testing known-working hardware. niri never takes a render
-pin; it picks its own render device.
+advanced override for testing known-working hardware.
 
 ## How display scaling works
 

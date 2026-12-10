@@ -760,9 +760,10 @@ session_scope_display() {
   return 1
 }
 
-# niri and uwsm keep the compositor tree in the user manager rather than the
-# login1 scope. Accept its X server only with an exact session id, or with the
-# same compositor name when this user has one unambiguous graphical session.
+# A compositor launched as a user service (uwsm, a compositor's own user unit)
+# keeps its tree in the user manager rather than the login1 scope. Accept its X
+# server only with an exact session id, or with the same compositor name when
+# this user has one unambiguous graphical session.
 session_user_display() {
   local sid=$1 provider=$2 proc_root=${REDKU_PROC_ROOT:-/proc}
   local self_uid proc pid proc_uid cmdline entry key value
@@ -804,9 +805,8 @@ session_environment_path() {
   printf '%s/redku-session.%s.environment\n' "${XDG_RUNTIME_DIR:-/tmp}" "$1"
 }
 
-# The user manager can be the only surviving publisher on niri-session: the
-# compositor itself starts before WAYLAND_DISPLAY exists and the login1 scope
-# never receives it. The manager belongs to the whole user, so use its display
+# The user manager can be the only surviving publisher: the compositor itself
+# starts before WAYLAND_DISPLAY exists and the login1 scope never receives it. The manager belongs to the whole user, so use its display
 # only when login1 proves there is exactly one graphical Redku session. Opaque
 # provider handles are deliberately omitted; they may name a dead compositor
 # instance and bind_user_environment clears them before services restart.
@@ -859,7 +859,7 @@ discover_session_environment() {
     desktop=${XDG_CURRENT_DESKTOP:-${XDG_SESSION_DESKTOP:-}}
   fi
   provider=${desktop,,}
-  # login1 may qualify the name with its stack ("Wayfire:wlroots"); only the
+  # login1 may qualify the name with its stack ("Hyprland:wlroots"); only the
   # first component names the provider, the split detect.go already does.
   provider=${provider%%:*}
   [[ $provider =~ ^[a-z0-9-]+$ ]] || return 1
@@ -875,9 +875,9 @@ discover_session_environment() {
         return 0
     done
   fi
-  # An SDDM-started niri-session runs the compositor and its shell clients in
-  # the user manager (niri.service, redku-shell.service), so the login1 scope
-  # holds only sddm-helper, the login shell, niri-session and the
+  # An SDDM-started session whose compositor runs as a user service keeps the
+  # compositor and its shell clients in the user manager (redku-shell.service),
+  # so the login1 scope holds only sddm-helper, the login shell and the
   # `systemctl --user start` that launched it -- none carrying WAYLAND_DISPLAY.
   # Prefer a matching user process. If none retains the display, the manager is
   # safe only while this is the user's sole graphical Redku session.

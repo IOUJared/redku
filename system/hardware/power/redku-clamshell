@@ -14,10 +14,9 @@
 # display disappears while the lid is already shut, the daemon requests that
 # transaction itself because there is no fresh lid event.
 #
-# Lid-event policy is shared. Hyprland performs the panel handoff after the
-# policy approves live docked mode; niri owns that topology natively and invokes
-# only the policy subcommand. A replayed close while hardware reports the lid
-# open is ignored.
+# The compositor performs the panel handoff after the policy approves live
+# docked mode, keeping its own output topology. A replayed close while hardware
+# reports the lid open is ignored.
 #
 # Laptop-only: a `daemon` start on a desktop exits at once (like redku-idle).
 # Env overrides mirror redku-hw-laptop, for tests.
@@ -1202,9 +1201,9 @@ cmd_lid() {
       [[ $(<"$LID_EVENT_STATE") == closed ]] || return 0
       apply_close_policy
       (( CLOSE_EVENT_CURRENT == 1 )) || return 0
-      # Hyprland alone calls this display handoff. Niri invokes `policy close`
-      # and retains its native automatic panel topology. A non-docked close
-      # already completed the suspend transaction and has no panel handoff.
+      # The compositor calls this display handoff after a docked close. A
+      # non-docked close already completed the suspend transaction and has no
+      # panel handoff.
       (( CLOSE_EVENT_DOCKED == 1 )) || return 0
       [[ $(<"$LID_EVENT_STATE") == closed ]] || return 0
       panel_session_active || return 0
