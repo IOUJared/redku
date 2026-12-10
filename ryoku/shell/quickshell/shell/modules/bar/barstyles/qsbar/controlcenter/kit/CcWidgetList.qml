@@ -22,7 +22,6 @@ SettingCard {
     signal colorRequested(string gid, string label)
     // the route runs these through the plugin CLI and shows the result.
     signal exportRequested(string id)
-    signal shareRequested(string id)
     signal removeRequested(string id)
 
     // Per-widget colour is gated on widgetHasFill so the sheet stays error-free if
@@ -406,8 +405,8 @@ SettingCard {
                         }
                     }
 
-                    // a community plugin: who wrote it, and its three doors: out
-                    // (REMOVE), to a folder (EXPORT), to the catalogue (SHARE).
+                    // a community plugin: who wrote it, and its two doors: out
+                    // (REMOVE) and to a folder (EXPORT).
                     Column {
                         visible: wr.isPlugin && !wr.modelData.official
                         width: parent.width
@@ -427,10 +426,6 @@ SettingCard {
                             Btn {
                                 text: I18n.tr("EXPORT")
                                 onAct: list.exportRequested(wr.wid)
-                            }
-                            Btn {
-                                text: I18n.tr("SHARE TO RYOSTORE")
-                                onAct: list.shareRequested(wr.wid)
                             }
                             Btn {
                                 text: I18n.tr("REMOVE")

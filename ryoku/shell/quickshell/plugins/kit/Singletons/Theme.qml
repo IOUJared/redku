@@ -5,8 +5,8 @@ import Quickshell
 // The plugin kit's design tokens. Colour resolves from the daemon palette
 // through the Scheme singleton so a plugin's card, ink and accent follow the active theme (a
 // fixed named scheme or the live wallpaper) instead of a hardcoded tint; the
-// RASHIN flame and the rest-card sky stay fixed identity, deliberately
-// independent of the accent. brand/verm are the live accent (the palette
+// flame and the rest-card sky stay fixed identity, deliberately independent of
+// the accent. brand/verm are the live accent (the palette
 // primary); sun/gold are the fixed brand marks.
 Singleton {
     // accent family: the live system accent (palette primary), with lit/deep
@@ -40,7 +40,7 @@ Singleton {
     readonly property color iconDim:  Scheme.onSurfaceVariant
     readonly property color hair:     Qt.rgba(bright.r, bright.g, bright.b, 0.12)
     readonly property color sheen:    Qt.rgba(bright.r, bright.g, bright.b, 0.06)
-    // ember tones for the flame gradients: warm browns of the fixed RASHIN
+    // ember tones for the flame gradients: warm browns of the fixed flame
     // identity, held independent of the accent.
     readonly property color vermDim:  "#b05a43"
     readonly property color vermDimDeep: "#65342b"
@@ -52,7 +52,7 @@ Singleton {
 
     // flame canvas ramp: literal hex strings (color type breaks here), fed
     // straight into Canvas addColorStop/strokeStyle. a color property serializes
-    // to #aarrggbb and corrupts the gradient render. Fixed RASHIN identity.
+    // to #aarrggbb and corrupts the gradient render. Fixed flame identity.
     readonly property string flameInk:   "#e83b30"
     readonly property string flameEmber: "#7a2a1a"
     readonly property string flameBurn:  "#8f321d"

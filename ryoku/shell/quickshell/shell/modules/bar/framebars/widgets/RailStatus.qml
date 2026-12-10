@@ -97,7 +97,7 @@ Item {
             if (Audio.source && Audio.source.audio)
                 Audio.source.audio.muted = !Audio.source.audio.muted;
         } else if (statusId === "notifications") {
-            ShellState.requestSurfaceActive("sidebar-left#notices");
+            ShellState.requestSurfaceActive("notifications");
         } else if (statusId === "bluetooth") {
             root.menuRequested("bluetooth", Qt.rect(btn.x, btn.y, btn.width, btn.height));
         } else if (statusId === "battery") {

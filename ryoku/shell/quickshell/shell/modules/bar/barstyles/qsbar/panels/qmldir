@@ -1,10 +1,6 @@
-AiUsagePanel AiUsagePanel.qml
-BatteryPanel BatteryPanel.qml
 BluetoothPanel BluetoothPanel.qml
-BrightnessPanel BrightnessPanel.qml
 DashboardPopup DashboardPopup.qml
 CpuPanel CpuPanel.qml
-GpuPanel GpuPanel.qml
 ImageCarouselCarousel ImageCarouselCarousel.qml
 ImageCarouselHearthstone ImageCarouselHearthstone.qml
 ImageCarouselPanel ImageCarouselPanel.qml
@@ -19,7 +15,6 @@ NetworkPanel NetworkPanel.qml
 NotificationPanel NotificationPanel.qml
 PowerProfilePanel PowerProfilePanel.qml
 StoragePanel StoragePanel.qml
-ThermalsPanel ThermalsPanel.qml
 TooltipOverlay TooltipOverlay.qml
 TrayMenu TrayMenu.qml
 TrayPanel TrayPanel.qml

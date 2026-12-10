@@ -1,7 +1,5 @@
 module shell.services
 singleton ShellState ShellState.qml
-singleton GameBarStore GameBarStore.qml
-singleton SidebarState SidebarState.qml
 ServiceLoader ServiceLoader.qml
 singleton Theme Theme.qml
 singleton Scheme Scheme.qml
@@ -21,22 +19,17 @@ singleton Audio Audio.qml
 singleton Equalizer Equalizer.qml
 singleton Tray Tray.qml
 singleton BarProducts BarProducts.qml
-singleton Designs Designs.qml
-StoreIndex StoreIndex.qml
 singleton Devices Devices.qml
 singleton Weather Weather.qml
 singleton Updates Updates.qml
-singleton AiUsage AiUsage.qml
 singleton Tailscale Tailscale.qml
 singleton Camera Camera.qml
 singleton Keypresses Keypresses.qml
 singleton Toggles Toggles.qml
 singleton VoiceBars VoiceBars.qml
-singleton DiscordVoice DiscordVoice.qml
 singleton Capture Capture.qml
 singleton Clipboard Clipboard.qml
 singleton Events Events.qml
-singleton Holidays Holidays.qml
 singleton Flags Flags.qml
 singleton Keyring Keyring.qml
 singleton KeyboardLayout KeyboardLayout.qml
@@ -50,9 +43,5 @@ singleton Sysinfo Sysinfo.qml
 singleton BluetoothDiscovery BluetoothDiscovery.qml
 singleton BtLink BtLink.qml
 singleton BluetoothPower BluetoothPower.qml
-singleton ScreenTime ScreenTime.qml
-singleton Needle Needle.qml
-singleton StatsFeed StatsFeed.qml
 singleton AppLaunch AppLaunch.qml
 singleton Icons Icons.qml
-singleton BatteryAlerts BatteryAlerts.qml

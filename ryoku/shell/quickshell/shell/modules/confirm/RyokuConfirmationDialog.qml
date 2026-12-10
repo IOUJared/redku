@@ -5,7 +5,6 @@ import Quickshell
 import Quickshell.Wayland
 import shell.services
 import Ryoku.Ui.Singletons
-import "../desktop/Singletons" as Desktop
 
 // Shared confirmation for desktop and bar session actions.
 PanelWindow {
@@ -130,7 +129,7 @@ PanelWindow {
                             text: root.action === "shutdown" ? "power_settings_new"
                                 : root.action === "reboot" ? "restart_alt" : "logout"
                             color: Tokens.ink
-                            font.family: Desktop.Theme.iconFont
+                            font.family: "Material Symbols Rounded"
                             font.pixelSize: Tokens.fValue
                         }
                     }

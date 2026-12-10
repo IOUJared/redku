@@ -6,7 +6,7 @@ import Quickshell.Wayland
 import Ryoku.Blobs
 import Ryoku.Ui.Singletons
 import shell.services
-import shell.modules.stage.frame
+import shell.modules.barlayer
 import "framebars/RailGeometry.js" as RailGeometry
 import "../../services/lib/screens.js" as Screens
 
@@ -62,11 +62,11 @@ Scope {
     readonly property bool revealed: root.state ? root.state.barRevealed : true
 
     // The frame bar's rail-action handler. External tools (lock, screenshot,
-    // colour picker) still run through their standalone scripts; the launcher and
-    // wallpaper switcher are in-process surfaces now, so their buttons flip this
-    // monitor's ShellState flag instead of spawning a ryoku-shell client. Session
-    // actions (logout/reboot/shutdown) raise the confirmation dialog on this
-    // monitor, which runs the action only on the positive press.
+    // colour picker) still run through their standalone scripts; the launcher is
+    // an in-process surface now, so its button flips this monitor's ShellState
+    // flag instead of spawning a ryoku-shell client. Session actions
+    // (logout/reboot/shutdown) raise the confirmation dialog on this monitor,
+    // which runs the action only on the positive press.
     function runBarAction(id) {
         switch (id) {
         case "lock": Quickshell.execDetached(["ryoku-shell", "lock"]); break;
@@ -74,7 +74,6 @@ Scope {
         case "reboot":
         case "shutdown": ShellState.askSessionAction(id, root.modelData ? root.modelData.name : ""); break;
         case "screenshot": Spawn.run(["ryoku-cmd-ryoshot"]); break;
-        case "wallpaper": Quickshell.execDetached(["ryogami", "wallpaper", "ui"]); break;
         case "color-picker": Quickshell.execDetached(["ryoku-cmd-color-picker"]); break;
         case "app-launcher": if (root.state) root.state.launcherOpen = !root.state.launcherOpen; break;
         default: return;
@@ -90,23 +89,13 @@ Scope {
         const rail = Config.normalizedFrameBars.rails[edge];
         return !!(rail && rail.reveal);
     }
-    // Framing reveals the painted rail without changing the reservation window.
-    // That keeps client geometry still while the complete desktop is in the card.
-    function edgeDrawRevealed(edge) {
-        const screenName = root.modelData ? root.modelData.name : "";
-        if (!StageFrame.framing(screenName))
-            return root.edgeRevealed(edge);
-        const rail = Config.normalizedFrameBars.rails[edge];
-        return !!(rail && rail.reveal);
-    }
-
     function edgeDrawReserve(edge) {
         if (!root.barEnabled)
             return 0;
         const rail = Config.normalizedFrameBars.rails[edge];
         if (!rail)
             return 0;
-        if (!root.edgeDrawRevealed(edge))
+        if (!root.edgeRevealed(edge))
             return 1;
         return ((rail.enabled && root.railHasWidgets(rail, edge)) ? rail.size * root.uiScale : 1) + root.frameBorderPx;
     }
@@ -146,14 +135,6 @@ Scope {
         ? ({ top: 0, left: 0, bottom: 52, right: 0 })
         : ({ top: 52, left: 0, bottom: 0, right: 0 }))
 
-    function syncSidebarRailClearances() {
-        if (root.modelData)
-            SidebarState.setRailClearances(root.modelData, root.sidebarRailClearances);
-    }
-
-    onSidebarRailClearancesChanged: root.syncSidebarRailClearances()
-    Component.onCompleted: Qt.callLater(root.syncSidebarRailClearances)
-
     // The reservation stack owns shared corners by map order. Keep all four in
     // one lifetime so activating Sumi always maps top, bottom, left, right.
     LazyLoader {
@@ -186,10 +167,10 @@ Scope {
         // fold qsbar's shared menus to whichever edge its bar sits on
         readonly property string qsBarEdge: (!root.sumiActive && Config.qsbar && Config.qsbar.barPosition === "bottom") ? "bottom" : "top"
         readonly property var edgeReveal: ({
-            top: root.edgeDrawRevealed("top"),
-            bottom: root.edgeDrawRevealed("bottom"),
-            left: root.edgeDrawRevealed("left"),
-            right: root.edgeDrawRevealed("right")
+            top: root.edgeRevealed("top"),
+            bottom: root.edgeRevealed("bottom"),
+            left: root.edgeRevealed("left"),
+            right: root.edgeRevealed("right")
         })
         readonly property var topRailRect: RailGeometry.edgeRect("top", overlay.railThickness("top"), width, height)
         readonly property var leftRailRect: RailGeometry.edgeRect("left", overlay.railThickness("left"), width, height)
@@ -383,14 +364,10 @@ Scope {
                 }
             }
 
-            StageFramedLayer {
+            BarLayer {
                 id: frameLayer
-                interactive: false
-                screenName: overlay.screen?.name ?? ""
                 edge: "top"
                 restThickness: overlay.screen?.height ?? 1080
-                screenWidth: overlay.screen?.width ?? 1920
-                screenHeight: overlay.screen?.height ?? 1080
             }
 
             Loader {
@@ -465,12 +442,6 @@ Scope {
                     function onSurfaceRequested(id, mon, ctx) {
                         if (mon !== "" && mon !== (root.modelData ? root.modelData.name : ""))
                             return;
-                        // The wallpaper + theme picker is the ryogami overlay now
-                        // (Super+W); route its surface request straight there.
-                        if (id === "wallpaper") {
-                            Quickshell.execDetached(["ryogami", "wallpaper", "ui"]);
-                            return;
-                        }
                         // A request that carries a trigger opens welded to it,
                         // the same as a rail widget's own menuRequested above.
                         // Without one openSurface falls back to the record's
@@ -543,7 +514,6 @@ Scope {
     Connections {
         target: root
         function onModelDataChanged() {
-            root.syncSidebarRailClearances();
             if (barStyleLoader.item)
                 barStyleLoader.item.modelData = root.modelData;
         }

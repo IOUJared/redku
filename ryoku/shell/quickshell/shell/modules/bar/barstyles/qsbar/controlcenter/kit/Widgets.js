@@ -13,20 +13,14 @@ var GLYPHS = {
     "launcher":   "apps",
     "workspaces": "grid_view",
     "status":     "notifications",
-    "memory":     "memory",
-    "cpu":        "developer_board",
+    "vitals":     "memory",
     "volume":     "graphic_eq",
-    "ai":         "smart_toy",
     "clock":      "schedule",
     "media":      "music_note",
     "quick":      "tune",
     "network":    "signal_wifi_4_bar",
-    "battery":    "battery_full",
-    "brightness": "brightness_6",
     "power":      "bolt",
     "bluetooth":  "bluetooth",
-    "cputemp":    "device_thermostat",
-    "gpu":        "view_in_ar",
     "storage":    "storage",
     "layout":     "keyboard"
 };
@@ -35,8 +29,7 @@ var GLYPHS = {
 // mechanism). Status is icon-only by design and the media/now-playing widget
 // carries its own style setting instead, so neither offers a density toggle.
 var DENSITY = [
-    "memory", "cpu", "volume", "network", "battery", "brightness",
-    "power", "bluetooth", "gpu", "cputemp", "storage", "layout"
+    "vitals", "volume", "network", "power", "bluetooth", "storage", "layout"
 ];
 
 // Built-ins with no visibility key are always on the bar (the launcher mark, the

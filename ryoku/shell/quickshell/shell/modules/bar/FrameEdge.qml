@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import shell.services
-import shell.modules.stage.frame
+import shell.modules.barlayer
 
 // One of the four background reservation surfaces of the frame. It paints
 // nothing and takes no input; its exclusive zone reserves the revealed bar's
@@ -57,16 +57,12 @@ PanelWindow {
     implicitHeight: horizontal ? frameLayer.extent : 0
     visible: true
 
-    // Keep the reservation window's three-edge anchor contract while letting
-    // its cross-edge extent follow the Stage card. The exclusive zone is still
-    // `zone`, so clients never reflow when edit mode opens.
-    StageFramedLayer {
+    // Keep the reservation window's three-edge anchor contract. The exclusive
+    // zone is `zone`; this strip only carries the reserved thickness.
+    BarLayer {
         id: frameLayer
-        screenName: frameEdge.screen?.name ?? ""
         edge: frameEdge.edge
         restThickness: Math.max(1, Math.round(frameEdge.zone))
-        screenWidth: frameEdge.screen?.width ?? 1920
-        screenHeight: frameEdge.screen?.height ?? 1080
     }
 
     mask: Region {}

@@ -15,17 +15,11 @@ PanelWindow {
     required property var modelData
     required property string kind
 
-    // Logical sizes follow this output's UI scale. Nacre's independent OSD
-    // scale applies only to the shipped panel and its slide headroom.
+    // Logical sizes follow this output's UI scale.
     readonly property real us: Tokens.uiScaleFor(modelData ? modelData.name : "")
     readonly property real pad: 16 * win.us
-    readonly property real osdScale: Config.barStyle === "nacre"
-        ? Config.normalizedNacre.osdScale : 1
+    readonly property real osdScale: 1
     readonly property real slide: 18 * win.us
-    // Store designs own their size and edge choice while the shell keeps the
-    // window, input policy and timing.
-    readonly property bool storeRuns: designLoader.storeRuns
-    readonly property bool stockRuns: Designs.osdReady && !win.storeRuns
 
     property real prog: feed.flashing ? 1 : 0
     Behavior on prog {
@@ -35,12 +29,8 @@ PanelWindow {
         }
     }
 
-    // A store design's reveal keeps its window mapped long enough to finish
-    // an exit animation; the shipped design uses the host's eased progress.
     screen: modelData
-    visible: Designs.osdReady
-        && (feed.flashing || (win.storeRuns ? designLoader.reveal : win.prog) > 0.01)
-        && !Config.styleOwnsFeedback
+    visible: (feed.flashing || win.prog > 0.01) && !Config.styleOwnsFeedback
     color: "transparent"
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
@@ -48,23 +38,11 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "ryoku-osd"
 
-    // Single-edge anchors let layer shell centre the other axis. Center leaves
-    // every edge free; the shipped panel keeps its original bottom span.
-    anchors.bottom: !win.storeRuns || designLoader.placement === "bottom"
-    anchors.top: win.storeRuns && designLoader.placement === "top"
-    anchors.left: !win.storeRuns || designLoader.placement === "left"
-    anchors.right: !win.storeRuns || designLoader.placement === "right"
-    margins.bottom: win.storeRuns && designLoader.placement === "bottom"
-        ? 24 * win.us : (!win.storeRuns ? 24 * win.osdScale * win.us : 0)
-    margins.top: win.storeRuns && designLoader.placement === "top" ? 24 * win.us : 0
-    margins.left: win.storeRuns && designLoader.placement === "left" ? 24 * win.us : 0
-    margins.right: win.storeRuns && designLoader.placement === "right" ? 24 * win.us : 0
+    anchors.bottom: true
+    margins.bottom: 24 * win.osdScale * win.us
 
-    implicitWidth: win.storeRuns && designLoader.item
-        ? designLoader.item.implicitWidth : 0
-    implicitHeight: win.storeRuns && designLoader.item
-        ? designLoader.item.implicitHeight
-        : box.height * win.osdScale + win.slide * win.osdScale
+    implicitWidth: 0
+    implicitHeight: box.height * win.osdScale + win.slide * win.osdScale
 
     OsdSource {
         id: feed
@@ -73,7 +51,7 @@ PanelWindow {
 
     Rectangle {
         id: box
-        visible: win.stockRuns
+        visible: true
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         width: osd.implicitWidth + win.pad * 2
@@ -99,22 +77,6 @@ PanelWindow {
             muted: feed.muted
             iconName: feed.iconName
         }
-    }
-
-    OsdDesignLoader {
-        id: designLoader
-        anchors.fill: parent
-        kind: win.kind
-        screen: win.modelData
-        us: win.us
-        shown: feed.flashing
-        value: feed.value
-        maxValue: feed.maxValue
-        muted: feed.muted
-        icon: feed.iconName
-        iconSource: Qt.resolvedUrl("../../components/icons/"
-            + feed.iconName + "-symbolic.svg")
-        label: feed.label
     }
 
     // This readout is passive and must never consume a pointer press.

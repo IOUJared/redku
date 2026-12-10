@@ -513,56 +513,6 @@ Item {
                     PickGroup { caption: I18n.tr("HIDDEN"); pool: page.hiddenBuiltins() }
                     // PLUGINS declaring the bar host
                     PickGroup { caption: I18n.tr("PLUGINS"); pool: page.barPlugins() }
-
-                    // the open door: the store, for widgets that are not installed.
-                    Rectangle {
-                        width: parent.width
-                        height: page.tk ? page.tk.rowH : 40
-                        radius: Tokens.radius
-                        color: storeMa.containsMouse ? Tokens.tint5 : "transparent"
-                        border.width: Tokens.border
-                        border.color: Tokens.line
-                        Behavior on color { ColorAnimation { duration: Tokens.snap } }
-                        Row {
-                            anchors.left: parent.left
-                            anchors.leftMargin: page.tk ? page.tk.gap : 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: page.tk ? page.tk.gap / 2 : 6
-                            IconText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "storefront"
-                                color: Tokens.inkDim
-                                font.pixelSize: Tokens.fBody
-                            }
-                            UiText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: I18n.tr("GET MORE IN RYOSTORE")
-                                color: storeMa.containsMouse ? Tokens.ink : Tokens.inkDim
-                                font.family: Tokens.mono
-                                font.pixelSize: Tokens.fTiny
-                                font.letterSpacing: Tokens.trackLabel
-                            }
-                        }
-                        UiText {
-                            anchors.right: parent.right
-                            anchors.rightMargin: page.tk ? page.tk.gap : 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "\u276f"
-                            color: Tokens.inkFaint
-                            font.family: Tokens.mono
-                            font.pixelSize: Tokens.fTiny
-                        }
-                        MouseArea {
-                            id: storeMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                Spawn.runApp(["ryostore", "open", "plugins"], { label: "ryostore" })
-                                page.pickerOpen = false
-                            }
-                        }
-                    }
                 }
             }
         }

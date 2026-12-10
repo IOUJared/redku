@@ -73,46 +73,10 @@ Singleton {
         return false
     }
 
-    // designs: the OSD, notification card and Super+Esc sidebar every bar
-    // style shares. "ryoku" is the shipped design of each; any other id is a
-    // design RyoStore installed. Designs resolves them for the hosts.
-    property alias designs: adapter.designs
-
     // clipboard: geometry and corner treatment for the bottom-centred history
     // surface. The adapter keeps it a self-contained shell.json subtree so it
     // can retune live without a shell restart.
     property alias clipboard: adapter.clipboard
-    // Phone integration is optional and remains dormant until its Hub install
-    // transaction has completed.
-    property alias phone: adapter.phone
-
-    // Game Bar knobs, merged under the file's object so an older or partial
-    // shell.json still yields every value. Writes go through the daemon.
-    readonly property var gamebar: root.mergeGameBar(adapter.gamebar)
-    function mergeGameBar(raw) {
-        var out = {
-            enabled: true, dim: 0.62, fade: 200, scale: 1, radius: 14,
-            snap: true, snapReach: 9, snapGrid: 24,
-            guideGrid: true, gridStep: 48, gridAlpha: 0.28,
-            spring: 3.2, damping: 0.58, mass: 1,
-            voiceAvatars: 8, voiceDim: true, voiceDimOpacity: 0.5,
-            voiceAvatarSize: 52, voiceNames: true, voiceControls: true, voiceBgOpacity: 0.72
-        };
-        if (raw && typeof raw === "object")
-            for (var k in out)
-                if (raw[k] !== undefined && raw[k] !== null)
-                    out[k] = raw[k];
-        return out;
-    }
-    function setGameBar(key, value) {
-        shaderCtl.queued += "call settings.patch "
-            + JSON.stringify({ path: "gamebar." + key, value: value }) + "\n";
-        if (shaderCtl.connected)
-            shaderCtl.flushQueued();
-        else
-            shaderCtl.connected = true;
-    }
-    readonly property var normalizedNacre: NacreConfig.normalize(nacre)
     readonly property var defaultControls: ({
         "position": "top-left",
         "edgeGap": 12,
@@ -136,42 +100,6 @@ Singleton {
         root.controls = next;
         shaderCtl.queued += "call settings.patch "
             + JSON.stringify({ path: "controls." + key, value: value }) + "\n";
-        if (shaderCtl.connected)
-            shaderCtl.flushQueued();
-        else
-            shaderCtl.connected = true;
-    }
-
-    readonly property var askBubble: {
-        const ask = adapter.ask && typeof adapter.ask === "object" ? adapter.ask : ({});
-        const bubble = ask.bubble && typeof ask.bubble === "object" ? ask.bubble : ({});
-        const x = Number(bubble.x);
-        const y = Number(bubble.y);
-        return {
-            enabled: bubble.enabled === true,
-            x: Math.max(0, Math.min(1, isFinite(x) ? x : 0.94)),
-            y: Math.max(0, Math.min(1, isFinite(y) ? y : 0.68)),
-            screen: String(bubble.screen || "")
-        };
-    }
-
-    function patchAskBubble(key, value) {
-        if (["enabled", "x", "y", "screen"].indexOf(key) < 0)
-            return;
-        let clean = value;
-        if (key === "x" || key === "y") {
-            const number = Number(value);
-            clean = Math.max(0, Math.min(1, isFinite(number) ? number : root.askBubble[key]));
-        } else if (key === "enabled") {
-            clean = value === true;
-        } else {
-            clean = String(value || "");
-        }
-        const next = Object.assign({}, root.askBubble);
-        next[key] = clean;
-        adapter.ask = { bubble: next };
-        shaderCtl.queued += "call settings.patch "
-            + JSON.stringify({ path: "ask.bubble." + key, value: clean }) + "\n";
         if (shaderCtl.connected)
             shaderCtl.flushQueued();
         else
@@ -336,13 +264,7 @@ Singleton {
             property string barStyle: "qsbar"
             property string launcherTarget: "studio"
             property var obi: ({})
-            property var nacre: NacreConfig.defaultConfig()
             property var qsbar: ({})
-            property var designs: ({
-                "osd": "ryoku",
-                "notification": "ryoku",
-                "sidebar": "ryoku"
-            })
             property var clipboard: ({
                 "widthPercent": 65,
                 "heightPercent": 42,
@@ -351,91 +273,6 @@ Singleton {
                 "paneRadius": 12,
                 "cardRadius": 9,
                 "pruneWeekly": false
-            })
-            property var phone: ({
-                "enabled": false,
-                "desktopNotifications": true,
-                "contacts": {
-                    "enabled": true,
-                    "hideUnnamed": true
-                },
-                "scrcpy": {
-                    "useWireless": false,
-                    "autoWirelessIp": true,
-                    "wirelessIp": "",
-                    "wirelessPort": 5555,
-                    "pinAdbPort": false,
-                    "maxSize": 0,
-                    "maxFps": 60,
-                    "videoBitRate": "8M",
-                    "audio": true,
-                    "turnScreenOff": false,
-                    "stayAwake": true,
-                    "showTouches": false,
-                    "clipboardSync": true,
-                    "keyboardMode": "uhid",
-                    "autoResume": true,
-                    "appMode": {
-                        "showAppIcons": true,
-                        "autoUnlock": true,
-                        "flexDisplay": false,
-                        "displayWidth": 1280,
-                        "displayHeight": 960,
-                        "displayDpi": 240,
-                        "onSessionEnd": "home"
-                    },
-                    "recording": { "folder": "" }
-                },
-                "webcam": {
-                    "cameraFacing": "back",
-                    "width": 1280,
-                    "height": 720,
-                    "fps": 30,
-                    "videoDevice": ""
-                },
-                "microphone": {
-                    "enabled": false,
-                    "micGain": 100,
-                    "monitor": false,
-                    "setDefault": false
-                },
-                "alarm": {
-                    "enabled": true,
-                    "pollMinutes": 10,
-                    "clockApps": [],
-                    "ignorePackages": []
-                }
-            })
-            property var ask: ({
-                "bubble": {
-                    "enabled": false,
-                    "x": 0.94,
-                    "y": 0.68,
-                    "screen": ""
-                }
-            })
-            property var gamebar: ({
-                "enabled": true,
-                "dim": 0.62,
-                "fade": 200,
-                "scale": 1,
-                "radius": 14,
-                "snap": true,
-                "snapReach": 9,
-                "snapGrid": 24,
-                "guideGrid": true,
-                "gridStep": 48,
-                "gridAlpha": 0.28,
-                "spring": 3.2,
-                "damping": 0.58,
-                "mass": 1,
-                "voiceAvatars": 8,
-                "voiceDim": true,
-                "voiceDimOpacity": 0.5,
-                "voiceAvatarSize": 52,
-                "voiceNames": true,
-                "voiceControls": true,
-                "voiceBgOpacity": 0.72
             })
         }
     }

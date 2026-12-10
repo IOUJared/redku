@@ -8,9 +8,9 @@ Item {
     required property var root
 
     visible: implicitWidth > 0.5
-    implicitWidth: root.modMemory ? row.implicitWidth + 18 : 0
+    implicitWidth: root.modVitals ? row.implicitWidth + 18 : 0
     implicitHeight: 28
-    opacity: root.modMemory ? 1 : 0
+    opacity: root.modVitals ? 1 : 0
 
     Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
@@ -19,7 +19,7 @@ Item {
     readonly property real totalGiB: root.systemMemTotalGiB
     readonly property string usedLabel: String(Math.round(usedGiB)).padStart(2, '0') + "G"
     readonly property string tooltipText: usedGiB.toFixed(1) + "/" + totalGiB.toFixed(0) + "G"
-    readonly property color contentColor: root.widgetContentColor("G4", root.widgetIconColor)
+    readonly property color contentColor: root.widgetContentColor("G20", root.widgetIconColor)
 
     Row {
         id: row
@@ -76,7 +76,7 @@ Item {
         }
 
         UiText {
-            visible: !root.iconOnly("G4")
+            visible: !root.iconOnly("G20")
             anchors.verticalCenter: parent.verticalCenter
             text: rootMod.usedLabel
             color: rootMod.contentColor

@@ -25,7 +25,6 @@ Chips 1.0 Chips.qml
 Multi 1.0 Multi.qml
 PickBar 1.0 PickBar.qml
 Picker 1.0 Picker.qml
-Gallery 1.0 Gallery.qml
 Ticks 1.0 Ticks.qml
 Reg 1.0 Reg.qml
 Tabs 1.0 Tabs.qml
@@ -41,7 +40,6 @@ PickFile 1.0 PickFile.qml
 FileDialogHost 1.0 FileDialogHost.qml
 DeferredFileView 1.0 DeferredFileView.qml
 AppPicker 1.0 AppPicker.qml
-AuraField 1.0 AuraField.qml
 SpectrumField 1.0 SpectrumField.qml
 Keycap 1.0 Keycap.qml
 KeyChord 1.0 KeyChord.qml
@@ -50,4 +48,3 @@ SpectrumMath 1.0 lib/spectrum.js
 PlaceMath 1.0 lib/place.js
 KeypressMath 1.0 lib/keypress.js
 BtName 1.0 lib/bluetooth.js
-AuraMath 1.0 lib/aura.js

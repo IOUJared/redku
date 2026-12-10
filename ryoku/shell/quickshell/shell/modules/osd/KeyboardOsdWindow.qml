@@ -20,10 +20,6 @@ PanelWindow {
     readonly property real us: Tokens.uiScaleFor(modelData ? modelData.name : "")
     readonly property real pad: 20 * win.us
     readonly property real slide: 14 * win.us
-    // Installed designs share the source and window policy but choose their
-    // own implicit size and placement.
-    readonly property bool storeRuns: designLoader.storeRuns
-    readonly property bool stockRuns: Designs.osdReady && !win.storeRuns
 
     property real prog: feed.flashing ? 1 : 0
     Behavior on prog {
@@ -33,10 +29,8 @@ PanelWindow {
         }
     }
 
-    // A design's reveal owns its exit lifetime; the shipped panel uses prog.
     screen: modelData
-    visible: Designs.osdReady
-        && (feed.flashing || (win.storeRuns ? designLoader.reveal : win.prog) > 0.01)
+    visible: feed.flashing || win.prog > 0.01
     color: "transparent"
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
@@ -44,22 +38,11 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "ryoku-keyboard-osd"
 
-    // A single selected edge centres the other axis. No edge anchors centre
-    // the whole surface, while the shipped panel keeps its top span.
-    anchors.top: !win.storeRuns || designLoader.placement === "top"
-    anchors.bottom: win.storeRuns && designLoader.placement === "bottom"
-    anchors.left: !win.storeRuns || designLoader.placement === "left"
-    anchors.right: !win.storeRuns || designLoader.placement === "right"
-    margins.top: win.storeRuns && designLoader.placement === "top"
-        ? 24 * win.us : (!win.storeRuns ? 24 * win.us : 0)
-    margins.bottom: win.storeRuns && designLoader.placement === "bottom" ? 24 * win.us : 0
-    margins.left: win.storeRuns && designLoader.placement === "left" ? 24 * win.us : 0
-    margins.right: win.storeRuns && designLoader.placement === "right" ? 24 * win.us : 0
+    anchors.top: true
+    margins.top: 24 * win.us
 
-    implicitWidth: win.storeRuns && designLoader.item
-        ? designLoader.item.implicitWidth : 0
-    implicitHeight: win.storeRuns && designLoader.item
-        ? designLoader.item.implicitHeight : box.height + win.slide
+    implicitWidth: 0
+    implicitHeight: box.height + win.slide
 
     OsdSource {
         id: feed
@@ -68,7 +51,7 @@ PanelWindow {
 
     Rectangle {
         id: box
-        visible: win.stockRuns
+        visible: true
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         width: content.implicitWidth + win.pad * 2
@@ -103,21 +86,6 @@ PanelWindow {
             us: win.us
             layout: feed.label
         }
-    }
-
-    OsdDesignLoader {
-        id: designLoader
-        anchors.fill: parent
-        kind: "keyboard"
-        screen: win.modelData
-        us: win.us
-        shown: feed.flashing
-        value: feed.value
-        maxValue: feed.maxValue
-        muted: feed.muted
-        icon: feed.iconName
-        iconSource: Qt.resolvedUrl("../../components/icons/input-keyboard-symbolic.svg")
-        label: feed.label
     }
 
     // The layout readout must not intercept desktop input.

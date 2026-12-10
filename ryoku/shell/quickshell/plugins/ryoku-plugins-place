@@ -31,8 +31,8 @@ if [ ! -s "$f" ] || ! jq -e . "$f" >/dev/null 2>&1; then
 fi
 
 # atomic: unique temp on the same filesystem, then rename. The adjacent flock
-# serializes desktop, Settings, and Store transaction writers so no merge is
-# lost while another process is reading and replacing the file.
+# serializes desktop and Settings writers so no merge is lost while another
+# process is reading and replacing the file.
 tmp="$(mktemp "$f.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 
@@ -48,7 +48,7 @@ jq 'with_entries(.value |=
 manifest_for() {
 	local pid="$1" d
 	local -a dirs=()
-	local pdir="${RYOSTORE_PLUGINS_DIR:-${RYOKU_PLUGINS_DIR:-}}"
+	local pdir="${RYOKU_PLUGINS_DIR:-}"
 	[ -n "$pdir" ] && IFS=':' read -r -a dirs <<<"$pdir"
 	dirs+=("$data_home/ryoku/plugins")
 	for d in "${dirs[@]}"; do

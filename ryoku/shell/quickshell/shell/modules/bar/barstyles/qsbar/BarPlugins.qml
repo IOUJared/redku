@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Discovery for store-installed plugins that can ride the bar. Runs the shared
+// Discovery for installed plugins that can ride the bar. Runs the shared
 // discover.sh in --all mode (every installed plugin, enabled or not) so it can
 // answer two questions at once:
 //   - `barCapable`: every installed plugin whose manifest declares topbarGlyph,
@@ -29,8 +29,6 @@ Item {
         ? _shellDir + "/quickshell/plugins/discover.sh"
         : (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config"))
             + "/quickshell/plugins/discover.sh"
-    readonly property string _stateHome: Quickshell.env("XDG_STATE_HOME")
-        || (Quickshell.env("HOME") + "/.local/state")
 
     width: 0
     height: 0
@@ -98,16 +96,6 @@ Item {
         path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config"))
             + "/ryoku/plugins.json"
         watchChanges: true
-        printErrors: false
-        onFileChanged: root.reload()
-    }
-
-    // A store install/remove bumps the revision; re-scan so a freshly installed
-    // bar plugin appears without a shell restart.
-    FileView {
-        path: root._stateHome + "/ryoku/store/revision.json"
-        watchChanges: true
-        atomicWrites: true
         printErrors: false
         onFileChanged: root.reload()
     }

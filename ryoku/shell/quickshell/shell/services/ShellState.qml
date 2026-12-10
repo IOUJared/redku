@@ -124,78 +124,13 @@ Singleton {
         return root.forActive();
     }
 
-    function setAskMode(screen, mode) {
-        if (mode !== "ask" && mode !== "chat" && mode !== "tools" && mode !== "web")
-            return;
-        const slice = root.sliceForMonitor(screen);
-        if (!slice)
-            return;
-        slice.askMode = mode;
-        slice.askTool = "";
-    }
-
-    function closeTransientSurfaces(mon) {
-        const slice = root.sliceForMonitor(mon);
-        if (!slice)
-            return;
-        slice.askOpen = false;
-    }
-
-    function routeOwnedSurface(id, mon) {
-        const split = id.indexOf("#");
-        const base = split >= 0 ? id.substring(0, split) : id;
-        const route = split >= 0 ? id.substring(split + 1) : "";
-        const slice = root.sliceForMonitor(mon);
-        if (!slice)
-            return false;
-
-        if (base !== "ask")
-            return false;
-
-        if (route === "" && slice.askOpen) {
-            slice.askOpen = false;
-            return true;
-        }
-
-        slice.askMode = route === "chat" ? "chat"
-            : route === "web" ? "web"
-            : route.indexOf("tools") === 0 ? "tools" : "ask";
-        slice.askTool = route === "tools/compress" ? "compress"
-            : route === "tools/install" ? "install" : "";
-        slice.askOpen = true;
-        root.surfaceClosed("sidebar-left", slice.modelData.name);
-        return true;
-    }
-
     function requestSurface(id, mon, context) {
-        const value = id || "";
-        const base = value.split("#")[0];
-        if (base === "sidebar-left")
-            root.closeTransientSurfaces(mon);
-        else
-            root.routeOwnedSurface(value, mon);
-        root.surfaceRequested(value, mon || "", context);
+        root.surfaceRequested(id || "", mon || "", context);
     }
 
     function closeSurface(id, mon) {
-        const base = (id || "").split("#")[0];
-        const slice = root.sliceForMonitor(mon);
-        if (slice && (base === "" || base === "ask"))
-            slice.askOpen = false;
         root.surfaceClosed(id, mon);
     }
-
-    // Open a desktop widget's right-click menu from off-surface (a keybind, the
-    // daemon, or a verification harness). niri routes context menus differently
-    // from Hyprland, so the shell exposes the menu as an addressable surface
-    // rather than relying on a pointer event landing on the tile.
-    signal widgetMenuRequested(string mon, string widget)
-    function requestWidgetMenu(mon, widget) { root.widgetMenuRequested(mon, widget); }
-
-    // Open a desktop widget's inspector (the Customize sheet) from off-surface,
-    // the same addressable routing as the right-click menu above.
-    signal widgetCustomizeRequested(string mon, string widget)
-    function requestWidgetCustomize(mon, widget) { root.widgetCustomizeRequested(mon, widget); }
 
     // Open a surface on the focused monitor: the menu global-shortcut handlers
     // call this so a keybind lands on the active screen, matching the old
@@ -234,18 +169,11 @@ Singleton {
             property bool launcherOpen: false           // launcher
             property bool overviewOpen: false           // overview (Super+Tab expo)
             property bool clipboardOpen: false          // clipboard overlay (Super+V)
-            property bool askOpen: false
-            property string askMode: "ask"
-            property string askTool: ""
 
             // The frame bar's master reveal for this monitor. Resting policy is
             // revealed: each edge then follows its Config reveal flag, and the
             // bar toggle shortcut flips this to show or hide every edge at once.
             property bool barRevealed: true
-
-            // The visualiser's layer on this monitor. Whether it runs at all is the
-            // persisted Config.enabled, so a restart and the Hub switch agree with it.
-            property bool visualizerOverlay: false
 
             // A place for the on-screen-display and notification surfaces to
             // signal activity when they migrate (Phase 5).

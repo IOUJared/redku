@@ -11,32 +11,19 @@ pragma ComponentBehavior: Bound
 
 import Quickshell
 import shell.services
-import "modules/visualizer/Singletons" as VizCfg
-import "modules/stage/Singletons" as StageCfg
-import "modules/stage" as StageEditor
 import "components"
-import "modules/wallpaper"
-import "modules/wallpaper/Singletons" as WallCfg
-import "modules/desktop"
-import "modules/visualizer"
 import "modules/bar"
-import "modules/sidebar"
 import "modules/launcher"
 import "modules/overview"
 import "modules/clipboard"
-import shell.modules.phone as Phone
 import QtQuick
 import Quickshell.Io
 import Quickshell.Wayland
 import "modules/osd"
 import "modules/notifications"
 import "modules/capture"
-import "modules/ask"
-import "modules/gamebar"
 import "modules/confirm"
 import Ryoku.Ui.Singletons
-import stage.modules.common as StageIsland
-import stage as Stage
 
 /**
  * The single resident Ryoku shell instance.
@@ -59,10 +46,6 @@ import stage as Stage
  */
 ShellRoot {
     id: root
-    // Keep native surfaces until Gokko's root has completed, not merely while
-    // its outer Store Scene exists; a nested load error must still fall back.
-    readonly property bool gokkoRunning: Config.barStyle === "gokko"
-        && BarProducts.gokkoReady
     // One deferred-build wave for the cheap event-driven surfaces (the OSDs and
     // the notification column), armed 1.5 s into boot so a keypress or an
     // arriving toast never waits on a component build. Everything heavier is
@@ -76,12 +59,8 @@ ShellRoot {
     // Construct the shared services (ShellState's per-monitor state now, heavier
     // providers as surfaces migrate) at load rather than on the first keybind.
     ServiceLoader {
-        services: [ShellState, ScreenTime, Keypresses, KeyboardLayout, BatteryAlerts]
+        services: [ShellState, Keypresses, KeyboardLayout]
     }
-
-    // The bridge stays resident even when phone support is off so Kit always
-    // has a current install state and can turn the feature on.
-    Phone.PhoneBridge { }
 
     readonly property string reloadStatePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-reload-cover.json"
     readonly property string reloadCoverBin: Quickshell.env("RYOKU_SHELL_DIR")
@@ -187,135 +166,14 @@ ShellRoot {
             id: perScreen
             required property var modelData
             readonly property var st: ShellState.forScreen(modelData)
-            readonly property bool reloadReady: wallpaper.reloadReady && desktop.reloadReady
-            onReloadReadyChanged: root.setReloadScreenReady(modelData.name, reloadReady)
-            Component.onCompleted: root.setReloadScreenReady(modelData.name, reloadReady)
-
-            // Always-on backdrop and desktop widget layer.
-            Wallpaper {
-                id: wallpaper
-                screen: perScreen.modelData
-            }
-            Desktop {
-                id: desktop
-                screen: perScreen.modelData
-                active: true
-                widgetsEnabled: Tokens.widgetsEnabledFor(perScreen.modelData.name)
-                    && !root.gokkoRunning
-                gokkoActive: root.gokkoRunning
-                wallpaperUrl: wallpaper.wallpaperUrl
-                wallpaperPath: wallpaper.wallpaperPath
-                wallpaperFit: wallpaper.fit
-                wallpaperTransition: wallpaper.transition
-                videoUrl: wallpaper.videoUrl
-                wallpaperLive: wallpaper.live
-                scenePointer: wallpaper.scenePointer
-                videoMuted: wallpaper.videoMuted
-                videoVolume: wallpaper.videoVolume
-                videoPaused: wallpaper.videoPaused
-            }
-
-            // A blurred copy of the wallpaper for the compositor's overview
-            // backdrop, mapped below the desktop so it shows only in the
-            // overview. Built only where the capability and the user's setting
-            // both ask for it; a box with the backdrop off never pays for it.
-            LazyLoader {
-                id: backdropLoader
-                activeAsync: Wm.caps.overviewBackdrop === true && WallCfg.OverviewBackdropConfig.enabled
-                OverviewBackdrop {
-                    screen: perScreen.modelData
-                    available: Wm.caps.overviewBackdrop === true
-                    overviewOpen: Wm.overviewOpen
-                    wallpaperUrl: wallpaper.wallpaperUrl
-                }
-            }
-
-            // Build the separate window only for the explicit Above windows
-            // mode. Inferring it from the inline hosts races their bindings when
-            // the ordinary toggle enables the visualizer.
-            LazyLoader {
-                id: vizLoader
-                activeAsync: VizCfg.Config.enabled && Perf.visualizerResident
-                    && perScreen.st && perScreen.st.visualizerOverlay
-                    && !desktop.hostsVisualizer
-                Visualizer {
-                    id: perScreenViz
-                    screen: perScreen.modelData
-                    mode: "overlay"
-                    suppressed: !wallpaper.reloadReady
-                }
-            }
+            // Stills are painted by hyprpaper now, so this monitor has no
+            // in-shell background tree left to wait on before the reload cover
+            // can lift.
+            Component.onCompleted: root.setReloadScreenReady(modelData.name, true)
 
             // The frame bar (Phase 2): reads its own reveal from this slice.
             Frame {
                 modelData: perScreen.modelData
-            }
-
-            // nothing of the Game Bar exists while it is closed with no pins
-            LazyLoader {
-                id: gameBarLoader
-                // the bar reports its own hold through this flag, reading item.holding here looped
-                property bool held: false
-                activeAsync: (Config.gamebar.enabled
-                        && (GameBarStore.open || GameBarStore.asList(GameBarStore.pinned).length > 0))
-                    || held
-                GameBar {
-                    modelData: perScreen.modelData
-                    onHoldingChanged: gameBarLoader.held = holding
-                    Component.onCompleted: gameBarLoader.held = holding
-                }
-            }
-
-            LazyLoader {
-                id: controlsLoader
-                property bool open: SidebarState.isOpen(perScreen.modelData)
-                property bool showNow: false
-                activeAsync: open || controlsHold.running
-                onItemChanged: if (item) Qt.callLater(() => controlsLoader.showNow = controlsLoader.open)
-                onOpenChanged: {
-                    showNow = open && item !== null;
-                    if (!open && active) controlsHold.restart();
-                }
-                Sidebar {
-                    screen: perScreen.modelData
-                    active: controlsLoader.showNow
-                }
-            }
-            // The controls tree is expensive to construct; keep it across ordinary
-            // toggles while its active-gated probes and surfaces remain stopped.
-            Timer { id: controlsHold; interval: 15000 }
-
-
-            LazyLoader {
-                id: askLoader
-                property bool open: perScreen.st ? perScreen.st.askOpen : false
-                property bool showNow: false
-                activeAsync: open || askHold.running
-                onItemChanged: if (item) Qt.callLater(() => askLoader.showNow = askLoader.open)
-                onOpenChanged: {
-                    showNow = open && item !== null;
-                    if (!open && active) askHold.restart();
-                }
-                AskBar {
-                    screen: perScreen.modelData
-                    active: askLoader.showNow
-                    mode: perScreen.st ? perScreen.st.askMode : "ask"
-                    tool: perScreen.st ? perScreen.st.askTool : ""
-                    onRequestClose: if (perScreen.st) perScreen.st.askOpen = false
-                    onModeChangeRequested: mode => ShellState.setAskMode(perScreen.modelData, mode)
-                }
-            }
-            Timer { id: askHold; interval: 15000 }
-
-            LazyLoader {
-                id: askBubbleLoader
-                activeAsync: Config.askBubble.enabled
-                    && Config.askBubble.screen === perScreen.modelData.name
-                AskBubble {
-                    screen: perScreen.modelData
-                    enabled: true
-                    suppressed: perScreen.st ? perScreen.st.askOpen : false
-                }
             }
 
             // Toggle-driven overlays: built on first open (async, so the key
@@ -524,22 +382,6 @@ ShellRoot {
         }
     }
 
-    // Keep the edit chrome alive through its closing transition, then release
-    // its component graph until another edit session starts.
-    LazyLoader {
-        id: stageEditorLoader
-        activeAsync: StageCfg.StageSession.widgets
-            || Stage.GlobalStates.editMode
-            || Stage.GlobalStates.editProgress > 0
-        onItemChanged: {
-            if (!item || !StageCfg.StageSession.widgets)
-                return;
-            Stage.GlobalStates.openEditMode(StageCfg.StageSession.monitor);
-            item.showSection();
-        }
-        StageEditor.StageEditorHost {}
-    }
-
     // The single surface-toggle mapping. Every shell surface id resolves to one
     // transition here: a per-monitor ShellState flip, a global config toggle, or
     // a request onto the shared surface bus. A CustomShortcut press and the
@@ -562,29 +404,13 @@ ShellRoot {
             else if (Wm.caps.windowGeometry && st)
                 st.overviewOpen = !st.overviewOpen;
             break;
-        case "visualizer":
-            VizCfg.Config.setEnabled(!VizCfg.Config.enabled);
-            break;
-        case "visualizer-overlay":
-            if (st)
-                st.visualizerOverlay = !st.visualizerOverlay;
-            break;
-        case "visualizer-place":
-            root.placeVisualizer(!StageCfg.StageSession.active);
-            break;
         case "quicksettings":
-            ShellState.requestSurfaceActive("sidebar-left", undefined);
-            break;
-        case "wallpaper-menu":
-            ShellState.requestSurfaceActive("wallpaper", undefined);
+            // The quick-settings sidebar is gone; the Hub is the settings UI.
+            Spawn.run(["ryoku-shell", "hub", "open"]);
             break;
         case "clipboard":
             if (st)
                 st.clipboardOpen = !st.clipboardOpen;
-            break;
-        case "gamebar":
-            if (Config.gamebar.enabled)
-                GameBarStore.toggleBar(Wm.focusedOutput);
             break;
         case "settings":
             Spawn.run(["ryoku-shell", "hub", "open"]);
@@ -594,15 +420,6 @@ ShellRoot {
             break;
         case "screenshot":
             Quickshell.execDetached(["ryoku-cmd-ryoshot"]);
-            break;
-        case "ask":
-            ShellState.requestSurfaceActive("ask", undefined);
-            break;
-        case "compress":
-            ShellState.requestSurfaceActive("ask#tools/compress", undefined);
-            break;
-        case "install":
-            ShellState.requestSurfaceActive("ask#tools/install", undefined);
             break;
         }
     }
@@ -617,7 +434,6 @@ ShellRoot {
             switch (id) {
             case "launcher":
             case "clipboard":
-            case "gamebar":
             case "settings":
             case "cheatsheet":
                 if (!Config.styleOwns(id))
@@ -626,9 +442,6 @@ ShellRoot {
             case "barToggle":
             case "overview":
             case "screenshot":
-            case "visualizer":
-            case "visualizer-overlay":
-            case "visualizer-place":
                 root.toggleSurface(id);
                 break;
             }
@@ -653,45 +466,6 @@ ShellRoot {
         description: I18n.tr("Toggle the workspace overview on the active monitor")
         onPressed: root.toggleSurface("overview")
     }
-    // On/off is the persisted key, so the keybind, the Hub switch and the next
-    // restart all read the same answer. Only the layer is per-monitor memory.
-    CustomShortcut {
-        name: "visualizer"
-        description: I18n.tr("Cycle the desktop audio visualiser off and on")
-        onPressed: root.toggleSurface("visualizer")
-    }
-    CustomShortcut {
-        name: "visualizer-overlay"
-        description: I18n.tr("Toggle the audio visualiser overlay over windows")
-        onPressed: root.toggleSurface("visualizer-overlay")
-    }
-    CustomShortcut {
-        name: "visualizer-place"
-        description: I18n.tr("Grab the audio visualiser's ring or orb and drag it into place")
-        onPressed: root.toggleSurface("visualizer-place")
-    }
-
-    // Aiming a look happens in the Stage Editor now (docs/stage.md): the bind,
-    // the desktop menu row and the Hub hand-off all enter the edit session on
-    // the active monitor, where the look wears its placement grip like every
-    // other widget. A hidden spectrum aims nothing, so placing it shows it
-    // first. The editor's own Done/Escape leaves the session, so `off` only
-    // unwinds a session that is open.
-    function placeVisualizer(on) {
-        const st = ShellState.forActive();
-        if (!st)
-            return;
-        const mon = (st.modelData && st.modelData.name) ? st.modelData.name : "";
-        if (!on) {
-            if (StageCfg.StageSession.active)
-                StageCfg.StageSession.leave();
-            return;
-        }
-        if (!VizCfg.Config.enabled)
-            VizCfg.Config.setEnabled(true);
-        StageCfg.StageSession.enterWidgets(mon, "visualizer");
-    }
-
     // --- Root machinery (ported from the reference pill root) --------------
 
     // Bring the durable services online and prewarm the slow scans so the first
@@ -747,15 +521,6 @@ ShellRoot {
         target: Notifs
         property: "dnd"
         value: Flags.dnd
-    }
-
-    // Hosted desktop widgets that show the wallpaper (a photo widget with no
-    // photo picked) read a still of it from the stage config: the daemon's
-    // active picture, or a clip's live poster frame.
-    Binding {
-        target: StageIsland.Config
-        property: "hostWallpaperStill"
-        value: Session.wallIsVideo ? Session.livePoster : Session.wallpaper
     }
 
     // Compositor-level idle inhibitor, created only while Keep-Awake is on. It
@@ -829,19 +594,11 @@ ShellRoot {
         target: Polkit
         function onActiveChanged() {
             if (Polkit.active) {
-                if (Config.barStyle !== "iris" && Config.barStyle !== "python")
-                    ShellState.requestSurface("polkit", "", undefined);
+                ShellState.requestSurface("polkit", "", undefined);
             } else {
                 ShellState.closeSurface("polkit", "");
             }
         }
-    }
-
-    // Stash steps a running task's own surface aside when it needs the auth
-    // island. (pill 332-335)
-    Connections {
-        target: Stash
-        function onAuthStepAside(mon, id) { ShellState.closeSurface(id, mon); }
     }
 
     // Daemon-facing surface channel (Phase 10 points the daemon here). Target
@@ -854,12 +611,6 @@ ShellRoot {
         // An empty monitor means "wherever focus is": the daemon sends "" when
         // its focused-output cache is cold.
         function openSurface(mon: string, id: string): void {
-            // these keys are Ryoku's under every style, so they skip the bus styles listen on, same as the Hyprland shortcuts
-            if (id === "gamebar") {
-                if (Config.gamebar.enabled)
-                    GameBarStore.toggleBar(mon);
-                return;
-            }
             if (id === "launcher" || id === "clipboard" || id === "settings") {
                 root.toggleSurface(id);
                 return;
@@ -890,156 +641,6 @@ ShellRoot {
         function sessionConfirm(mon: string, action: string): void { ShellState.askSessionAction(action, mon); }
     }
 
-    // The Hub's "Place on the desktop" button lands here: a slider cannot let a
-    // user drop a ring where they want it, so the shell hands them the shape.
-    IpcHandler {
-        target: "visualizer"
-        function place(): string {
-            const st = ShellState.forActive();
-            if (!st)
-                return "No active display is available";
-            root.placeVisualizer(true);
-            return "ok";
-        }
-        function done(): string {
-            const st = ShellState.forActive();
-            if (!st)
-                return "No active display is available";
-            root.placeVisualizer(false);
-            return "ok";
-        }
-        function setEnabled(value: bool): string { VizCfg.Config.setEnabled(value); return "ok"; }
-        function cycleStyle(direction: int): string {
-            if (direction !== -1 && direction !== 1)
-                return "Style direction must be -1 or 1";
-            VizCfg.Config.cycleStyle(direction);
-            return "ok";
-        }
-        function setFps(value: int): string {
-            if ([30, 45, 60].indexOf(value) < 0)
-                return "Frame rate must be 30, 45 or 60";
-            VizCfg.Config.setFps(value);
-            return "ok";
-        }
-        function setAdaptive(value: bool): string { VizCfg.Config.setAdaptive(value); return "ok"; }
-        function setGain(value: real): string {
-            if (!isFinite(value) || value < 0.5 || value > 2)
-                return "Gain must be between 0.5 and 2";
-            VizCfg.Config.setGain(value);
-            return "ok";
-        }
-        function setSmoothing(value: real): string {
-            if (!isFinite(value) || value < 0 || value > 1)
-                return "Smoothing must be between 0 and 1";
-            VizCfg.Config.setSmoothing(value);
-            return "ok";
-        }
-    }
-
-    // Ryoku Settings edits the Stage file through the shell's canonical typed
-    // service. The Hub never becomes a second writer for stage.json.
-    IpcHandler {
-        target: "stage-settings"
-        function setCutModel(mode: string, id: string): string {
-            StageCfg.Config.setCutModel(mode, id);
-            return "ok";
-        }
-        function setCutMatting(mode: string, value: bool): string {
-            StageCfg.Config.setCutMatting(mode, value);
-            return "ok";
-        }
-        function setEdge(mode: string, value: real): string {
-            StageCfg.Config.setEdge(mode, value);
-            return "ok";
-        }
-        function setShadow(mode: string, value: real): string {
-            StageCfg.Config.setShadow(mode, value);
-            return "ok";
-        }
-        function setShadowAngle(mode: string, value: real): string {
-            StageCfg.Config.setShadowAngle(mode, value);
-            return "ok";
-        }
-        function resetLook(mode: string): string {
-            StageCfg.Config.resetLook(mode);
-            return "ok";
-        }
-        function setMotion(mode: string, key: string, value: var): string {
-            StageCfg.Config.setMotion(mode, key, value);
-            return "ok";
-        }
-        function resetMotion(mode: string): string {
-            StageCfg.Config.resetMotion(mode);
-            return "ok";
-        }
-        function applyPreset(name: string): string {
-            StageCfg.Config.applyPreset(name);
-            return "ok";
-        }
-        function setSpatialModel(id: string): string {
-            StageCfg.Config.setSpatialModel(id);
-            return "ok";
-        }
-        function setDepthBackdrop(value: bool): string {
-            StageCfg.Config.setDepthBackdrop(value);
-            return "ok";
-        }
-        function setVisualizerFront(mode: string, value: bool): string {
-            StageCfg.Config.setFront(mode, "visualizer", value);
-            return "ok";
-        }
-    }
-
-    // Enter or leave the desktop-widget editor without the right-click menu, so
-    // a keybind or the daemon can open it. niri has no global-shortcut protocol,
-    // so every shell surface is driven this way; the editor is no exception.
-    IpcHandler {
-        id: desktopIpc
-        target: "desktop"
-        function editWidgets(mon: string): void {
-            desktopIpc.editSection("widgets", mon);
-        }
-        // Open the Stage Editor straight on one catalogue (widgets, wallpaper,
-        // style, visualizer, depth): the Hub's hand-offs and keybinds land on
-        // the editor they mean. Already open, it switches catalogue in place.
-        function editSection(section: string, mon: string): void {
-            var m = mon;
-            if (!m || m.length === 0) {
-                const st = ShellState.forActive();
-                m = (st && st.modelData) ? st.modelData.name : "";
-            }
-            // The editor targets one monitor by exact name; a cold focused-output
-            // cache (niri via a keybind before a window is focused) yields "",
-            // which matches no desktop, so fall back to the first output.
-            if (!m || m.length === 0)
-                m = ShellState.screens.length > 0 ? ShellState.screens[0].name : "";
-            if (StageCfg.StageSession.onMonitor(m))
-                StageCfg.StageSession.openSection(section);
-            else
-                StageCfg.StageSession.enterWidgets(m, section);
-        }
-        function editDone(): void { StageCfg.StageSession.leave(); }
-        // Open a widget's right-click menu on a monitor (empty = focused).
-        function menu(widget: string, mon: string): void {
-            var m = mon;
-            if (!m || m.length === 0) {
-                const st = ShellState.forActive();
-                m = (st && st.modelData) ? st.modelData.name : "";
-            }
-            ShellState.requestWidgetMenu(m, widget);
-        }
-        // Open a widget's inspector (Customize sheet) on a monitor (empty =
-        // focused), the off-surface twin of the right-click Customize row.
-        function customize(widget: string, mon: string): void {
-            var m = mon;
-            if (!m || m.length === 0) {
-                const st = ShellState.forActive();
-                m = (st && st.modelData) ? st.modelData.name : "";
-            }
-            ShellState.requestWidgetCustomize(m, widget);
-        }
-    }
-
     IpcHandler {
         target: "keypresses"
         readonly property bool active: Keypresses.active
@@ -1065,38 +666,14 @@ ShellRoot {
     // global shortcuts and the `ryoku-shell <id>` fallback behave identically.
     CustomShortcut {
         name: "quicksettings"
-        description: I18n.tr("Open the left sidebar on the active monitor")
+        description: I18n.tr("Open the desktop settings")
         onPressed: root.toggleSurface("quicksettings")
     }
-    CustomShortcut {
-        name: "wallpaper-menu"
-        description: I18n.tr("Open the wallpaper and theme menu on the active monitor")
-        onPressed: root.toggleSurface("wallpaper-menu")
-    }
+
     CustomShortcut {
         name: "clipboard"
         description: I18n.tr("Open the clipboard history on the active monitor")
         onPressed: ShellState.requestSurfaceActive("clipboard", undefined)
-    }
-    CustomShortcut {
-        name: "gamebar"
-        description: I18n.tr("Toggle the Game Bar on the active monitor")
-        onPressed: root.toggleSurface("gamebar")
-    }
-    CustomShortcut {
-        name: "ask"
-        description: I18n.tr("Ask Rashin")
-        onPressed: root.toggleSurface("ask")
-    }
-    CustomShortcut {
-        name: "compress"
-        description: I18n.tr("Open Tools to compress media")
-        onPressed: root.toggleSurface("compress")
-    }
-    CustomShortcut {
-        name: "install"
-        description: I18n.tr("Open Tools to install a package")
-        onPressed: root.toggleSurface("install")
     }
 
 }

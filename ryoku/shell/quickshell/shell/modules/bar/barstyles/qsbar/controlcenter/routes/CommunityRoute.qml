@@ -11,11 +11,10 @@ import Ryoku.Ui.Singletons
 // with the built-ins, under a plain warning that Ryoku does not review it. The
 // same CcWidgetList sheet as Widgets, so a community widget is shown, tuned and
 // coloured exactly like a built-in; each row also names its author and can
-// EXPORT it (a Ryostore-shaped folder), SHARE it (the catalogue pull request)
-// or REMOVE it. Those run the plugin CLI here, with the result printed in a
-// console strip, so a bad URL or a missing preview is never silent. Below the
-// sheet, the two ways in: a git URL or a local folder handed to `ryoku plugin
-// add --bar`, and Ryostore's plugin shelf.
+// EXPORT it (a shareable folder) or REMOVE it. Those run the plugin CLI here,
+// with the result printed in a console strip, so a bad URL or a missing preview
+// is never silent. Below the sheet sits the way in: a git URL or a local folder
+// handed to `ryoku plugin add --bar`.
 Item {
     id: page
     property var root: null
@@ -86,7 +85,6 @@ Item {
         gitField.text = ""
     }
     function exportPlugin(id) { page.run(I18n.tr("Exporting %1").arg(id), ["ryoku", "plugin", "export", id]) }
-    function sharePlugin(id)  { page.run(I18n.tr("Sharing %1").arg(id), ["ryoku", "plugin", "share", id]) }
     function removePlugin(id) {
         page.run(I18n.tr("Removing %1").arg(id), ["ryoku", "plugin", "remove", id])
         if (page.selId === id) page.selId = ""
@@ -165,7 +163,6 @@ Item {
                         else { page.colorGid = gid; page.colorLabel = label }
                     }
                     onExportRequested: (id) => page.exportPlugin(id)
-                    onShareRequested: (id) => page.sharePlugin(id)
                     onRemoveRequested: (id) => page.removePlugin(id)
                 }
             }
@@ -196,7 +193,7 @@ Item {
                         }
                         UiText {
                             width: parent.width
-                            text: I18n.tr("A bar plugin from a git repo or Ryostore lands here.")
+                            text: I18n.tr("A bar plugin from a git repo or a folder lands here.")
                             color: Tokens.inkMuted
                             font.family: Tokens.ui
                             font.pixelSize: Tokens.fSmall
@@ -307,23 +304,6 @@ Item {
                                 text: I18n.tr("ADD")
                                 primary: true
                                 onAct: page.addFrom(gitField.text)
-                            }
-                        }
-                    }
-                    SettingRow {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        divider: true
-                        controlWidth: 150
-                        label: I18n.tr("From Ryostore")
-                        desc: I18n.tr("The curated shelf")
-                        Btn {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.tr("OPEN RYOSTORE")
-                            onAct: {
-                                Spawn.runApp(["ryostore", "open", "plugins"], { label: "ryostore" })
-                                if (page.cc) page.cc.close()
                             }
                         }
                     }

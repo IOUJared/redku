@@ -13,7 +13,7 @@ import Quickshell.Io
 import "modules"
 import shell.services as Svc
 import Ryoku.PluginKit
-import shell.modules.stage.frame
+import shell.modules.barlayer
 
 PanelWindow {
     id: barSlot
@@ -82,16 +82,12 @@ PanelWindow {
     }
     // grab keyboard while unlocked so ESC can exit
     WlrLayershell.keyboardFocus: barSlot.root.barUnlocked ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-    // This window is already output-sized. The layer therefore keeps its
-    // extent, but moves the bar body and its input strip with the Stage card.
-    StageFramedLayer {
+    // This window is already output-sized; the layer carves out the bar strip
+    // the body and its input mask live in.
+    BarLayer {
         id: frameLayer
-        interactive: false
-        screenName: barSlot.screenName
         edge: barSlot.root.barPosition
         restThickness: barSlot.screen?.height ?? 1440
-        screenWidth: barSlot.screen?.width ?? 1920
-        screenHeight: barSlot.screen?.height ?? 1440
     }
 
 
@@ -99,8 +95,7 @@ PanelWindow {
     property bool hovering: false
     // Shown when auto-hide is off, the pointer is on the reveal strip, a bar
     // popup is open, or the layout is unlocked for editing.
-    readonly property bool barShown: frameLayer.framed
-        || !barSlot.root.barAutoHide || barSlot.hovering
+    readonly property bool barShown: !barSlot.root.barAutoHide || barSlot.hovering
         || barSlot.root.barUnlocked || barSlot.root.anyPopupVisible
     readonly property int revealBand: barSlot.shellVisibleHeight + barSlot.gapLead
     readonly property int revealTriggerPx: 5
@@ -978,35 +973,24 @@ PanelWindow {
         }
     }
     Component {
-        id: compMem
-        MemoryWidget {
-            root: barSlot.root
+        id: compVitals                                   // G20: CPU + RAM, one gadget
+        Item {
             readonly property real barContentLeftInset: 8
             readonly property real barContentRightInset: 10
-        }
-    }
-    Component {
-        id: compCpu
-        CpuWidget {
-            root: barSlot.root
-            readonly property real barContentLeftInset: 9
-            readonly property real barContentRightInset: 9
-        }
-    }
-    Component {
-        id: compCpuTemperature
-        CpuTemperatureWidget {
-            root: barSlot.root
-            readonly property real barContentLeftInset: 9
-            readonly property real barContentRightInset: 9
-        }
-    }
-    Component {
-        id: compGpu
-        GpuWidget {
-            root: barSlot.root
-            readonly property real barContentLeftInset: 9
-            readonly property real barContentRightInset: 9
+            visible: implicitWidth > 0.5
+            implicitWidth: barSlot.root.modVitals ? vitalsRow.implicitWidth : 0
+            implicitHeight: 28
+            opacity: barSlot.root.modVitals ? 1 : 0
+            Behavior on implicitWidth { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            Behavior on opacity      { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Row {
+                id: vitalsRow
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                spacing: barSlot.root.v2InlineSpacing
+                MemoryWidget { root: barSlot.root; anchors.verticalCenter: parent.verticalCenter }
+                CpuWidget { root: barSlot.root; anchors.verticalCenter: parent.verticalCenter }
+            }
         }
     }
     Component {
@@ -1034,15 +1018,6 @@ PanelWindow {
             readonly property real barContentRightInset: 9
         }
     }
-    Component {
-        id: compClaude
-        ClaudeWidget {
-            root: barSlot.root
-            readonly property real barContentLeftInset: 9
-            readonly property real barContentRightInset: 9
-        }
-    }
-
     Component {
         id: compCenter                                   // G8: weather·clock·date·indicators
         Item {
@@ -1244,22 +1219,6 @@ PanelWindow {
         }
     }
     Component {
-        id: compBattery
-        BatteryWidget {
-            root: barSlot.root
-            readonly property real barContentLeftInset: 9
-            readonly property real barContentRightInset: 9
-        }
-    }
-    Component {
-        id: compBrightness
-        BrightnessWidget {
-            root: barSlot.root
-            readonly property real barContentLeftInset: 9
-            readonly property real barContentRightInset: 9
-        }
-    }
-    Component {
         id: compBluetooth
         BluetoothWidget {
             root: barSlot.root
@@ -1270,11 +1229,12 @@ PanelWindow {
 
     readonly property var registry: ({
         "G1": compLauncher, "G2": compWorkspace, "G3": compStatus,
-        "G4": compMem, "G5": compCpu, "G6": compVol, "G7": compClaude,
+        "G6": compVol,
         "G8": compCenter,
         "G9": compMpris, "G10": compQuick, "G11": compNetwork,
-        "G12": compBattery, "G13": compBrightness, "G14": compPower, "G15": compBluetooth,
-        "G16": compCpuTemperature, "G17": compGpu, "G18": compStorage, "G19": compLayout
+        "G14": compPower, "G15": compBluetooth,
+        "G18": compStorage, "G19": compLayout,
+        "G20": compVitals
     })
 
     // ───────────────────── reusable region row of slots ─────────────────────
@@ -2002,8 +1962,8 @@ PanelWindow {
         function groupVisibleAtStage(gid, stage) {
             if (gid === "G8") return true                                        // clock has its own stages
             if (stage <= 0) return true
-            if (stage === 1) return ["G7", "G9", "G10"].indexOf(gid) < 0         // drop AI · MPRIS · Quick
-            if (stage === 2) return ["G4", "G7", "G9", "G10", "G17", "G18"].indexOf(gid) < 0   // also MEM · GPU · HDD
+            if (stage === 1) return ["G9", "G10"].indexOf(gid) < 0              // drop MPRIS · Quick
+            if (stage === 2) return ["G9", "G10", "G18"].indexOf(gid) < 0        // also HDD
             return ["G1", "G2", "G6", "G8", "G11", "G14"].indexOf(gid) >= 0      // emergency allowlist
         }
         function sideNaturalWidth(row, stage) {
@@ -2147,16 +2107,16 @@ PanelWindow {
         ListModel {
             id: leftModel
             ListElement { gid: "G1"; extra: false } ListElement { gid: "G2"; extra: false } ListElement { gid: "G3"; extra: false }
-            ListElement { gid: ""; extra: false }   ListElement { gid: "G5"; extra: false } ListElement { gid: "G6"; extra: false }
-            ListElement { gid: "G4"; extra: false } ListElement { gid: "G7"; extra: false } ListElement { gid: ""; extra: false }
+            ListElement { gid: ""; extra: false }   ListElement { gid: "G20"; extra: false } ListElement { gid: "G6"; extra: false }
+            ListElement { gid: ""; extra: false }   ListElement { gid: ""; extra: false } ListElement { gid: ""; extra: false }
             ListElement { gid: ""; extra: false }
         }
         ListModel { id: centerModel; ListElement { gid: "G8"; extra: false } }
         ListModel {
             id: rightModel
             ListElement { gid: "G9"; extra: false }  ListElement { gid: "G10"; extra: false } ListElement { gid: "G11"; extra: false }
-            ListElement { gid: "G14"; extra: false } ListElement { gid: "G12"; extra: false } ListElement { gid: "G13"; extra: false }
-            ListElement { gid: "G16"; extra: false } ListElement { gid: "G18"; extra: true }  ListElement { gid: "G17"; extra: true }
+            ListElement { gid: "G14"; extra: false } ListElement { gid: ""; extra: false } ListElement { gid: ""; extra: false }
+            ListElement { gid: ""; extra: false } ListElement { gid: "G18"; extra: true }  ListElement { gid: ""; extra: true }
             ListElement { gid: "G15"; extra: true }  ListElement { gid: "G19"; extra: true }     ListElement { gid: ""; extra: true }
             ListElement { gid: ""; extra: true }
         }
@@ -2252,16 +2212,12 @@ PanelWindow {
                 quickActions: island.groupX("G10", 0.5),
                 volume:       island.groupX("G6",  0.5),
                 network:      island.groupX("G11", 0.5),
-                battery:      island.groupX("G12", 0.5),
-                memory:       island.groupX("G4",  0.5),
-                cpu:          island.groupX("G5",  0.5),
-                gpu:          island.groupX("G17", 0.5),
-                thermal:      island.groupX("G16", 0.5),
+                vitals:       island.groupX("G20", 0.5),
+                memory:       island.groupX("G20", 0.5),
+                cpu:          island.groupX("G20", 0.5),
                 storage:      island.groupX("G18", 0.5),
-                ai:           island.groupX("G7",  0.5),
                 workspace:    island.groupX("G2",  0.5),
                 bluetooth:    island.groupX("G15", 0.5),
-                brightness:   island.groupX("G13", 0.5),
                 power:        island.groupX("G14", 0.5),
                 mpris:        island.groupX("G9",  0.5),
                 dashboard:    island.groupContentX("G8", "dashboardCaretX", 0.5),

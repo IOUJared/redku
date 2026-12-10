@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications
 import Ryoku.Ui.Singletons
-import shell.modules.phone as Phone
 
 // Notification model, faithful to the reference wayle-notification service
 // (contract 07 sec 4.3, sec 8; verified against monitoring.rs). Two flat,
@@ -105,17 +104,6 @@ Singleton {
             && (a.summary || "") === (b.summary || "")
             && (a.body || "") === (b.body || "");
     }
-    function isKdeConnectNotification(n) {
-        if (!(Config.phone?.enabled ?? false))
-            return false
-        const name = String(n?.appName || "").toLowerCase()
-        if (name === "kdeconnect" || name === "kde connect"
-                || name === "org.kde.kdeconnect")
-            return true
-        return Phone.KdeConnectService.devices.some(device =>
-            device.name && String(device.name).toLowerCase() === name)
-    }
-
     // Add a popup: dedup-then-insert-front. A re-posted id, or a distinct id with
     // the same content, replaces the live card (moved to the top with a fresh
     // timer) rather than adding a twin; then arm its timer unless it is persistent.
@@ -268,16 +256,6 @@ Singleton {
         }
 
         onNotification: function(n) {
-            const mirrored = root.isKdeConnectNotification(n)
-            if (mirrored && Phone.KdeConnectService.considerTransferNotification(n)) {
-                n.tracked = false
-                return
-            }
-            if (mirrored && (!(Config.phone?.desktopNotifications ?? true)
-                    || Phone.KdeConnectService.isIgnoredNotification(n))) {
-                n.tracked = false
-                return
-            }
             var a = Object.assign({}, root.arrivalMs);
             a[n.id] = Date.now();
             root.arrivalMs = a;

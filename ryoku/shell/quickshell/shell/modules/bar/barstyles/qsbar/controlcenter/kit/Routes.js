@@ -25,10 +25,10 @@ var ROUTES = [
       keywords: "arrange order move reorder left center centre right lane add widget plugin unlock drag reset layout hide show" },
     { id: "widgets", label: "Widgets", gloss: "\u90e8\u54c1", file: "WidgetsRoute", section: "bar",
       desc: "Show, size, colour and tune each widget.",
-      keywords: "widget show hide on off density icon compact colour fill ai claude codex opencode volume boost clock weather sensor temperature plugin settings" },
+      keywords: "widget show hide on off density icon compact colour fill volume boost clock weather plugin settings" },
     { id: "community", label: "Community", gloss: "\u6709\u5fd7", file: "CommunityRoute", section: "community",
       desc: "Bar widgets installed from outside Ryoku.",
-      keywords: "community plugin plugins installed third party store ryostore git add remove widget" }
+      keywords: "community plugin plugins installed third party git add remove widget" }
 ];
 
 function byId(id) {

@@ -4,9 +4,9 @@ import QtQuick
 import "../../../../components"
 import shell.services
 
-// Sidebar launch button: opens the left sidebar on click. The Ryoku brand mark
-// distinguishes the shell at a glance; geometry stays the reference 16px icon
-// box.
+// Settings launch button: opens the desktop settings (the Hub) on click. The
+// brand mark distinguishes the shell at a glance; geometry stays the reference
+// 16px icon box.
 Item {
     id: root
 
@@ -21,7 +21,7 @@ Item {
         anchors.centerIn: parent
         edge: root.edge
         scale: root.scale
-        onClicked: ShellState.requestSurfaceActive("sidebar-left")
+        onClicked: ShellState.requestSurfaceActive("settings")
 
         // Sized off the button's glyph box, so the brand mark tracks every other
         // rail icon instead of shrinking with a thin bar on its own.

@@ -16,7 +16,7 @@ Rectangle {
     implicitHeight: 760
 
     property int step: 0
-    property string barStyle: "orpheus"
+    property string barStyle: "qsbar"
     property real arrival: 0
     readonly property int lastStep: steps.length - 1
     readonly property string socketPath:
@@ -48,7 +48,7 @@ Rectangle {
     function runCommand(argv) {
         if (!argv || argv.length === 0)
             return
-        if (["ryostore", "ryoku-kit", "ryoku-app"].includes(argv[0]))
+        if (["ryoku-app"].includes(argv[0]))
             Spawn.runApp(argv, { label: argv[0] })
         else
             Spawn.run(argv)
@@ -69,7 +69,7 @@ Rectangle {
             const frame = JSON.parse(line)
             const liveStyle = frame && typeof frame.barStyle === "string"
                 ? frame.barStyle : ""
-            if (["sumi", "qsbar", "kairos", "orpheus", "iris", "python"].indexOf(liveStyle) >= 0)
+            if (["qsbar"].indexOf(liveStyle) >= 0)
                 barStyle = liveStyle
         } catch (e) {
         }

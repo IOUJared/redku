@@ -57,9 +57,6 @@ Item {
     readonly property string _script: (_shellDir && _shellDir.length > 0)
         ? _shellDir + "/quickshell/plugins/discover.sh"
         : (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/plugins/discover.sh"
-    readonly property string _stateHome: Quickshell.env("XDG_STATE_HOME")
-        || (Quickshell.env("HOME") + "/.local/state")
-    readonly property string _revision: root._stateHome + "/ryoku/store/revision.json"
 
     function reload() { discoverProc.running = false; discoverProc.running = true; }
     function syncPlugins(all) {
@@ -70,14 +67,6 @@ Item {
             && ids.every((id, index) => id === root.pluginIds[index]);
         if (!same)
             root.pluginIds = ids;
-    }
-    function handleRevision(raw) {
-        try {
-            const revision = JSON.parse(raw || "{}");
-            if (revision.category === "plugins")
-                root.reload();
-        } catch (error) {
-        }
     }
 
     Process {
@@ -100,16 +89,6 @@ Item {
         onFileChanged: root.reload()
     }
 
-    FileView {
-        id: revisionFile
-        path: root._revision
-        watchChanges: true
-        atomicWrites: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: root.handleRevision(text())
-    }
-
     Repeater {
         id: popoutRepeater
         model: root.pluginIds
@@ -125,8 +104,8 @@ Item {
             radius: root.radius
             smoothing: root.smoothing
             // "center" is not an edge: the body floats at the screen centre and
-            // has no hover band, so it opens only from its keybind / IPC / the
-            // Store's pin. `edge` keeps a docked fallback for the geometry that
+            // has no hover band, so it opens only from its keybind, IPC or a
+            // pin. `edge` keeps a docked fallback for the geometry that
             // still reads it.
             centered: !!place.framePopout && place.framePopout.edge === "center"
             hoverOpen: !pop.centered

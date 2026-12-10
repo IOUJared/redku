@@ -50,9 +50,6 @@ PanelWindow {
 
     readonly property var popups: Notifs.popups
     property bool mapped: false
-    readonly property string notificationUrl: Designs.notificationUrl
-    property string failedNotificationUrl: ""
-    onNotificationUrlChanged: win.failedNotificationUrl = ""
 
     screen: modelData
     visible: mapped && !Config.styleOwnsBanners
@@ -227,18 +224,12 @@ PanelWindow {
                 const ttl = Notifs.popupTtl(popupDelegate.entry);
                 return ttl < 0 ? 0 : ttl;
             }
-            readonly property bool storeRuns: Designs.notification !== Designs.shipped
-                && Designs.notificationReady
-                && win.notificationUrl !== ""
-                && win.notificationUrl !== win.failedNotificationUrl
             readonly property real shippedHeight: shippedLoader.item
                 ? Math.max(shippedLoader.item.implicitHeight, shippedLoader.item.targetImplicitHeight)
                 : 0
 
             width: ListView.view ? ListView.view.width : implicitWidth
-            implicitHeight: storeLoader.visible && storeLoader.item
-                ? storeLoader.item.implicitHeight
-                : popupDelegate.shippedHeight
+            implicitHeight: popupDelegate.shippedHeight
             transformOrigin: win.position === "Left" ? Item.TopLeft
                 : win.position === "Center" ? Item.Top
                 : win.position === "BottomRight" ? Item.BottomRight : Item.TopRight
@@ -248,7 +239,7 @@ PanelWindow {
 
                 width: popupDelegate.width
                 height: popupDelegate.shippedHeight
-                active: !popupDelegate.storeRuns || storeLoader.status === Loader.Error
+                active: true
                 visible: active
                 sourceComponent: Component {
                     NotificationCard {
@@ -265,84 +256,6 @@ PanelWindow {
                         lifespanMs: popupDelegate.lifespanMs
                         // The popup has no menu to close, so it ignores actionInvoked.
                     }
-                }
-            }
-
-            Loader {
-                id: storeLoader
-
-                readonly property string url: win.notificationUrl
-                property string loadedUrl: ""
-                property string loadedDesign: ""
-
-                width: popupDelegate.width
-                height: item ? item.implicitHeight : 0
-                active: popupDelegate.storeRuns
-                visible: active && status === Loader.Ready
-                // Built in the same frame the card is inserted, so the column
-                // lays it out at its real height. Loaded later, a taller card
-                // grew after its neighbours had already been displaced and sat
-                // flush against the one below.
-                asynchronous: false
-
-                function load() {
-                    if (!storeLoader.active || storeLoader.url === ""
-                            || storeLoader.loadedUrl === storeLoader.url)
-                        return;
-                    storeLoader.loadedUrl = storeLoader.url;
-                    storeLoader.loadedDesign = Designs.notification;
-                    storeLoader.setSource(storeLoader.url, {
-                        notification: popupDelegate.entry,
-                        us: win.us,
-                        lifespanMs: popupDelegate.lifespanMs,
-                        position: win.position,
-                        showImages: Config.notifications.show_images === true
-                    });
-                }
-
-                onActiveChanged: {
-                    if (storeLoader.active)
-                        storeLoader.load();
-                    else
-                        storeLoader.loadedUrl = "";
-                }
-                onUrlChanged: storeLoader.load()
-                Component.onCompleted: storeLoader.load()
-                onStatusChanged: {
-                    if (storeLoader.status !== Loader.Error)
-                        return;
-                    const brokenUrl = storeLoader.loadedUrl;
-                    if (brokenUrl === "" || brokenUrl !== win.notificationUrl
-                            || brokenUrl === win.failedNotificationUrl)
-                        return;
-                    console.warn("notifications: the store card " + storeLoader.loadedDesign
-                        + " did not load; drawing the Ryoku card");
-                    win.failedNotificationUrl = brokenUrl;
-                }
-
-                Binding {
-                    when: storeLoader.item !== null
-                    target: storeLoader.item
-                    property: "us"
-                    value: win.us
-                }
-                Binding {
-                    when: storeLoader.item !== null
-                    target: storeLoader.item
-                    property: "lifespanMs"
-                    value: popupDelegate.lifespanMs
-                }
-                Binding {
-                    when: storeLoader.item !== null
-                    target: storeLoader.item
-                    property: "position"
-                    value: win.position
-                }
-                Binding {
-                    when: storeLoader.item !== null
-                    target: storeLoader.item
-                    property: "showImages"
-                    value: Config.notifications.show_images === true
                 }
             }
         }

@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.UPower
 import shell.services
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
@@ -31,6 +30,8 @@ Item {
     property var _basePalette: null
     readonly property string currentBackgroundPath: omarchyCurrentRoot + "/background"
     property string currentThemeName: ""
+    // Wallpapers first; livewalls is the legacy Ryoku pool, kept as a read-only
+    // source so a carried-over collection still appears in the picker.
     readonly property var wallpaperSourcePaths: [
         Quickshell.env("HOME") + "/Pictures/Wallpapers",
         Quickshell.env("HOME") + "/Pictures/livewalls"
@@ -169,10 +170,9 @@ Item {
     property var barLayoutControllers: ({})
     property bool _barLayoutSyncing: false
 
-    readonly property bool anyPopupVisible: dashboardVisible || cpuVisible || gpuVisible
-        || thermalVisible || aiUsageVisible
+    readonly property bool anyPopupVisible: dashboardVisible || cpuVisible
         || memVisible || volVisible || controlVisible || networkVisible || bluetoothVisible
-        || batteryVisible || brightnessVisible || mprisVisible
+        || mprisVisible
         || workspaceVisible || imagePickerVisible || mediaBrowserVisible || notifVisible
         || powerProfileVisible || storageVisible || trayVisible || trayMenuVisible
     readonly property bool keyboardPopupVisible: imagePickerVisible || mediaBrowserVisible
@@ -369,10 +369,9 @@ Item {
     function _shippedLayout() {
         return {
             version: 1,
-            left: ["launcher", "workspaces", "status", "cpu", "volume", "memory", "ai"],
+            left: ["launcher", "workspaces", "status", "vitals", "volume"],
             center: ["clock"],
-            right: ["media", "quick", "network", "power", "battery", "brightness",
-                    "cputemp", "storage", "gpu", "bluetooth", "layout"]
+            right: ["media", "quick", "network", "power", "storage", "bluetooth", "layout"]
         }
     }
 
@@ -507,11 +506,11 @@ Item {
     function _applyShippedVisibility() {
         var wl = _widgetsLoaded
         _widgetsLoaded = false
-        modStatus = true; modMemory = true; modCpu = true; modVolume = true
-        modWeather = true; modNetwork = true; modBrightness = true; modMedia = true
-        modMpris = true; modQuick = true; modBattery = true; modLayout = true
-        modCpuTemperature = true; modGpu = true; modStorage = true
-        modClaude = false; modPower = false; modBluetooth = false
+        modStatus = true; modVitals = true; modVolume = true
+        modWeather = true; modNetwork = true; modMedia = true
+        modMpris = true; modQuick = true; modLayout = true
+        modStorage = true
+        modPower = false; modBluetooth = false
         _widgetsLoaded = wl
         if (wl) saveWidgets()
     }
@@ -577,22 +576,16 @@ Item {
     function _modForVisKey(visKey) {
         switch (visKey) {
         case "status": return modStatus
-        case "memory": return modMemory
-        case "cpu": return modCpu
+        case "vitals": return modVitals
         case "volume": return modVolume
         case "weather": return modWeather
         case "network": return modNetwork
-        case "brightness": return modBrightness
         case "media": return modMedia
         case "mpris": return modMpris
         case "quick": return modQuick
-        case "claude": return modClaude
         case "power": return modPower
         case "bluetooth": return modBluetooth
-        case "gpu": return modGpu
-        case "cpuTemperature": return modCpuTemperature
         case "storage": return modStorage
-        case "battery": return modBattery
         case "layout": return modLayout
         }
         return true
@@ -600,22 +593,16 @@ Item {
     function _setVisByKey(visKey, on) {
         switch (visKey) {
         case "status": modStatus = on; break
-        case "memory": modMemory = on; break
-        case "cpu": modCpu = on; break
+        case "vitals": modVitals = on; break
         case "volume": modVolume = on; break
         case "weather": modWeather = on; break
         case "network": modNetwork = on; break
-        case "brightness": modBrightness = on; break
         case "media": modMedia = on; break
         case "mpris": modMpris = on; break
         case "quick": modQuick = on; break
-        case "claude": modClaude = on; break
         case "power": modPower = on; break
         case "bluetooth": modBluetooth = on; break
-        case "gpu": modGpu = on; break
-        case "cpuTemperature": modCpuTemperature = on; break
         case "storage": modStorage = on; break
-        case "battery": modBattery = on; break
         case "layout": modLayout = on; break
         }
     }
@@ -703,16 +690,11 @@ Item {
         else if (name === "quickActions") quickActionsBarX = x
         else if (name === "volume") volumeBarX = x
         else if (name === "network") networkBarX = x
-        else if (name === "battery") batteryBarX = x
         else if (name === "memory") memoryBarX = x
         else if (name === "cpu") cpuBarX = x
-        else if (name === "gpu") gpuBarX = x
-        else if (name === "thermal") thermalBarX = x
         else if (name === "storage") storageBarX = x
-        else if (name === "ai") aiBarX = x
         else if (name === "workspace") workspaceBarX = x
         else if (name === "bluetooth") bluetoothBarX = x
-        else if (name === "brightness") brightnessBarX = x
         else if (name === "power") powerBarX = x
         else if (name === "mpris") mprisBarX = x
         else if (name === "dashboard") dashboardBarX = x
@@ -765,16 +747,11 @@ Item {
         _closingPopups = true
         if (except !== "dashboardVisible") dashboardVisible = false
         if (except !== "cpuVisible") cpuVisible = false
-        if (except !== "gpuVisible") gpuVisible = false
-        if (except !== "thermalVisible") thermalVisible = false
-        if (except !== "aiUsageVisible") aiUsageVisible = false
         if (except !== "memVisible") memVisible = false
         if (except !== "volVisible") volVisible = false
         if (except !== "controlVisible") controlVisible = false
         if (except !== "networkVisible") networkVisible = false
         if (except !== "bluetoothVisible") bluetoothVisible = false
-        if (except !== "batteryVisible") batteryVisible = false
-        if (except !== "brightnessVisible") brightnessVisible = false
         if (except !== "mprisVisible") mprisVisible = false
         if (except !== "workspaceVisible") workspaceVisible = false
         if (except !== "imagePickerVisible") imagePickerVisible = false
@@ -999,259 +976,10 @@ Item {
     property bool cpuVisible: false
     onCpuVisibleChanged: popupOpened("cpuVisible")
 
-    // ── GPU panel state ──
-    property bool gpuVisible: false
-    onGpuVisibleChanged: popupOpened("gpuVisible")
-
-    // ── Thermal panel state ──
-    property bool thermalVisible: false
-    onThermalVisibleChanged: popupOpened("thermalVisible")
-
-    // ── AI usage panel state + which tool the bar pill shows ──
-    property bool   aiUsageVisible: false
-    property real   aiUsageReveal: aiUsageVisible ? 1 : 0
-    Behavior on aiUsageReveal {
-        NumberAnimation {
-            duration: theme.aiUsageVisible ? 160 : 120
-            easing.type: theme.aiUsageVisible ? Easing.OutCubic : Easing.InCubic
-        }
-    }
-    onAiUsageVisibleChanged: {
-        popupOpened("aiUsageVisible")
-        if (aiUsageVisible) refreshAiUsage()
-    }
-    // Which agents the AI pill shows on the bar. A set, not a pick: the pill draws
-    // one chip per provider, so several can ride the bar at once. A chosen provider
-    // still needs data (or a live session) to earn its chip, so this narrows what
-    // may appear rather than forcing an empty chip into the row. Persisted through
-    // the shell.json bridge only - the legacy widgets cache is a positional record
-    // and this set has no field there.
-    readonly property var aiToolOptions: ["claude", "codex", "opencode"]
-    property var aiTools: ["claude", "codex", "opencode"]
     // Lifts the safe 100% cap to 150% for quiet hardware. It has to live in
     // shell.json rather than the in-memory adapter, because the media-key binding
     // reads `.qsbar.audioBoost` from that file to decide wpctl's limit.
     property bool audioBoost: false
-    function aiToolShown(id) { return (aiTools || []).indexOf(id) >= 0 }
-    // A provider with no collected usage can never draw a chip, so Settings shows
-    // it dimmed rather than as a switch that appears to do nothing. OpenCode, for
-    // instance, only reports once its local session database exists.
-    function aiToolHasData(id) {
-        if (id === "claude")   return aiClHas
-        if (id === "codex")    return aiCxHas
-        if (id === "opencode") return aiOcHas
-        return false
-    }
-    function aiToolsUnavailable() {
-        return aiToolOptions.filter(function (o) { return !aiToolHasData(o) })
-    }
-    function toggleAiTool(id) {
-        if (aiToolOptions.indexOf(id) < 0) return
-        var next = (aiTools || []).slice()
-        var at = next.indexOf(id)
-        // The last chosen provider stays chosen: an empty set would hide the pill
-        // while its widget still reads as On, and the widget's own toggle already
-        // means off. Like any segmented control, one option is always chosen.
-        if (at >= 0 && next.length <= 1) return
-        if (at >= 0) next.splice(at, 1)
-        else next.push(id)
-        // keep the row in the order the pill draws, never click order
-        aiTools = aiToolOptions.filter(function (o) { return next.indexOf(o) >= 0 })
-    }
-    function serializeAiTools() { return (aiTools || []).join(",") }
-    function parseAiTools(csv) {
-        var raw = String(csv || "").split(",")
-        var next = aiToolOptions.filter(function (o) { return raw.indexOf(o) >= 0 })
-        if (next.length === 0) next = aiToolOptions.slice()
-        // A `var` handed a fresh array always reports a change, and that change
-        // saves, and the save re-applies the config back through here. Assign only
-        // on a real difference, or the two chase each other until the shell dies.
-        if (next.join(",") !== (aiTools || []).join(",")) aiTools = next
-    }
-
-    // ── AI usage data ────────────────────────────────────────────
-    // QS Bar keeps its presentation names, while the shared service owns every
-    // cache read and parse for QS Bar and Orpheus.
-    readonly property var aiClData: AiUsage.tool("claude")
-    readonly property bool aiClHas: aiClData.has
-    readonly property bool aiClFresh: aiClData.fresh
-    readonly property int aiClPct5h: aiClData.pct5h
-    readonly property int aiClPct7d: aiClData.pct7d
-    readonly property bool aiClBlocked: aiClData.blocked
-    readonly property string aiClTokens: aiClData.tokens
-    readonly property string aiClRate: aiClData.rate
-    readonly property int aiClReset5hTs: aiClData.reset5h
-    readonly property int aiClReset7dTs: aiClData.reset7d
-    readonly property int aiClToday: aiClData.today
-    readonly property var aiClRecent: aiClData.recent
-
-    readonly property var aiCxData: AiUsage.tool("codex")
-    readonly property bool aiCxHas: aiCxData.has
-    readonly property bool aiCxFresh: aiCxData.fresh
-    readonly property int aiCxPct5h: aiCxData.pct5h
-    readonly property int aiCxPct7d: aiCxData.pct7d
-    readonly property string aiCxPlan: aiPlanLabel(aiCxData.plan)
-    readonly property string aiCxTokens: aiCxData.tokens
-    readonly property string aiCxRate: aiCxData.rate
-    readonly property int aiCxReset5hTs: aiCxData.reset5h
-    readonly property int aiCxReset7dTs: aiCxData.reset7d
-    readonly property int aiCxToday: aiCxData.today
-    readonly property var aiCxRecent: aiCxData.recent
-    readonly property var aiCxBuckets: aiCxData.buckets
-    readonly property var aiCxWindows: aiCxData.windows
-    readonly property int aiCxPrimaryPct: aiCxData.primaryPct
-    readonly property string aiCxPrimaryLabel: aiCxData.primaryLabel
-    readonly property int aiCxPrimaryResetTs: aiCxData.primaryReset
-    readonly property int aiCxQuotaPct: aiCxData.quotaPct
-    readonly property string aiCxQuotaLabel: aiCxData.quotaLabel
-    readonly property string aiCxLimitStatus: aiCxData.status
-    readonly property string aiCxLimitReachedType: aiCxData.limitReachedType
-
-    readonly property var aiOcData: AiUsage.tool("opencode")
-    readonly property bool aiOcHas: aiOcData.has
-    readonly property bool aiOcFresh: aiOcData.fresh
-    readonly property int aiOcPct5h: aiOcData.pct5h
-    readonly property int aiOcPct7d: aiOcData.pct7d
-    readonly property string aiOcPlan: aiOcData.plan
-    readonly property string aiOcTokens: aiOcData.tokens
-    readonly property string aiOcRate: aiOcData.rate
-    readonly property string aiOcModel: aiOcData.model
-    readonly property int aiOcToday: aiOcData.today
-    readonly property var aiOcRecent: aiOcData.recent
-    readonly property var aiOcModels: aiOcData.models
-    property int aiClockTick: 0
-    readonly property bool aiRefreshing: AiUsage.refreshing
-
-    function aiPlanLabel(plan) {
-        var p = String(plan || "").toLowerCase()
-        if (p === "prolite") return I18n.tr("Pro Lite")
-        if (p === "pro") return I18n.tr("Pro")
-        if (p === "plus") return I18n.tr("Plus")
-        if (p === "team" || p === "business") return I18n.tr("Business")
-        if (p === "enterprise") return I18n.tr("Enterprise")
-        if (p === "edu") return I18n.tr("Edu")
-        if (p === "free") return I18n.tr("Free")
-        return String(plan || "")
-    }
-
-    function aiCodexStatusLabel(status, reachedType) {
-        if (status === "rejected")
-            return reachedType ? I18n.tr("reached (%1)").arg(reachedType) : I18n.tr("reached")
-        if (status === "allowed_warning") return I18n.tr("warning")
-        if (status === "allowed") return I18n.tr("ok (not reached)")
-        return I18n.tr("unknown")
-    }
-
-    function aiFmtReset(ts) {
-        aiClockTick
-        var now = Date.now() / 1000
-        if (!(ts > now)) return ""
-        var mins = Math.round((ts - now) / 60)
-        if (mins < 60) return mins + "m"
-        var h = Math.floor(mins / 60), m = mins % 60
-        if (h < 24) return h + "h " + m + "m"
-        var d = Math.floor(h / 24); return d + "d " + (h % 24) + "h"
-    }
-
-    function aiPad2(n) { return n < 10 ? "0" + n : "" + n }
-
-    function aiFmtResetClock(ts) {
-        aiClockTick
-        if (!(ts > Date.now() / 1000)) return ""
-        var d = new Date(ts * 1000)
-        var now = new Date()
-        var day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-        var resetDay0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-        var dayDelta = Math.round((resetDay0 - day0) / 86400000)
-        var time = TimeFormat.format(d)
-        if (dayDelta <= 0) return time
-        var days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-        return days[d.getDay()] + " " + time
-    }
-
-    function aiFmtResetDetail(ts) {
-        var rel = aiFmtReset(ts)
-        var clock = aiFmtResetClock(ts)
-        return rel && clock ? rel + " • " + clock : (rel || clock)
-    }
-
-    // ── prorated pace on the 7-day window (ported from omarchy-agent-usage) ──
-    //   weighs the allowance still left against the fraction of the seven-day
-    //   window still ahead in time. burning faster than the clock ⇒ behind pace
-    //   (the provider turns red). pct7d is 0..100; resetTs is the weekly reset
-    //   in UNIX seconds (0 ⇒ no weekly window, so pace is undefined).
-    readonly property real aiWeekMs: 7 * 24 * 60 * 60 * 1000
-    function aiExpectedRemaining(resetTs) {
-        aiClockTick
-        if (!(resetTs > 0)) return -1
-        return Math.max(0, Math.min(1, (resetTs * 1000 - Date.now()) / aiWeekMs))
-    }
-    function aiExpectedPct(resetTs) {
-        var e = aiExpectedRemaining(resetTs)
-        return e < 0 ? 0 : Math.round(e * 100)
-    }
-    function aiPaceDiff(pct7d, resetTs) {
-        var e = aiExpectedRemaining(resetTs)
-        if (e < 0) return 0
-        return (1 - Math.max(0, Math.min(100, pct7d)) / 100) - e
-    }
-    function aiBehindPace(pct7d, resetTs) {
-        var e = aiExpectedRemaining(resetTs)
-        if (e < 0) return false
-        return (1 - Math.max(0, Math.min(100, pct7d)) / 100) + 0.0005 < e
-    }
-    function aiPaceText(pct7d, resetTs) {
-        if (!(resetTs > 0)) return ""
-        var pts = Math.round(Math.abs(aiPaceDiff(pct7d, resetTs)) * 100)
-        if (pts === 0) return I18n.tr("on pace")
-        return aiBehindPace(pct7d, resetTs) ? I18n.tr("%1% behind pace").arg(pts) : I18n.tr("%1% ahead of pace").arg(pts)
-    }
-
-    // ── LAST 7 DAYS token chart helpers (ported from omarchy-agent-usage) ──
-    //   _recent_days is [{date:"YYYY-MM-DD", tokens:int}] oldest→newest.
-    function aiDayTokens(day) { return Math.max(0, (day && day.tokens) || 0) }
-    function aiRecentTotal(days) {
-        var list = days instanceof Array ? days : [], t = 0
-        for (var i = 0; i < list.length; i++) t += aiDayTokens(list[i])
-        return t
-    }
-    function aiRecentPeak(days) {
-        var list = days instanceof Array ? days : [], p = 0
-        for (var i = 0; i < list.length; i++) p = Math.max(p, aiDayTokens(list[i]))
-        return p
-    }
-    function aiTokenCount(v) {
-        var a = Math.max(0, v || 0)
-        if (a >= 1e9) return (a / 1e9).toFixed(a >= 1e10 ? 0 : 1).replace(/\.0$/, "") + "B"
-        if (a >= 1e6) return (a / 1e6).toFixed(a >= 1e8 ? 0 : 1).replace(/\.0$/, "") + "M"
-        if (a >= 1e3) return (a / 1e3).toFixed(a >= 1e5 ? 0 : 1).replace(/\.0$/, "") + "K"
-        return String(Math.round(a))
-    }
-    function aiDayLabel(dateStr) {
-        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ""))
-        if (!m) return "—"
-        var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-        return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]
-    }
-
-    function refreshAiUsage(selectedOnly) {
-        aiClockTick++
-        AiUsage.reload(selectedOnly === true ? aiTools : AiUsage.toolIds)
-    }
-
-    function regenerateAiUsage() {
-        aiClockTick++
-        AiUsage.refresh()
-    }
-
-    Timer {
-        // Keep relative reset and freshness labels moving while QS Bar is open.
-        interval: (theme.aiUsageVisible ? 5000 : 30000) * Perf.pollFactor
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: theme.refreshAiUsage(false)
-    }
 
     // ── Central system telemetry ──
     // One ShellRoot-level sampler feeds all monitor BarSlots. This replaces
@@ -1294,22 +1022,9 @@ Item {
     readonly property real systemMemUsedGiB: systemMemUsedMiB / 1024
     readonly property real systemMemTotalGiB: systemMemTotalMiB / 1024
 
-    // Compact V2 telemetry. These samplers live on the singleton Theme so a
-    // second monitor adds another view, not another nvidia-smi/df/hwmon poller.
-    property string gpuBackend: ""
-    property string gpuName: ""
-    property string gpuDriverVersion: ""
-    property int gpuPercent: 0
-    property int gpuTemperatureC: 0
-    property int gpuMemoryUsedMiB: 0
-    property int gpuMemoryTotalMiB: 0
-    property int gpuClockMHz: 0
-    property real gpuPowerW: 0
-    property real gpuPowerLimitW: 0
-    property string gpuPerformanceState: ""
-    property int gpuFanPercent: 0
-    readonly property bool gpuAvailable: gpuBackend !== ""
-
+    // ── Thermal telemetry ──
+    // One sampler on the singleton feeds the kept PowerProfilePanel (and any
+    // future consumer) without adding a poller per monitor.
     property int cpuTemperatureC: 0
     property int cpuCoreMaxTemperatureC: 0
     property int cpuTemperatureMaxC: 0
@@ -1320,32 +1035,10 @@ Item {
     property int memoryTemperatureC: 0
     readonly property bool cpuTemperatureAvailable: cpuTemperatureC > 0
 
-    property string barTemperatureSource: "cpu"
-    readonly property int barTemperatureC: barTemperatureSource === "core" ? cpuCoreMaxTemperatureC
-        : barTemperatureSource === "gpu" ? gpuTemperatureC
-        : barTemperatureSource === "nvme" ? nvmeTemperatureC
-        : barTemperatureSource === "memory" ? memoryTemperatureC
-        : cpuTemperatureC
+    // The bar temperature source selector lived on the removed cputemp widget;
+    // the kept PowerProfilePanel reads the package temperature directly.
+    readonly property int barTemperatureC: cpuTemperatureC
     readonly property bool barTemperatureAvailable: barTemperatureC > 0
-
-    function barTemperatureSourceValid(source) {
-        return source === "cpu" || source === "core" || source === "gpu"
-            || source === "nvme" || source === "memory"
-    }
-    function barTemperatureSourceLabel(source) {
-        if (source === "core") return I18n.tr("Hottest CPU core")
-        if (source === "gpu") return "GPU"
-        if (source === "nvme") return "NVMe"
-        if (source === "memory") return I18n.tr("Memory")
-        return I18n.tr("CPU package")
-    }
-    function barTemperatureSourceAvailable(source) {
-        if (source === "core") return cpuCoreMaxTemperatureC > 0
-        if (source === "gpu") return gpuTemperatureC > 0
-        if (source === "nvme") return nvmeTemperatureC > 0
-        if (source === "memory") return memoryTemperatureC > 0
-        return cpuTemperatureC > 0
-    }
 
     property int storagePercent: 0
     property real storageUsedBytes: 0
@@ -1497,56 +1190,6 @@ Item {
         }
         memoryType = type
         memorySpeedMTs = speed
-    }
-
-    function parseGpuTelemetry(text) {
-        var fields = String(text || "").trim().split("|")
-        // A runtime-suspended NVIDIA dGPU is doing no work; the poll below skips
-        // nvidia-smi so the card stays asleep and emits "suspended". Keep the
-        // last-known identity/VRAM and zero only the live load, so the widget reads
-        // 0% rather than vanishing or waking the card (a ~9-10W idle drain).
-        if (fields[0] === "suspended") {
-            gpuPercent = 0
-            gpuTemperatureC = 0
-            gpuClockMHz = 0
-            gpuPowerW = 0
-            gpuFanPercent = 0
-            return
-        }
-        if (fields.length < 12 || fields[0] === "none") {
-            gpuBackend = ""
-            gpuName = ""
-            gpuDriverVersion = ""
-            gpuPercent = 0
-            gpuTemperatureC = 0
-            gpuMemoryUsedMiB = 0
-            gpuMemoryTotalMiB = 0
-            gpuClockMHz = 0
-            gpuPowerW = 0
-            gpuPowerLimitW = 0
-            gpuPerformanceState = ""
-            gpuFanPercent = 0
-            return
-        }
-
-        function clean(value) { return String(value || "").trim() }
-        function number(value) {
-            var parsed = parseFloat(clean(value))
-            return isNaN(parsed) ? 0 : parsed
-        }
-
-        gpuBackend = clean(fields[0])
-        gpuName = clean(fields[1])
-        gpuDriverVersion = clean(fields[2])
-        gpuPercent = Math.max(0, Math.min(100, Math.round(number(fields[3]))))
-        gpuTemperatureC = Math.max(0, Math.round(number(fields[4])))
-        gpuMemoryUsedMiB = Math.max(0, Math.round(number(fields[5])))
-        gpuMemoryTotalMiB = Math.max(0, Math.round(number(fields[6])))
-        gpuClockMHz = Math.max(0, Math.round(number(fields[7])))
-        gpuPowerW = Math.max(0, number(fields[8]))
-        gpuPowerLimitW = Math.max(0, number(fields[9]))
-        gpuPerformanceState = clean(fields[10])
-        gpuFanPercent = Math.max(0, Math.min(100, Math.round(number(fields[11]))))
     }
 
     function parseThermalTelemetry(text) {
@@ -1762,25 +1405,6 @@ Item {
     }
 
     Process {
-        id: gpuTelemetryProc
-        command: ["bash", "-c",
-            "for st in /sys/bus/pci/drivers/nvidia/*/power/runtime_status; do [[ -r $st ]] || continue; IFS= read -r s < \"$st\"; [[ $s == suspended ]] && { printf 'suspended|||||||||||\\n'; exit 0; }; break; done; "
-            + "if command -v nvidia-smi >/dev/null 2>&1; then "
-            + "IFS=, read -r name driver util temp used total clock power limit pstate fan < <(nvidia-smi --query-gpu=name,driver_version,utilization.gpu,temperature.gpu,memory.used,memory.total,clocks.current.graphics,power.draw,power.limit,pstate,fan.speed --format=csv,noheader,nounits 2>/dev/null | head -n1); "
-            + "num='^[[:space:]]*[0-9]+([.][0-9]+)?[[:space:]]*$'; "
-            + "if [[ $util =~ $num && $temp =~ $num && $used =~ $num && $total =~ $num ]]; then "
-            + "printf 'nvidia|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' \"$name\" \"$driver\" \"$util\" \"$temp\" \"$used\" \"$total\" \"$clock\" \"$power\" \"$limit\" \"$pstate\" \"$fan\"; exit 0; fi; "
-            + "fi; "
-            + "for busy in /sys/class/drm/card*/device/gpu_busy_percent; do "
-            + "[[ -r $busy ]] || continue; read -r util < \"$busy\"; temp=0; "
-            + "for sensor in \"${busy%/gpu_busy_percent}\"/hwmon/hwmon*/temp1_input; do "
-            + "[[ -r $sensor ]] || continue; read -r raw < \"$sensor\"; temp=$((raw / 1000)); break; done; "
-            + "printf 'sysfs|GPU||%s|%s|0|0|0|0|0||0\\n' \"$util\" \"$temp\"; exit 0; done; "
-            + "printf 'none|||||||||||\\n'"]
-        stdout: StdioCollector { onStreamFinished: theme.parseGpuTelemetry(this.text) }
-    }
-
-    Process {
         id: cpuTemperatureProc
         command: ["bash", "-c",
             "cpu=0; core=0; cpu_max=0; cpu_crit=0; nvme=0; nvme_max=0; nvme_crit=0; dimm=0; "
@@ -1820,7 +1444,7 @@ Item {
     }
 
     Timer {
-        interval: ((theme.modCpu || theme.cpuVisible || theme.modMemory || theme.memVisible) ? 2000 : 10000) * Perf.pollFactor
+        interval: ((theme.modVitals || theme.cpuVisible || theme.memVisible) ? 2000 : 10000) * Perf.pollFactor
         running: true; repeat: true; triggeredOnStart: true
         onTriggered: {
             systemCpuFile.reload()
@@ -1846,16 +1470,8 @@ Item {
     }
 
     Timer {
-        interval: 2500 * Perf.pollFactor
-        running: theme.modGpu || theme.gpuVisible || theme.thermalVisible
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: if (!gpuTelemetryProc.running) gpuTelemetryProc.running = true
-    }
-
-    Timer {
         interval: 5000 * Perf.pollFactor
-        running: theme.modCpuTemperature || theme.cpuVisible || theme.thermalVisible
+        running: theme.cpuVisible || theme.powerProfileVisible
         repeat: true
         triggeredOnStart: true
         onTriggered: if (!cpuTemperatureProc.running) cpuTemperatureProc.running = true
@@ -1906,10 +1522,7 @@ Item {
 
     // ── module enable flags (controlled by ControlPanel) ──
     property bool modStatus:     true
-    property bool modMemory:     true
-    property bool modCpu:        true
-    property bool modCpuTemperature: true
-    property bool modGpu:        true
+    property bool modVitals:     true
     property bool modStorage:    true
     property bool modVolume:     true
     property bool modWeather:    true
@@ -2304,9 +1917,6 @@ Item {
         triggeredOnStart: true
         onTriggered: theme.refreshVoxtypeStatus()
     }
-    // battery presence (laptop) - drives the Battery indicator tile's visibility (shown only
-    // where a battery exists, like Brightness uses hasBacklight). Direct UPower check, event-driven.
-    readonly property bool hasBattery: UPower.displayDevice !== null && UPower.displayDevice.isLaptopBattery
     // NetworkManager active (Ryoku 4.0) → the panel's iwctl scan/connect won't work,
     // so it shows an "open nmtui" button instead of an empty list
     property bool useNM: false
@@ -2325,18 +1935,11 @@ Item {
     readonly property string launchBtCmd:   "ryoku-shell hub open connections"
     property bool modPower:      false   // default off (toggle in ControlPanel)
     property bool modBluetooth:  false   // default off (toggle in ControlPanel)
-    property bool modBrightness: true
     property bool modMedia:      true
     property bool modQuick:      true    // G10 group pill (idle-inhibitor · media · theme)
     property bool modMpris:      true    // G9 now-playing / mpris pill
     property string mprisBarStyle: "default" // "default" or "full"
     property int mprisTitleWidth: 88
-    property bool modClaude:     false   // default off (toggle in ControlPanel)
-    property bool modBattery:    true    // G12 battery pill (laptop batteries only)
-
-    // backlight presence - set by BrightnessWidget once it probes /sys/class/backlight.
-    // ControlPanel uses this to hide the Brightness toggle on desktops without one.
-    property bool hasBacklight:  false
 
     // ── workspace display mode ──
     property string workspaceMode: "active"   // "10", "5", "active"
@@ -2579,8 +2182,15 @@ Item {
         var next = {}
         var changed = false
 
-        for (var n = 1; n <= 18; n++) {
-            var gid = "G" + n
+        // Walk the catalogue's own gids: the set skips numbers (the merged
+        // vitals gadget is G20, with the retired halves' G4/G5 left unfilled).
+        var gids = []
+        for (var i = 0; i < barCat.entries.length; i++) {
+            var entry = barCat.entries[i]
+            if (entry && entry.gid) gids.push(entry.gid)
+        }
+        for (var g = 0; g < gids.length; g++) {
+            var gid = gids[g]
             var style = widgetColorStyle(gid)
 
             if (style.color !== "inherit") changed = true
@@ -2689,23 +2299,17 @@ Item {
     readonly property string widgetsCachePath: Quickshell.env("HOME") + "/.cache/quickshell_widgets_v2"
     property bool _widgetsLoaded: false
 
-    onModMemoryChanged:     if (_widgetsLoaded) saveWidgets()
-    onModCpuTemperatureChanged: if (_widgetsLoaded) saveWidgets()
-    onModGpuChanged:        if (_widgetsLoaded) saveWidgets()
+    onModVitalsChanged:     if (_widgetsLoaded) saveWidgets()
     onModStorageChanged:    if (_widgetsLoaded) saveWidgets()
-    onModBrightnessChanged: if (_widgetsLoaded) saveWidgets()
-    onModClaudeChanged:     if (_widgetsLoaded) saveWidgets()
     onModPowerChanged:      if (_widgetsLoaded) saveWidgets()
     onModBluetoothChanged:  if (_widgetsLoaded) saveWidgets()
     onModNetworkChanged:    if (_widgetsLoaded) saveWidgets()
     onModStatusChanged:     if (_widgetsLoaded) saveWidgets()
     onModQuickChanged:      if (_widgetsLoaded) saveWidgets()
-    onModCpuChanged:        if (_widgetsLoaded) saveWidgets()
     onModVolumeChanged:     if (_widgetsLoaded) saveWidgets()
     onModMprisChanged:      if (_widgetsLoaded) saveWidgets()
     onMprisBarStyleChanged: if (_widgetsLoaded) saveWidgets()
     onMprisTitleWidthChanged: if (_widgetsLoaded) saveWidgets()
-    onAiToolsChanged:       if (_widgetsLoaded) saveWidgets()
     // straight to the daemon: this key is not in the positional widgets record
     onAudioBoostChanged:    if (_widgetsLoaded) persistWidgetsToConfig()
     onWorkspaceModeChanged: if (_widgetsLoaded) saveWidgets()
@@ -2723,8 +2327,6 @@ Item {
     onPanelTooltipBorderEnabledChanged: if (_widgetsLoaded) saveWidgets()
     onBarCornerRadiusChanged:  if (_widgetsLoaded) saveWidgets()
     onBarColorChanged:         if (_widgetsLoaded) saveWidgets()
-    onBarTemperatureSourceChanged: if (_widgetsLoaded) saveWidgets()
-    onModBatteryChanged:       if (_widgetsLoaded) saveWidgets()
     onBarShadowEnabledChanged: if (_widgetsLoaded) saveWidgets()
     onModLayoutChanged:        if (_widgetsLoaded) saveWidgets()
     onBarFrostEnabledChanged:  if (_widgetsLoaded) saveWidgets()
@@ -2735,9 +2337,9 @@ Item {
     onBarGapRightChanged:      if (_widgetsLoaded) saveWidgets()
 
     function saveWidgets() {
-        var line = (modMemory    ? "1" : "0") + " "
-                 + (modBrightness ? "1" : "0") + " "
-                 + (modClaude    ? "1" : "0") + " "
+        var line = (modVitals    ? "1" : "0") + " "
+                 + "0 "                                     // +1 retired: brightness widget removed
+                 + "0 "                                     // +2 retired: AI usage widget removed
                  + (modPower     ? "1" : "0") + " "
                  + (modBluetooth ? "1" : "0") + " "
                  + workspaceMode + " "
@@ -2752,7 +2354,7 @@ Item {
                  + "1 "                                     // +10 legacy border field (V2 always on)
                  + (modStatus ? "1" : "0") + " "          // +11 group pill: status (arch/tray/notif)
                  + (modQuick  ? "1" : "0") + " "          // +12 group pill: quick (idle/media/theme)
-                 + (modCpu    ? "1" : "0") + " "          // +13
+                 + "1 "                                     // +13 retired: cpu merged into vitals
                  + (modVolume ? "1" : "0") + " "          // +14
                  + (modMpris  ? "1" : "0") + " "          // +15 now-playing / mpris
                  + "- "                                   // +16 retired single-AI-tool field
@@ -2765,12 +2367,12 @@ Item {
                  + "1 1 1 1 1 1 1 1 "                       // +23..+30 legacy compact fields; V2 is always compact
                  + "0 "                                     // +31 retired updater shell badge
                  + barColor + " "                            // +32 V2 bar accent source
-                 + (modGpu            ? "1" : "0") + " "  // +33 GPU load
-                 + (modCpuTemperature ? "1" : "0") + " "  // +34 CPU temperature
+                 + "0 "                                     // +33 retired: gpu widget removed
+                 + "0 "                                     // +34 retired: cputemp widget removed
                  + (modStorage        ? "1" : "0") + " "  // +35 root-filesystem usage
                  + (barSeps.length ? barSeps.join(",") : "-") + " "         // +36 separator gids (CSV, "-" = none)
                  + (iconOnlyGids.length ? iconOnlyGids.join(",") : "-") + " " // +37 icon-only gids (CSV, "-" = none)
-                 + barTemperatureSource + " "                            // +38 temperature sensor shown in bar
+                 + "cpu" + " "                                          // +38 retired: temperature source selector
                  + "0 "                                                  // +39 retired global widget-foreground switch
                  + serializeWidgetColorStyles() + " "                   // +40 per-GID palette styles
                  + mprisBarStyle + " "                                  // +41 now-playing bar presentation
@@ -2876,9 +2478,9 @@ Item {
             onStreamFinished: {
                 var parts = this.text.trim().split(" ")
                 if (parts.length >= 4) {
-                    theme.modMemory    = parts[0] !== "0"
-                    theme.modBrightness = parts[1] !== "0"
-                    theme.modClaude    = parts[2] !== "0"
+                    theme.modVitals    = parts[0] !== "0"
+                    // +1 (brightness) and +2 (AI usage) are retired fields of the
+                    // removed widgets; they stay in the record so offsets hold.
                     theme.modPower     = parts[3] !== "0"
                 }
                 // parts[4] is the bluetooth flag in the new format, but in the OLD
@@ -2923,7 +2525,8 @@ Item {
                     // hides; old caches lack these fields → groups stay visible)
                     if (parts.length > wsField + 11) theme.modStatus = parts[wsField + 11] !== "0"
                     if (parts.length > wsField + 12) theme.modQuick  = parts[wsField + 12] !== "0"
-                    if (parts.length > wsField + 13) theme.modCpu    = parts[wsField + 13] !== "0"
+                    // +13 is the retired CPU toggle: cpu merged into vitals, which
+                    // owns field 0, so the value here is ignored.
                     if (parts.length > wsField + 14) theme.modVolume = parts[wsField + 14] !== "0"
                     if (parts.length > wsField + 15) theme.modMpris  = parts[wsField + 15] !== "0"
                     // +16 is the retired single-AI-tool field: the pill's provider
@@ -2949,13 +2552,13 @@ Item {
                     // +31 retired updater shell badge.
                     if (parts.length > wsField + 32 && theme.barColorValid(parts[wsField + 32]))
                         theme.barColor = theme.normalizedPaletteId(parts[wsField + 32])
-                    if (parts.length > wsField + 33) theme.modGpu = parts[wsField + 33] !== "0"
-                    if (parts.length > wsField + 34) theme.modCpuTemperature = parts[wsField + 34] !== "0"
+                    // +33 (GPU) and +34 (CPU temperature) are retired fields of
+                    // removed widgets; they remain placeholders.
                     if (parts.length > wsField + 35) theme.modStorage = parts[wsField + 35] !== "0"
                     if (parts.length > wsField + 36) theme.barSeps      = theme.parseGidCsv(parts[wsField + 36])
                     if (parts.length > wsField + 37) theme.iconOnlyGids = theme.parseGidCsv(parts[wsField + 37])
-                    if (parts.length > wsField + 38 && theme.barTemperatureSourceValid(parts[wsField + 38]))
-                        theme.barTemperatureSource = parts[wsField + 38]
+                    // +38 is the retired temperature-source selector; the kept
+                    // PowerProfilePanel reads the CPU package temperature.
                     // +39 was the retired global foreground override. Bar Color
                     // now includes Foreground and per-widget styles provide local overrides.
                     if (parts.length > wsField + 40)
@@ -3016,11 +2619,9 @@ Item {
         q.isolateMonitors = isolateMonitors
         q.pickerStyle = pickerStyle
         q.launcherLogoMode = launcherLogoMode
-        q.aiTools = serializeAiTools()
         q.mprisBarStyle = mprisBarStyle
         q.mprisTitleWidth = mprisTitleWidth
         q.audioBoost = audioBoost
-        q.barTemperatureSource = barTemperatureSource
         q.barShellStyle = barShellStyle
         q.barScale = barScale
         q.barBorderEnabled = barBorderEnabled
@@ -3043,12 +2644,11 @@ Item {
         if (barLayoutReady)
             q.layout = { version: 1, left: barLayout.left, center: barLayout.center, right: barLayout.right }
         q.widgets = {
-            "status": modStatus, "memory": modMemory, "cpu": modCpu, "volume": modVolume,
-            "weather": modWeather, "network": modNetwork, "brightness": modBrightness,
-            "media": modMedia, "mpris": modMpris, "quick": modQuick, "claude": modClaude,
-            "power": modPower, "bluetooth": modBluetooth, "gpu": modGpu,
-            "cpuTemperature": modCpuTemperature, "storage": modStorage,
-            "battery": modBattery, "layout": modLayout
+            "status": modStatus, "vitals": modVitals, "volume": modVolume,
+            "weather": modWeather, "network": modNetwork,
+            "media": modMedia, "mpris": modMpris, "quick": modQuick,
+            "power": modPower, "bluetooth": modBluetooth,
+            "storage": modStorage, "layout": modLayout
         }
         _cfgCtl.queued += "call settings.patch " + JSON.stringify({ path: "qsbar", value: q }) + "\n"
         if (_cfgCtl.connected) _cfgCtl.flushQueued()
@@ -3086,7 +2686,6 @@ Item {
         if (q.isolateMonitors !== undefined) isolateMonitors = q.isolateMonitors === true
         if (q.pickerStyle     !== undefined) pickerStyle     = q.pickerStyle
         if (q.launcherLogoMode !== undefined) launcherLogoMode = q.launcherLogoMode
-        if (q.aiTools !== undefined) parseAiTools(q.aiTools)
         if (q.mprisBarStyle === "default" || q.mprisBarStyle === "full")
             mprisBarStyle = q.mprisBarStyle
         if (q.mprisTitleWidth !== undefined) {
@@ -3095,7 +2694,6 @@ Item {
                 mprisTitleWidth = Math.max(88, Math.min(400, Math.round(titleWidth)))
         }
         if (q.audioBoost !== undefined) audioBoost = q.audioBoost === true
-        if (q.barTemperatureSource !== undefined && barTemperatureSourceValid(q.barTemperatureSource)) barTemperatureSource = q.barTemperatureSource
         if (q.barShellStyle !== undefined && barShellStyleValid(q.barShellStyle)) barShellStyle = q.barShellStyle
         if (q.barScale !== undefined) barScale = clampBarScale(q.barScale)
         if (q.barBorderEnabled !== undefined) barBorderEnabled = q.barBorderEnabled
@@ -3115,22 +2713,16 @@ Item {
         var w = q.widgets
         if (w) {
             if (w.status     !== undefined) modStatus     = w.status
-            if (w.memory     !== undefined) modMemory     = w.memory
-            if (w.cpu        !== undefined) modCpu        = w.cpu
+            if (w.vitals     !== undefined) modVitals     = w.vitals
             if (w.volume     !== undefined) modVolume     = w.volume
             if (w.weather    !== undefined) modWeather    = w.weather
             if (w.network    !== undefined) modNetwork    = w.network
-            if (w.brightness !== undefined) modBrightness = w.brightness
             if (w.media      !== undefined) modMedia      = w.media
             if (w.mpris      !== undefined) modMpris      = w.mpris
             if (w.quick      !== undefined) modQuick      = w.quick
-            if (w.claude     !== undefined) modClaude     = w.claude
             if (w.power      !== undefined) modPower      = w.power
             if (w.bluetooth  !== undefined) modBluetooth  = w.bluetooth
-            if (w.gpu            !== undefined) modGpu            = w.gpu
-            if (w.cpuTemperature !== undefined) modCpuTemperature = w.cpuTemperature
             if (w.storage        !== undefined) modStorage        = w.storage
-            if (w.battery        !== undefined) modBattery        = w.battery
             if (w.layout         !== undefined) modLayout         = w.layout
         }
         // Compare the persisted document itself, not two catalogue-filtered
@@ -3169,10 +2761,6 @@ Item {
     onStorageVisibleChanged: popupOpened("storageVisible")
     property bool bluetoothVisible: false
     onBluetoothVisibleChanged: popupOpened("bluetoothVisible")
-    property bool batteryVisible:   false
-    onBatteryVisibleChanged: popupOpened("batteryVisible")
-    property bool brightnessVisible: false
-    onBrightnessVisibleChanged: popupOpened("brightnessVisible")
     property bool mprisVisible:     false
     onMprisVisibleChanged: popupOpened("mprisVisible")
     property bool workspaceVisible: false
@@ -3222,17 +2810,12 @@ Item {
     // ── slot-aware panel X anchors (center-X of each group; set by BarSlot) ──
     property real volumeBarX:     0
     property real networkBarX:    0
-    property real batteryBarX:    0
     property real memoryBarX:     0
     property real cpuBarX:        0
-    property real gpuBarX:        0
-    property real thermalBarX:    0
     property real storageBarX:    0
-    property real aiBarX:         0
     property real workspaceBarX:  0
     property real notifCaretBarX: notifBarX
     property real bluetoothBarX:  0
-    property real brightnessBarX: 0
     property real powerBarX:      0
     property real mprisBarX:      0
     property real dashboardBarX:  0
@@ -3240,10 +2823,9 @@ Item {
 
     // One connected popover at a time: the active panel publishes the exact
     // bar-widget center used by both the caret and the small border opening.
-    readonly property bool anchoredPanelVisible: dashboardVisible || cpuVisible || gpuVisible
-        || thermalVisible || aiUsageVisible
+    readonly property bool anchoredPanelVisible: dashboardVisible || cpuVisible
         || memVisible || volVisible || controlVisible || networkVisible || bluetoothVisible
-        || batteryVisible || brightnessVisible || mprisVisible
+        || mprisVisible
         || workspaceVisible || notifVisible || powerProfileVisible || storageVisible
         || trayVisible
 

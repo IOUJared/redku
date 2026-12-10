@@ -13,8 +13,8 @@ import Quickshell.Io
 //   4. Game Mode (Flags.gameMode), which outranks all of them.
 //
 // Consumers read the derived booleans (blurDisabled, shadowsDisabled, reduceMotion,
-// visualizerFrozen, pillFrozen) instead of re-deriving `lowPower || flag`: the
-// "lowPowerMode implies ..." and "Power Saver implies ..." rules live here once.
+// pillFrozen) instead of re-deriving `lowPower || flag`: the "lowPowerMode implies
+// ..." and "Power Saver implies ..." rules live here once.
 // Motion reads reduceMotion/motionSpeed from here too, so the whole shell shares
 // one file watcher rather than a copy per module.
 //
@@ -84,11 +84,10 @@ Singleton {
     readonly property bool blurDisabled:     lowPower || adapter.disableBlur    || saver || gaming
     readonly property bool shadowsDisabled:  lowPower || adapter.disableShadows || saver || gaming
 
-    // The two audio-driven surfaces freeze when there is nothing to show, which is
-    // what "WhenIdle" always meant and never did: `freezeVisualizerWhenIdle` and
-    // `freezePillWhenIdle` were folded in as plain always-off switches, so the only
-    // choices were "analyse silence forever" (their default) or "never analyse at
-    // all". The first is what shipped, and it cost two cava processes plus a
+    // The audio-driven pill freezes when there is nothing to show, which is what
+    // "WhenIdle" always meant and never did: the old always-off switches left the
+    // only choices as "analyse silence forever" (their default) or "never analyse
+    // at all". The first is what shipped, and it cost two cava processes plus a
     // permanently damaged surface keeping the compositor awake.
     //
     // "Sounding" is real audio reaching the sink, not just a media player's
@@ -101,36 +100,17 @@ Singleton {
     // Saver, lowPowerMode and Game Mode keep the analysers off even mid-track.
     //
     // Bridge brief gaps: a stream tears down and rebuilds for a beat between
-    // tracks, so dropping cava on every blip stuttered the visualiser and pill.
+    // tracks, so dropping cava on every blip stuttered the pill.
     // The idle->active edge is instant; active->idle is debounced by audioGrace.
     // This is imperative on purpose: `property bool audioIdle: !sounding` would be
     // a live binding that flips the instant the signal changes, defeating the
     // grace (the same binding-vs-imperative trap as the analysers' `running`).
     // onSoundingChanged + audioGrace are the sole controllers; the initial state
     // is seeded once.
-    // Surface residency has its own 30-second grace. Rebuilding one PanelWindow
-    // per output during a short track gap costs more than keeping them warm.
     readonly property bool sounding: Media.playing || Audio.streams.length > 0
-    readonly property bool visualizerHardFrozen: lowPower || saver || gaming
-    readonly property bool unloadVisualizerWhenSilent: adapter.unloadVisualizerWhenSilent
     property bool audioIdle: true
-    property bool visualizerResident: true
 
-    function syncVisualizerResidency() {
-        visualizerResidencyGrace.stop();
-        if (root.visualizerHardFrozen) {
-            root.visualizerResident = false;
-        } else if (root.sounding || !root.unloadVisualizerWhenSilent || root.tier === root.tierPerformance) {
-            root.visualizerResident = true;
-        } else if (root.visualizerResident) {
-            visualizerResidencyGrace.restart();
-        }
-    }
-
-    Component.onCompleted: {
-        root.audioIdle = !root.sounding;
-        root.syncVisualizerResidency();
-    }
+    Component.onCompleted: root.audioIdle = !root.sounding
     onSoundingChanged: {
         if (root.sounding) {
             audioGrace.stop();
@@ -138,26 +118,12 @@ Singleton {
         } else {
             audioGrace.restart();
         }
-        root.syncVisualizerResidency();
     }
-    onUnloadVisualizerWhenSilentChanged: root.syncVisualizerResidency()
-    onVisualizerHardFrozenChanged: root.syncVisualizerResidency()
-    onTierChanged: root.syncVisualizerResidency()
 
     Timer { id: audioGrace; interval: 4000; onTriggered: root.audioIdle = true }
-    Timer {
-        id: visualizerResidencyGrace
-        interval: 30000
-        onTriggered: {
-            if (root.unloadVisualizerWhenSilent && !root.sounding
-                    && !root.visualizerHardFrozen && root.tier !== root.tierPerformance)
-                root.visualizerResident = false;
-        }
-    }
-    // Performance keeps the analysers running even when playback detection misses a stream.
+    // Performance keeps the analyser running even when playback detection misses a stream.
     readonly property bool idleFreeze: audioIdle && root.tier !== root.tierPerformance
-    readonly property bool visualizerFrozen: root.visualizerHardFrozen || root.idleFreeze
-    readonly property bool pillFrozen: root.visualizerHardFrozen || root.idleFreeze
+    readonly property bool pillFrozen: lowPower || saver || gaming || root.idleFreeze
 
     // Ambient motion: the bar's stream drifting on a passive sine while the desktop
     // is SILENT (with audio playing it reacts regardless -- that is streamLive's
@@ -204,7 +170,6 @@ Singleton {
             property real motionSpeed: 1.0
             property bool powerProfileEffects: true
             property bool ambientBarMotion: false
-            property bool unloadVisualizerWhenSilent: true
         }
     }
 }

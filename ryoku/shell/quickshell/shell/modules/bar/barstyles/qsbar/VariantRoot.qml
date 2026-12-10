@@ -10,6 +10,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 import Ryoku.Ui.Singletons
+import shell.services as Services
 import "panels"
 import "controlcenter"
 import "../../../../services/lib/screens.js" as Screens
@@ -35,6 +36,14 @@ Item {
     function applyLauncher(payload) { theme.ipcApplyLauncher(payload) }
     function reloadTheme() { theme.ipcReloadTheme() }
     function openPicker(mode) { theme.ipcOpenPicker(mode) }
+
+    // The notification centre lives in this bar's NotificationPanel, so the
+    // shell's surface bus (a rail status click, a keybind, the daemon) asks here
+    // rather than for a surface of its own.
+    function toggleNotifications() {
+        controlCenter.close()
+        theme.notifVisible = !theme.notifVisible
+    }
 
     // One bar per physical output, from the shared deduped screen list
     // (services/lib/screens.js): it drops the transient nameless/0x0 placeholder
@@ -242,18 +251,13 @@ Item {
     PowerProfilePanel { root: theme }
     MemoryPanel { root: theme }
     CpuPanel { root: theme }
-    GpuPanel { root: theme }
-    ThermalsPanel { root: theme }
     StoragePanel { root: theme }
-    AiUsagePanel { root: theme }
     VolumePanel { root: theme }
     TrayPanel { root: theme }
     NotificationPanel { root: theme }
     NetworkPanel { root: theme }
     BluetoothPanel { root: theme }
-    BatteryPanel { root: theme }
     PluginPanel { root: theme }
-    BrightnessPanel { root: theme }
     MprisPanel { root: theme }
     WorkspacePanel { root: theme }
     ControlCenter { id: controlCenter; root: theme }
@@ -278,6 +282,17 @@ Item {
             else controlCenter.open(route)
         }
         function layout(): string { return JSON.stringify(theme.barLayout) }
+        function notifications(): void { root.toggleNotifications() }
+    }
+
+    // A `notifications` surface request opens the notification centre hosted
+    // below, whatever asked for it.
+    Connections {
+        target: Services.ShellState
+        function onSurfaceRequested(id, mon, ctx) {
+            if (id === "notifications")
+                root.toggleNotifications()
+        }
     }
 
     // Theme.openBarSettings() (the contract-4 root API) requests the panel; the

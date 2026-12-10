@@ -122,7 +122,7 @@ Item {
         onClicked: {
             tip.hide()
             if (Config.launcherTarget === "quick")
-                ShellState.requestSurfaceActive("sidebar-left", undefined)
+                ShellState.requestSurfaceActive("settings", undefined)
             else
                 root.controlVisible = !root.controlVisible
         }

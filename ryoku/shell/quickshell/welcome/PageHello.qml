@@ -101,7 +101,7 @@ Item {
 
                 Text {
                     width: Math.min(parent.width, 520)
-                    text: I18n.tr("Pick a bar, meet Ryostore, then learn the keys that open the desktop.")
+                    text: I18n.tr("Pick a bar, then learn the keys that open the desktop.")
                     color: Tokens.inkMuted
                     font.family: Tokens.ui
                     font.pixelSize: Tokens.fBody

@@ -82,7 +82,7 @@ PanelWindow {
             { id: "layout.arrange", name: I18n.tr("Arrange widgets"), route: "layout", category: I18n.tr("Layout"),
               searchTags: ["move", "reorder", "order", "left", "center", "right", "lane"], description: I18n.tr("Move widgets across the three lanes.") },
             { id: "layout.add", name: I18n.tr("Add a widget"), route: "layout", category: I18n.tr("Layout"),
-              searchTags: ["add", "hidden", "plugin", "ryostore", "more"], description: I18n.tr("Add a hidden built-in or an installed plugin to the bar.") },
+              searchTags: ["add", "hidden", "plugin", "more"], description: I18n.tr("Add a hidden built-in or an installed plugin to the bar.") },
             { id: "layout.unlock", name: I18n.tr("Unlock the bar"), route: "layout", category: I18n.tr("Layout"),
               searchTags: ["unlock", "drag", "rearrange", "in place"], description: I18n.tr("Drag the widgets around on the bar itself.") },
             { id: "layout.reset", name: I18n.tr("Reset layout"), route: "layout", category: I18n.tr("Layout"),
@@ -97,12 +97,10 @@ PanelWindow {
               searchTags: ["launcher", "logo", "wordmark", "kanji", "glyph", "brand"], description: I18n.tr("The mark in the launcher pill.") },
             { id: "identity.workspaces", name: I18n.tr("Workspace marker"), route: "identity", category: I18n.tr("Identity"),
               searchTags: ["workspace", "spaces", "marker", "dots", "numbers", "kanji", "pacman", "aurora", "count"], description: I18n.tr("How many workspaces the bar shows and the marker each wears.") },
-            { id: "widgets.ai", name: I18n.tr("AI usage tools"), route: "widgets", category: I18n.tr("Widgets"),
-              searchTags: ["ai", "claude", "codex", "opencode", "usage"], description: I18n.tr("Which coding-agent meters the AI pill shows.") },
             { id: "community.installed", name: I18n.tr("Community widgets"), route: "community", category: I18n.tr("Community"),
               searchTags: ["plugin", "plugins", "installed", "third", "party", "remove", "uninstall"], description: I18n.tr("Bar widgets installed from outside Ryoku.") },
-            { id: "community.add", name: I18n.tr("Add from git or Ryostore"), route: "community", category: I18n.tr("Community"),
-              searchTags: ["git", "url", "ryostore", "store", "install", "add"], description: I18n.tr("Install a community bar widget.") }
+            { id: "community.add", name: I18n.tr("Add from git or a folder"), route: "community", category: I18n.tr("Community"),
+              searchTags: ["git", "url", "install", "add"], description: I18n.tr("Install a community bar widget.") }
         ]);
     }
 

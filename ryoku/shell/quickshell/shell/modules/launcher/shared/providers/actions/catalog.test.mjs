@@ -32,11 +32,11 @@ ok(
 );
 ok(
     JSON.stringify(execFor("open-sysinfo")) === JSON.stringify(["ryoku-shell", "quicksettings"]),
-    "System Info opens the left sidebar"
+    "System Info opens quick settings"
 );
 ok(
     JSON.stringify(execFor("open-toolkit")) === JSON.stringify(["ryoku-shell", "quicksettings"]),
-    "Control Deck opens the left sidebar"
+    "Control Deck opens quick settings"
 );
 ok(
     CATALOG.filter(action => String(action.exec?.[0] || "").startsWith("ryoku-cmd-"))

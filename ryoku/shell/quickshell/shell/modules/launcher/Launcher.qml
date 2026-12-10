@@ -30,16 +30,11 @@ Scope {
             hide();
     }
 
-    // The shipped catalog.json joined with the launchers RyoStore installed,
-    // once both are read: a Store pick then loads first instead of after the
-    // default.
+    // The shipped catalog.json, once read.
     property var builtinCatalog: null
-    readonly property var catalog: builtinCatalog && LauncherProducts.ready
-        ? Catalog.withStore(builtinCatalog, LauncherProducts.rows, LauncherProducts.stateRoot)
-        : null
+    readonly property var catalog: builtinCatalog
     property string activeId: ""
-    // The URL the active variant runs from: a Store update keeps the id and
-    // moves the view, so a changed URL is a switch too.
+    // The URL the active variant runs from, resolved against the catalog file.
     property string activeSource: ""
     property string requestedId: LauncherConfig.variant
     property string pendingId: ""
