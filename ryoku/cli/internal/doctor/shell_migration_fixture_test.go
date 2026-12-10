@@ -32,6 +32,7 @@ var shell0755DocumentedDrops = map[string]string{
 	"frameBorder":                              "the current frame has a fixed border contract",
 	"frameRadius":                              "theme sizing owns frame radius",
 	"frameSmoothing":                           "the soft frame look is retired",
+	"language":                                 "Redku ships an English-only interface",
 	"roundness":                                "theme sizing owns roundness",
 	"shadowSize":                               "the soft frame look is retired",
 	"shadowStrength":                           "the soft frame look is retired",

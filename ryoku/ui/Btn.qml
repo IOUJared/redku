@@ -47,9 +47,9 @@ Rectangle {
         font.pixelSize: btn.compact ? 10 : 11
         font.weight: Font.Medium
         font.letterSpacing: Tokens.trackLabel
-        // Longer translations (Portuguese, German) must not be clipped when a
-        // caller fixes the button narrower than the label wants: the text
-        // elides instead. Unconstrained buttons still size to their text.
+        // A caller may fix the button narrower than the label wants, so the
+        // text elides instead of clipping. Unconstrained buttons still size to
+        // their text.
         width: Math.max(0, parent.width - (btn.compact ? 20 : 30))
         elide: Text.ElideRight
     }

@@ -17,16 +17,14 @@ repo="$(git rev-parse --show-toplevel)"
 cd "$repo"
 
 # excluded from every scan: this gate holds the patterns, docs must name what they
-# ban, CHANGELOGs and the generated translation catalog only mirror source that is
-# scanned at its real home, .prowl is a generated cache, a Go vendor/ tree carries
-# a legitimate copy of the wm module.
+# ban, CHANGELOGs only mirror source that is scanned at its real home, .prowl is a
+# generated cache, a Go vendor/ tree carries a legitimate copy of the wm module.
 ex=(
 	':(exclude)bin/ryoku-dev-verify-wm-isolation'
 	':(exclude)*.md'
 	':(exclude)*CHANGELOG*'
 	':(exclude).prowl/'
 	':(exclude)*/vendor/*'
-	':(exclude)ryoku/i18n/catalog/'
 )
 
 fail=0

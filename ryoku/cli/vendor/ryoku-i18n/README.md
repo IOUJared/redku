@@ -1,31 +1,22 @@
 # ryoku/i18n
 
-One catalog of English source strings and their translations, read by every
-Redku surface: the shell, the Hub, the apps, the wallpaper picker, the greeter,
-both installers and the `redku` CLI.
+Redku ships English only. This module is the one place a Redku surface asks for
+a displayed string, so the call sites survive if a language is ever added; the
+lookup itself is a passthrough.
 
-The developer-facing guide is `docs/i18n.md`. This file is the map of the
-directory.
+This file is the map of the directory.
 
 |Path|What it is|
 |---|---|
-|`langs.json`|The one language table. Add a language here and nowhere else.|
-|`catalog/<code>.json`|Generated catalog, one language. Never hand-edited.|
-|`catalog/overrides/<code>.json`|Human fixes. Beat the generator, survive every pass.|
-|`catalog/catalog.go`|The catalogs as an `embed.FS`, for a binary with no catalog on disk.|
-|`i18n.go`|The Go runtime: `T`, `Tf`, `Use`, language resolution, catalog loading.|
-|`langs.go`|`langs.json` compiled in: `Languages()`, `Find()`, `IsRTL()`.|
-|`tools/sync.py`|extract / sync / check / cost / llm / langs. Ships as `/usr/bin/redku-i18n`.|
-|`tools/wrap.py`|AST wrapper: finds displayed literals in QML and wraps them in `I18n.tr`.|
-|`tools/install.sh`|Puts the catalog where a dev checkout looks for it.|
+|`i18n.go`|The Go runtime: `T`, `Tf`, `Use`, `Lang`, `RTL`. English in, English out.|
+|`i18n_test.go`|The contract: a wrapped string reads as written, and a language request leaves English in force.|
+|`go.mod`|The module in this directory, imported by `ryoku/cli` through a path replace.|
 
-The tools live in `tools/` and not here because this directory is a Go module
-(`redku-i18n`), and `go mod vendor` in a consumer copies every file beside the
-package's sources. Keeping the module root to Go and `langs.json` keeps a
-vendored copy down to three small files.
+There is no catalog, no language table and no generator. A translation payload
+is not part of this fork: the strings live in the code that displays them, so a
+change to a message is a change to one line and nothing has to be regenerated.
 
-The other three readers of this catalog live with the code that uses them:
+The other two readers live with the code that uses them:
 
-- `ryoku/ui/Singletons/I18n.qml` - QML, live-reloading, layered with the user overlay
-- `installation/backend/lib/i18n.sh` - the installer's shell, one jq pass at start
-- `.github/workflows/i18n.yml` - the job that keeps the catalogs current
+- `ryoku/ui/Singletons/I18n.qml` - the QML singleton every surface imports
+- `ryoku/cli` - the Go consumers (`redku`, `redku-host`), which import this module

@@ -6,9 +6,8 @@ require github.com/godbus/dbus/v5 v5.2.2
 
 require golang.org/x/sys v0.27.0 // indirect
 
-// the shared translation runtime. The CLI always runs on an installed Redku, so
-// it reads the catalog from /usr/share/redku/i18n and never imports the
-// embedded copy, keeping the catalogs out of vendor/.
+// the shared string runtime, an English passthrough. The path replace points at
+// ryoku/i18n so the CLI builds against the in-tree copy, never a published one.
 require ryoku-i18n v0.0.0
 
 require ryoku-wm v0.0.0

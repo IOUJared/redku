@@ -57,10 +57,6 @@ hl.on("hyprland.start", function()
     -- Hyprland never runs (no autostart manager), so start it here; on a normal
     -- boot it detects no snapshot and exits silently.
     hl.exec_cmd("command -v limine-snapper-restore >/dev/null 2>&1 && limine-snapper-restore --notify")
-    -- AI UI translation: seed ~/.config/redku/i18n-llm.json (empty key) so the
-    -- file exists for the user to paste an API key into; idempotent, a no-op if
-    -- present. The Hub's Language > "Generate with AI" then reads it.
-    hl.exec_cmd("command -v redku-i18n >/dev/null 2>&1 && redku-i18n ensure >/dev/null 2>&1")
     -- Welcome tour and first-boot keyboard hint: the tour once per tour
     -- version, the hint exactly once ever. The behaviour lives in
     -- redku-session-intro so every compositor's autostart calls the same

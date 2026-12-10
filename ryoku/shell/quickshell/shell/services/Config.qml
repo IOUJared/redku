@@ -127,10 +127,10 @@ Singleton {
     property alias weatherUnit:     adapter.weatherUnit
 
     // formatLocale: the regional-formats locale (the LC_* equivalent) the shell
-    // uses for dates, month/day names, numbers and currency, kept SEPARATE from
-    // the UI language so an English desktop can still read Brazilian (or any)
-    // regional formats. Empty = follow the system locale. Set from the Hub's
-    // Region control; a plain passthrough key in shell.json.
+    // uses for dates, month/day names, numbers and currency. The interface is
+    // always English, but the formats can still be Brazilian (or any Qt
+    // locale). Empty = follow the system locale. Set from the Hub's Region
+    // control; a plain passthrough key in shell.json.
     property alias formatLocale: adapter.formatLocale
 
     // screenShader: the compositor's print filter, by shader name. Persisted, and

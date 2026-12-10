@@ -47,7 +47,7 @@ Row {
                     Behavior on opacity { NumberAnimation { duration: Tokens.snap } }
                 }
                 Text {
-                    // translate the display, emit the original value on tap so the
+                    // show the label, emit the original value on tap so the
                     // tab key still matches for filtering/selection.
                     text: I18n.tr(plate.modelData).toUpperCase()
                     color: plate.on ? Tokens.inkOnBone : Tokens.inkDim

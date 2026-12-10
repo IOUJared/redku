@@ -230,18 +230,10 @@ Item {
         Spawn.runApp(["kitty", "--hold", "-e", "sh", "-c", cmd], { label: "kitty" });
     }
 
-    // A row's option list. Most rows write theirs in the schema; a row whose
-    // list is really a system table (`set`) reads it from the singleton that
-    // owns it, so the table lives in exactly one place. Every consumer of
+    // A row's option list, as written in the schema (`opts`). Every consumer of
     // `opts` goes through here.
     function optsFor(r) {
-        if (r.set === "languages") return I18n.pickerOptions;
-        if (r.set === "locales") return I18n.localeOptions;
         return r.opts || [];
-    }
-    function labelsFor(r) {
-        if (r.set === "languages") return I18n.pickerLabels;
-        return ({});
     }
 
     // ── list control: a record-array editor ─────────────────────────────────
@@ -508,11 +500,6 @@ Item {
                                         Btn {
                                             anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                                             text: I18n.tr(srow.r.actionLabel || "Generate")
-                                            onAct: {
-                                                if (srow.r.key === "i18nGenerate")
-                                                    Spawn.runApp(["kitty", "--class", "redku-i18n", "-e", "sh", "-c",
-                                                        "redku-i18n llm " + I18n.lang + "; echo; read -n1 -rsp 'Done. Press any key to close…'; echo"], { label: "kitty" });
-                                            }
                                         }
                                     }
                                     Component {
@@ -878,7 +865,6 @@ Item {
                                             anchors.fill: parent
                                             value: String(sheet.val(srow.r))
                                             count: sheet.optsFor(srow.r).length
-                                            labels: sheet.labelsFor(srow.r)
                                             onOpened: sheet.openPick(srow.r)
                                         }
                                     }

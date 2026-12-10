@@ -68,11 +68,11 @@ sibling pages and the kit's Tokens singleton before changing a page's look.
 
 ## Sections
 
-- **General** holds language and regional formats, location, fonts, sounds, the
-  installed icon-theme picker, and local user accounts. Its Users tab reads the
-  host account capability, keeps standard accounts read-only, and sends
-  administrator changes through `pkexec redku-host users`; passwords travel on
-  stdin, never in process arguments.
+- **General** holds regional formats (dates, numbers, currency), location, fonts,
+  sounds, the installed icon-theme picker, and local user accounts. Its Users tab
+  reads the host account capability, keeps standard accounts read-only, and
+  sends administrator changes through `pkexec redku-host users`; passwords
+  travel on stdin, never in process arguments.
 - **Displays** detect every connected monitor and arrange them on a drag canvas
   (edges snap), with per-monitor resolution, refresh, scale, Redku interface
   scale, bar and desktop-widget visibility, rotation, adaptive sync, mirroring,

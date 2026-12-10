@@ -147,7 +147,7 @@ Rectangle {
     // schema rows (Connections) and cover synonyms the copy avoids
     // (transparency->opacity, startup->autostart, screensaver->lockscreen).
     readonly property var sectionKeywords: ({
-        "global": "language locale region formats format date time number currency text size font scale icons icon theme appearance location city weather timezone international i18n l10n",
+        "global": "locale region formats format date time number currency text size font scale icons icon theme appearance location city weather timezone international",
         "profile": "dashboard status overview telemetry hostname cpu gpu memory uptime specs",
         "displays": "monitor screen resolution refresh scale rotation arrange mirror hidpi dual second external multiple",
         "connections": "wifi wi-fi wireless bluetooth network hotspot tether internet ethernet vpn dns",
@@ -528,7 +528,7 @@ Rectangle {
         "weatherLocation": "", "weatherUnit": "auto", "formatLocale": "",
         "general.clock_format_24_h": false,
         "reloadCover": ReloadCoverModel.empty(),
-        "language": "Auto", "barStyle": "qsbar", "showJapaneseGloss": true, "qsbar": {},
+        "barStyle": "qsbar", "showJapaneseGloss": true, "qsbar": {},
         "notifications.show_images": false,
         "deckFrostEnabled": true, "deckFrost": 0.45,
         "clipboard.widthPercent": 65, "clipboard.heightPercent": 42, "clipboard.bottomPercent": 0,
@@ -724,10 +724,6 @@ Rectangle {
             hub.requestReloadCoverPrune(hub.draft.reloadCover);
         }
         hub.committed = JSON.parse(JSON.stringify(hub.draft));
-        // language rides the normal Save: the file it just wrote (shell.json) is
-        // watched by every Redku surface's shared I18n, so the whole desktop
-        // retranslates. Set it here too so this window switches deterministically.
-        if (files.shell) I18n.configLang = hub.committed.language || "Auto";
         if (hub.hyprChanges().length) {
             hub.wmSaveError = "";
             hyprSave.pendingDraft = JSON.parse(JSON.stringify(hub.hyprDraft));
@@ -1687,14 +1683,8 @@ Rectangle {
             id: pick
             anchors.centerIn: parent
             title: pickState.row ? I18n.tr(pickState.row.label) : ""
-            // a `set` row reads its list from the singleton that owns the
-            // table (languages, locales) instead of the schema's own opts.
-            options: pickState.row
-                ? (pickState.row.set === "languages" ? I18n.pickerOptions
-                    : pickState.row.set === "locales" ? I18n.localeOptions
-                    : (pickState.row.opts || []))
-                : []
-            labels: pickState.row && pickState.row.set === "languages" ? I18n.pickerLabels : ({})
+            // a row's option list is written in the schema (`opts`).
+            options: pickState.row ? (pickState.row.opts || []) : []
             current: pickState.row ? String(hub.val(pickState.row.key)) : ""
             onChose: (k) => { if (pickState.row) hub.edit(pickState.row.key, k); picker.close(); }
             onDismissed: picker.close()

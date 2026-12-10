@@ -4,7 +4,7 @@ import QtQuick
 import "Singletons"
 
 // 2-4 exclusive named modes. Each segment hugs its own label with side padding,
-// so a long translation is never clipped inside its button; the group wraps to a
+// so a long label is never clipped inside its button; the group wraps to a
 // second line when the width it is given (a cell's reserved control slot) cannot
 // hold one row. Given no width bound, it measures its natural single row and
 // stays on one line, so a caller that anchors it into a wide slot is unaffected.

@@ -45,7 +45,7 @@ import (
 
 func main() {
 	scrubQuickshellCrashEnv()
-	i18n.Use("") // reads /usr/share/redku/i18n on an installed Redku
+	i18n.Use("") // English in force; the runtime holds no catalog
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)

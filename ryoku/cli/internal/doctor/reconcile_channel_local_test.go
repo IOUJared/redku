@@ -57,8 +57,9 @@ func TestLocalPackageChannelAddsNoRepository(t *testing.T) {
 	}
 }
 
-// A stanza inherited from upstream points at a server this fork never publishes, so
-// a package sync fails on it. The check names it and still leaves the file alone.
+// A repository stanza inherited from upstream points at a server this fork never
+// publishes, so a package sync fails on it. The check names it and still leaves
+// the file alone.
 func TestLocalPackageChannelNamesAStrayRepository(t *testing.T) {
 	conf := localPacmanConf + "\n[redku]\nSigLevel = Required\nServer = https://repo.ryoku.dev/stable/$arch\n"
 	path := localPackageBox(t, conf)

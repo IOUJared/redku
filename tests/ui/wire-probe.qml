@@ -11,7 +11,7 @@ ShellRoot {
     property var draft: ({})
 
     readonly property var shellKeys: [
-        "language","frameRadius","roundness","frameBorder","frameEnabled",
+        "frameRadius","roundness","frameBorder","frameEnabled",
         "frameSmoothing","frameOpacity","shadowStrength","shadowSize",
         "surfaceColor","osdRadius","osdOpacity","frameBars","barStyle","fontFamily","fontScale","weatherLocation","weatherUnit",
         "sidebarLeftPanes","sidebarRightPanes","sidebarWidth"
@@ -45,7 +45,6 @@ ShellRoot {
         onLoaded: if (!root.loaded) root.adopt()
         JsonAdapter {
             id: shellA
-            property string language: "Auto"
             property real frameRadius: 9
             property real roundness: 10
             property real frameBorder: 59

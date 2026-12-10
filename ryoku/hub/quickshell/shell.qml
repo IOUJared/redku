@@ -56,11 +56,11 @@ ShellRoot {
         Hub {
             id: hubItem
             anchors.fill: parent
-            // Right-to-left languages (Arabic, Hebrew, Persian) mirror the whole
-            // settings UI from here: Qt flips anchors, rows, layouts and text
-            // alignment for every descendant, so this is the one place that has
-            // to know, instead of every component. Live, like the language
-            // itself, because I18n.rtl is a binding.
+            // A right-to-left language would mirror the whole settings UI from
+            // here: Qt flips anchors, rows, layouts and text alignment for every
+            // descendant, so this is the one place that has to know, instead of
+            // every component. Redku ships English, so I18n.rtl is a constant
+            // false and nothing mirrors today.
             LayoutMirroring.enabled: I18n.rtl
             LayoutMirroring.childrenInherit: true
         }

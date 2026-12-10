@@ -237,9 +237,7 @@ type reconciler struct {
 
 func reconcilers() []reconciler {
 	fedora := dnfHost()
-	checks := []reconciler{
-		{i18n.T("interface language"), reconcileShellLanguage},
-	}
+	checks := []reconciler{}
 	if fedora {
 		checks = append(checks,
 			reconciler{i18n.T("Fedora release"), reconcileFedoraRelease},
@@ -2093,17 +2091,18 @@ func normalizeFrameBars(v any) (map[string]any, []string) {
 }
 
 // retiredShellKeys are shell.json keys no shipped surface reads any more: the
-// Atoll bar geometry and skins, its module/toggle lists, the island knobs, and
-// the retired sidebar controls. Current frame bars and fixed corner panels
+// Atoll bar geometry and skins, its module/toggle lists, the island knobs, the
+// retired sidebar controls, and the interface language the Hub used to pick
+// (Redku ships English only). Current frame bars and fixed corner panels
 // replace that state, so an upgrade sheds it rather than keeping dead settings.
 var retiredShellKeys = []string{
 	"atollVariant", "barEnabled", "barHeight", "barLayoutCentre", "barLayoutLeft",
 	"barLayoutRight", "barOccupiedWorkspaces", "barPosition", "barShowMedia",
 	"barShowSpecialWs", "barShowStatus", "barShowTitle", "barShowWeather",
 	"barToggles", "dyadVariant", "islandAlong", "islandEdge",
-	"islandHidden", "islandModules", "islandRadius", "ryolayerEnabled", "sidebarClickless",
-	"sidebarCornerSize", "sidebarLeftEnabled", "sidebarRightEnabled",
-	"washiVariant",
+	"islandHidden", "islandModules", "islandRadius", "language", "ryolayerEnabled",
+	"sidebarClickless", "sidebarCornerSize", "sidebarLeftEnabled",
+	"sidebarRightEnabled", "washiVariant",
 }
 
 func removeRetiredShellFrameKey(cfg map[string]any) bool {

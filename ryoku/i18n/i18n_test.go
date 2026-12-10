@@ -1,105 +1,33 @@
 package i18n
 
-import (
-	"os"
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
-// A catalog on disk translates; a string it does not carry stays English.
-func TestUseTranslatesAndFallsBack(t *testing.T) {
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "pl.json"), `{"Power limit":"Limit mocy"}`)
-	t.Setenv("REDKU_I18N_DIR", dir)
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-
-	if got := Use("pl"); got != "pl" {
-		t.Fatalf("Use(pl) = %q", got)
+// English is the only language: a lookup returns its string and a format fills
+// in place, so a wrapped string reads exactly as it was written.
+func TestTAndTfAreEnglish(t *testing.T) {
+	if got := T("Power limit"); got != "Power limit" {
+		t.Errorf("T(Power limit) = %q", got)
 	}
-	if got := T("Power limit"); got != "Limit mocy" {
-		t.Errorf("T(Power limit) = %q, want Limit mocy", got)
-	}
-	if got := T("Not in catalog"); got != "Not in catalog" {
-		t.Errorf("missing key = %q, want the English source", got)
-	}
-}
-
-// The user overlay beats the shipped catalog, so a hand fix survives an update.
-func TestOverlayWins(t *testing.T) {
-	shipped, cfg := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(shipped, "pl.json"), `{"Bar":"Pasek"}`)
-	if err := os.MkdirAll(filepath.Join(cfg, "redku", "i18n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(cfg, "redku", "i18n", "pl.json"), `{"Bar":"Belka"}`)
-	t.Setenv("REDKU_I18N_DIR", shipped)
-	t.Setenv("XDG_CONFIG_HOME", cfg)
-
-	Use("pl")
-	if got := T("Bar"); got != "Belka" {
-		t.Errorf("T(Bar) = %q, want the overlay's Belka", got)
-	}
-}
-
-// Tf fills the translated format, so an argument lands wherever the target
-// language puts it rather than where English did.
-func TestTfUsesTranslatedOrder(t *testing.T) {
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "pl.json"), `{"formatting %s as %s":"%[2]s na %[1]s"}`)
-	t.Setenv("REDKU_I18N_DIR", dir)
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-
-	Use("pl")
-	if got := Tf("formatting %s as %s", "/dev/sda1", "btrfs"); got != "btrfs na /dev/sda1" {
+	if got := Tf("formatting %s as %s", "/dev/sda1", "btrfs"); got != "formatting /dev/sda1 as btrfs" {
 		t.Errorf("Tf = %q", got)
 	}
-}
-
-// Resolution order: an explicit code, then REDKU_LANG, then shell.json, then
-// the POSIX locale, and a regional tag with no catalog falls back to its base.
-func TestResolve(t *testing.T) {
-	cfg := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(cfg, "redku"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(cfg, "redku", "shell.json"), `{"language":"Polski"}`)
-	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("REDKU_LANG", "")
-	t.Setenv("LC_ALL", "")
-	t.Setenv("LC_MESSAGES", "")
-	t.Setenv("LANG", "de_AT.UTF-8")
-
-	if got := Resolve("Deutsch"); got != "de" {
-		t.Errorf("explicit native name -> %q, want de", got)
-	}
-	if got := Resolve("auto"); got != "pl" {
-		t.Errorf("auto -> %q, want pl from shell.json", got)
-	}
-	write(t, filepath.Join(cfg, "redku", "shell.json"), `{"language":"Auto"}`)
-	if got := Resolve(""); got != "de" {
-		t.Errorf("locale de_AT -> %q, want the de catalog", got)
-	}
-	t.Setenv("LANG", "C")
-	if got := Resolve(""); got != "en" {
-		t.Errorf("locale C -> %q, want en", got)
+	if got := Tf("%d stream(s) on the default sink %s", 2, "alsa"); got != "2 stream(s) on the default sink alsa" {
+		t.Errorf("Tf with a number = %q", got)
 	}
 }
 
-func TestRTL(t *testing.T) {
-	if !IsRTL("ar") {
-		t.Error("Arabic should be right to left")
+// Selecting a language leaves English in force and says so, so a caller that
+// still passes a code gets a truthful answer rather than a silent switch.
+func TestUseKeepsEnglish(t *testing.T) {
+	for _, code := range []string{"", "auto", "Auto", "en", "pl", "Español"} {
+		if got := Use(code); got != "en" {
+			t.Errorf("Use(%q) = %q, want en", code, got)
+		}
 	}
-	if IsRTL("pl") {
-		t.Error("Polish should not be right to left")
+	if got := Lang(); got != "en" {
+		t.Errorf("Lang = %q, want en", got)
 	}
-	if _, ok := Find("zh_CN"); !ok {
-		t.Error("zh_CN missing from the language table")
-	}
-}
-
-func write(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
+	if RTL() {
+		t.Error("English is left to right, so RTL must be false")
 	}
 }

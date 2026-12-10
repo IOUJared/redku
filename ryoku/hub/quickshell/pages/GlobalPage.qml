@@ -7,16 +7,16 @@ import "../schema/GlobalPage.js" as GlobalSchema
 import "users" as Users
 
 // Global: the cross-cutting preferences that are not tied to one surface:
-// language and regional formats, people, fonts, app icons, window treatment
-// and desktop sounds. The full account and sound blocks sit on their own tabs;
-// schema rows keep using the shared settings sheet.
+// regional formats, people, fonts, app icons, window treatment and desktop
+// sounds. The full account and sound blocks sit on their own tabs; schema rows
+// keep using the shared settings sheet.
 Item {
     id: pg
     property var hub
 
     readonly property string pTitle: I18n.tr("Global")
     readonly property string pEyebrow: I18n.tr("GLOBAL")
-    readonly property string pBlurb: I18n.tr("Language, regional formats, people, fonts, icons, window blur and sounds.")
+    readonly property string pBlurb: I18n.tr("Regional formats, people, fonts, icons, window blur and sounds.")
     readonly property string soundsTab: "Sounds"
     readonly property string usersTab: I18n.tr("Users")
     function focusKey(k) { sp.focusKey(k) }

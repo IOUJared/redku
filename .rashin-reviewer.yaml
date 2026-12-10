@@ -9,7 +9,6 @@ block_at: major
 vendored:
   - "**/vendor/**"
   - "ryoku/lockscreen/qylock/**"
-  - "ryoku/i18n/catalog/**"
   - "**/*.qmltypes"
 
 tools:

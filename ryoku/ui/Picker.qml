@@ -25,8 +25,8 @@ Rectangle {
 
     function open() { q.text = ""; q.forceActiveFocus() }
     // the display label is what the reader sees, so it is what the filter has
-    // to match: in the language list the key is "pl" and the label "Polski",
-    // and typing either has to find it.
+    // to match: an option with a raw key and a friendlier label ("Auto (calm
+    // spot)") has to be found by typing either spelling.
     function _display(o) {
         return (pick.labels && pick.labels[o] !== undefined) ? pick.labels[o] : I18n.tr(o);
     }

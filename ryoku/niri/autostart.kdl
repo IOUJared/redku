@@ -70,9 +70,6 @@ spawn-sh-at-startup "command -v limine-snapper-restore >/dev/null 2>&1 && limine
 // owns Super+` and the mic wave); starts unless dictation was turned off in the Hub.
 spawn-sh-at-startup "command -v voxtype >/dev/null 2>&1 && command -v redku-hub >/dev/null 2>&1 && redku-hub voxtype ensure >/dev/null 2>&1"
 
-// Seed the empty AI-translation key file so Language > Generate with AI can read it.
-spawn-sh-at-startup "command -v redku-i18n >/dev/null 2>&1 && redku-i18n ensure >/dev/null 2>&1"
-
 // Welcome tour (once per tour version) and the first-boot keyboard hint
 // (exactly once ever). The behaviour lives in redku-session-intro so every
 // compositor's autostart calls the same script. Bump the tour version in the

@@ -11,9 +11,6 @@ ignore_files:
   - "**/*.jpg"
   - "**/*.webp"
   - "**/*.ttf"
-  # machine-generated translations: derived from source strings (e.g. Hyprland's
-  # window new_status values), not hand-authored, so we do not lint them.
-  - ryoku/i18n/catalog/**
   # vendored upstream modules we do not author.
   - "**/vendor/**"
   # the typing test's word lists are frequency dictionaries of English, not prose

@@ -122,9 +122,9 @@ var riceExtraLayers = []string{"brand"}
 var riceRyogamiLook = []string{"components", "display", "effects", "features", "filterBar", "launch", "matugen", "motion", "overviewBackdrop", "transition", "wallpaperMute", "weRender"}
 
 // riceShellOmit / riceLauncherOmit are the keys held back from the whole-store
-// shell / launcher capture: the author's weather city and unit, locale, UI
-// language, the units/weather block, and per-monitor scaling never travel, and
-// the launcher hero travels as a bundled asset rather than an absolute path.
+// shell / launcher capture: the author's weather city and unit, locale, the
+// units/weather block, and per-monitor scaling never travel, and the launcher
+// hero travels as a bundled asset rather than an absolute path.
 var riceShellOmit = []string{"weatherLocation", "weatherUnit", "formatLocale", "language", "general", "displays"}
 var riceLauncherOmit = []string{"weatherUnit", "heroImage"}
 
