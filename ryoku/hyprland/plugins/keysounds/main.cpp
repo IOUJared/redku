@@ -11,11 +11,11 @@
 //
 // Config (plugin:keysounds:*): enabled, profile, volume (0..1), release (also
 // play the key-up sample). A profile is a directory of real switch recordings
-// (the shipped ones are cut from Mechvibes packs; ryoku-keysounds-import makes
+// (the shipped ones are cut from Mechvibes packs; redku-keysounds-import makes
 // one from any pack). Profiles are looked up under
-// $XDG_DATA_HOME/ryoku/keysounds (the user's own), beside this .so
+// $XDG_DATA_HOME/redku/keysounds (the user's own), beside this .so
 // (<dir>/keysounds, what a local build lays down), then
-// /usr/share/ryoku/keysounds (the package).
+// /usr/share/redku/keysounds (the package).
 
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/config/values/types/BoolValue.hpp>
@@ -84,10 +84,10 @@ namespace {
     std::vector<std::string> profileRoots() {
         std::vector<std::string> roots;
         const auto home = envOr("HOME", "");
-        roots.push_back(envOr("XDG_DATA_HOME", home + "/.local/share") + "/ryoku/keysounds");
+        roots.push_back(envOr("XDG_DATA_HOME", home + "/.local/share") + "/redku/keysounds");
         if (const auto d = ownDir(); !d.empty())
             roots.push_back(d + "/keysounds");
-        roots.push_back("/usr/share/ryoku/keysounds");
+        roots.push_back("/usr/share/redku/keysounds");
         return roots;
     }
 
@@ -138,12 +138,12 @@ namespace {
         if (next.dir.empty() && want != DEFAULT_PROFILE) {
             // a profile that went away (renamed, a user folder removed): fall
             // back to the shipped default rather than go silent
-            HyprlandAPI::addNotification(PHANDLE, "[keysounds] no profile named \"" + want + "\" under " + profileRoots().front() + " or /usr/share/ryoku/keysounds; using " + DEFAULT_PROFILE, CHyprColor{1.0, 0.6, 0.2, 1.0}, 6000);
+            HyprlandAPI::addNotification(PHANDLE, "[keysounds] no profile named \"" + want + "\" under " + profileRoots().front() + " or /usr/share/redku/keysounds; using " + DEFAULT_PROFILE, CHyprColor{1.0, 0.6, 0.2, 1.0}, 6000);
             next.dir = findProfile(DEFAULT_PROFILE);
         }
         if (next.dir.empty()) {
             bank = std::move(next);
-            HyprlandAPI::addNotification(PHANDLE, "[keysounds] no sample profiles installed (is ryoku-keysounds installed?)", CHyprColor{1.0, 0.6, 0.2, 1.0}, 6000);
+            HyprlandAPI::addNotification(PHANDLE, "[keysounds] no sample profiles installed (is redku-keysounds installed?)", CHyprColor{1.0, 0.6, 0.2, 1.0}, 6000);
             return;
         }
         for (auto& [role, files] : next.roles)
@@ -212,7 +212,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     }
 
     cfg.enabled = makeShared<Config::Values::CBoolValue>("plugin:keysounds:enabled", "play a sound on every key press", true);
-    cfg.profile = makeShared<Config::Values::CStringValue>("plugin:keysounds:profile", "the sample profile: a directory under $XDG_DATA_HOME/ryoku/keysounds or /usr/share/ryoku/keysounds", DEFAULT_PROFILE);
+    cfg.profile = makeShared<Config::Values::CStringValue>("plugin:keysounds:profile", "the sample profile: a directory under $XDG_DATA_HOME/redku/keysounds or /usr/share/redku/keysounds", DEFAULT_PROFILE);
     cfg.volume  = makeShared<Config::Values::CFloatValue>("plugin:keysounds:volume", "playback volume, 0 to 1", 0.6F, Config::Values::SFloatValueOptions{.min = 0.F, .max = 1.F});
     cfg.release = makeShared<Config::Values::CBoolValue>("plugin:keysounds:release", "also play the key-up sample", true);
     HyprlandAPI::addConfigValueV2(PHANDLE, cfg.enabled);
@@ -221,7 +221,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addConfigValueV2(PHANDLE, cfg.release);
 
     if (ca_context_create(&ctx) == CA_SUCCESS) {
-        ca_context_change_props(ctx, CA_PROP_APPLICATION_NAME, "Ryoku Key Sounds", CA_PROP_APPLICATION_ID, "dev.ryoku.keysounds", CA_PROP_APPLICATION_ICON_NAME, "input-keyboard", nullptr);
+        ca_context_change_props(ctx, CA_PROP_APPLICATION_NAME, "Redku Key Sounds", CA_PROP_APPLICATION_ID, "dev.ryoku.keysounds", CA_PROP_APPLICATION_ICON_NAME, "input-keyboard", nullptr);
     } else {
         ctx = nullptr;
         HyprlandAPI::addNotification(PHANDLE, "[keysounds] no sound output (libcanberra could not open a context)", CHyprColor{1.0, 0.6, 0.2, 1.0}, 6000);
@@ -230,7 +230,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     keyListener = Event::bus()->m_events.input.keyboard.key.listen([](IKeyboard::SKeyEvent e, Event::SCallbackInfo&) { onKey(e); });
     loadBank();
 
-    return {"keysounds", "Keyboard sounds on every key press", "Ryoku", "1.0"};
+    return {"keysounds", "Keyboard sounds on every key press", "Redku", "1.0"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

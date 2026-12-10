@@ -9,7 +9,7 @@ import (
 
 func TestServiceEnvironmentBackends(t *testing.T) {
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.Service([]string{"env", "DISPLAY=:1", "WAYLAND_DISPLAY"}); code != ExitOK {
 		t.Fatal(code)
 	}
@@ -19,7 +19,7 @@ func TestServiceEnvironmentBackends(t *testing.T) {
 
 	dir := t.TempDir()
 	runner = &fakeRunner{}
-	app, _, _ = testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit", "WAYLAND_DISPLAY": "wayland-2"})
+	app, _, _ = testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit", "WAYLAND_DISPLAY": "wayland-2"})
 	app.cfg.TurnstileEnvDir = dir
 	if code := app.Service([]string{"env", "DISPLAY=:2", "WAYLAND_DISPLAY"}); code != ExitOK {
 		t.Fatal(code)
@@ -67,7 +67,7 @@ func TestInhibitPreferenceAndAbsence(t *testing.T) {
 
 func TestSystemdTransientAllFlags(t *testing.T) {
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	args := []string{"start", "job", "--slice", "background.slice", "--prop", "Type=exec", "--prop", "TimeoutStopSec=5s", "--env", "A=B", "--", "echo", "ok"}
 	if code := app.Transient(args); code != ExitOK {
 		t.Fatal(code)
@@ -97,7 +97,7 @@ func TestSystemdTransientAllFlags(t *testing.T) {
 func TestRunitTransientLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	runner := &fakeRunner{results: []Result{{PID: 42}, {PID: 43}}, alive: map[int]bool{42: true, 43: true}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.RuntimeDir = dir
 	if code := app.Transient([]string{"start", "job", "--env", "A=B", "--", "worker", "x"}); code != ExitOK {
 		t.Fatal(code)
@@ -164,7 +164,7 @@ func TestRunitSupervisedTransientLifecycle(t *testing.T) {
 			return Result{Code: 1}
 		}
 	}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.RuntimeDir = filepath.Join(dir, "run")
 	app.cfg.UserServiceDir = serviceRoot
 	if code := app.Transient([]string{"start", "job", "--env", "QUOTE=a'b", "--", "worker", "x y"}); code != ExitOK {
@@ -214,14 +214,14 @@ func TestRunitSupervisedTransientLifecycle(t *testing.T) {
 
 func TestSessionStartChainAndFailureSemantics(t *testing.T) {
 	runner := &fakeRunner{results: []Result{{Code: 1}, {Code: 1}, {}, {}}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.Session([]string{"start", "xdg-desktop-portal-gtk.service"}); code != ExitOK {
 		t.Fatal(code)
 	}
 	want := []string{
 		"dbus-update-activation-environment --systemd --all",
-		"ryoku-reload-cover begin boot",
-		"ryoku-power-cutover session-start-logged",
+		"redku-reload-cover begin boot",
+		"redku-power-cutover session-start-logged",
 		"systemctl --user try-restart xdg-desktop-portal.service xdg-desktop-portal-gtk.service",
 	}
 	for index := range want {
@@ -230,7 +230,7 @@ func TestSessionStartChainAndFailureSemantics(t *testing.T) {
 		}
 	}
 	runner = &fakeRunner{results: []Result{{}, {}, {Code: 1}}}
-	app, _, _ = testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ = testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.Session([]string{"start"}); code != ExitFailure {
 		t.Fatalf("cutover exit = %d", code)
 	}
@@ -241,7 +241,7 @@ func TestSessionStartChainAndFailureSemantics(t *testing.T) {
 
 func TestRunitSessionExecsTranslatedEntrypoint(t *testing.T) {
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit", "RYOKU_INIT_LIB": "/test/runit"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit", "REDKU_INIT_LIB": "/test/runit"})
 	if code := app.Session([]string{"start", "ignored-portal.service"}); code != ExitOK {
 		t.Fatal(code)
 	}

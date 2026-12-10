@@ -17,7 +17,7 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// shellInstance is one live Quickshell process that renders a Ryoku config.
+// shellInstance is one live Quickshell process that renders a Redku config.
 type shellInstance struct {
 	pid    int
 	ppid   int
@@ -25,7 +25,7 @@ type shellInstance struct {
 }
 
 // shellUnit is the systemd user unit that owns the desktop.
-const shellUnit = "ryoku-shell.service"
+const shellUnit = "redku-shell.service"
 
 func reconcileShellInstances(checkOnly bool) recResult {
 	found := liveShellInstances()
@@ -39,7 +39,7 @@ func reconcileShellInstances(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("%d duplicate desktop instance(s) are running beside the live one (pid %d)"), len(strays), keep).
-			withFix(i18n.T("ryoku doctor stops the duplicates; the desktop you are using stays up"))
+			withFix(i18n.T("redku doctor stops the duplicates; the desktop you are using stays up"))
 	}
 
 	pids := make([]int, 0, len(strays))
@@ -54,7 +54,7 @@ func reconcileShellInstances(checkOnly bool) recResult {
 	return fixedRes(i18n.T("stopped %d duplicate desktop instance(s); pid %d keeps the desktop"), len(pids), keep)
 }
 
-// liveShellInstances lists the running Quickshell processes that render a Ryoku
+// liveShellInstances lists the running Quickshell processes that render a Redku
 // config, with the parent that started each one.
 func liveShellInstances() []shellInstance {
 	entries, err := os.ReadDir("/proc")
@@ -112,7 +112,7 @@ func quickshellConfig(argv []string) (string, bool) {
 
 // pickLiveShell decides which instance is the desktop and which are leftovers.
 // The keeper is the one started by the supervising daemon: the systemd unit's
-// MainPID first, then any live `ryoku-shell daemon` (a dev checkout runs it
+// MainPID first, then any live `redku-shell daemon` (a dev checkout runs it
 // outside systemd), and failing both the oldest instance, which is the one the
 // session came up with.
 func pickLiveShell(found []shellInstance, unitPID int, daemons map[int]bool) (int, []shellInstance) {
@@ -156,7 +156,7 @@ func pickLiveShell(found []shellInstance, unitPID int, daemons map[int]bool) (in
 	return found[keeper].pid, strays
 }
 
-// daemonPids: every live `ryoku-shell daemon`, so an instance supervised outside
+// daemonPids: every live `redku-shell daemon`, so an instance supervised outside
 // systemd (a dev checkout) is still recognised as the live one.
 func daemonPids() map[int]bool {
 	out := map[int]bool{}
@@ -174,7 +174,7 @@ func daemonPids() map[int]bool {
 			continue
 		}
 		argv := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
-		if len(argv) >= 2 && filepath.Base(argv[0]) == "ryoku-shell" && argv[1] == "daemon" {
+		if len(argv) >= 2 && filepath.Base(argv[0]) == "redku-shell" && argv[1] == "daemon" {
 			out[pid] = true
 		}
 	}

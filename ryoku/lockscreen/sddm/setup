@@ -22,14 +22,14 @@
 # usage:
 #   setup                run the wiring
 #   setup --dry-run      print the plan, change nothing
-#   RYOKU_DRYRUN=1 setup  same, via the shared installer switch
+#   REDKU_DRYRUN=1 setup  same, via the shared installer switch
 
 set -euo pipefail
 
-RYOKU_DRYRUN="${RYOKU_DRYRUN:-0}"
+REDKU_DRYRUN="${REDKU_DRYRUN:-0}"
 for arg in "$@"; do
   case "$arg" in
-    --dry-run) RYOKU_DRYRUN=1 ;;
+    --dry-run) REDKU_DRYRUN=1 ;;
     -h | --help)
       sed -n '2,21p' "$0"
       exit 0
@@ -42,7 +42,7 @@ for arg in "$@"; do
 done
 
 run() {
-  if [[ $RYOKU_DRYRUN == 1 ]]; then
+  if [[ $REDKU_DRYRUN == 1 ]]; then
     printf 'DRYRUN: %s\n' "$*"
     return 0
   fi
@@ -61,7 +61,7 @@ priv() { run "${PRIV[@]}" "$@"; }
 write_root() {
   local path="$1" content
   content="$(cat)"
-  if [[ $RYOKU_DRYRUN == 1 ]]; then
+  if [[ $REDKU_DRYRUN == 1 ]]; then
     printf 'DRYRUN: write (root) %s:\n%s\n' "$path" "$content"
     return 0
   fi
@@ -101,7 +101,7 @@ fi
 # stays encrypted at rest. Under autologin there is no login password for PAM to
 # reuse, so we ship never-ask (strip the lines) instead; the blank default
 # keyring is seeded lazily by the Hub/CLI, never by this root installer -- a
-# root process must not create files in the user's home. `ryoku keyring set`
+# root process must not create files in the user's home. `redku keyring set`
 # lets the user change this later.
 sddm_autologin() {
   local f
@@ -146,7 +146,7 @@ fi
 # The compositor package normally ships its own entry; write a fallback only
 # when it did not. The provider emits its own [Desktop Entry], so there is no
 # compositor literal here; the file is named after that entry's Name.
-body="$(ryoku wm session 2>/dev/null || true)"
+body="$(redku wm session 2>/dev/null || true)"
 id="$(printf '%s\n' "$body" | sed -n 's/^Name=//p' | head -n1 | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-')"
 if [[ -z $id ]]; then
   echo "  no compositor session provided; skipping session fallback"
@@ -164,7 +164,7 @@ else
     fallback="$SESSION_DIR/$id.desktop"
     echo "  writing fallback session -> $fallback"
     priv mkdir -p "$SESSION_DIR"
-    if [[ $RYOKU_DRYRUN == 1 ]]; then
+    if [[ $REDKU_DRYRUN == 1 ]]; then
       printf 'DRYRUN: write (root) %s:\n%s\n' "$fallback" "$body"
     else
       printf '%s\n' "$body" | "${PRIV[@]}" tee "$fallback" >/dev/null
@@ -181,12 +181,12 @@ fi
 # SDDM's default kiosk compositor (base.packages ships weston); the greeter
 # connects to it as a separate Wayland client.
 # The greeter has no session env, so XCURSOR_* is pinned to the shipped Bibata
-# set (ryoku-cursors): without a theme Qt falls back to "default", and where that
+# set (redku-cursors): without a theme Qt falls back to "default", and where that
 # resolves to nothing the login screen has no visible pointer. Keep this body
 # identical to sddmWaylandBody() in ryoku/cli/internal/doctor/doctor.go, which
 # converges existing boxes onto it.
-WAYLAND_CONF="/etc/sddm.conf.d/10-ryoku-wayland.conf"
-GREETER_BIN="/usr/share/ryoku/lockscreen/ryoku-greeter"
+WAYLAND_CONF="/etc/sddm.conf.d/10-redku-wayland.conf"
+GREETER_BIN="/usr/share/redku/lockscreen/redku-greeter"
 # the wrapper runs weston at each output's top mode; plain weston (preferred) if
 # the package has not landed it yet.
 if [[ -x $GREETER_BIN ]]; then
@@ -200,7 +200,7 @@ elif grep -qs 0x10de /sys/class/drm/card*/device/vendor; then
 else
   COMPOSITOR="weston --shell=kiosk"
 fi
-SESSION_WRAPPER="/usr/share/ryoku/lockscreen/ryoku-wayland-session"
+SESSION_WRAPPER="/usr/share/redku/lockscreen/redku-wayland-session"
 # SessionCommand waits for the greeter (weston) to release the GPU before the
 # session compositor probes KMS, so a hybrid-GPU laptop does not miss its iGPU
 # and fall back to a black headless dGPU (issue #174). SDDM's own default until
@@ -225,10 +225,10 @@ EOF
 # --- 6. give the "default" cursor theme a real target ------------------------
 # The greeter's Qt client and weston both fall back to the freedesktop cursor
 # theme literally named "default" -- the greeter because SDDM's Wayland mode does
-# not propagate a cursor theme, weston because none is set in its config. Ryoku
+# not propagate a cursor theme, weston because none is set in its config. Redku
 # ships no /usr/share/icons/default, so that fallback resolves to nothing and the
 # login screen has no pointer at all at boot and after logout. Point "default" at
-# the shipped Bibata set (ryoku-cursors). Only when the box has no default of its
+# the shipped Bibata set (redku-cursors). Only when the box has no default of its
 # own; a user or another package that owns one is left untouched. Mirror this in
 # reconcileGreeterCursor() (ryoku/cli/internal/doctor/doctor.go), which converges
 # existing boxes.
@@ -241,7 +241,7 @@ else
   write_root "$DEFAULT_CURSOR_DIR/index.theme" <<'EOF'
 [Icon Theme]
 Name=Default
-Comment=Ryoku default cursor
+Comment=Redku default cursor
 Inherits=Bibata-Modern-Ice
 EOF
 fi

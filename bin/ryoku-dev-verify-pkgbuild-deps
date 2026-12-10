@@ -30,7 +30,7 @@ annotate() {
 }
 
 if ! command -v pacman >/dev/null 2>&1; then
-	annotate notice "pacman not available; skipping [ryoku] PKGBUILD dependency resolution"
+	annotate notice "pacman not available; skipping [redku] PKGBUILD dependency resolution"
 	exit 0
 fi
 
@@ -49,9 +49,9 @@ provides=$(
 )
 
 # internal = pkgname AND provides of every in-repo PKGBUILD, with any version
-# constraint stripped. A depend satisfied from inside [ryoku] needs no external
-# resolution -- including a virtual a variant provides (ryoku-desktop-hyprland
-# and ryoku-desktop-niri both provide ryoku-desktop-compositor), which is not a
+# constraint stripped. A depend satisfied from inside [redku] needs no external
+# resolution -- including a virtual a variant provides (redku-desktop-hyprland
+# and redku-desktop-niri both provide redku-desktop-compositor), which is not a
 # real name pacman can resolve against the official dbs and does not exist there
 # yet at publish time. Deriving the exempt set from the PKGBUILDs (not a hand-kept
 # list) means a typo'd internal name is still caught, while a real internal
@@ -74,13 +74,13 @@ for p in release/packages/*/PKGBUILD; do
 		# (-Si); a depend satisfying neither resolves nowhere.
 		if ! grep -qxF "$d" <<<"$provides" &&
 			! pacman -Si "$d" >/dev/null 2>&1; then
-			annotate error "$p: dependency '$d' not found in the official repos or [ryoku]"
+			annotate error "$p: dependency '$d' not found in the official repos or [redku]"
 			missing=1
 		fi
 	done
 done
 
 if ((missing == 0)); then
-	echo "pkgbuild-deps: every hard dependency resolves in the official repos or [ryoku]"
+	echo "pkgbuild-deps: every hard dependency resolves in the official repos or [redku]"
 fi
 exit "$missing"

@@ -28,10 +28,10 @@ func TestSavedSnapCurveAcrossPresets(t *testing.T) {
 			if err := os.Symlink(root, filepath.Join(config, "hypr")); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Mkdir(filepath.Join(config, "ryoku"), 0700); err != nil {
+			if err := os.Mkdir(filepath.Join(config, "redku"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(config, "ryoku/anim-preset"), []byte(name), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(config, "redku/anim-preset"), []byte(name), 0600); err != nil {
 				t.Fatal(err)
 			}
 			o := defaultOverrides()
@@ -81,10 +81,10 @@ func TestScrollingLayoutWorkspaceAnimationAcrossPresets(t *testing.T) {
 				if err := os.Symlink(root, filepath.Join(config, "hypr")); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.Mkdir(filepath.Join(config, "ryoku"), 0700); err != nil {
+				if err := os.Mkdir(filepath.Join(config, "redku"), 0700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(config, "ryoku/anim-preset"), []byte(name), 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(config, "redku/anim-preset"), []byte(name), 0600); err != nil {
 					t.Fatal(err)
 				}
 				o := defaultOverrides()

@@ -52,7 +52,7 @@ Item {
         showDirsFirst: true
         showDotAndDotDot: false
         showHidden: false
-        nameFilters: fp.foldersOnly ? ["ryoku-no-match"]
+        nameFilters: fp.foldersOnly ? ["redku-no-match"]
             : (fp.fileFilters.length ? fp.fileFilters : ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.gif", "*.svg"])
         sortField: FolderListModel.Name
     }

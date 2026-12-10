@@ -73,7 +73,7 @@ func (b channelBuild) inProgress(now time.Time) bool {
 
 func readCheckedPointer() (checkedPointer, bool) {
 	base := sys.RepoBase
-	if strings.TrimSpace(os.Getenv("RYOKU_RELEASE_BASE")) != "" {
+	if strings.TrimSpace(os.Getenv("REDKU_RELEASE_BASE")) != "" {
 		base = repoBase()
 	}
 	base = strings.TrimSuffix(base, "/")

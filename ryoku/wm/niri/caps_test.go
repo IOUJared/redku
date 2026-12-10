@@ -15,7 +15,7 @@ import (
 // list, owns every satellite and blocks all their removal. Both drifts fail
 // here, against the real PKGBUILD.
 func TestReclaimListMatchesVariantDepends(t *testing.T) {
-	raw, err := os.ReadFile("../../../release/packages/ryoku-desktop-niri/PKGBUILD")
+	raw, err := os.ReadFile("../../../release/packages/redku-desktop-niri/PKGBUILD")
 	if err != nil {
 		t.Skip("no PKGBUILD beside the test")
 	}
@@ -30,7 +30,7 @@ func TestReclaimListMatchesVariantDepends(t *testing.T) {
 		if i := strings.Index(pkg, "="); i >= 0 {
 			pkg = pkg[:i] // a version bound: "niri=26.04" names niri
 		}
-		if pkg == "" || pkg == "ryoku-desktop" {
+		if pkg == "" || pkg == "redku-desktop" {
 			continue // the umbrella is shared with the incoming compositor
 		}
 		want[pkg] = true
@@ -39,7 +39,7 @@ func TestReclaimListMatchesVariantDepends(t *testing.T) {
 	for _, p := range compositorPackages {
 		have[p] = true
 	}
-	if !have["ryoku-desktop-niri"] {
+	if !have["redku-desktop-niri"] {
 		t.Error("the variant package must be in its own reclaim list")
 	}
 	for p := range want {

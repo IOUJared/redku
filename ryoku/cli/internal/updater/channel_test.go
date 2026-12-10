@@ -160,8 +160,8 @@ func TestChannelStatus(t *testing.T) {
 	mustGit(t, "", "clone", origin, work)
 	commitPush(t, work, "README", "one\n", "first commit", "main")
 
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "main")
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "main")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // isolate TrackedChannel from the host's environment.d
 	t.Setenv("XDG_STATE_HOME", t.TempDir())  // baseline falls back to HEAD, no recorded deploy
 
@@ -208,10 +208,10 @@ func TestChannelStatus(t *testing.T) {
 }
 
 func TestChannelStatusNoCheckout(t *testing.T) {
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	t.Setenv("XDG_STATE_HOME", t.TempDir()) // no recorded repo here
 	// HOME too: ResolveRepo falls back to ~/ryoku-arch, so on a machine that has
-	// one (any box that ran `ryoku track`) this test found a real checkout and
+	// one (any box that ran `redku track`) this test found a real checkout and
 	// failed for the environment instead of the code.
 	t.Setenv("HOME", t.TempDir())
 	if _, ok := channelStatus(); ok {
@@ -234,11 +234,11 @@ func TestChannelStatusUsesDeployedBaseline(t *testing.T) {
 	commitPush(t, work, "f1", "x\n", "second commit", "main")
 	commitPush(t, work, "f2", "y\n", "third commit", "main")
 
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "main")
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "main")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // isolate TrackedChannel from the host's environment.d
 	t.Setenv("XDG_STATE_HOME", state)
-	writeFile(t, filepath.Join(state, "ryoku", "deployed"), deployed+"\n")
+	writeFile(t, filepath.Join(state, "redku", "deployed"), deployed+"\n")
 
 	// HEAD == origin/main now, so a HEAD baseline would report 0; the deployed
 	// baseline (two commits back, what is actually running) must report 2.
@@ -267,8 +267,8 @@ func TestChannelStatusVersionIsChannelTip(t *testing.T) {
 	mustGit(t, work, "add", "-A")
 	mustGit(t, work, "commit", "-m", "local work ahead of main")
 
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "main")
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "main")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // isolate TrackedChannel from the host's environment.d
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -306,8 +306,8 @@ func TestChannelUpdateFastForwards(t *testing.T) {
 	mustGit(t, "", "clone", origin, other)
 	commitPush(t, other, "feature", "x\n", "add feature", "main")
 
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "main")
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "main")
 	t.Setenv("XDG_RUNTIME_DIR", root) // contain publishRun's state file
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -349,8 +349,8 @@ func TestChannelUpdateDeploysWithoutFastForwardOffChannel(t *testing.T) {
 	mustGit(t, "", "clone", origin, other)
 	commitPush(t, other, "feature", "x\n", "add feature", "main")
 
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "main")
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "main")
 	t.Setenv("XDG_RUNTIME_DIR", root)
 
 	// The git path still redeploys, but a diverged feature branch keeps its
@@ -386,8 +386,8 @@ func TestChannelUpdateDeploysWithoutFastForwardWhenDirty(t *testing.T) {
 
 	writeFile(t, filepath.Join(work, "README"), "dirty\n") // uncommitted edit to a tracked file
 
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "main")
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "main")
 	t.Setenv("XDG_RUNTIME_DIR", root)
 
 	// A dirty tree must not be fast-forwarded (it would clobber work in progress),
@@ -425,8 +425,8 @@ func TestChannelUpdateReconcilesDivergence(t *testing.T) {
 	mustGit(t, work, "add", "-A")
 	mustGit(t, work, "commit", "-m", "stray local commit")
 
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "main")
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "main")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // isolate TrackedChannel from the host's environment.d
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -477,9 +477,9 @@ func gatedDeployFixture(t *testing.T, gate func(checked, unchecked string) http.
 	server := httptest.NewServer(gate(checked, unchecked))
 	t.Cleanup(server.Close)
 	state = t.TempDir()
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "unstable-dev")
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL)
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "unstable-dev")
+	t.Setenv("REDKU_RELEASE_BASE", server.URL)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // isolate TrackedChannel from the host's environment.d
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	t.Setenv("XDG_STATE_HOME", state)
@@ -498,7 +498,7 @@ func TestChannelUpdateKeepsTheDesktopWhenTheGateIsUnreadable(t *testing.T) {
 			http.Error(w, "unreachable", http.StatusServiceUnavailable)
 		}
 	})
-	writeFile(t, filepath.Join(state, "ryoku", "deployed"), unchecked+"\n")
+	writeFile(t, filepath.Join(state, "redku", "deployed"), unchecked+"\n")
 
 	if err := channelUpdate(); err != nil {
 		t.Fatalf("channelUpdate: %v", err)
@@ -528,7 +528,7 @@ func TestChannelUpdateNeverDeploysOlderThanTheRunningDesktop(t *testing.T) {
 					unchecked, time.Now().UTC().Format(time.RFC3339), checked)
 				return func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, pointer) }
 			})
-			writeFile(t, filepath.Join(state, "ryoku", "deployed"), tc.running(seed, unchecked)+"\n")
+			writeFile(t, filepath.Join(state, "redku", "deployed"), tc.running(seed, unchecked)+"\n")
 
 			if err := channelUpdate(); err != nil {
 				t.Fatalf("channelUpdate: %v", err)
@@ -547,25 +547,25 @@ func TestChannelUpdateNeverDeploysOlderThanTheRunningDesktop(t *testing.T) {
 func TestRyokuChannelDefaultAndOverride(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	t.Setenv("XDG_STATE_HOME", t.TempDir()) // no recorded checkout
 	t.Setenv("XDG_CONFIG_HOME", cfg)        // no persisted environment.d channel, so default applies
-	t.Setenv("RYOKU_CHANNEL", "")
-	packagedConf(t, "") // no [ryoku] stanza: not packaged, so the tracked/env/default path applies
+	t.Setenv("REDKU_CHANNEL", "")
+	packagedConf(t, "") // no [redku] stanza: not packaged, so the tracked/env/default path applies
 	if got := ryokuChannel(); got != "main" {
 		t.Errorf("default channel = %q, want main", got)
 	}
-	t.Setenv("RYOKU_CHANNEL", "unstable-dev")
+	t.Setenv("REDKU_CHANNEL", "unstable-dev")
 	if got := ryokuChannel(); got != "unstable-dev" {
 		t.Errorf("override channel = %q, want unstable-dev", got)
 	}
-	// `ryoku track` persisted the switch, but the session still carries the
+	// `redku track` persisted the switch, but the session still carries the
 	// env it captured at login: the persisted channel must win, or status and the
 	// Hub report the old channel until a reboot.
 	if err := os.MkdirAll(filepath.Join(cfg, "environment.d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg, "environment.d", "ryoku.conf"), []byte("RYOKU_CHANNEL=main\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg, "environment.d", "redku.conf"), []byte("REDKU_CHANNEL=main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := ryokuChannel(); got != "main" {
@@ -574,7 +574,7 @@ func TestRyokuChannelDefaultAndOverride(t *testing.T) {
 }
 
 // shortCommit pulls the gNNNN commit token out of the repo-built package version
-// (the form that lets the Hub and `ryoku status` show the exact commit), and
+// (the form that lets the Hub and `redku status` show the exact commit), and
 // leaves a version without that token (a hand-pinned 0.1.0-3, a bare hash) alone.
 func TestShortCommit(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -730,7 +730,7 @@ func TestSyncChannelNoOpWhenCurrent(t *testing.T) {
 
 // TestUpdateClearsBehindOnDevBranch is the regression guard for the reported
 // symptom: a dev box on unstable-dev, behind origin/main, kept reporting updates
-// after every `ryoku update`. It runs the channel sync `ryoku update` does and
+// after every `redku update`. It runs the channel sync `redku update` does and
 // records the deployed commit the way deploy.sh does, then asserts status reads
 // up to date.
 func TestUpdateClearsBehindOnDevBranch(t *testing.T) {
@@ -747,8 +747,8 @@ func TestUpdateClearsBehindOnDevBranch(t *testing.T) {
 	commitPush(t, other, "f1", "x\n", "release commit one", "main")
 	commitPush(t, other, "f2", "y\n", "release commit two", "main")
 
-	t.Setenv("RYOKU_REPO", work)
-	t.Setenv("RYOKU_CHANNEL", "main")
+	t.Setenv("REDKU_REPO", work)
+	t.Setenv("REDKU_CHANNEL", "main")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // isolate TrackedChannel from the host's environment.d
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
@@ -758,13 +758,13 @@ func TestUpdateClearsBehindOnDevBranch(t *testing.T) {
 		t.Fatalf("precondition: expected behind, got ok=%v available=%v behind=%d", ok, r.Available, r.Behind)
 	}
 
-	// The channel sync `ryoku update` runs, then deploy.sh records HEAD as the
+	// The channel sync `redku update` runs, then deploy.sh records HEAD as the
 	// deployed commit.
 	if err := syncChannel(work, "main", "refs/remotes/origin/main"); err != nil {
 		t.Fatalf("syncChannel: %v", err)
 	}
 	head := strings.TrimSpace(mustGit(t, work, "rev-parse", "HEAD"))
-	writeFile(t, filepath.Join(state, "ryoku", "deployed"), head+"\n")
+	writeFile(t, filepath.Join(state, "redku", "deployed"), head+"\n")
 
 	// After the update: nothing left behind.
 	r, ok := channelStatus()
@@ -778,7 +778,7 @@ func TestUpdateClearsBehindOnDevBranch(t *testing.T) {
 
 // Regression: a checkout with untracked files (build output, an app dir copied
 // in from another branch) still fast-forwards. Treating those as "dirty" pinned
-// real boxes to an old commit while `ryoku update` reported success.
+// real boxes to an old commit while `redku update` reported success.
 func TestSyncChannelFastForwardsPastUntrackedFiles(t *testing.T) {
 	root := t.TempDir()
 	origin := filepath.Join(root, "origin.git")
@@ -825,41 +825,41 @@ func TestSyncChannelErrorsOnUntrackedCollision(t *testing.T) {
 	}
 }
 
-// A box just switched with `ryoku track` has RYOKU_CHANNEL in environment.d but
+// A box just switched with `redku track` has REDKU_CHANNEL in environment.d but
 // the live env still carries the channel captured at login. ryokuChannel must
 // read the persisted value over the env, else status and the Hub (which runs
 // status under the session env) report the old channel until a relogin.
 func TestChannelUsesPersistedChannel(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	packagedConf(t, "") // no packaged channel, so the persisted RYOKU_CHANNEL is authoritative
-	writeFile(t, filepath.Join(cfg, "environment.d", "ryoku.conf"), "RYOKU_CHANNEL=unstable-dev\n")
+	packagedConf(t, "") // no packaged channel, so the persisted REDKU_CHANNEL is authoritative
+	writeFile(t, filepath.Join(cfg, "environment.d", "redku.conf"), "REDKU_CHANNEL=unstable-dev\n")
 
-	t.Setenv("RYOKU_CHANNEL", "")
+	t.Setenv("REDKU_CHANNEL", "")
 	if got := ryokuChannel(); got != "unstable-dev" {
 		t.Fatalf("persisted channel: got %q, want unstable-dev", got)
 	}
-	t.Setenv("RYOKU_CHANNEL", "main") // the stale session env from before the switch
+	t.Setenv("REDKU_CHANNEL", "main") // the stale session env from before the switch
 	if got := ryokuChannel(); got != "unstable-dev" {
 		t.Fatalf("stale env: got %q, want the persisted unstable-dev", got)
 	}
 }
 
-// A migrated box carries a stale RYOKU_CHANNEL=unstable-dev in environment.d
+// A migrated box carries a stale REDKU_CHANNEL=unstable-dev in environment.d
 // (and the login env) but a packaged testing Server. The packaged channel is
 // authoritative, so status/version/doctor report testing, not unstable-dev.
 func TestRyokuChannelPrefersPackagedOverStaleEnv(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	t.Setenv("XDG_STATE_HOME", t.TempDir()) // no checkout: this box is packaged
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	packagedConf(t, "testing")
-	writeFile(t, filepath.Join(cfg, "environment.d", "ryoku.conf"), "RYOKU_CHANNEL=unstable-dev\n")
-	t.Setenv("RYOKU_CHANNEL", "unstable-dev") // the stale login env
+	writeFile(t, filepath.Join(cfg, "environment.d", "redku.conf"), "REDKU_CHANNEL=unstable-dev\n")
+	t.Setenv("REDKU_CHANNEL", "unstable-dev") // the stale login env
 	if got := ryokuChannel(); got != "testing" {
 		t.Fatalf("ryokuChannel = %q, want testing (the packaged Server wins over the stale env)", got)
 	}

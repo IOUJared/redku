@@ -15,7 +15,7 @@ import (
 // ---- reconciler: keyboard layout stored as a code, not a display name --------
 //
 // The neutral store must hold xkb codes: "us", "fr", or a comma family "fr,us",
-// the form the providers render, `ryoku keyboard apply` hands localectl, and
+// the form the providers render, `redku keyboard apply` hands localectl, and
 // xkbcommon compiles. The Hub layout picker shows the human description and
 // writes the code behind it, but a store an older writer seeded can carry the
 // description itself ("English (US)"). xkbcommon cannot compile a description as
@@ -28,7 +28,7 @@ import (
 // description is left in place and reported, never guessed at.
 
 func reconcileKbLayoutCode(checkOnly bool) recResult {
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	raw := readFileSafe(store)
 	layout, hasLayout := hyprGetKbLayout(raw)
 	variant, hasVariant := hyprGetKbVariant(raw)
@@ -57,7 +57,7 @@ func reconcileKbLayoutCode(checkOnly bool) recResult {
 		if len(p.unresolved) > 0 {
 			r = wouldRes(i18n.T("some keyboard layout names resolve to xkb codes, but %q matches no code or name in the rules base and is left as is"), strings.Join(p.unresolved, ", "))
 		}
-		return r.withFix("ryoku doctor")
+		return r.withFix("redku doctor")
 	}
 
 	fixed, err := rewriteInputCodes(raw, p)
@@ -65,7 +65,7 @@ func reconcileKbLayoutCode(checkOnly bool) recResult {
 		return failRes(i18n.T("could not update the keyboard layout in desktop settings: %v"), err)
 	}
 	if err := writeStore(store, []byte(fixed)); err != nil {
-		return failRes(i18n.T("could not save the corrected keyboard layout: %v"), err).withFix("ryoku doctor")
+		return failRes(i18n.T("could not save the corrected keyboard layout: %v"), err).withFix("redku doctor")
 	}
 	// Re-author the active provider's config from the corrected store so the fix
 	// reaches the running session without the user touching anything.

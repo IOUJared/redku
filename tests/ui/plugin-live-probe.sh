@@ -15,12 +15,12 @@ mkdir -p "$work/bin" "$work/widgets" "$work/shell/quickshell/plugins" \
     "$work/config" "$work/data" "$work/state" "$work/cache"
 cp "$repo/ryoku/shell/quickshell/plugins/kit/PluginObjectSlot.qml" "$work/widgets/"
 cp "$repo/ryoku/shell/quickshell/plugins/discover.sh" "$work/shell/quickshell/plugins/"
-cp "$repo/ryoku/shell/quickshell/plugins/ryoku-plugins-place" "$work/bin/"
+cp "$repo/ryoku/shell/quickshell/plugins/redku-plugins-place" "$work/bin/"
 cp "$here/plugin-live-probe.qml" "$work/probe.qml"
 
-# a plugin tree as `ryoku plugin add` leaves it: manifest and entry points side
+# a plugin tree as `redku plugin add` leaves it: manifest and entry points side
 # by side under the installed root. $2 stamps the markers so a reload is visible.
-plugin_root="$work/data/ryoku/plugins/fixture"
+plugin_root="$work/data/redku/plugins/fixture"
 write_plugin() {
     local version="$1" marker="$2" dir
     for dir in content service shared; do
@@ -53,7 +53,7 @@ EOF
 run_place() {
     HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" \
     XDG_STATE_HOME="$work/state" PATH="$work/bin:$PATH" \
-    "$work/bin/ryoku-plugins-place" "$@"
+    "$work/bin/redku-plugins-place" "$@"
 }
 wait_for() {
     local marker="$1"
@@ -68,7 +68,7 @@ write_plugin 1.0.0 v1
 run_place fixture enabled true
 run_place fixture settings '{"label":"mine"}'
 
-RYOKU_SHELL_DIR="$work/shell" \
+REDKU_SHELL_DIR="$work/shell" \
 HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" \
 XDG_STATE_HOME="$work/state" XDG_CACHE_HOME="$work/cache" \
 QML_IMPORT_PATH="$repo/ryoku/shell/quickshell:${QML_IMPORT_PATH:-$work/.local/lib/qt6/qml}" \
@@ -95,6 +95,6 @@ kill "$shell_pid" 2>/dev/null || true
 wait "$shell_pid" 2>/dev/null || true
 shell_pid=""
 
-jq -e '.fixture == null' "$work/config/ryoku/plugins.json" >/dev/null
+jq -e '.fixture == null' "$work/config/redku/plugins.json" >/dev/null
 grep -Eq ' ERROR|TypeError|ReferenceError' "$work/log" && { cat "$work/log"; exit 1; }
 echo "plugin-live-probe: real v1 -> v2 reload -> remove in shell pid $original_pid"

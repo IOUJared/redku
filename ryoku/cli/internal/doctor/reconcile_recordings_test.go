@@ -14,7 +14,7 @@ func recFixture(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_VIDEOS_DIR", "")
-	t.Setenv("RYOKU_SHELL_RECORDINGS_DIR", "")
+	t.Setenv("REDKU_SHELL_RECORDINGS_DIR", "")
 	return home
 }
 
@@ -49,10 +49,10 @@ func TestRecordingsCreatesMissingDir(t *testing.T) {
 func TestRecordingsHonoursTheSetting(t *testing.T) {
 	home := recFixture(t)
 	custom := filepath.Join(home, "Clips")
-	if err := os.MkdirAll(filepath.Join(home, ".config", "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(home, ".config", "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".config", "ryoku", "recording.json"),
+	if err := os.WriteFile(filepath.Join(home, ".config", "redku", "recording.json"),
 		[]byte(`{"fps":60,"directory":"`+custom+`"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}

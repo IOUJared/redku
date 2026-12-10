@@ -28,20 +28,20 @@ func TestReconcileFedoraRelease(t *testing.T) {
 			name:       "published",
 			status:     host.FedoraReleaseStatus{Version: "44", Published: true, RepositoryChecked: true, Supported: []string{"44", "45"}},
 			wantStatus: recOK,
-			wantDetail: "Ryoku publishes packages for Fedora 44",
+			wantDetail: "Redku publishes packages for Fedora 44",
 		},
 		{
 			name:       "unpublished",
 			status:     host.FedoraReleaseStatus{Version: "46", RepositoryChecked: true, Supported: []string{"44", "45"}},
 			wantStatus: recWarn,
-			wantDetail: "Ryoku has not published Fedora 46 yet; Ryoku packages stay at their current version until it does",
+			wantDetail: "Redku has not published Fedora 46 yet; Redku packages stay at their current version until it does",
 		},
 		{
 			name:       "unreachable",
 			status:     host.FedoraReleaseStatus{Version: "44"},
 			err:        errors.New("network unavailable"),
 			wantStatus: recWarn,
-			wantDetail: "could not check whether Ryoku publishes Fedora 44: network unavailable",
+			wantDetail: "could not check whether Redku publishes Fedora 44: network unavailable",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

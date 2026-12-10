@@ -2,7 +2,7 @@
 
 #include <utility>
 
-namespace ryoku::decor
+namespace redku::decor
 {
 bool option_values_t::has_effect() const
 {

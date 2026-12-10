@@ -11,7 +11,7 @@ import (
 
 // A config that is exactly the old generated palette (the pre-split render matugen
 // laid straight into ghostty/config) is a wrapper waiting to happen: no user
-// bytes to lose, so the reconciler moves the colours to ryoku-colors and rewrites
+// bytes to lose, so the reconciler moves the colours to redku-colors and rewrites
 // the config as the include wrapper.
 const ghosttyRender = `background = #101216
 foreground = #e2e2e6
@@ -41,7 +41,7 @@ func TestReconcileGhosttyConvertsGeneratedPalette(t *testing.T) {
 	ueSetup(t)
 	cfg := sys.ConfigHome()
 	gcfg := filepath.Join(cfg, "ghostty/config")
-	colors := filepath.Join(cfg, "ghostty/ryoku-colors")
+	colors := filepath.Join(cfg, "ghostty/redku-colors")
 	ueWrite(t, gcfg, ghosttyRender)
 
 	if r := reconcileGhostty(true); r.status != recWouldFix {
@@ -51,11 +51,11 @@ func TestReconcileGhosttyConvertsGeneratedPalette(t *testing.T) {
 		t.Fatalf("fix: status=%s detail=%q, want fixed", r.status.label(), r.detail)
 	}
 	ueWantFile(t, gcfg, ghosttyConfigWrapper)
-	if !ghosttyHasInclude(mustRead(t, gcfg), "ryoku-colors") {
-		t.Fatal("wrapper lost its ryoku-colors include")
+	if !ghosttyHasInclude(mustRead(t, gcfg), "redku-colors") {
+		t.Fatal("wrapper lost its redku-colors include")
 	}
 	if got := mustRead(t, colors); !strings.Contains(got, "palette = 0=#282a2d") {
-		t.Fatalf("ryoku-colors did not keep the palette: %q", got)
+		t.Fatalf("redku-colors did not keep the palette: %q", got)
 	}
 	if r := reconcileGhostty(false); r.status != recOK {
 		t.Fatalf("idempotent: status=%s, want ok", r.status.label())
@@ -63,12 +63,12 @@ func TestReconcileGhosttyConvertsGeneratedPalette(t *testing.T) {
 }
 
 // A config the user actually edited keeps every byte; only the include is added,
-// and ryoku-colors is seeded from the colours already in the file.
+// and redku-colors is seeded from the colours already in the file.
 func TestReconcileGhosttyPreservesHandEditedConfig(t *testing.T) {
 	ueSetup(t)
 	cfg := sys.ConfigHome()
 	gcfg := filepath.Join(cfg, "ghostty/config")
-	colors := filepath.Join(cfg, "ghostty/ryoku-colors")
+	colors := filepath.Join(cfg, "ghostty/redku-colors")
 	body := "font-size = 13\nkeybind = ctrl+shift+t=new_tab\nbackground = #123456\n"
 	ueWrite(t, gcfg, body)
 
@@ -81,11 +81,11 @@ func TestReconcileGhosttyPreservesHandEditedConfig(t *testing.T) {
 			t.Fatalf("user line %q was dropped; config is now %q", want, got)
 		}
 	}
-	if !ghosttyHasInclude(got, "ryoku-colors") {
+	if !ghosttyHasInclude(got, "redku-colors") {
 		t.Fatalf("include not added; config is %q", got)
 	}
 	if c := mustRead(t, colors); !strings.Contains(c, "background = #123456") {
-		t.Fatalf("ryoku-colors not seeded from the config's colours: %q", c)
+		t.Fatalf("redku-colors not seeded from the config's colours: %q", c)
 	}
 	if r := reconcileGhostty(false); r.status != recOK {
 		t.Fatalf("idempotent: status=%s, want ok", r.status.label())
@@ -103,7 +103,7 @@ func TestReconcileGhosttyLeavesWrappedConfigAlone(t *testing.T) {
 	ueWantFile(t, gcfg, ghosttyConfigWrapper)
 }
 
-// A wrapped config with the ryoku-colors line removed (user.conf still included)
+// A wrapped config with the redku-colors line removed (user.conf still included)
 // is a deliberate opt-out; the reconciler must not force theming back on.
 func TestReconcileGhosttyRespectsThemeOptOut(t *testing.T) {
 	ueSetup(t)

@@ -112,7 +112,7 @@ func outputFallbackMarker() string {
 	if runtimeDir == "" {
 		return ""
 	}
-	return filepath.Join(runtimeDir, "ryoku", "niri-output-fallback")
+	return filepath.Join(runtimeDir, "redku", "niri-output-fallback")
 }
 
 func readOutputFallbackMarker() string {

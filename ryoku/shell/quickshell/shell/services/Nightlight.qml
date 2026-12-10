@@ -4,8 +4,8 @@ import Quickshell
 import Quickshell.Io
 
 // QML view of the daemon `nightlight` topic. The backend's state lives in
-// ryoku-shell (nightlight.go), so QML never pgreps or shells out to
-// ryoku-cmd-nightlight for state: `subscribe nightlight` streams
+// redku-shell (nightlight.go), so QML never pgreps or shells out to
+// redku-cmd-nightlight for state: `subscribe nightlight` streams
 // {on, temperature, schedule} on every change, and `call nightlight.toggle` /
 // `nightlight.set` send the intent back. The daemon publishes an off frame at
 // startup, so the tile is never blank before the first event.
@@ -18,7 +18,7 @@ Singleton {
     // hours the user set; "off" is manual only.
     property string schedule: "off"
 
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     function toggle() {
         root.call("nightlight.toggle", {});

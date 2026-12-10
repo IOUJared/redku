@@ -26,7 +26,7 @@ import "modules/confirm"
 import Ryoku.Ui.Singletons
 
 /**
- * The single resident Ryoku shell instance.
+ * The single resident Redku shell instance.
  *
  * One ShellRoot for the whole desktop. It brings the shared service singletons
  * online, holds the per-monitor ShellState every surface binds its visibility
@@ -35,9 +35,9 @@ import Ryoku.Ui.Singletons
  * surface is instantiated once inside it and binds its screen and its visibility
  * to the slice, so a keybind that flips a flag on the active monitor reveals or
  * hides exactly this monitor's copy in-process, where the old shell spawned a
- * ryoku-shell client per press across separate surface processes.
+ * redku-shell client per press across separate surface processes.
  *
- * The ryoku-shell daemon launches this instance as `qs -c shell`, the live
+ * The redku-shell daemon launches this instance as `qs -c shell`, the live
  * desktop. Where the compositor offers a global-shortcuts protocol its binds
  * dispatch straight to the shortcuts registered here.
  *
@@ -62,10 +62,10 @@ ShellRoot {
         services: [ShellState, Keypresses, KeyboardLayout]
     }
 
-    readonly property string reloadStatePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-reload-cover.json"
-    readonly property string reloadCoverBin: Quickshell.env("RYOKU_SHELL_DIR")
-        ? Quickshell.env("RYOKU_SHELL_DIR") + "/scripts/ryoku-reload-cover"
-        : "ryoku-reload-cover"
+    readonly property string reloadStatePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-reload-cover.json"
+    readonly property string reloadCoverBin: Quickshell.env("REDKU_SHELL_DIR")
+        ? Quickshell.env("REDKU_SHELL_DIR") + "/scripts/redku-reload-cover"
+        : "redku-reload-cover"
     property string reloadToken: ""
     property bool reloadFinishSent: false
     property bool reloadReleaseArmed: false
@@ -135,7 +135,7 @@ ShellRoot {
     // (login already parsed the right value); only a later profile change reloads.
     FileView {
         id: hyprPerf
-        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/ryoku/hypr-perf.json"
+        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/redku/hypr-perf.json"
         printErrors: false
         property bool armed: false
         onSaved: if (hyprPerf.armed) Wm.reloadConfig("")
@@ -385,7 +385,7 @@ ShellRoot {
     // The single surface-toggle mapping. Every shell surface id resolves to one
     // transition here: a per-monitor ShellState flip, a global config toggle, or
     // a request onto the shared surface bus. A CustomShortcut press and the
-    // `ryoku-shell <id>` fallback both end at the same transition, whether the
+    // `redku-shell <id>` fallback both end at the same transition, whether the
     // surface is hosted by the frame or by a sidebar.
     function toggleSurface(id) {
         const st = ShellState.forActive();
@@ -406,26 +406,26 @@ ShellRoot {
             break;
         case "quicksettings":
             // The quick-settings sidebar is gone; the Hub is the settings UI.
-            Spawn.run(["ryoku-shell", "hub", "open"]);
+            Spawn.run(["redku-shell", "hub", "open"]);
             break;
         case "clipboard":
             if (st)
                 st.clipboardOpen = !st.clipboardOpen;
             break;
         case "settings":
-            Spawn.run(["ryoku-shell", "hub", "open"]);
+            Spawn.run(["redku-shell", "hub", "open"]);
             break;
         case "cheatsheet":
-            Quickshell.execDetached(["sh", "-c", "pkill -x -f 'qs -c keys' 2>/dev/null || flock -n -o /tmp/ryoku-keys.lock qs -c keys"]);
+            Quickshell.execDetached(["sh", "-c", "pkill -x -f 'qs -c keys' 2>/dev/null || flock -n -o /tmp/redku-keys.lock qs -c keys"]);
             break;
         case "screenshot":
-            Quickshell.execDetached(["ryoku-cmd-ryoshot"]);
+            Quickshell.execDetached(["redku-cmd-ryoshot"]);
             break;
         }
     }
 
     // With no global-shortcuts protocol a keybind reaches the shell by spawning
-    // `ryoku-shell <id>`. Shell-wide flag surfaces are handled here; frame menus
+    // `redku-shell <id>`. Shell-wide flag surfaces are handled here; frame menus
     // and sidebars consume the same surfaceRequested bus in their per-monitor
     // hosts, so each request still has exactly one owner.
     Connections {
@@ -449,11 +449,11 @@ ShellRoot {
     }
 
     // In-process global shortcuts. Each dispatches to the one toggleSurface
-    // mapping above, so the compositor's global-shortcut bind and a `ryoku-shell`
+    // mapping above, so the compositor's global-shortcut bind and a `redku-shell`
     // spawn drive the identical transition. Names match the compositor binds.
     CustomShortcut {
         name: "barToggle"
-        description: I18n.tr("Toggle the Ryoku frame bar on the active monitor")
+        description: I18n.tr("Toggle the Redku frame bar on the active monitor")
         onPressed: root.toggleSurface("barToggle")
     }
     CustomShortcut {
@@ -483,11 +483,11 @@ ShellRoot {
     }
 
     // Keep-Awake's durable inhibitor lives outside the shell so it survives a
-    // reload/restart: ryoku-cmd-caffeine runs systemd-inhibit independent of our
+    // reload/restart: redku-cmd-caffeine runs systemd-inhibit independent of our
     // lifetime, while the Wayland IdleInhibitor below only gives compositor-level
     // effect. Every surface toggle just flips Flags.keepAwake. (pill 246-257)
     function syncCaffeine(action) {
-        Quickshell.execDetached(["ryoku-cmd-caffeine", action]);
+        Quickshell.execDetached(["redku-cmd-caffeine", action]);
     }
     Connections {
         target: Flags
@@ -497,7 +497,7 @@ ShellRoot {
     }
 
     // Game mode's compositor and WiFi tuning lives outside the shell, same shape
-    // as Keep-Awake: ryoku-cmd-game-mode (on PATH) drives it so the tuning
+    // as Keep-Awake: redku-cmd-game-mode (on PATH) drives it so the tuning
     // survives a reload. The deck toggle just flips Flags.gameMode. It is
     // compositor tuning though (Hyprland live config eval), so it only fires
     // where the window manager can run it -- the deck tile and the launcher
@@ -506,7 +506,7 @@ ShellRoot {
     function syncGameMode(action) {
         if (Wm.caps.liveConfigEval !== true)
             return;
-        Quickshell.execDetached(["ryoku-cmd-game-mode", action]);
+        Quickshell.execDetached(["redku-cmd-game-mode", action]);
     }
     Connections {
         target: Flags
@@ -663,7 +663,7 @@ ShellRoot {
         function toggle(): void { Camera.toggle(); }
     }
     // Surface global shortcuts dispatch through the mapping above so compositor
-    // global shortcuts and the `ryoku-shell <id>` fallback behave identically.
+    // global shortcuts and the `redku-shell <id>` fallback behave identically.
     CustomShortcut {
         name: "quicksettings"
         description: I18n.tr("Open the desktop settings")

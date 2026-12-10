@@ -14,7 +14,7 @@ import (
 // ---- reconciler: stale window-border pin ------------------------------------
 //
 // The window border follows the wallpaper palette: decoration.lua reads
-// ~/.cache/ryoku/hypr-colors.lua, and while colours are palette-driven the
+// ~/.cache/redku/hypr-colors.lua, and while colours are palette-driven the
 // Hub's generated hypr/settings.lua deliberately omits col.active_border so
 // the palette wins. A settings.lua generated before that rule existed (or by a
 // path that once pinned fixed colours) carries a hard col.active_border
@@ -49,7 +49,7 @@ var gatherBorderPin = func() borderPinState {
 // following, the shipped look) or shell.json locks a named static scheme.
 func themeFollowsPalette() bool {
 	follow := true
-	if b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "ryoku", "theme.json")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "redku", "theme.json")); err == nil {
 		var t struct {
 			FollowWallpaper bool `json:"followWallpaper"`
 		}
@@ -60,7 +60,7 @@ func themeFollowsPalette() bool {
 	if follow {
 		return true
 	}
-	if b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "redku", "shell.json")); err == nil {
 		var s struct {
 			Theme struct {
 				Theme string `json:"theme"`
@@ -84,7 +84,7 @@ func themeFollowsPalette() bool {
 // in settings.lua is then exactly right and the reconciler must stay silent.
 func storeBorderFollowsPalette() bool {
 	follow := true
-	if b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "redku", "desktop.json")); err == nil {
 		var s struct {
 			Desktop struct {
 				Appearance struct {
@@ -101,7 +101,7 @@ func storeBorderFollowsPalette() bool {
 
 var repairBorderPin = func() error {
 	c := wm.Open()
-	if _, err := c.Apply(filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")); err != nil {
+	if _, err := c.Apply(filepath.Join(sys.ConfigHome(), "redku", "desktop.json")); err != nil {
 		return err
 	}
 	// best-effort; a headless run has no compositor to reload.
@@ -128,15 +128,15 @@ func planBorderPin(s borderPinState, checkOnly bool, repair func() error) recRes
 	}
 	if !s.providerReady {
 		return warnRes(i18n.T("settings.lua pins col.active_border while colours follow the palette, and no window manager provider is installed to regenerate it; the border is stuck on a stale colour")).
-			withFix("ryoku update")
+			withFix("redku update")
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("settings.lua pins col.active_border while colours follow the palette, so the window border is stuck on a stale colour")).
-			withFix(i18n.T("ryoku doctor regenerates it via the provider"))
+			withFix(i18n.T("redku doctor regenerates it via the provider"))
 	}
 	if err := repair(); err != nil {
 		return failRes(i18n.T("could not regenerate settings.lua: %v"), err).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	return fixedRes(i18n.T("regenerated settings.lua; the window border follows the palette again"))
 }

@@ -1,7 +1,7 @@
 [SddmGreeterTheme]
-Name=Ryoku lockscreen host
-Description=Ryoku lockscreen theme host
-Author=Ryoku contributors
+Name=Redku lockscreen host
+Description=Redku lockscreen theme host
+Author=Redku contributors
 Type=sddm-theme
 MainScript=Main.qml
 ConfigFile=theme.conf

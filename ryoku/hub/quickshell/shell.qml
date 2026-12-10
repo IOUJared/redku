@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Ryoku.Ui.Singletons
 
-// Ryoku Settings entry point. A normal floating window (not a layer-shell
+// Redku Settings entry point. A normal floating window (not a layer-shell
 // surface); the Hyprland window rule floats and centres it. `qs -c hub` loads
 // this (the config dir and binary keep the internal "hub" name).
 ShellRoot {
@@ -12,8 +12,8 @@ ShellRoot {
 
     FloatingWindow {
         id: win
-        title: I18n.tr("Ryoku Settings")
-        // Ryoku Settings is a page, not a dialog: it opens at 99% of the screen
+        title: I18n.tr("Redku Settings")
+        // Redku Settings is a page, not a dialog: it opens at 99% of the screen
         // width, filling the height the shell bar leaves, so the settings get the
         // room the layout is designed for instead of a fixed 1200px strip. The
         // size is requested here and honoured by whichever compositor owns
@@ -44,7 +44,7 @@ ShellRoot {
         }
 
         // The launcher keybind (Super+,) guards against a second instance with
-        // `flock` on /tmp/ryoku-hub.lock, held for the life of this process. The
+        // `flock` on /tmp/redku-hub.lock, held for the life of this process. The
         // in-app dismissals (Escape, close button) already route requestQuit();
         // closing the window through the compositor (Super+Q) only hides it while
         // qs keeps running, which would pin the lock and make Super+, silently

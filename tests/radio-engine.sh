@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for ryoku-cmd-radio: the start/stop/status/aside contract the
+# Fixture test for redku-cmd-radio: the start/stop/status/aside contract the
 # launcher's "@" provider builds on. Runs the real script with a stub mpv
 # (writes the URL it was handed, then sleeps) and a stub yt-dlp whose behavior
 # a marker file controls, so both the happy path and the fall-back-to-direct
@@ -7,7 +7,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-radio="$here/../ryoku/shell/scripts/ryoku-cmd-radio"
+radio="$here/../ryoku/shell/scripts/redku-cmd-radio"
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq required" >&2; exit 0; }
 
@@ -17,12 +17,12 @@ work="$(mktemp -d)"
 # stub player for its full 600s nap whenever a case aborts mid-broadcast.
 trap '"$radio" stop >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
-export RYOKU_RADIO_STATE_FILE="$work/state.json"
-export RYOKU_RADIO_ASIDE_FILE="$work/aside.json"
-export RYOKU_RADIO_LOCK_FILE="$work/lock"
-export RYOKU_RADIO_MPV="$work/bin/mpv"
-export RYOKU_RADIO_YTDLP="$work/bin/yt-dlp"
-export RYOKU_RADIO_RESOLVE_TIMEOUT=5
+export REDKU_RADIO_STATE_FILE="$work/state.json"
+export REDKU_RADIO_ASIDE_FILE="$work/aside.json"
+export REDKU_RADIO_LOCK_FILE="$work/lock"
+export REDKU_RADIO_MPV="$work/bin/mpv"
+export REDKU_RADIO_YTDLP="$work/bin/yt-dlp"
+export REDKU_RADIO_RESOLVE_TIMEOUT=5
 
 mkdir -p "$work/bin"
 cat >"$work/bin/mpv" <<EOF
@@ -185,7 +185,7 @@ mv "$work/bin/mpv.off" "$work/bin/mpv"
 # ---- one title prefix across the stack ----------------------------------------
 # the engine's forced title, the launcher's matcher and the media service's copy
 # must agree, or the broadcast dress silently falls off a surface.
-eng="$here/../ryoku/shell/scripts/ryoku-cmd-radio"
+eng="$here/../ryoku/shell/scripts/redku-cmd-radio"
 if grep -q 'force-media-title="LIVE · ' "$eng" \
   && grep -q 'TITLE_PREFIX = "LIVE · "' "$here/../ryoku/shell/quickshell/shell/modules/launcher/shared/lib/radio.js" \
   && grep -q '"LIVE · "' "$here/../ryoku/shell/quickshell/shell/services/Media.qml"; then

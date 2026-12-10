@@ -14,11 +14,11 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// plugin_new.go is `ryoku plugin new`: it scaffolds R1's plugin folder from the
+// plugin_new.go is `redku plugin new`: it scaffolds R1's plugin folder from the
 // embedded template, generates a manifest for the chosen host, git-inits the
 // folder and commits it as the author, then prints the next steps. The template
 // is a complete, working demo (a ticking counter, a mark, a panel with a button)
-// that passes `ryoku plugin validate` with zero findings.
+// that passes `redku plugin validate` with zero findings.
 
 //go:embed plugin_template
 var pluginTemplate embed.FS
@@ -74,7 +74,7 @@ func cmdPluginNew(args []string) error {
 		}
 	}
 	if id == "" {
-		return fmt.Errorf(i18n.T("usage: ryoku plugin new <id> [--bar|--desktop|--popout|--sidebar] [--name N] [--author \"N <m>\"] [--to <dir>]"))
+		return fmt.Errorf(i18n.T("usage: redku plugin new <id> [--bar|--desktop|--popout|--sidebar] [--name N] [--author \"N <m>\"] [--to <dir>]"))
 	}
 	if hostFlags > 1 {
 		return fmt.Errorf(i18n.T("choose one of --bar, --desktop, --popout, --sidebar"))
@@ -216,7 +216,7 @@ func writeManifest(dir, id, name, author, host string, bar bool) error {
 		Name:         name,
 		Version:      "0.1.0",
 		Author:       author,
-		Description:  name + " is a Ryoku shell plugin.",
+		Description:  name + " is a Redku shell plugin.",
 		License:      "MIT",
 		Official:     false,
 		Hosts:        []string{host},
@@ -261,18 +261,18 @@ func densitiesFor(host string) []string {
 	}
 }
 
-// pluginAuthorRoot is R1's authoring root: the XDG DOCUMENTS dir's ryoku-plugins
-// folder, falling back to ~/ryoku-plugins.
+// pluginAuthorRoot is R1's authoring root: the XDG DOCUMENTS dir's redku-plugins
+// folder, falling back to ~/redku-plugins.
 func pluginAuthorRoot() string {
 	if sys.Has("xdg-user-dir") {
 		if out, err := sys.RunOut("xdg-user-dir", "DOCUMENTS"); err == nil {
 			d := strings.TrimSpace(out)
 			if d != "" && d != sys.Home() {
-				return filepath.Join(d, "ryoku-plugins")
+				return filepath.Join(d, "redku-plugins")
 			}
 		}
 	}
-	return filepath.Join(sys.Home(), "ryoku-plugins")
+	return filepath.Join(sys.Home(), "redku-plugins")
 }
 
 // titleFromID turns a plugin id into a display name: demo-x -> "Demo X".
@@ -301,7 +301,7 @@ func defaultAuthor() string {
 	if u := os.Getenv("USER"); u != "" {
 		return u
 	}
-	return "ryoku"
+	return "redku"
 }
 
 // gitInitPlugin makes the folder a git repo with one commit authored by the
@@ -324,12 +324,12 @@ func printNextSteps(id, dir string, bar bool) {
 	}
 	fmt.Println(edit)
 	fmt.Println(i18n.T("  2. capture assets/preview-widget.png (see README.md), then list it in manifest files"))
-	fmt.Printf(i18n.T("  3. check:   ryoku plugin validate %s\n"), dir)
+	fmt.Printf(i18n.T("  3. check:   redku plugin validate %s\n"), dir)
 	if bar {
-		fmt.Printf(i18n.T("  4. install: ryoku plugin add %s --bar --yes\n"), dir)
+		fmt.Printf(i18n.T("  4. install: redku plugin add %s --bar --yes\n"), dir)
 		fmt.Println(i18n.T("     then find it on the bar, and under QS Bar Settings > Community"))
 	} else {
-		fmt.Printf(i18n.T("  4. install: ryoku plugin add %s --yes\n"), dir)
+		fmt.Printf(i18n.T("  4. install: redku plugin add %s --yes\n"), dir)
 	}
-	fmt.Printf(i18n.T("  5. publish: ryoku plugin share %s   (only when you want to share it)\n"), id)
+	fmt.Printf(i18n.T("  5. publish: redku plugin share %s   (only when you want to share it)\n"), id)
 }

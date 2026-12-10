@@ -4,7 +4,7 @@
 # the running desktop's display from the user manager (Turnstile's env dir on
 # Void); the bash and zsh twin is terminal-shell/desktop-display.sh.
 
-function __ryoku_heal_desktop_display
+function __redku_heal_desktop_display
     status is-interactive; or return
     if not set -q HERDR_ENV; and not set -q TMUX; and not set -q ZELLIJ
         return
@@ -28,8 +28,8 @@ function __ryoku_heal_desktop_display
     end
 
     set -l handles
-    if command -q ryoku
-        set -l printed_handles (ryoku wm handles 2>/dev/null)
+    if command -q redku
+        set -l printed_handles (redku wm handles 2>/dev/null)
         if test $status -eq 0
             for name in $printed_handles
                 string match -rq '^[A-Za-z_][A-Za-z0-9_]*$' -- "$name"; or continue
@@ -99,5 +99,5 @@ function __ryoku_heal_desktop_display
     end
 end
 
-__ryoku_heal_desktop_display
-functions -e __ryoku_heal_desktop_display
+__redku_heal_desktop_display
+functions -e __redku_heal_desktop_display

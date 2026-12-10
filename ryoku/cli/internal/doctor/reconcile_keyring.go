@@ -11,7 +11,7 @@ import (
 // reconcileKeyring watches the GNOME keyring unlock policy for drift. It lets
 // the keyring package converge the user side (record the inferred mode, point
 // the default keyring at login for unlock-on-login) and drop duplicate
-// pam_gnome_keyring lines an older Ryoku setup wrote into the SDDM stack. Any
+// pam_gnome_keyring lines an older Redku setup wrote into the SDDM stack. Any
 // other PAM drift or a password-protected keyring only warns, with the exact
 // command that resolves it. Idempotent.
 func reconcileKeyring(checkOnly bool) recResult {

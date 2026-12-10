@@ -21,7 +21,7 @@ import (
 //   - stage2 arms it: pendingFile records the releases, snapshot, and current
 //     boot.
 //   - the shell daemon records a good boot after its crash window.
-//   - ryoku-boot-guard.service judges the boot that just ended, never the one
+//   - redku-boot-guard.service judges the boot that just ended, never the one
 //     currently starting. On the second completed boot without a good marker it
 //     tracks the previous release back, re-materializes every user's config,
 //     and leaves a notice the doctor surfaces. On a third it points the boot
@@ -33,9 +33,9 @@ import (
 // The guard's on-disk state. Vars, not consts, so a test can point them at a
 // temp dir instead of /var/lib, /boot, and efivarfs.
 var (
-	pendingFile   = "/var/lib/ryoku/update-pending.json"
-	bootOKDir     = "/var/lib/ryoku/boot"
-	noticeFile    = "/var/lib/ryoku/boot/notice.json"
+	pendingFile   = "/var/lib/redku/update-pending.json"
+	bootOKDir     = "/var/lib/redku/boot"
+	noticeFile    = "/var/lib/redku/boot/notice.json"
 	limineConf    = "/boot/limine.conf"
 	restoreMarker = "/run/lock/limine-snapper-restore.lock"
 	limineEFIVars = limineefi.EFIVarsDir
@@ -46,7 +46,7 @@ var effectiveUID = os.Geteuid
 var (
 	readBootID          = bootID
 	removePendingFile   = os.Remove
-	materializeHomeGlob = "/home/*/.config/ryoku"
+	materializeHomeGlob = "/home/*/.config/redku"
 	runUserMaterialize  = materializeUser
 )
 
@@ -55,7 +55,7 @@ type pendingUpdate struct {
 	To   string `json:"to"`
 	// Channel is what the box tracked before the update (stable, testing, or a
 	// frozen version). The revert pins the previous version, but the user gets
-	// back onto updates with `ryoku track <Channel>`.
+	// back onto updates with `redku track <Channel>`.
 	Channel     string `json:"channel,omitempty"`
 	Snapshot    string `json:"snapshot,omitempty"`
 	ArmedBoot   string `json:"armedBoot"`
@@ -69,7 +69,7 @@ type bootNotice struct {
 	Action   string `json:"action"` // reverted, snapshot-default, revert-failed
 	From     string `json:"from"`
 	To       string `json:"to"`
-	Channel  string `json:"channel,omitempty"` // the channel to `ryoku track` back to
+	Channel  string `json:"channel,omitempty"` // the channel to `redku track` back to
 	Snapshot string `json:"snapshot,omitempty"`
 	Detail   string `json:"detail,omitempty"`
 	At       string `json:"at"`
@@ -105,13 +105,13 @@ func writePendingUpdate(p pendingUpdate) error {
 }
 
 // armBootGuard is called by stage2 on a packaged box once the packages are in.
-// RYOKU_UPDATE_FROM carries the version the first stage read before the package
+// REDKU_UPDATE_FROM carries the version the first stage read before the package
 // move; the marker is written only when a frozen version actually changed.
 func armBootGuard(snapshot string) {
 	if sys.ResolveRepo() != "" {
 		return
 	}
-	from := strings.TrimSpace(os.Getenv("RYOKU_UPDATE_FROM"))
+	from := strings.TrimSpace(os.Getenv("REDKU_UPDATE_FROM"))
 	to := sys.ReadRelease().Release
 	if from == "" || to == "" || from == to || !sys.IsFrozenVersion(from) {
 		return
@@ -137,10 +137,10 @@ func armBootGuard(snapshot string) {
 	progress.logf(i18n.T("Boot guard armed: %s -> %s"), from, to)
 }
 
-// BootGuard is `ryoku boot-guard`, run as root by ryoku-boot-guard.service.
+// BootGuard is `redku boot-guard`, run as root by redku-boot-guard.service.
 func BootGuard(args []string) error {
 	if effectiveUID() != 0 {
-		return fmt.Errorf(i18n.T("ryoku boot-guard runs as root (ryoku-boot-guard.service)"))
+		return fmt.Errorf(i18n.T("redku boot-guard runs as root (redku-boot-guard.service)"))
 	}
 	if len(args) > 0 {
 		switch args[0] {
@@ -200,9 +200,9 @@ func disarmBootGuard(why string) error {
 	return nil
 }
 
-// revertRelease puts the Ryoku set back on the release the box ran before and
+// revertRelease puts the Redku set back on the release the box ran before and
 // re-materializes every user's config from it. It goes through the same
-// transactional set-aware move an interactive `ryoku track` uses
+// transactional set-aware move an interactive `redku track` uses
 // (channelmove.go): the pin is written, the whole set (split metas dropped)
 // moves in one transaction, and on ANY failure the previous pin is restored and
 // the databases re-synced -- so a downgrade that cannot satisfy the new split
@@ -247,12 +247,12 @@ func revertRelease(p pendingUpdate) error {
 	if back == "" {
 		back = sys.ChannelStable
 	}
-	detail := fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Ryoku set is back on %s (Arch untouched). `ryoku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
+	detail := fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Redku set is back on %s (Arch untouched). `redku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
 	switch updatePackageManager() {
 	case host.XBPS:
-		detail = fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Ryoku set is back on %s (Void untouched). `ryoku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
+		detail = fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Redku set is back on %s (Void untouched). `redku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
 	case host.DNF:
-		detail = fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Ryoku set is back on %s (Fedora untouched). `ryoku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
+		detail = fmt.Sprintf(i18n.T("the desktop did not come up in two boots after the update; the Redku set is back on %s (Fedora untouched). `redku track %s` moves forward again once the release is fixed."), p.From, sys.TrackName(back))
 	}
 	return writeNotice(bootNotice{Action: "reverted", From: p.From, To: p.To, Channel: p.Channel, Snapshot: p.Snapshot,
 		Detail: detail,
@@ -260,7 +260,7 @@ func revertRelease(p pendingUpdate) error {
 }
 
 // rematerializeUsers lays the (now previous) release's base config into every
-// home that has a Ryoku config, as that user, so the session matches the
+// home that has a Redku config, as that user, so the session matches the
 // packages it will start under.
 func rematerializeUsers() error {
 	homes, err := filepath.Glob(materializeHomeGlob)
@@ -284,7 +284,7 @@ func materializeUser(user, home string) error {
 		"USER="+user,
 		"LOGNAME="+user,
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
-		"ryoku", "materialize")
+		"redku", "materialize")
 }
 
 // pointBootMenuAtSnapshot makes the pre-update snapshot the default boot
@@ -312,13 +312,13 @@ func pointBootMenuAtSnapshot(p pendingUpdate) error {
 	}
 	_ = os.Remove(pendingFile)
 	return writeNotice(bootNotice{Action: "snapshot-default", From: p.From, To: p.To, Snapshot: p.Snapshot,
-		Detail: "three boots failed after the update, so the boot menu now defaults to pre-update snapshot " + p.Snapshot + ". Boot it, then run `sudo limine-snapper-restore` to make it permanent, and `sudo ryoku boot-guard --disarm` clears this.",
+		Detail: "three boots failed after the update, so the boot menu now defaults to pre-update snapshot " + p.Snapshot + ". Boot it, then run `sudo limine-snapper-restore` to make it permanent, and `sudo redku boot-guard --disarm` clears this.",
 		At:     now()})
 }
 
 // grubBootSnapshot sends the next boot, once, to the pre-update snapshot's look
 // entry. It never restores unattended: the user sees the system from before
-// the update and keeps it with `sudo ryoku boot-menu restore`, and a boot after
+// the update and keeps it with `sudo redku boot-menu restore`, and a boot after
 // that one without a decision is back on the updated system.
 func grubBootSnapshot(p pendingUpdate) error {
 	_ = os.Remove(pendingFile)
@@ -327,16 +327,16 @@ func grubBootSnapshot(p pendingUpdate) error {
 			Snapshot: p.Snapshot, Detail: detail, At: now()})
 	}
 	if p.Snapshot == "" {
-		return fail(i18n.T("no pre-update snapshot to boot; `ryoku rollback` shows how to recover from another one"))
+		return fail(i18n.T("no pre-update snapshot to boot; `redku rollback` shows how to recover from another one"))
 	}
-	if !strings.Contains(readText(snapshotMenuCfg()), " --id ryoku-snapshot-"+p.Snapshot+" ") {
-		return fail(fmt.Sprintf(i18n.T("pre-update snapshot %s is not in the boot menu; `ryoku rollback %s` shows how to recover"), p.Snapshot, p.Snapshot))
+	if !strings.Contains(readText(snapshotMenuCfg()), " --id redku-snapshot-"+p.Snapshot+" ") {
+		return fail(fmt.Sprintf(i18n.T("pre-update snapshot %s is not in the boot menu; `redku rollback %s` shows how to recover"), p.Snapshot, p.Snapshot))
 	}
 	if err := sys.Run("grub2-reboot", snapshotEntryID(p.Snapshot)); err != nil {
-		return fail(fmt.Sprintf(i18n.T("could not send the next boot to snapshot %s: %v; `ryoku rollback %s` shows how to recover"), p.Snapshot, err, p.Snapshot))
+		return fail(fmt.Sprintf(i18n.T("could not send the next boot to snapshot %s: %v; `redku rollback %s` shows how to recover"), p.Snapshot, err, p.Snapshot))
 	}
 	return writeNotice(bootNotice{Action: "snapshot-default", From: p.From, To: p.To, Channel: p.Channel, Snapshot: p.Snapshot,
-		Detail: fmt.Sprintf(i18n.T("three boots failed after the update, so the next boot opens pre-update snapshot %s read-only. If it works, `sudo ryoku boot-menu restore` there keeps it."), p.Snapshot),
+		Detail: fmt.Sprintf(i18n.T("three boots failed after the update, so the next boot opens pre-update snapshot %s read-only. If it works, `sudo redku boot-menu restore` there keeps it."), p.Snapshot),
 		At:     now()})
 }
 
@@ -360,7 +360,7 @@ func restoreBootMenuDefault() error {
 	}
 	entry := firstKernelEntryPath(string(raw))
 	if entry == "" {
-		return errors.New(i18n.T("the Ryoku Linux menu has no kernel entry"))
+		return errors.New(i18n.T("the Redku Linux menu has no kernel entry"))
 	}
 	if err := setLimineDefault(raw, entry); err != nil {
 		return err
@@ -395,7 +395,7 @@ func clearLimineLastBootedEntry() error {
 }
 
 // snapshotEntryPath follows the generated menu hierarchy so nested snapshot
-// entries retain their Ryoku Linux parent.
+// entries retain their Redku Linux parent.
 func snapshotEntryPath(conf, id string) string {
 	want := "subvol=/@snapshots/" + id + "/snapshot"
 	var path []string
@@ -425,7 +425,7 @@ func snapshotEntryPath(conf, id string) string {
 		if snapshots < 0 || len(path) != snapshots+3 {
 			continue
 		}
-		if snapshots == 0 || snapshots == 1 && limineUnescape(path[0]) == "Ryoku Linux" {
+		if snapshots == 0 || snapshots == 1 && limineUnescape(path[0]) == "Redku Linux" {
 			return limineEntryPath(path)
 		}
 	}
@@ -442,7 +442,7 @@ func firstKernelEntryPath(conf string) string {
 		}
 		switch depth {
 		case 1:
-			inRyoku = limineUnescape(name) == "Ryoku Linux"
+			inRyoku = limineUnescape(name) == "Redku Linux"
 			root = name
 		case 2:
 			if inRyoku && limineUnescape(name) != "Snapshots" {

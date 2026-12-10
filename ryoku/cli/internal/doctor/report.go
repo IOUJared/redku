@@ -22,7 +22,7 @@ func reportPath(override string) string {
 	if override != "" {
 		return override
 	}
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "doctor-report.txt")
+	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "doctor-report.txt")
 }
 
 func writeReport(override string, findings []finding) (string, error) {
@@ -37,11 +37,11 @@ func writeReport(override string, findings []finding) (string, error) {
 }
 
 // diagnosticPackages: the desktop stack whose versions decide whether the shell
-// renders and how the session behaves. `ryoku status` reports only the
-// ryoku-desktop channel commit, so these per-component and third-party versions
+// renders and how the session behaves. `redku status` reports only the
+// redku-desktop channel commit, so these per-component and third-party versions
 // are otherwise absent from a report a maintainer reads.
 var diagnosticPackages = []string{
-	"ryoku-desktop", "ryoku", "ryoku-shell", "ryoku-hub", "ryoku-blobs",
+	"redku-desktop", "redku", "redku-shell", "redku-hub", "redku-blobs",
 	"quickshell",
 	"qt6-base", "qt6-declarative", "qt6-wayland",
 	"pipewire", "wireplumber", "nvidia-utils", "mesa", "limine", "snapper",
@@ -83,7 +83,7 @@ var diagnosticServices = []diagnosticService{
 	{"--user", "wireplumber"},
 	{"--user", "xdg-desktop-portal"},
 	{"--user", "ryotunesd.socket"},
-	{"--user", "ryoku-shell.service"},
+	{"--user", "redku-shell.service"},
 }
 
 // Whether a service is running, as far as this report is allowed to look.
@@ -145,9 +145,9 @@ func gatherReport(findings []finding) string {
 		line("%s", captureOut(name, args...))
 	}
 
-	line(i18n.T("Ryoku diagnostic report"))
+	line(i18n.T("Redku diagnostic report"))
 	line("generated: %s", time.Now().Format(time.RFC3339))
-	line(i18n.T("Safe to share with the Ryoku maintainers: system state and recent error"))
+	line(i18n.T("Safe to share with the Redku maintainers: system state and recent error"))
 	line(i18n.T("logs only, no passwords or keys. Open an issue: %s"), ryokuIssuesURL)
 	line(strings.Repeat("=", 70))
 
@@ -171,18 +171,18 @@ func gatherReport(findings []finding) string {
 		line("%s", memoryLine)
 	}
 
-	section("ryoku")
-	cmd("ryoku", "status")
-	line("state dir:\n%s", captureOut("ls", "-la", filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku")))
+	section("redku")
+	cmd("redku", "status")
+	line("state dir:\n%s", captureOut("ls", "-la", filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku")))
 	if packageErr != nil {
 		line("package channel: unknown (%v)", packageErr)
 	} else if packageManager == host.Pacman {
-		line("[ryoku] repo configured: %v", strings.Contains(readFileSafe("/etc/pacman.conf"), "[ryoku]"))
+		line("[redku] repo configured: %v", strings.Contains(readFileSafe("/etc/pacman.conf"), "[redku]"))
 	} else if packageManager == host.DNF {
 		repository, err := host.Default().RepoURL()
-		line("Ryoku RPM repository: %s", repository)
+		line("Redku RPM repository: %s", repository)
 		if err != nil {
-			line("Ryoku RPM repository error: %v", err)
+			line("Redku RPM repository error: %v", err)
 		}
 	} else {
 		line("package channel: managed by %s", packageManager)
@@ -258,7 +258,7 @@ func gatherReport(findings []finding) string {
 	}
 
 	section("desktop")
-	cmd("ryoku-shell", "status")
+	cmd("redku-shell", "status")
 	// The shell runs as `qs -c shell` and only the lockscreen runs as
 	// `quickshell`, so a bare "quickshell" pattern reports the shell missing in
 	// every bundle and matches this report's own command line besides. Anchor on
@@ -317,7 +317,7 @@ func gatherReport(findings []finding) string {
 func Debug(args []string) error {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
-			fmt.Println(i18n.T("Usage: ryoku debug   # print a shareable diagnostic bundle for bug reports"))
+			fmt.Println(i18n.T("Usage: redku debug   # print a shareable diagnostic bundle for bug reports"))
 			return nil
 		}
 	}

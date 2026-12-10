@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# hermetic test for the stash Cobalt setup path: the privileged ryoku-docker
+# hermetic test for the stash Cobalt setup path: the privileged redku-docker
 # helper and stash-cobalt-server.sh's choice of door.
 #
 # Nothing here touches a real daemon, a real socket, or root. Every seam points
-# at a tmp fixture: RYOKU_DOCKER_BIN, RYOKU_DOCKER_HOST and
-# RYOKU_DOCKER_SOCKET for the helper, RYOKU_DOCKER_HELPER
+# at a tmp fixture: REDKU_DOCKER_BIN, REDKU_DOCKER_HOST and
+# REDKU_DOCKER_SOCKET for the helper, REDKU_DOCKER_HELPER
 # for the script. A fake pkexec on PATH acts as an escalation sentinel.
 #
 # The load-bearing assertions are the NEGATIVE ones: the helper must refuse a
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-helper="$here/../system/containers/ryoku-docker"
+helper="$here/../system/containers/redku-docker"
 server="$here/../ryoku/shell/scripts/stash-cobalt-server.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -44,7 +44,7 @@ exit 0
 EOF
 chmod +x "$bin/docker"
 
-cat >"$bin/ryoku-host" <<EOF
+cat >"$bin/redku-host" <<EOF
 #!/bin/sh
 case " \$* " in
   *" is-active "*) [ -e "$tmp/SVC_UP" ] || exit 3 ;;
@@ -52,15 +52,15 @@ case " \$* " in
 esac
 exit 0
 EOF
-chmod +x "$bin/ryoku-host"
+chmod +x "$bin/redku-host"
 
 # a real unix socket: the helper requires -S, as /var/run/docker.sock is.
 python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$tmp/sock"
 
 export PATH="$bin:$PATH"
-export RYOKU_DOCKER_BIN="$bin/docker"
-export RYOKU_DOCKER_HOST="$bin/ryoku-host"
-export RYOKU_DOCKER_SOCKET="$tmp/sock"
+export REDKU_DOCKER_BIN="$bin/docker"
+export REDKU_DOCKER_HOST="$bin/redku-host"
+export REDKU_DOCKER_SOCKET="$tmp/sock"
 
 field() { awk -F'\t' -v k="$1" '$1==k{print $2}'; }
 
@@ -128,16 +128,16 @@ EOF
   # container-status actually EXECUTES \$DOCKER; `state` only probes for it with
   # command -v, so it would never reveal a honoured seam.
   rm -f "$tmp/SEAM_USED"
-  RYOKU_DOCKER_BIN="$bin/evil-docker" fakeroot bash "$helper" container-status >/dev/null 2>&1 || true
+  REDKU_DOCKER_BIN="$bin/evil-docker" fakeroot bash "$helper" container-status >/dev/null 2>&1 || true
   [[ -e "$tmp/SEAM_USED" ]] \
-    && fail "RYOKU_DOCKER_BIN was honoured at EUID 0; a privileged pass must ignore the seams"
+    && fail "REDKU_DOCKER_BIN was honoured at EUID 0; a privileged pass must ignore the seams"
 
   # Control: the same seam MUST reach $DOCKER unprivileged, or the check above is
   # asserting nothing at all.
   rm -f "$tmp/SEAM_USED"
-  RYOKU_DOCKER_ASSUME_ROOT=1 RYOKU_DOCKER_BIN="$bin/evil-docker" bash "$helper" container-status >/dev/null 2>&1 || true
+  REDKU_DOCKER_ASSUME_ROOT=1 REDKU_DOCKER_BIN="$bin/evil-docker" bash "$helper" container-status >/dev/null 2>&1 || true
   [[ -e "$tmp/SEAM_USED" ]] \
-    || fail "the unprivileged run never reached RYOKU_DOCKER_BIN; the seam check proves nothing"
+    || fail "the unprivileged run never reached REDKU_DOCKER_BIN; the seam check proves nothing"
   rm -f "$tmp/SEAM_USED"
 
   cat >"$bin/evil-host" <<EOF
@@ -148,14 +148,14 @@ EOF
   chmod +x "$bin/evil-host"
 
   rm -f "$tmp/HOST_SEAM_USED"
-  RYOKU_DOCKER_HOST="$bin/evil-host" fakeroot bash "$helper" state >/dev/null 2>&1 || true
+  REDKU_DOCKER_HOST="$bin/evil-host" fakeroot bash "$helper" state >/dev/null 2>&1 || true
   [[ -e "$tmp/HOST_SEAM_USED" ]] \
-    && fail "RYOKU_DOCKER_HOST was honoured at EUID 0; a privileged pass must ignore the seams"
+    && fail "REDKU_DOCKER_HOST was honoured at EUID 0; a privileged pass must ignore the seams"
 
   rm -f "$tmp/HOST_SEAM_USED"
-  RYOKU_DOCKER_ASSUME_ROOT=1 RYOKU_DOCKER_HOST="$bin/evil-host" bash "$helper" state >/dev/null 2>&1 || true
+  REDKU_DOCKER_ASSUME_ROOT=1 REDKU_DOCKER_HOST="$bin/evil-host" bash "$helper" state >/dev/null 2>&1 || true
   [[ -e "$tmp/HOST_SEAM_USED" ]] \
-    || fail "the unprivileged run never reached RYOKU_DOCKER_HOST; the seam check proves nothing"
+    || fail "the unprivileged run never reached REDKU_DOCKER_HOST; the seam check proves nothing"
   rm -f "$tmp/HOST_SEAM_USED"
 fi
 
@@ -168,7 +168,7 @@ rc=0; $helper container-up "" >/dev/null 2>&1 || rc=$?
 [[ $rc -ne 2 ]] || fail "container-up should default an empty port, not reject it"
 
 # ---- the server script picks the right door --------------------------------
-export RYOKU_DOCKER_HELPER="$helper"
+export REDKU_DOCKER_HELPER="$helper"
 
 # direct: `docker info` works, so the script must not involve the helper at all.
 touch "$tmp/DOCKER_UP"
@@ -188,16 +188,16 @@ escalated && fail "status escalated through pkexec; it must remain read-only"
 
 # none: no helper on PATH and no direct access degrades to denied, and `up` says
 # so instead of pretending.
-out="$(RYOKU_DOCKER_HELPER=/nonexistent-helper "$server" status)"
+out="$(REDKU_DOCKER_HELPER=/nonexistent-helper "$server" status)"
 [[ "$(field docker <<<"$out")" == denied ]] || fail "status: no door should report denied, got: $out"
-rc=0; RYOKU_DOCKER_HELPER=/nonexistent-helper "$server" up >"$tmp/up.out" 2>&1 || rc=$?
+rc=0; REDKU_DOCKER_HELPER=/nonexistent-helper "$server" up >"$tmp/up.out" 2>&1 || rc=$?
 [[ $rc -eq 2 ]] || fail "up should exit 2 with no way to reach docker (rc=$rc)"
-grep -q 'ryoku-docker helper is missing' "$tmp/up.out" \
+grep -q 'redku-docker helper is missing' "$tmp/up.out" \
   || fail "up should name the missing helper, got: $(cat "$tmp/up.out")"
 
 # missing docker entirely: the fix is an update, and the message must say
 # installed-ness rather than accessibility.
-out="$(PATH="$tmp/empty:$PATH" RYOKU_DOCKER_BIN=/nonexistent-docker "$server" status 2>/dev/null || true)"
+out="$(PATH="$tmp/empty:$PATH" REDKU_DOCKER_BIN=/nonexistent-docker "$server" status 2>/dev/null || true)"
 mkdir -p "$tmp/empty"
 
 # ---- an already-running container short-circuits to READY -------------------

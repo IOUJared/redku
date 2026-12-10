@@ -1,6 +1,6 @@
 package doctor
 
-// A shell config that fails to load is a black screen: every Ryoku surface is one
+// A shell config that fails to load is a black screen: every Redku surface is one
 // Quickshell instance, so a single broken QML file takes the whole desktop, at
 // login and after an update alike. Nothing looked for it, so the user saw an
 // empty screen with no way in.
@@ -104,12 +104,12 @@ func reconcileShellLoad(checkOnly bool) recResult {
 	stale := staleManaged(scope)
 	if len(overrides) == 0 && len(stale) == 0 {
 		return warnRes(i18n.T("the desktop cannot load%s, and every file under %s matches the shipped one"), blamed, scope).
-			withFix(i18n.T("ryoku update takes a release with the fix; ryoku rollback returns to the last working snapshot"))
+			withFix(i18n.T("redku update takes a release with the fix; redku rollback returns to the last working snapshot"))
 	}
 
 	if checkOnly {
 		return wouldRes(i18n.T("the desktop cannot load%s: %s"), blamed, changeSummary(overrides, stale)).
-			withFix(i18n.T("ryoku doctor puts the shipped files back and restarts the shell"))
+			withFix(i18n.T("redku doctor puts the shipped files back and restarts the shell"))
 	}
 	for _, o := range overrides {
 		if err := os.Rename(o, o+".broken"); err != nil {
@@ -119,7 +119,7 @@ func reconcileShellLoad(checkOnly bool) recResult {
 	restored, err := restoreShipped(stale)
 	if err != nil {
 		return failRes(i18n.T("could not restore %s: %v"), scope, err).
-			withFix(i18n.T("ryoku materialize, then restart the shell"))
+			withFix(i18n.T("redku materialize, then restart the shell"))
 	}
 	restartShell()
 	return fixedRes(i18n.T("the desktop could not load; %s and restarted the shell"),
@@ -129,7 +129,7 @@ func reconcileShellLoad(checkOnly bool) recResult {
 // shellLoadLog is the current supervised attempt's combined output. The daemon
 // truncates it on every start, so a stale failure cannot outlive its attempt.
 func shellLoadLog() string {
-	log := filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "surfaces", "shell.log")
+	log := filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "surfaces", "shell.log")
 	b, _ := os.ReadFile(log)
 	return string(b)
 }
@@ -344,5 +344,5 @@ func plural(n int, noun string) string {
 // restartShell saves the user knowing the command; a failure here is not fatal,
 // the repair still stands. A var so a test never restarts the desktop it runs on.
 var restartShell = func() {
-	_ = host.Default().Service([]string{"--user", "restart", "ryoku-shell"})
+	_ = host.Default().Service([]string{"--user", "restart", "redku-shell"})
 }

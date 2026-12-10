@@ -60,7 +60,7 @@ type powerProfilesState struct {
 func (d *daemon) startPowerProfiles() {
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
-		log.Printf("ryoku-shell: power profiles disabled: %v", err)
+		log.Printf("redku-shell: power profiles disabled: %v", err)
 		return
 	}
 	p := &powerProfilesState{
@@ -79,7 +79,7 @@ func (d *daemon) startPowerProfiles() {
 		dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
 		dbus.WithMatchMember("PropertiesChanged"),
 	); err != nil {
-		log.Printf("ryoku-shell: power profiles signal match failed: %v", err)
+		log.Printf("redku-shell: power profiles signal match failed: %v", err)
 	}
 	sigs := make(chan *dbus.Signal, 8)
 	conn.Signal(sigs)
@@ -122,14 +122,14 @@ func (d *daemon) startPowerProfiles() {
 	// Restore the last pick: ppd resets to a platform default on reboot.
 	if saved != "" && saved != p.activeProfile() {
 		if err := p.setProfile(saved); err != nil {
-			log.Printf("ryoku-shell: restore power profile %q: %v", saved, err)
+			log.Printf("redku-shell: restore power profile %q: %v", saved, err)
 		}
 	}
 	if shouldSeedBalanced(saved, p.activeProfile(), gameModeActive()) {
 		// setProfile rejects a name ppd does not offer, so a box with no
 		// `balanced` simply logs and keeps what it had.
 		if err := p.setProfile(seedProfile); err != nil {
-			log.Printf("ryoku-shell: seed power profile %q: %v", seedProfile, err)
+			log.Printf("redku-shell: seed power profile %q: %v", seedProfile, err)
 		} else {
 			p.saved.Store(seedProfile)
 			p.persistProfile(seedProfile)
@@ -273,7 +273,7 @@ func directPowerProfilesCLI(args []string) error {
 }
 
 // persistedProfilePath is the daemon-owned store for the user's last explicit
-// power-profile choice, kept beside power.json but separate so a ryoku-power
+// power-profile choice, kept beside power.json but separate so a redku-power
 // write of the CPU knobs never clobbers it (and vice versa).
 func persistedProfilePath() string {
 	dir := ryokuConfigDir()
@@ -301,22 +301,22 @@ const (
 	restoreReassertWindow = 12 * time.Second
 )
 
-// gameModeProfilePath mirrors ryoku-cmd-game-mode's stash file, present only while
+// gameModeProfilePath mirrors redku-cmd-game-mode's stash file, present only while
 // a game-mode override holds the profile at performance. Env overrides match the
 // script's.
 func gameModeProfilePath() string {
-	if f := os.Getenv("RYOKU_GAMEMODE_PROFILE_FILE"); f != "" {
+	if f := os.Getenv("REDKU_GAMEMODE_PROFILE_FILE"); f != "" {
 		return f
 	}
-	dir := os.Getenv("RYOKU_STATE_PATH")
+	dir := os.Getenv("REDKU_STATE_PATH")
 	if dir == "" {
-		dir = filepath.Join(stateDir(), "ryoku")
+		dir = filepath.Join(stateDir(), "redku")
 	}
 	return filepath.Join(dir, "game-mode.profile")
 }
 
 // gameModeActive reports whether game mode holds the profile. Its switch is
-// Ryoku's, not the user's, so the daemon neither banks nor fights it; game mode
+// Redku's, not the user's, so the daemon neither banks nor fights it; game mode
 // restores the prior profile on stop.
 func gameModeActive() bool {
 	_, err := os.Stat(gameModeProfilePath())
@@ -327,7 +327,7 @@ func gameModeActive() bool {
 type profileAction int
 
 const (
-	profileNone     profileAction = iota // Ryoku-caused change; leave it, do not record it
+	profileNone     profileAction = iota // Redku-caused change; leave it, do not record it
 	profilePersist                       // a genuine user pick (either write path); save it
 	profileReassert                      // ppd's boot default landed after restore; put the pick back
 )
@@ -370,7 +370,7 @@ func (p *powerProfilesState) maybeHandleProfileChange() {
 		p.saved.Store(active)
 	case profileReassert:
 		if err := p.setProfile(saved); err != nil {
-			log.Printf("ryoku-shell: re-assert power profile %q over ppd default %q: %v", saved, active, err)
+			log.Printf("redku-shell: re-assert power profile %q over ppd default %q: %v", saved, active, err)
 		}
 	}
 }
@@ -443,14 +443,14 @@ func profileNames(v any) []string {
 	return out
 }
 
-// applyProfileCmd re-applies a profile's definition through ryoku-power. It is a
+// applyProfileCmd re-applies a profile's definition through redku-power. It is a
 // package var so a test can record calls without spawning the helper.
 var applyProfileCmd = func(profile string) error {
-	return exec.Command("ryoku-power", "apply-profile", profile).Run()
+	return exec.Command("redku-power", "apply-profile", profile).Run()
 }
 
-// powerConfigPath is ~/.config/ryoku/power.json, the CPU/battery knob store the
-// Machine page and ryoku-power write. Empty when the home dir is unknowable.
+// powerConfigPath is ~/.config/redku/power.json, the CPU/battery knob store the
+// Machine page and redku-power write. Empty when the home dir is unknowable.
 func powerConfigPath() string {
 	dir := ryokuConfigDir()
 	if dir == "" {
@@ -513,7 +513,7 @@ func (p *powerProfilesState) scheduleApply() {
 }
 
 // applyActiveProfile writes the user's definition for active to sysfs via
-// ryoku-power. It runs on the timer goroutine, never the signal goroutine, so a
+// redku-power. It runs on the timer goroutine, never the signal goroutine, so a
 // slow or prompting helper cannot stall signal handling. It no-ops (never execs)
 // when the profile is not configured, and logs a failure at most once per profile.
 func (p *powerProfilesState) applyActiveProfile(active string) {
@@ -526,7 +526,7 @@ func (p *powerProfilesState) applyActiveProfile(active string) {
 	if err := applyProfileCmd(active); err != nil {
 		if p.lastApplyErr != active {
 			p.lastApplyErr = active
-			log.Printf("ryoku-shell: apply-profile %q failed: %v", active, err)
+			log.Printf("redku-shell: apply-profile %q failed: %v", active, err)
 		}
 		return
 	}

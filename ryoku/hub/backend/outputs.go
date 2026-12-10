@@ -27,16 +27,16 @@ import (
 // the Resolution list instead of retyped. They stage into the page's draft;
 // Apply stays the single path that touches the displays.
 //
-//	ryoku-hub outputs                 list the connected outputs (JSON)
-//	ryoku-hub outputs apply <json>    apply an output layout, print the report
-//	ryoku-hub outputs profiles        list saved profiles and whether each matches
-//	ryoku-hub outputs save <n> <json> save a profile and apply it
-//	ryoku-hub outputs load <n>        apply a saved profile
-//	ryoku-hub outputs rm <n>          delete a saved profile
-//	ryoku-hub outputs presets         list saved resolution presets (JSON)
-//	ryoku-hub outputs preset-save <n> <WxH@Hz> <scale>
+//	redku-hub outputs                 list the connected outputs (JSON)
+//	redku-hub outputs apply <json>    apply an output layout, print the report
+//	redku-hub outputs profiles        list saved profiles and whether each matches
+//	redku-hub outputs save <n> <json> save a profile and apply it
+//	redku-hub outputs load <n>        apply a saved profile
+//	redku-hub outputs rm <n>          delete a saved profile
+//	redku-hub outputs presets         list saved resolution presets (JSON)
+//	redku-hub outputs preset-save <n> <WxH@Hz> <scale>
 //	                                  store one monitor's mode and scale
-//	ryoku-hub outputs preset-rm <n>   delete a preset
+//	redku-hub outputs preset-rm <n>   delete a preset
 
 // outputRow is one output as the display editor reads it: the seam's Output plus
 // the physical width, height and refresh parsed from the current mode, since the
@@ -162,7 +162,7 @@ func applyLayout(layout []wm.OutputLayout) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp("", "ryoku-outputs-*.json")
+	f, err := os.CreateTemp("", "redku-outputs-*.json")
 	if err != nil {
 		return err
 	}
@@ -215,10 +215,10 @@ func publishGreeterPrimary(layout []wm.OutputLayout) {
 }
 
 func greeterPrimaryPath() string {
-	if p := os.Getenv("RYOKU_GREETER_PRIMARY_FILE"); p != "" {
+	if p := os.Getenv("REDKU_GREETER_PRIMARY_FILE"); p != "" {
 		return p
 	}
-	return "/var/lib/ryoku/greeter-primary"
+	return "/var/lib/redku/greeter-primary"
 }
 func parseLayout(raw string) ([]wm.OutputLayout, error) {
 	var layout []wm.OutputLayout

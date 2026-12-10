@@ -10,7 +10,7 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// ryoku-keyring owns the key file ryoku.repo names. Once that file is gone dnf
+// redku-keyring owns the key file redku.repo names. Once that file is gone dnf
 // cannot reinstall the package, because repo_gpgcheck needs the key to read the
 // repository it would come from; only the installer, which fetches and verifies
 // the key itself, gets such a machine back.
@@ -27,7 +27,7 @@ var (
 )
 
 func fedoraKeyReinstallAdvice() string {
-	return i18n.T("re-run the Ryoku shell installer, which verifies and imports the release key")
+	return i18n.T("re-run the Redku shell installer, which verifies and imports the release key")
 }
 
 // keyFileVerifyState reads `rpm -V` output for the key file: "missing",
@@ -50,49 +50,49 @@ func keyFileVerifyState(out string) string {
 }
 
 func reconcileFedoraKeyring(checkOnly bool) recResult {
-	if !doctorPackageInstalled("ryoku-desktop") {
+	if !doctorPackageInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
 	}
-	if !doctorPackageInstalled("ryoku-keyring") {
+	if !doctorPackageInstalled("redku-keyring") {
 		if !dnfRepoKeyPresent() {
-			return warnRes(i18n.T("ryoku-keyring and the Ryoku release key %s are missing, so the Ryoku RPM repository cannot be read"), dnfRepoKeyPath).
+			return warnRes(i18n.T("redku-keyring and the Redku release key %s are missing, so the Redku RPM repository cannot be read"), dnfRepoKeyPath).
 				withFix(fedoraKeyReinstallAdvice())
 		}
-		return warnRes(i18n.T("ryoku-keyring is not installed, so a new Ryoku release key cannot reach this machine")).
-			withFix(fmt.Sprintf("sudo %s install ryoku-keyring", host.DNFCommand()))
+		return warnRes(i18n.T("redku-keyring is not installed, so a new Redku release key cannot reach this machine")).
+			withFix(fmt.Sprintf("sudo %s install redku-keyring", host.DNFCommand()))
 	}
 	// rpm -V exits non-zero whenever it reports a difference, so the output is
 	// the answer and only an empty one with an error means it could not check.
-	out, err := verifyRPMPackage("ryoku-keyring")
+	out, err := verifyRPMPackage("redku-keyring")
 	switch keyFileVerifyState(out) {
 	case "missing":
-		return warnRes(i18n.T("the Ryoku release key %s is missing, so the Ryoku RPM repository cannot be read"), dnfRepoKeyPath).
+		return warnRes(i18n.T("the Redku release key %s is missing, so the Redku RPM repository cannot be read"), dnfRepoKeyPath).
 			withFix(fedoraKeyReinstallAdvice())
 	case "changed":
-		return warnRes(i18n.T("the Ryoku release key %s no longer matches the one ryoku-keyring installed"), dnfRepoKeyPath).
+		return warnRes(i18n.T("the Redku release key %s no longer matches the one redku-keyring installed"), dnfRepoKeyPath).
 			withFix(fedoraKeyReinstallAdvice())
 	}
 	if err != nil && strings.TrimSpace(out) == "" {
-		return warnRes(i18n.T("could not verify ryoku-keyring: %v"), err).
-			withFix("%s", "rpm -V ryoku-keyring")
+		return warnRes(i18n.T("could not verify redku-keyring: %v"), err).
+			withFix("%s", "rpm -V redku-keyring")
 	}
 	trusted, err := trustedRPMKeys()
 	if err != nil {
-		return warnRes(i18n.T("could not list the rpm keyring to look for the Ryoku release key: %v"), err).
+		return warnRes(i18n.T("could not list the rpm keyring to look for the Redku release key: %v"), err).
 			withFix("%s", "rpmkeys --list")
 	}
 	if slices.Contains(trusted, ryokuReleaseKeyFingerprint) {
-		return okRes(i18n.T("ryoku-keyring is installed and rpm trusts the Ryoku release key"))
+		return okRes(i18n.T("redku-keyring is installed and rpm trusts the Redku release key"))
 	}
 	// rpm -V just vouched for the file, so importing it needs no network.
 	fix := fmt.Sprintf("sudo rpm --import %s", dnfRepoKeyPath)
 	if checkOnly {
-		return wouldRes(i18n.T("rpm does not trust the Ryoku release key, so Ryoku packages fail their signature check")).
+		return wouldRes(i18n.T("rpm does not trust the Redku release key, so Redku packages fail their signature check")).
 			withFix("%s", fix)
 	}
 	if err := importRPMKey(dnfRepoKeyPath); err != nil {
-		return failRes(i18n.T("could not import the Ryoku release key into the rpm keyring: %v"), err).
+		return failRes(i18n.T("could not import the Redku release key into the rpm keyring: %v"), err).
 			withFix("%s", fix)
 	}
-	return fixedRes(i18n.T("imported the Ryoku release key into the rpm keyring"))
+	return fixedRes(i18n.T("imported the Redku release key into the rpm keyring"))
 }

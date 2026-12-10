@@ -2,25 +2,25 @@
   "schema": 1,
   "libraries": [
     {
-      "id": "ryoku",
-      "label": "Ryoku",
+      "id": "redku",
+      "label": "Redku",
       "groups": [
-        { "id": "ryoku-updates", "label": "Updates & recovery" },
-        { "id": "ryoku-repair", "label": "Repair & diagnose" },
-        { "id": "ryoku-shell", "label": "Shell & desktop" },
-        { "id": "ryoku-bar", "label": "Bar & dock" },
-        { "id": "ryoku-look", "label": "Wallpaper & colours" },
-        { "id": "ryoku-wm", "label": "Windows & displays" },
-        { "id": "ryoku-input", "label": "Keyboard & input" },
-        { "id": "ryoku-power", "label": "Power, GPU & hardware" },
-        { "id": "ryoku-audio", "label": "Audio" },
-        { "id": "ryoku-network", "label": "Network & sharing" },
-        { "id": "ryoku-capture", "label": "Capture & quick tools" },
-        { "id": "ryoku-apps", "label": "Apps & extras" },
-        { "id": "ryoku-plugins", "label": "Plugins" },
-        { "id": "ryoku-security", "label": "Keyring & security" },
-        { "id": "ryoku-import", "label": "Import, rices & profiles" },
-        { "id": "ryoku-internal", "label": "Internal (used by Ryoku itself)" }
+        { "id": "redku-updates", "label": "Updates & recovery" },
+        { "id": "redku-repair", "label": "Repair & diagnose" },
+        { "id": "redku-shell", "label": "Shell & desktop" },
+        { "id": "redku-bar", "label": "Bar & dock" },
+        { "id": "redku-look", "label": "Wallpaper & colours" },
+        { "id": "redku-wm", "label": "Windows & displays" },
+        { "id": "redku-input", "label": "Keyboard & input" },
+        { "id": "redku-power", "label": "Power, GPU & hardware" },
+        { "id": "redku-audio", "label": "Audio" },
+        { "id": "redku-network", "label": "Network & sharing" },
+        { "id": "redku-capture", "label": "Capture & quick tools" },
+        { "id": "redku-apps", "label": "Apps & extras" },
+        { "id": "redku-plugins", "label": "Plugins" },
+        { "id": "redku-security", "label": "Keyring & security" },
+        { "id": "redku-import", "label": "Import, rices & profiles" },
+        { "id": "redku-internal", "label": "Internal (used by Redku itself)" }
       ]
     },
     {

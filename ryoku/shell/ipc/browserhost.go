@@ -10,10 +10,10 @@ import (
 )
 
 // WebExtension native-messaging host (host name "ryoku_theme"). The browser
-// launches it when the Ryoku extension connects; it streams the live palette
+// launches it when the Redku extension connects; it streams the live palette
 // (colors.json) as {mode,colors} on connect and on every change, until the
 // browser closes stdin. Framing is the native-messaging standard: a 4-byte
-// native-endian length prefix then UTF-8 JSON. See ryoku/browser.
+// native-endian length prefix then UTF-8 JSON. See redku/browser.
 func runBrowserHost() int {
 	send := func() {
 		msg := browserPalette()

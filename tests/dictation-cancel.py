@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offscreen Dictation cancellation integration test. Set RYOKU_TEST_HUB_BIN."""
+"""Offscreen Dictation cancellation integration test. Set REDKU_TEST_HUB_BIN."""
 import json
 import os
 from pathlib import Path
@@ -10,21 +10,21 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = os.environ.get('RYOKU_TEST_HUB_BIN')
+BINARY = os.environ.get('REDKU_TEST_HUB_BIN')
 PAGE = (ROOT/'ryoku/hub/quickshell/pages/DictationPage.qml').as_uri()
 
 
-@unittest.skipUnless(BINARY and shutil.which('qs'), 'needs qs and RYOKU_TEST_HUB_BIN')
+@unittest.skipUnless(BINARY and shutil.which('qs'), 'needs qs and REDKU_TEST_HUB_BIN')
 class DictationCancellation(unittest.TestCase):
     def scenario(self, immediate, model="whisper-small-en"):
-        with tempfile.TemporaryDirectory(prefix='ryoku-dictation-') as directory:
+        with tempfile.TemporaryDirectory(prefix='redku-dictation-') as directory:
             root = Path(directory); bin_dir = root/'bin'; bin_dir.mkdir()
             snapshot = {'presets': [
                 {'key':'whisper-fast','label':'Base English','provider':'Whisper','group':'english','present':True,'cloud':False,'detail':'test','keyKind':''},
                 {'key':'whisper-small-en','label':'Small English','provider':'Whisper','group':'english','present':False,'cloud':False,'detail':'test','keyKind':''},
                 {'key':'parakeet-redux','label':'Redux Multilingual + Adapter','provider':'Parakeet','group':'multilingual','present':False,'cloud':False,'detail':'test','keyKind':''}],
                 'selected':'whisper-fast','enabled':True,'installed':True,'packageAvailable':True}
-            backend = bin_dir/'ryoku-hub'
+            backend = bin_dir/'redku-hub'
             backend.write_text('#!'+sys.executable+'\nimport sys,os\n'
                                'if sys.argv[2]=="get": print('+repr(json.dumps(snapshot))+')\n'
                                'else: os.execv('+repr(BINARY)+',['+repr(BINARY)+']+sys.argv[1:])\n')
@@ -88,10 +88,10 @@ ShellRoot {
             logs = result.stdout+result.stderr
             self.assertIn('PASS QML cancel',logs,logs)
             self.assertNotIn('FAIL ',logs,logs)
-            self.assertFalse(list((root/'data/voxtype/models').glob('.ryoku-model-install-*')))
+            self.assertFalse(list((root/'data/voxtype/models').glob('.redku-model-install-*')))
             self.assertFalse((root/'data/voxtype/models/ggml-small.en.bin').exists())
             self.assertFalse((root/'data/voxtype/models/redux-packed.gguf').exists())
-            self.assertFalse(list((root/'cache/ryoku').glob('redux-install-*')))
+            self.assertFalse(list((root/'cache/redku').glob('redux-install-*')))
 
     def test_cancel_redux_install(self):
         self.scenario(False, "parakeet-redux")

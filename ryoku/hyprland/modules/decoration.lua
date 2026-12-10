@@ -1,5 +1,5 @@
 local home = os.getenv("HOME")
-local ok, wc = pcall(dofile, home .. "/.cache/ryoku/hypr-colors.lua")
+local ok, wc = pcall(dofile, home .. "/.cache/redku/hypr-colors.lua")
 if not ok then wc = nil end
 
 local function border(hex, fallback)
@@ -10,7 +10,7 @@ end
 local active   = border(wc and wc.active, "#e0563b")
 local inactive = border(wc and wc.inactive, "#313a4d")
 
--- Low-power switches, read from the shell's performance.json (the file Ryoku
+-- Low-power switches, read from the shell's performance.json (the file Redku
 -- Settings' Performance page writes). A flat-JSON pattern match keeps this
 -- dependency-free; a missing file or key reads false. Compositor blur and shadow
 -- are the heaviest present-time GPU cost, so lowPowerMode (or the individual
@@ -18,7 +18,7 @@ local inactive = border(wc and wc.inactive, "#313a4d")
 -- page runs `hyprctl reload` on toggle so this re-reads live; on login it applies
 -- on first parse.
 local function perf_flag(key)
-  local f = io.open(home .. "/.config/ryoku/performance.json", "r")
+  local f = io.open(home .. "/.config/redku/performance.json", "r")
   if not f then return false end
   local s = f:read("*a")
   f:close()
@@ -32,7 +32,7 @@ local no_shadow = low_power or perf_flag("disableShadows")
 -- what makes the choice survive a reload; the shell applies it live itself. Low
 -- power forces it off: it is a full-screen fragment pass every frame.
 local function shell_string(key)
-  local f = io.open(home .. "/.config/ryoku/shell.json", "r")
+  local f = io.open(home .. "/.config/redku/shell.json", "r")
   if not f then return nil end
   local s = f:read("*a")
   f:close()
@@ -111,7 +111,7 @@ hl.layer_rule({
 -- a surface that never left.
 hl.layer_rule({
   name    = "notifications-noanim",
-  match   = { namespace = "^ryoku-notifications$" },
+  match   = { namespace = "^redku-notifications$" },
   no_anim = true,
 })
 -- Outside Sumi the frame overlay maps only while a menu or popout shows, and
@@ -149,8 +149,8 @@ hl.layer_rule({
 -- desktop behind its dim scrim so the card reads on any wallpaper, and suppress
 -- the compositor's layer animation because QML owns the fade.
 hl.layer_rule({
-  name    = "ryoku-keys-blur",
-  match   = { namespace = "^ryoku-keys$" },
+  name    = "redku-keys-blur",
+  match   = { namespace = "^redku-keys$" },
   blur    = not no_blur,
   no_anim = true,
 })
@@ -158,13 +158,13 @@ hl.layer_rule({
 -- full-width layer: blur only the card (ignore_alpha keeps the frost off the
 -- transparent surround) and let QML drive its slide-in.
 hl.layer_rule({
-  name    = "ryoku-keys-hint-noanim",
-  match   = { namespace = "^ryoku-keys-hint$" },
+  name    = "redku-keys-hint-noanim",
+  match   = { namespace = "^redku-keys-hint$" },
   no_anim = true,
 })
 hl.layer_rule({
-  name         = "ryoku-keys-hint-blur",
-  match        = { namespace = "^ryoku-keys-hint$" },
+  name         = "redku-keys-hint-blur",
+  match        = { namespace = "^redku-keys-hint$" },
   blur         = not no_blur,
   ignore_alpha = 0.05,
 })

@@ -1,5 +1,5 @@
 #!/bin/bash
-# cobalt-backed media fetcher + local remuxer for the Ryoku stash.
+# cobalt-backed media fetcher + local remuxer for the Redku stash.
 # downloads through a cobalt API instance (https://github.com/imputnet/cobalt)
 # when one's reachable, falls back to yt-dlp otherwise so a fresh box still works.
 # remux is always a lossless ffmpeg container copy, same thing cobalt's own
@@ -272,7 +272,7 @@ probe() {
     return 2
   }
   local cdir ckey cfile now ttl hit
-  cdir="${STASH_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/ryoku}/stash-probe"
+  cdir="${STASH_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/redku}/stash-probe"
   ckey=$(printf '%s' "$url" | sha256sum | cut -d' ' -f1)
   cfile="$cdir/$ckey.json"
   mkdir -p "$cdir" 2>/dev/null || :

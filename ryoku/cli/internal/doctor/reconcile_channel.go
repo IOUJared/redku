@@ -11,10 +11,10 @@ import (
 )
 
 // reconcileUpdateChannel heals a box moved between update channels with
-// `ryoku track`. track records the channel in ~/.config/environment.d/ryoku.conf
+// `redku track`. track records the channel in ~/.config/environment.d/redku.conf
 // and checks that branch out in the update checkout (~/ryoku-arch). A toggled or
 // half-finished switch can leave the checkout on a different branch than the
-// recorded channel; `ryoku update` then measures the running system against the
+// recorded channel; `redku update` then measures the running system against the
 // wrong branch and shows updates that never clear (and can redeploy a mismatched
 // tree, which is where a "shell.qml: File not found" config load comes from).
 // Put the checkout back on the tracked branch so status and update agree. Only a
@@ -31,23 +31,23 @@ func reconcileUpdateChannel(checkOnly bool) recResult {
 	head, _ := sys.RunOut("git", "-C", repo, "symbolic-ref", "--short", "--quiet", "HEAD")
 	head = strings.TrimSpace(head)
 	if head == ch {
-		return okRes(i18n.T("updates come from the source checkout on %q; `ryoku track %s` moves this box onto packages"), ch, sys.TrackName(ch))
+		return okRes(i18n.T("updates come from the source checkout on %q; `redku track %s` moves this box onto packages"), ch, sys.TrackName(ch))
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("the update checkout %s is on %q but the tracked channel is %q; `ryoku update` measures against the wrong branch"), repo, head, ch).
-			withFix("ryoku doctor")
+		return wouldRes(i18n.T("the update checkout %s is on %q but the tracked channel is %q; `redku update` measures against the wrong branch"), repo, head, ch).
+			withFix("redku doctor")
 	}
 	if dirty, _ := sys.RunOut("git", "-C", repo, "status", "--porcelain", "--untracked-files=no"); strings.TrimSpace(dirty) != "" {
 		return warnRes(i18n.T("%s is on %q, not the tracked channel %q, and has uncommitted changes, so its branch was left as-is"), repo, head, ch).
-			withFix(i18n.T("commit or stash in %s, then run `ryoku track %s`"), repo, sys.TrackName(ch))
+			withFix(i18n.T("commit or stash in %s, then run `redku track %s`"), repo, sys.TrackName(ch))
 	}
 	_, _ = sys.RunOut("git", "-C", repo, "fetch", "origin", ch)
 	if _, err := sys.RunOut("git", "-C", repo, "checkout", ch); err != nil {
 		return warnRes(i18n.T("could not switch %s onto the tracked channel %q: %v"), repo, ch, err).
-			withFix("ryoku track %s", sys.TrackName(ch))
+			withFix("redku track %s", sys.TrackName(ch))
 	}
 	_, _ = sys.RunOut("git", "-C", repo, "reset", "--hard", "origin/"+ch)
-	return fixedRes(i18n.T("switched the update checkout onto the tracked channel %q; run `ryoku update` to redeploy"), ch)
+	return fixedRes(i18n.T("switched the update checkout onto the tracked channel %q; run `redku update` to redeploy"), ch)
 }
 
 // reconcileRepoPointer unsticks a box whose update-checkout record broke: it
@@ -61,7 +61,7 @@ func reconcileRepoPointer(checkOnly bool) recResult {
 	if fi, err := os.Lstat(state); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		if checkOnly {
 			return wouldRes(i18n.T("the state dir %s is a symlink (retired dev-switch layout); it must be a real directory or the update pointer cannot be recorded"), state).
-				withFix("ryoku doctor")
+				withFix("redku doctor")
 		}
 		if err := desymlinkStateDir(state); err != nil {
 			return failRes(i18n.T("could not convert the state dir symlink %s to a directory: %v"), state, err).
@@ -77,7 +77,7 @@ func reconcileRepoPointer(checkOnly bool) recResult {
 	}
 	track := filepath.Join(sys.Home(), "ryoku-arch")
 	// Only adopt ~/ryoku-arch for a box that still opts into source tracking (a
-	// recorded RYOKU_CHANNEL). A box migrated onto packages carries no tracked
+	// recorded REDKU_CHANNEL). A box migrated onto packages carries no tracked
 	// channel and left its clone on disk deliberately; re-adopting it would undo
 	// the migration.
 	if sys.TrackedChannel() != "" && !isRyokuArchTree(recorded) && isRyokuArchTree(track) {
@@ -87,7 +87,7 @@ func reconcileRepoPointer(checkOnly bool) recResult {
 				what = i18n.Tf("stale (%s)", recorded)
 			}
 			return wouldRes(i18n.T("the update-checkout pointer is %s but the tracking checkout at %s is healthy; update/status report no channel and never advance"), what, track).
-				withFix("ryoku doctor")
+				withFix("redku doctor")
 		}
 		if err := os.MkdirAll(state, 0o755); err != nil {
 			return failRes(i18n.T("could not create the state dir %s: %v"), state, err)
@@ -101,7 +101,7 @@ func reconcileRepoPointer(checkOnly bool) recResult {
 	if len(actions) == 0 {
 		return okRes(i18n.T("update-checkout pointer and state dir are healthy"))
 	}
-	return fixedRes(i18n.T("%s; run `ryoku update` to advance"), strings.Join(actions, "; "))
+	return fixedRes(i18n.T("%s; run `redku update` to advance"), strings.Join(actions, "; "))
 }
 
 // isRyokuArchTree reports whether p is a git work tree whose origin is a

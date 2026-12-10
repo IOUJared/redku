@@ -66,7 +66,7 @@ func TestCgroupProcessesFixture(t *testing.T) {
 		{pid: 101, name: "qs", rssKiB: 921600},
 		{pid: 202, name: "electron", rssKiB: 524288},
 		{pid: 303, name: "python3", rssKiB: 65536},
-		{pid: 404, name: "ryoku-shell", rssKiB: 16384},
+		{pid: 404, name: "redku-shell", rssKiB: 16384},
 	}
 	if !reflect.DeepEqual(processes, want) {
 		t.Fatalf("processes = %#v, want %#v", processes, want)
@@ -86,7 +86,7 @@ func TestLooksLikeUserApp(t *testing.T) {
 		userApp bool
 	}{
 		{name: "qs"},
-		{name: "ryoku-shell"},
+		{name: "redku-shell"},
 		{name: "wl-clip-persist"},
 		{name: "python3"},
 		{name: "python3.13"},
@@ -96,7 +96,7 @@ func TestLooksLikeUserApp(t *testing.T) {
 		{name: "bash"},
 		{name: "sh"},
 		{name: "dbus-monitor"},
-		{name: "ryoku"},
+		{name: "redku"},
 		{name: "lspci"},
 		{name: "grep"},
 		{name: "cava", userApp: true},
@@ -118,12 +118,12 @@ func TestShellMemoryHelperMatchesShellWatchers(t *testing.T) {
 		return strings.Join(append(append([]string{}, argv...), ""), "\x00") + "\x00"
 	}
 	helpers := [][]string{
-		{"python3", "-u", "-c", "# ryoku-python kb_locks watcher\nimport sys\n"},
+		{"python3", "-u", "-c", "# redku-python kb_locks watcher\nimport sys\n"},
 		{"python3", "-u", "/home/u/.config/quickshell/inir/scripts/daemon/keyboard_lock_state_daemon.py"},
 		{"python3", "-u", "-c", "import glob\nlast_caps = read_sysfs(\"/sys/class/leds/*capslock*/brightness\")\n"},
 		{"bash", "/home/u/.config/quickshell/shell/watchers/kb_locks.sh", "watch"},
-		{"inotifywait", "-m", "-e", "modify", "/home/u/.cache/ryoku/python/recording"},
-		{"cava", "-p", "/run/user/1000/ryoku-cava-101.conf"},
+		{"inotifywait", "-m", "-e", "modify", "/home/u/.cache/redku/python/recording"},
+		{"cava", "-p", "/run/user/1000/redku-cava-101.conf"},
 	}
 	for _, argv := range helpers {
 		if !isShellMemoryHelper(joined(argv...)) {
@@ -145,8 +145,8 @@ func TestShellMemoryHelperMatchesShellWatchers(t *testing.T) {
 
 func TestUserAppsInShellExcludesShellOwnedCavaAndInotify(t *testing.T) {
 	processes := []memoryProcess{
-		{pid: 100, name: "cava", cmdline: "cava\x00-p\x00/run/user/1000/ryoku-cava-100.conf\x00"},
-		{pid: 200, name: "inotifywait", cmdline: "inotifywait\x00-m\x00/home/u/.cache/ryoku/python/recording\x00"},
+		{pid: 100, name: "cava", cmdline: "cava\x00-p\x00/run/user/1000/redku-cava-100.conf\x00"},
+		{pid: 200, name: "inotifywait", cmdline: "inotifywait\x00-m\x00/home/u/.cache/redku/python/recording\x00"},
 		{pid: 300, name: "cava", cmdline: "cava\x00"},
 		{pid: 400, name: "inotifywait", cmdline: "inotifywait\x00-m\x00/home/u/projects\x00"},
 	}
@@ -158,7 +158,7 @@ func TestUserAppsInShellExcludesShellOwnedCavaAndInotify(t *testing.T) {
 
 func TestUserAppsInShellExcludesDoctorProcessTree(t *testing.T) {
 	processes := []memoryProcess{
-		{pid: 100, ppid: 10, name: "ryoku"},
+		{pid: 100, ppid: 10, name: "redku"},
 		{pid: 200, ppid: 100, name: "electron"},
 		{pid: 300, ppid: 200, name: "kitty"},
 		{pid: 400, ppid: 10, name: "firefox"},
@@ -215,8 +215,8 @@ func TestMemoryReportLines(t *testing.T) {
 		"zram: 8192 MiB total, 1024 MiB used (1 device(s))",
 		"vm.swappiness: 150",
 		"systemd-oomd: active",
-		"ryoku-shell.service: 1526 MiB current, 11444 MiB peak, 1 OOM kill(s)",
-		"top RSS in ryoku-shell.service: qs 900 MiB",
+		"redku-shell.service: 1526 MiB current, 11444 MiB peak, 1 OOM kill(s)",
+		"top RSS in redku-shell.service: qs 900 MiB",
 		"kernel OOM kills this boot: 2",
 	} {
 		if !strings.Contains(got, want) {
@@ -235,7 +235,7 @@ func TestVoidMemoryDiagnosticsSkipsSystemd(t *testing.T) {
 	}
 	diagnostic := gatherMemoryDiagnostics(host.Runit, paths)
 	lines := strings.Join(memoryReportLines(diagnostic), "\n")
-	if strings.Contains(lines, "systemd-oomd") || strings.Contains(lines, "ryoku-shell.service") {
+	if strings.Contains(lines, "systemd-oomd") || strings.Contains(lines, "redku-shell.service") {
 		t.Fatalf("Void memory report contains systemd details:\n%s", lines)
 	}
 }

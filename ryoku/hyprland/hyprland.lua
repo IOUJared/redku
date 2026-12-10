@@ -3,7 +3,7 @@
 -- even a pcall'd require() of a missing module in the config-error overlay,
 -- so a fresh home flashed "Your config has errors" on first boot. probe the
 -- path first; a file that exists but is torn or corrupt still degrades via
--- pcall instead of emergency mode, and ryoku doctor repairs it.
+-- pcall instead of emergency mode, and redku doctor repairs it.
 local function optional(mod)
     if package.searchpath == nil or package.searchpath(mod, package.path) then
         local ok, err = pcall(require, mod)
@@ -11,7 +11,7 @@ local function optional(mod)
             -- degrade, but say so: a syntax error in a hand-edited drop-in
             -- (user.lua, monitors_user.lua) otherwise vanishes without a trace
             -- and the user is left guessing why their edits do nothing.
-            print("ryoku: optional config module '" .. mod .. "' failed to load: " .. tostring(err))
+            print("redku: optional config module '" .. mod .. "' failed to load: " .. tostring(err))
         end
     end
 end
@@ -21,15 +21,15 @@ require("modules.quirks")
 -- keyboard.lua is user-owned and seeded once, so an update never repairs it. a
 -- hard require made a torn one fail the whole config: emergency mode, black
 -- outputs, and a login loop no snapshot fixed, since ~/.config rides /home.
--- degrade to Hyprland's default layout instead; ryoku doctor reseeds the file.
+-- degrade to Hyprland's default layout instead; redku doctor reseeds the file.
 optional("keyboard")
--- hardware drop-ins, written at runtime: ryoku-gpu emits gpu.lua, ryoku-monitor
--- emits monitors.lua, both rewritten on a hotplug or GPU reset. ryoku doctor
+-- hardware drop-ins, written at runtime: redku-gpu emits gpu.lua, redku-monitor
+-- emits monitors.lua, both rewritten on a hotplug or GPU reset. redku doctor
 -- repairs a corrupt one, autoscale regenerates it next login.
 optional("gpu")
 optional("monitors")
 -- hand-written overrides: ~/.config/hypr/monitors_user.lua, never shipped,
--- never touched by ryoku-monitor. loaded after the generated monitors.lua so a
+-- never touched by redku-monitor. loaded after the generated monitors.lua so a
 -- pinned panel (fake-EDID needing a forced mode or modeline, a pinned layout)
 -- wins. see monitors_user.lua.example.
 optional("monitors_user")
@@ -48,7 +48,7 @@ require("modules.lid")
 require("modules.window_rules")
 require("modules.autostart")
 
--- machine-state written by the hub (ryoku-hub), never shipped. after the base
+-- machine-state written by the hub (redku-hub), never shipped. after the base
 -- modules so the GUI's tweaks override the defaults, before user.lua so a
 -- hand-written user file still wins.
 optional("settings")
@@ -71,7 +71,7 @@ optional("user")
 -- Game Mode's persisted strip is the one override user.lua cannot undo.
 local home = os.getenv("HOME") or ""
 local state_home = os.getenv("XDG_STATE_HOME") or (home .. "/.local/state")
-local game_mode = io.open(state_home .. "/ryoku/game-mode.enabled", "r")
+local game_mode = io.open(state_home .. "/redku/game-mode.enabled", "r")
 if game_mode then
     game_mode:close()
     require("modules.game_mode")

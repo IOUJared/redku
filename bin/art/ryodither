@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Bake an image or gif into a Ryoku decor: 1-bit bone-on-transparent, dithered.
+"""Bake an image or gif into a Redku decor: 1-bit bone-on-transparent, dithered.
 
 The decor set (`Decor.qml`, `Placard.qml`, seeded to `ryodecors/` under the
 configured Pictures folder) is public-domain art reduced to two colours --
-Ryoku "bone" on a transparent ground -- with an ordered (Bayer 4x4) dither
+Redku "bone" on a transparent ground -- with an ordered (Bayer 4x4) dither
 carrying the tone. This is the tool that bakes it, so a new poster or motion
 loop matches the set instead of landing in raw colour. A still bakes to a PNG;
 a gif bakes per-frame, keeping its timing, loop, and transparency.
@@ -14,8 +14,8 @@ a gif bakes per-frame, keeping its timing, loop, and transparency.
     ryodither art.jpg --out /tmp     bake somewhere else to preview first
 
 By default it writes into the repo's ryoku/assets/ryodecors, so a baked decor
-ships everywhere at once: the installer seeds it, ryoku-desktop packages it to
-/usr/share/ryoku/ryodecors, and `ryoku doctor` lays it into `ryodecors/` under
+ships everywhere at once: the installer seeds it, redku-desktop packages it to
+/usr/share/redku/ryodecors, and `redku doctor` lays it into `ryodecors/` under
 every user's configured Pictures folder on update. Reference the file by bare
 name in a Decor or Placard `art:`.
 
@@ -41,7 +41,7 @@ try:
 except ImportError:
     sys.exit("ryodither: needs Pillow -- `pip install pillow`")
 
-BONE = "#e8d8c9"  # Ryoku bone: the decor set's single ink colour
+BONE = "#e8d8c9"  # Redku bone: the decor set's single ink colour
 # Ordered dither matrix. A pixel inks when its tone clears the tiled threshold,
 # which spreads the two levels into a stable stipple instead of a hard cutoff.
 BAYER4 = (
@@ -54,7 +54,7 @@ BAYER4 = (
 
 def repo_ryodecors():
     # bin/art/ryodither -> parents[2] is the repo root.
-    return Path(__file__).resolve().parents[2] / "ryoku" / "assets" / "ryodecors"
+    return Path(__file__).resolve().parents[2] / "redku" / "assets" / "ryodecors"
 
 
 def hex_rgb(s):

@@ -15,9 +15,9 @@ import (
 //go:embed ryoku_animations.css
 var zenAnimationsCSS []byte
 
-const zenAnimSheetName = "ryoku-animations.css"
+const zenAnimSheetName = "redku-animations.css"
 
-// reconcileZenUserChrome installs the Ryoku animation sheet into each Zen
+// reconcileZenUserChrome installs the Redku animation sheet into each Zen
 // profile and @imports it from userChrome.css, preserving the user's own rules.
 // The pref that loads userChrome.css is set by reconcileZen. No-op without Zen.
 func reconcileZenUserChrome(checkOnly bool) recResult {
@@ -52,7 +52,7 @@ func reconcileZenUserChrome(checkOnly bool) recResult {
 			return failRes(i18n.T("could not create %s: %v"), chromeDir, err)
 		}
 		if err := os.WriteFile(sheet, zenAnimationsCSS, 0o644); err != nil {
-			return failRes(i18n.T("could not write the Ryoku animation sheet: %v"), err)
+			return failRes(i18n.T("could not write the Redku animation sheet: %v"), err)
 		}
 		if err := ensureUserChromeImport(userCSS); err != nil {
 			return failRes(i18n.T("could not update userChrome.css for %s: %v"), name, err)

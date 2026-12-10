@@ -25,12 +25,12 @@ import (
 )
 
 // doctor = the convergent reconcilers. idempotent checks (plus a fix where
-// it's safe) for the stateful drift that `ryoku update` / `ryoku materialize`
+// it's safe) for the stateful drift that `redku update` / `redku materialize`
 // can't say declaratively: disk layout, package channel, session bits. each
 // one returns "ok" if the box already matches, else converges, prints the
 // exact fix, or punts to a human.
 //
-// whatever can't be fixed gets written down: `ryoku doctor --report` dumps the
+// whatever can't be fixed gets written down: `redku doctor --report` dumps the
 // findings + system state to one shareable text file for the maintainers.
 //
 // reconcilers are safe on every update. retire one once every supported install
@@ -95,9 +95,9 @@ func failedServices() ([]host.ServiceFailure, error) {
 	if err != nil {
 		return nil, err
 	}
-	hostBin := os.Getenv("RYOKU_HOST_BIN")
+	hostBin := os.Getenv("REDKU_HOST_BIN")
 	if hostBin == "" {
-		hostBin = "/usr/bin/ryoku-host"
+		hostBin = "/usr/bin/redku-host"
 	}
 	out, err := sys.RunOut("sudo", "-n", hostBin, "svc", "--system", "failed")
 	if err != nil {
@@ -137,9 +137,9 @@ func systemServiceEnabled(name string) bool {
 
 func runSystemService(args ...string) error {
 	if xbpsHost() {
-		hostBin := os.Getenv("RYOKU_HOST_BIN")
+		hostBin := os.Getenv("REDKU_HOST_BIN")
 		if hostBin == "" {
-			hostBin = "/usr/bin/ryoku-host"
+			hostBin = "/usr/bin/redku-host"
 		}
 		command := append([]string{hostBin, "svc", "--system"}, args...)
 		return sys.Sudo(command...)
@@ -151,9 +151,9 @@ func runSystemService(args ...string) error {
 func systemServiceEnableAdvice(name string, now bool) string {
 	if xbpsHost() {
 		if now {
-			return i18n.Tf("sudo ryoku-host svc --system enable --now %s", name)
+			return i18n.Tf("sudo redku-host svc --system enable --now %s", name)
 		}
-		return i18n.Tf("sudo ryoku-host svc --system enable %s", name)
+		return i18n.Tf("sudo redku-host svc --system enable %s", name)
 	}
 	if now {
 		return i18n.Tf("sudo systemctl enable --now %s", name)
@@ -244,8 +244,8 @@ func reconcilers() []reconciler {
 		checks = append(checks,
 			reconciler{i18n.T("Fedora release"), reconcileFedoraRelease},
 			reconciler{i18n.T("earlier Fedora boot-menu leftovers"), reconcileFedoraLegacyBoot},
-			reconciler{i18n.T("Ryoku release key"), reconcileFedoraKeyring},
-			reconciler{i18n.T("revoked Ryoku release keys"), reconcileFedoraRevokedKeys},
+			reconciler{i18n.T("Redku release key"), reconcileFedoraKeyring},
+			reconciler{i18n.T("revoked Redku release keys"), reconcileFedoraRevokedKeys},
 		)
 	}
 	if !fedora {
@@ -277,16 +277,16 @@ func reconcilers() []reconciler {
 			reconciler{i18n.T("pacman database lock"), reconcilePacmanLock},
 			reconciler{i18n.T("pacman progress bar"), reconcilePacmanCandy},
 			reconciler{i18n.T("multilib repository"), reconcileMultilibRepo},
-			reconciler{i18n.T("conflicting Ryoku files"), reconcileConflictingRyokuFiles},
+			reconciler{i18n.T("conflicting Redku files"), reconcileConflictingRyokuFiles},
 		)
 	}
 	checks = append(checks, []reconciler{
 		{i18n.T("stale update run-state"), reconcileStaleUpdateRun},
 		{i18n.T("leaked update sleep guard"), reconcileLeakedSleepGuard},
 		{i18n.T("stale install crypt mapper"), reconcileStaleCryptMapper},
-		{i18n.T("ryoku package channel"), reconcileRyokuChannel},
-		{i18n.T("ryoku package database"), reconcileRyokuSyncDB},
-		{i18n.T("ryoku channel pin"), reconcileChannelPin},
+		{i18n.T("redku package channel"), reconcileRyokuChannel},
+		{i18n.T("redku package database"), reconcileRyokuSyncDB},
+		{i18n.T("redku channel pin"), reconcileChannelPin},
 		{i18n.T("boot guard"), reconcileBootGuard},
 		{i18n.T("update channel checkout"), reconcileUpdateChannel},
 		{i18n.T("update checkout pointer"), reconcileRepoPointer},
@@ -331,7 +331,7 @@ func reconcilers() []reconciler {
 		{i18n.T("ghostty theme include"), reconcileGhostty},
 		{i18n.T("obsidian palette snippet"), reconcileObsidianSnippet},
 		{i18n.T("Vesktop palette preservation"), reconcileVesktopPalette},
-		{i18n.T("Ryoku Discord theme"), reconcileDiscordTheme},
+		{i18n.T("Redku Discord theme"), reconcileDiscordTheme},
 		{i18n.T("flatpak app channel"), reconcileFlatpakRemote},
 		{i18n.T("Shelly Flatpak support"), reconcileShellyFlatpak},
 		{i18n.T("browser theme host"), reconcileBrowserTheme},
@@ -349,7 +349,7 @@ func reconcilers() []reconciler {
 		{i18n.T("ryotunes"), reconcileRyotunes},
 		{i18n.T("fastfetch OS line"), reconcileFastfetchOSLine},
 		{i18n.T("brand mark image"), reconcileBrandLogo},
-		{i18n.T("this account's Ryoku files"), reconcileAccountSeed},
+		{i18n.T("this account's Redku files"), reconcileAccountSeed},
 		{i18n.T("Hyprland config integrity"), reconcileHyprlandConfig},
 		{i18n.T("niri config integrity"), reconcileNiriConfig},
 		{i18n.T("window manager plugin builds"), reconcileWmPlugins},
@@ -361,7 +361,7 @@ func reconcilers() []reconciler {
 		{i18n.T("compositor desktop variants"), reconcileCompositorVariants},
 		{i18n.T("compositor config tree"), reconcileConfigTree},
 		{i18n.T("desktop loads"), reconcileShellLoad},
-		{i18n.T("ryoku shell daemon"), reconcileShellDaemon},
+		{i18n.T("redku shell daemon"), reconcileShellDaemon},
 		{i18n.T("duplicate desktop instances"), reconcileShellInstances},
 		{i18n.T("hermes agent"), reconcileHermesAgent},
 		{i18n.T("recordings directory"), reconcileRecordingsDir},
@@ -485,7 +485,7 @@ func detailStyle(s recStatus, text string) string {
 }
 
 func doctorUsage() {
-	fmt.Print(i18n.Tf("Usage: ryoku doctor [--check] [--verbose] [--report [file]] [--explain]\n\n  (no args)        check, and apply the safe automatic fixes\n  --check, -n      report what is wrong without changing anything\n  --verbose, -v    also list the checks that passed and advisory notes\n  --report [file]  write a shareable diagnostic report for the maintainers\n                   (default: %s)\n  --explain        ask your cloud model (Groq/OpenRouter) to reason over the report\n  --json           emit findings as JSON (read-only; powers the Hub System Check)\n", reportPath("")))
+	fmt.Print(i18n.Tf("Usage: redku doctor [--check] [--verbose] [--report [file]] [--explain]\n\n  (no args)        check, and apply the safe automatic fixes\n  --check, -n      report what is wrong without changing anything\n  --verbose, -v    also list the checks that passed and advisory notes\n  --report [file]  write a shareable diagnostic report for the maintainers\n                   (default: %s)\n  --explain        ask your cloud model (Groq/OpenRouter) to reason over the report\n  --json           emit findings as JSON (read-only; powers the Hub System Check)\n", reportPath("")))
 	fmt.Print(i18n.T("\n  --dismiss <name>  dismiss a current warn or todo by its full check name\n  --restore <name>  restore a dismissed check\n  --dismissed       list saved dismissals (also accepts --json)\n  Dismissals expire when the status, detail or remedy changes beyond whitespace.\n"))
 }
 
@@ -581,7 +581,7 @@ func Run(args []string) error {
 			noun = i18n.T("issues")
 		}
 		fmt.Fprintf(os.Stderr, "\n  %s %s\n", sys.Brand("➜"), sys.Bold(fmt.Sprintf(i18n.T("found %d %s"), warns+fails, noun)))
-		fmt.Fprintf(os.Stderr, "    %s  %s\n", sys.Brand("ryoku doctor --explain"), sys.Dim(i18n.T("AI diagnosis and a suggested fix")))
+		fmt.Fprintf(os.Stderr, "    %s  %s\n", sys.Brand("redku doctor --explain"), sys.Dim(i18n.T("AI diagnosis and a suggested fix")))
 		if path != "" {
 			fmt.Fprintf(os.Stderr, "    %s\n", sys.Dim(i18n.Tf("report saved: %s", path)))
 		}
@@ -593,7 +593,7 @@ func Run(args []string) error {
 }
 
 // findingJSON is the machine-readable shape of a reconciler result, emitted by
-// `ryoku doctor --json` so the Hub can render a System Check without parsing
+// `redku doctor --json` so the Hub can render a System Check without parsing
 // the human output.
 type findingJSON struct {
 	Name   string `json:"name"`
@@ -648,7 +648,7 @@ func reconcileSwapSubvolume(checkOnly bool) recResult {
 		}
 		if checkOnly {
 			return wouldRes(i18n.T("swapfile %s sits in snapshotted %s"), sw.path, dir).
-				withFix(i18n.T("ryoku doctor (moves it into its own btrfs subvolume)"))
+				withFix(i18n.T("redku doctor (moves it into its own btrfs subvolume)"))
 		}
 		if err := relocateSwapToSubvolume(sw, dir); err != nil {
 			return failRes(i18n.T("relocating %s: %v"), sw.path, err)
@@ -660,7 +660,7 @@ func reconcileSwapSubvolume(checkOnly bool) recResult {
 
 // ---- reconciler: snapper configuration ---------------------------------------
 
-// the snapper "root" config = the safety net behind every ryoku update: the
+// the snapper "root" config = the safety net behind every redku update: the
 // pre/post snapshot pair plus the Limine boot-menu entries that make rollback
 // work. the installer (installation/backend/lib/snapshots.sh) writes it, but a
 // deploy box, an upgrade from an older release, or hand-edited drift can leave
@@ -671,7 +671,7 @@ func reconcileSwapSubvolume(checkOnly bool) recResult {
 //
 // snapperRootConfig mirrors installation/backend/lib/snapshots.sh verbatim:
 // keep the two in sync so a doctored box matches a fresh install.
-const snapperRootConfig = `# Ryoku snapper config for the root filesystem. Written by ryoku doctor when
+const snapperRootConfig = `# Redku snapper config for the root filesystem. Written by redku doctor when
 # the installer's config is missing (a deploy box, an upgrade from an older
 # release, or drift). Keys not listed here fall back to snapper's built-in
 # defaults.
@@ -769,7 +769,7 @@ func planSnapper(s snapperState) (snapperOutcome, []string) {
 			return snapperWarnNotBtrfs, nil
 		}
 		// the installer records an explicit "no snapshots" choice
-		// (RYOKU_SUBVOL_SNAPSHOTS=0) as /etc/ryoku/snapshots-disabled; creating
+		// (REDKU_SUBVOL_SNAPSHOTS=0) as /etc/redku/snapshots-disabled; creating
 		// the layout anyway would silently revert it on the first update. an
 		// existing config always wins over a stale marker.
 		if s.optedOut {
@@ -806,7 +806,7 @@ func planSnapper(s snapperState) (snapperOutcome, []string) {
 	// like) is healthy without it and must not warn forever.
 	if s.limineInstalled {
 		if !s.limineSyncInstalled {
-			advice := "ryoku-pkg-aur-add limine-snapper-sync"
+			advice := "redku-pkg-aur-add limine-snapper-sync"
 			if manager == host.XBPS {
 				advice = doctorInstallAdvice("limine-snapper-sync")
 			}
@@ -830,7 +830,7 @@ func gatherSnapperState() snapperState {
 		manager:             manager,
 		rootIsBtrfs:         sys.IsBtrfs("/"),
 		configExists:        sys.Exists("/etc/snapper/configs/root"),
-		optedOut:            sys.Exists("/etc/ryoku/snapshots-disabled"),
+		optedOut:            sys.Exists("/etc/redku/snapshots-disabled"),
 		snapperInstalled:    doctorPackageInstalled("snapper"),
 		snapPacInstalled:    manager == host.Pacman && doctorPackageInstalled("snap-pac"),
 		limineInstalled:     doctorPackageInstalled("limine"),
@@ -868,19 +868,19 @@ func reconcileSnapper(checkOnly bool) recResult {
 		return warnRes(i18n.T("root filesystem is not btrfs; snapshot and rollback are unavailable on this machine"))
 	case snapperWarnMissingPkgs:
 		return warnRes(i18n.T("root is btrfs but snapper is not installed; snapshots and rollback are off")).
-			withFix(i18n.T("%s, then ryoku doctor"), doctorInstallAdvice("snapper"))
+			withFix(i18n.T("%s, then redku doctor"), doctorInstallAdvice("snapper"))
 	case snapperOptedOut:
-		return okRes(i18n.T("snapshots were declined at install (/etc/ryoku/snapshots-disabled); delete the marker and run `ryoku doctor` to enable them"))
+		return okRes(i18n.T("snapshots were declined at install (/etc/redku/snapshots-disabled); delete the marker and run `redku doctor` to enable them"))
 	case snapperCreate:
 		if checkOnly {
 			return wouldRes(i18n.T("snapper root config is missing; snapshots and rollback are off")).
-				withFix(i18n.T("ryoku doctor (creates the snapper root config)"))
+				withFix(i18n.T("redku doctor (creates the snapper root config)"))
 		}
 		return createSnapperRootConfig(st)
 	case snapperMoveSnapshots:
 		if checkOnly {
 			return wouldRes(i18n.T("/.snapshots sits inside the root subvolume, so snapshots cannot be booted or restored")).
-				withFix(i18n.T("ryoku doctor (moves it to its own top-level btrfs subvolume)"))
+				withFix(i18n.T("redku doctor (moves it to its own top-level btrfs subvolume)"))
 		}
 		if err := moveNestedSnapshots(); err != nil {
 			return snapshotsMoveFailed(err)
@@ -892,11 +892,11 @@ func reconcileSnapper(checkOnly bool) recResult {
 		remedy := i18n.T("see https://wiki.archlinux.org/title/Snapper")
 		switch st.manager {
 		case host.XBPS:
-			remedy = i18n.T("run `ryoku doctor`; use `ryoku-host pkg advice <package>` for a missing snapshot package")
+			remedy = i18n.T("run `redku doctor`; use `redku-host pkg advice <package>` for a missing snapshot package")
 		case host.DNF:
 			remedy = i18n.T("see https://docs.fedoraproject.org/en-US/quick-docs/snapper/")
 			if st.snapshotsMountedInRoot {
-				remedy = i18n.T("drop the /.snapshots line from /etc/fstab and run `sudo umount /.snapshots`; ryoku doctor then moves it to its own top-level subvolume")
+				remedy = i18n.T("drop the /.snapshots line from /etc/fstab and run `sudo umount /.snapshots`; redku doctor then moves it to its own top-level subvolume")
 			}
 		}
 		return warnRes("%s", strings.Join(problems, "; ")).withFix(remedy)
@@ -905,7 +905,7 @@ func reconcileSnapper(checkOnly bool) recResult {
 }
 
 // reconcileSnapperAccess grants the primary user read access to the root
-// snapshots so `ryoku status` (and the Hub panel, the update island) can count
+// snapshots so `redku status` (and the Hub panel, the update island) can count
 // them without sudo -- snapper's own ALLOW_USERS + SYNC_ACL mechanism. Without
 // it the count came from a `sudo -n` that fails whenever no credential is cached,
 // and a failed read rendered as a bare "0", which reads as "no safety net" when
@@ -931,7 +931,7 @@ func reconcileSnapperAccess(checkOnly bool) recResult {
 			return wouldRes(i18n.T("the snapshot config still allows %s, no longer an account on this system, so snapper refuses every command including cleanup"), strings.Join(stale, " ")).
 				withFix(i18n.T("drop the missing accounts from ALLOW_USERS and grant %s read access"), user)
 		}
-		return wouldRes(i18n.T("`ryoku status` cannot count snapshots without a cached sudo credential, so it can read as \"0\" on a machine that has them")).
+		return wouldRes(i18n.T("`redku status` cannot count snapshots without a cached sudo credential, so it can read as \"0\" on a machine that has them")).
 			withFix(i18n.T("grant %s read access (snapper ALLOW_USERS + SYNC_ACL)"), user)
 	}
 	// ALLOW_USERS is a list; writing only this user locks every other account out
@@ -959,7 +959,7 @@ func reconcileSnapperAccess(checkOnly bool) recResult {
 	if !snapperReadableUnprivileged() {
 		return warnRes(i18n.T("granted %s snapshot access, but an unprivileged read still fails; the ACL sync may land on the next snapshot"), user)
 	}
-	return fixedRes(i18n.T("granted %s read access to snapshots (ALLOW_USERS, SYNC_ACL); `ryoku status` counts them without sudo now"), user)
+	return fixedRes(i18n.T("granted %s read access to snapshots (ALLOW_USERS, SYNC_ACL); `redku status` counts them without sudo now"), user)
 }
 
 func allowUsersWith(current, user string) string {
@@ -1030,7 +1030,7 @@ func createSnapperRootConfig(st snapperState) recResult {
 	case !st.snapshotsExists && st.manager == host.DNF:
 		if err := createTopLevelSnapshots(); err != nil {
 			return failRes(i18n.T("setting up /.snapshots: %v"), err).
-				withFix(i18n.T("give /.snapshots its own top-level btrfs subvolume in /etc/fstab, then re-run ryoku doctor"))
+				withFix(i18n.T("give /.snapshots its own top-level btrfs subvolume in /etc/fstab, then re-run redku doctor"))
 		}
 		actions = append(actions, "/.snapshots subvolume")
 	case st.snapshotsNested:
@@ -1041,12 +1041,12 @@ func createSnapperRootConfig(st snapperState) recResult {
 	case !st.snapshotsExists:
 		if err := sys.Run("sudo", "btrfs", "subvolume", "create", "/.snapshots"); err != nil {
 			return failRes(i18n.T("creating /.snapshots subvolume: %v"), err).
-				withFix(i18n.T("sudo btrfs subvolume create /.snapshots, then re-run ryoku doctor"))
+				withFix(i18n.T("sudo btrfs subvolume create /.snapshots, then re-run redku doctor"))
 		}
 		actions = append(actions, "/.snapshots subvolume")
 	case !st.snapshotsIsSubvol:
 		return warnRes(i18n.T("/.snapshots exists as a plain directory; remove or convert it before the snapper config can be created")).
-			withFix(i18n.T("inspect /.snapshots, then `sudo rmdir /.snapshots && sudo btrfs subvolume create /.snapshots` and re-run ryoku doctor"))
+			withFix(i18n.T("inspect /.snapshots, then `sudo rmdir /.snapshots && sudo btrfs subvolume create /.snapshots` and re-run redku doctor"))
 	}
 
 	if err := sys.Run("sudo", "chmod", "0750", "/.snapshots"); err != nil {
@@ -1115,11 +1115,11 @@ func mergedConfdRoot(present bool, current string) (string, bool) {
 }
 
 // writeRootFile: stage contents in a temp file, then `sudo install -D` into
-// place at the given mode, owned root:root, so a regular-user `ryoku doctor`
+// place at the given mode, owned root:root, so a regular-user `redku doctor`
 // still converges /etc. install -D makes the parent dir in one shot, same
 // pattern as the other privileged reconcilers that go through sudo.
 func writeRootFile(path, contents, mode string) error {
-	tmp, err := os.CreateTemp("", "ryoku-snapper-*")
+	tmp, err := os.CreateTemp("", "redku-snapper-*")
 	if err != nil {
 		return err
 	}
@@ -1142,7 +1142,7 @@ func markMigration(marker string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(marker)+".ryoku-*")
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(marker)+".redku-*")
 	if err != nil {
 		return err
 	}
@@ -1190,10 +1190,10 @@ func reconcilePacmanLock(checkOnly bool) recResult {
 
 // ---- reconciler: stale update run-state --------------------------------------
 
-// reconcileStaleUpdateRun clears the run-state file a crashed `ryoku update`
+// reconcileStaleUpdateRun clears the run-state file a crashed `redku update`
 // left in "running" (or an unanswered "prompt" or password request): the Hub
 // keeps rendering that phantom run for the rest of the session. The file names
-// the pid that owns it; a live `ryoku update` under that pid (stage 1 or
+// the pid that owns it; a live `redku update` under that pid (stage 1 or
 // --stage2, or the update this doctor may itself be running inside) is left
 // alone. A document with no pid has no owner at all.
 //
@@ -1206,7 +1206,7 @@ func reconcileStaleUpdateRun(checkOnly bool) recResult {
 	if dir == "" {
 		dir = "/tmp"
 	}
-	path := filepath.Join(dir, "ryoku-update.json")
+	path := filepath.Join(dir, "redku-update.json")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no update run-state"))
@@ -1237,7 +1237,7 @@ func reconcileStaleUpdateRun(checkOnly bool) recResult {
 // ---- reconciler: stale install crypt mapper ----------------------------------
 
 // reconcileStaleCryptMapper clears a /dev/mapper/root the installer left open.
-// ryoku-install opens the encrypted root under that name; a failed run (or a
+// redku-install opens the encrypted root under that name; a failed run (or a
 // retry) leaves it held, so the next `cryptsetup open ... root` aborts with
 // "Device root already exists". Closing the orphan frees the name.
 // Safe: a "root" node backing a live mount (the running root) is never touched,
@@ -1338,13 +1338,13 @@ func baseSource(s string) string {
 	return s
 }
 
-// ---- reconciler: ryoku package channel + keyring -----------------------------
+// ---- reconciler: redku package channel + keyring -----------------------------
 
-// ryokuRepoStanza is the [ryoku] block the installer appends to pacman.conf
-// (installation/backend/lib/deploy.sh ryoku_repo_pacman_conf). doctor re-adds
+// ryokuRepoStanza is the [redku] block the installer appends to pacman.conf
+// (installation/backend/lib/deploy.sh redku_repo_pacman_conf). doctor re-adds
 // this exact block when a pacnew merge or a hand-edit drops it, so a package box
 // does not silently fall off the update channel.
-const ryokuRepoStanza = "\n[ryoku]\nSigLevel = Required\nServer = " + sys.RepoBase + "/$arch\n"
+const ryokuRepoStanza = "\n[redku]\nSigLevel = Required\nServer = " + sys.RepoBase + "/$arch\n"
 
 func reconcileRyokuChannel(checkOnly bool) recResult {
 	manager, err := doctorPackageManager()
@@ -1354,110 +1354,110 @@ func reconcileRyokuChannel(checkOnly bool) recResult {
 	if err == nil && manager == host.XBPS {
 		return reconcileVoidRyokuChannel(checkOnly)
 	}
-	if result, applicable := pacmanHost(i18n.T("the Ryoku pacman channel check")); !applicable {
+	if result, applicable := pacmanHost(i18n.T("the Redku pacman channel check")); !applicable {
 		return result
 	}
-	if !sys.PkgInstalled("ryoku-desktop") {
+	if !sys.PkgInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
 	}
 	conf, err := os.ReadFile("/etc/pacman.conf")
 	if err != nil {
 		return warnRes(i18n.T("could not read /etc/pacman.conf: %v"), err)
 	}
-	if !sys.PkgInstalled("ryoku-keyring") {
+	if !sys.PkgInstalled("redku-keyring") {
 		// without the trusted key a Required repo fails every fetch, and the key
 		// only comes from the package, so adding the stanza alone would not help.
-		return warnRes(i18n.T("ryoku-keyring is missing, so the [ryoku] repo cannot be trusted; updates will fail signature checks")).
-			withFix(i18n.T("sudo pacman -S ryoku-keyring, then run ryoku doctor"))
+		return warnRes(i18n.T("redku-keyring is missing, so the [redku] repo cannot be trusted; updates will fail signature checks")).
+			withFix(i18n.T("sudo pacman -S redku-keyring, then run redku doctor"))
 	}
-	if strings.Contains(string(conf), "[ryoku]") {
-		// the Server line is the channel. name it, and flag a server Ryoku
+	if strings.Contains(string(conf), "[redku]") {
+		// the Server line is the channel. name it, and flag a server Redku
 		// does not publish without touching it: a local build-repo.sh tree or
 		// a private mirror is deliberate, but it means no release reaches here.
 		switch ch := sys.ChannelOfServer(sys.RyokuServer()); {
 		case ch == sys.ChannelStable:
-			return okRes(i18n.T("ryoku channel: stable packages (named releases); `ryoku track unstable` follows unstable-dev from source"))
+			return okRes(i18n.T("redku channel: stable packages (named releases); `redku track unstable` follows unstable-dev from source"))
 		case ch == sys.ChannelTesting:
-			return okRes(i18n.T("ryoku channel: unstable packages (rebuilt on every push); `ryoku track stable` returns to stable releases"))
+			return okRes(i18n.T("redku channel: unstable packages (rebuilt on every push); `redku track stable` returns to stable releases"))
 		case sys.IsReleaseTag(ch):
-			return okRes(i18n.T("ryoku channel: pinned to release %s (packages); `ryoku track stable` follows releases again"), ch)
+			return okRes(i18n.T("redku channel: pinned to release %s (packages); `redku track stable` follows releases again"), ch)
 		case sys.IsUnstableBuild(ch):
-			return okRes(i18n.T("ryoku channel: pinned to unstable build %s (packages); `ryoku track unstable` switches to the unstable-dev source checkout"), ch)
+			return okRes(i18n.T("redku channel: pinned to unstable build %s (packages); `redku track unstable` switches to the unstable-dev source checkout"), ch)
 		default:
-			return warnRes(i18n.T("the [ryoku] repo points at %s, which Ryoku does not publish; releases will not arrive from it"), sys.RyokuServer()).
-				withFix("ryoku track stable")
+			return warnRes(i18n.T("the [redku] repo points at %s, which Redku does not publish; releases will not arrive from it"), sys.RyokuServer()).
+				withFix("redku track stable")
 		}
 	}
 	// the keyring is here but the repo stanza is gone (a pacnew merge or a
-	// hand-edit dropped it): re-add it so `ryoku update` reaches the package
+	// hand-edit dropped it): re-add it so `redku update` reaches the package
 	// channel again, instead of stranding the box with no way to get updates.
 	if checkOnly {
-		return wouldRes(i18n.T("ryoku-desktop is installed but the [ryoku] repo is not in pacman.conf; updates will not arrive")).
-			withFix("ryoku doctor")
+		return wouldRes(i18n.T("redku-desktop is installed but the [redku] repo is not in pacman.conf; updates will not arrive")).
+			withFix("redku doctor")
 	}
 	if err := writeRootFile("/etc/pacman.conf", string(conf)+ryokuRepoStanza, "0644"); err != nil {
-		return warnRes(i18n.T("the [ryoku] repo is missing from pacman.conf and could not be re-added: %v"), err).
-			withFix(i18n.T("add the [ryoku] repo by hand (see docs/development.md)"))
+		return warnRes(i18n.T("the [redku] repo is missing from pacman.conf and could not be re-added: %v"), err).
+			withFix(i18n.T("add the [redku] repo by hand (see docs/development.md)"))
 	}
 	// a reset trustdb would still fail Required even with the keyring installed;
 	// re-populating is idempotent and cheap.
-	_ = sys.Sudo("pacman-key", "--populate", "ryoku")
-	return fixedRes(i18n.T("re-added the [ryoku] repo to pacman.conf so updates arrive again"))
+	_ = sys.Sudo("pacman-key", "--populate", "redku")
+	return fixedRes(i18n.T("re-added the [redku] repo to pacman.conf so updates arrive again"))
 }
 
 func reconcileVoidRyokuChannel(checkOnly bool) recResult {
-	if !doctorPackageInstalled("ryoku-desktop") {
+	if !doctorPackageInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
 	}
-	if !doctorPackageInstalled("ryoku-keyring") {
-		return warnRes(i18n.T("ryoku-keyring is missing, so the Ryoku XBPS repository cannot be trusted; updates will fail signature checks")).
-			withFix(i18n.T("sudo xbps-install -S ryoku-keyring, then run ryoku doctor"))
+	if !doctorPackageInstalled("redku-keyring") {
+		return warnRes(i18n.T("redku-keyring is missing, so the Redku XBPS repository cannot be trusted; updates will fail signature checks")).
+			withFix(i18n.T("sudo xbps-install -S redku-keyring, then run redku doctor"))
 	}
 	app := host.Default()
 	repository, err := app.RepoURL()
 	if err != nil || repository == "" {
 		if checkOnly {
-			return wouldRes(i18n.T("ryoku-desktop is installed but the Ryoku XBPS repository is not configured; updates will not arrive")).
-				withFix("ryoku doctor")
+			return wouldRes(i18n.T("redku-desktop is installed but the Redku XBPS repository is not configured; updates will not arrive")).
+				withFix("redku doctor")
 		}
 		stable := sys.VoidChannelURL(sys.ChannelStable)
-		if err := sys.Sudo("ryoku-host", "repo", "set-url", stable); err != nil {
-			return warnRes(i18n.T("the Ryoku XBPS repository is missing and could not be restored: %v"), err).
-				withFix(i18n.T("add repository=%s to /etc/xbps.d/20-ryoku.conf"), stable)
+		if err := sys.Sudo("redku-host", "repo", "set-url", stable); err != nil {
+			return warnRes(i18n.T("the Redku XBPS repository is missing and could not be restored: %v"), err).
+				withFix(i18n.T("add repository=%s to /etc/xbps.d/20-redku.conf"), stable)
 		}
-		return fixedRes(i18n.T("restored the signed Ryoku XBPS repository so updates arrive again"))
+		return fixedRes(i18n.T("restored the signed Redku XBPS repository so updates arrive again"))
 	}
 	channel, _ := app.RepoChannel()
 	switch {
 	case channel == sys.ChannelStable:
-		return okRes(i18n.T("ryoku channel: stable packages (named releases); `ryoku track unstable` follows unstable-dev from source"))
+		return okRes(i18n.T("redku channel: stable packages (named releases); `redku track unstable` follows unstable-dev from source"))
 	case channel == sys.ChannelTesting:
-		return okRes(i18n.T("ryoku channel: unstable packages (rebuilt on every push); `ryoku track stable` returns to stable releases"))
+		return okRes(i18n.T("redku channel: unstable packages (rebuilt on every push); `redku track stable` returns to stable releases"))
 	case sys.IsReleaseTag(channel):
-		return okRes(i18n.T("ryoku channel: pinned to release %s (packages); `ryoku track stable` follows releases again"), channel)
+		return okRes(i18n.T("redku channel: pinned to release %s (packages); `redku track stable` follows releases again"), channel)
 	case sys.IsUnstableBuild(channel):
-		return okRes(i18n.T("ryoku channel: pinned to unstable build %s (packages); `ryoku track unstable` switches to the unstable-dev source checkout"), channel)
+		return okRes(i18n.T("redku channel: pinned to unstable build %s (packages); `redku track unstable` switches to the unstable-dev source checkout"), channel)
 	default:
-		return warnRes(i18n.T("the Ryoku XBPS repository points at %s, which Ryoku does not publish; releases will not arrive from it"), repository).
-			withFix("ryoku track stable")
+		return warnRes(i18n.T("the Redku XBPS repository points at %s, which Redku does not publish; releases will not arrive from it"), repository).
+			withFix("redku track stable")
 	}
 }
 
 func dnfRepoConfigPath() string {
-	if path := strings.TrimSpace(os.Getenv("RYOKU_DNF_REPO_CONFIG")); path != "" {
+	if path := strings.TrimSpace(os.Getenv("REDKU_DNF_REPO_CONFIG")); path != "" {
 		return path
 	}
-	return "/etc/yum.repos.d/ryoku.repo"
+	return "/etc/yum.repos.d/redku.repo"
 }
 
 const dnfRepoKeyPath = "/etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku"
 
 func dnfRepoConfig(channel string) string {
-	return fmt.Sprintf("[ryoku]\nname=Ryoku\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://%s\n",
+	return fmt.Sprintf("[redku]\nname=Redku\nbaseurl=%s\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://%s\n",
 		host.RepoURLFor(host.DNF, channel), dnfRepoKeyPath)
 }
 
-// dnfRestoreChannel is the channel the installer or `ryoku track` recorded, so
+// dnfRestoreChannel is the channel the installer or `redku track` recorded, so
 // a restored repository does not move a testing box onto stable.
 func dnfRestoreChannel() string {
 	if channel := sys.ReadChannelIntent(); host.RepoURLFor(host.DNF, channel) != "" {
@@ -1473,69 +1473,69 @@ var writeDNFRepoConfig = func(path, contents string) error {
 }
 
 func reconcileFedoraRyokuChannel(checkOnly bool) recResult {
-	if !doctorPackageInstalled("ryoku-desktop") {
+	if !doctorPackageInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
 	}
 	app := host.Default()
 	repository, err := app.RepoURL()
 	if err != nil || repository == "" {
 		// Without the key file dnf cannot read the repository, not even to
-		// reinstall ryoku-keyring, so only the installer can bring it back.
+		// reinstall redku-keyring, so only the installer can bring it back.
 		if !dnfRepoKeyPresent() {
-			return warnRes(i18n.T("ryoku-desktop is installed but the signed Ryoku RPM repository and its release key %s are missing; updates will not arrive"), dnfRepoKeyPath).
+			return warnRes(i18n.T("redku-desktop is installed but the signed Redku RPM repository and its release key %s are missing; updates will not arrive"), dnfRepoKeyPath).
 				withFix(fedoraKeyReinstallAdvice())
 		}
 		if checkOnly {
-			return wouldRes(i18n.T("ryoku-desktop is installed but the signed Ryoku RPM repository is not configured; updates will not arrive")).
-				withFix("ryoku doctor")
+			return wouldRes(i18n.T("redku-desktop is installed but the signed Redku RPM repository is not configured; updates will not arrive")).
+				withFix("redku doctor")
 		}
 		if err := writeDNFRepoConfig(dnfRepoConfigPath(), dnfRepoConfig(dnfRestoreChannel())); err != nil {
-			return warnRes(i18n.T("the signed Ryoku RPM repository is missing and could not be restored: %v"), err).
-				withFix(i18n.T("restore %s, then run `%s makecache -y --refresh --repo=ryoku`"), dnfRepoConfigPath(), host.DNFCommand())
+			return warnRes(i18n.T("the signed Redku RPM repository is missing and could not be restored: %v"), err).
+				withFix(i18n.T("restore %s, then run `%s makecache -y --refresh --repo=redku`"), dnfRepoConfigPath(), host.DNFCommand())
 		}
 		if err := refreshDNFRepoMetadata(); err != nil {
-			return warnRes(i18n.T("restored the signed Ryoku RPM repository, but its metadata could not be refreshed: %v"), err).
+			return warnRes(i18n.T("restored the signed Redku RPM repository, but its metadata could not be refreshed: %v"), err).
 				withFix(dnfRepoRefreshAdvice())
 		}
-		return fixedRes(i18n.T("restored the signed Ryoku RPM repository so updates arrive again"))
+		return fixedRes(i18n.T("restored the signed Redku RPM repository so updates arrive again"))
 	}
 	channel, _ := app.RepoChannel()
 	switch {
 	case channel == sys.ChannelStable:
-		return okRes(i18n.T("ryoku channel: stable packages (named releases); `ryoku track unstable` follows unstable-dev from source"))
+		return okRes(i18n.T("redku channel: stable packages (named releases); `redku track unstable` follows unstable-dev from source"))
 	case channel == sys.ChannelTesting:
-		return okRes(i18n.T("ryoku channel: unstable packages (rebuilt on every push); `ryoku track stable` returns to stable releases"))
+		return okRes(i18n.T("redku channel: unstable packages (rebuilt on every push); `redku track stable` returns to stable releases"))
 	case sys.IsReleaseTag(channel):
-		return okRes(i18n.T("ryoku channel: pinned to release %s (packages); `ryoku track stable` follows releases again"), channel)
+		return okRes(i18n.T("redku channel: pinned to release %s (packages); `redku track stable` follows releases again"), channel)
 	case sys.IsUnstableBuild(channel):
-		return okRes(i18n.T("ryoku channel: pinned to unstable build %s (packages); `ryoku track unstable` switches to the unstable-dev source checkout"), channel)
+		return okRes(i18n.T("redku channel: pinned to unstable build %s (packages); `redku track unstable` switches to the unstable-dev source checkout"), channel)
 	default:
-		return warnRes(i18n.T("the Ryoku RPM repository points at %s, which Ryoku does not publish; releases will not arrive from it"), repository).
-			withFix("ryoku track stable")
+		return warnRes(i18n.T("the Redku RPM repository points at %s, which Redku does not publish; releases will not arrive from it"), repository).
+			withFix("redku track stable")
 	}
 }
 
 var (
 	// dnf5 exits 0 when a repository fails to load ("Usable URL not found"),
-	// so only a ryoku-desktop row proves the metadata loaded.
+	// so only a redku-desktop row proves the metadata loaded.
 	checkDNFRepoMetadata = func() (string, error) {
-		out, err := sys.RunOut(host.DNFCommand(), "repoquery", "-y", "--repo=ryoku", "--available", "ryoku-desktop")
+		out, err := sys.RunOut(host.DNFCommand(), "repoquery", "-y", "--repo=redku", "--available", "redku-desktop")
 		if err == nil && !servesRyokuDesktop(out) {
 			err = errDNFRepoEmpty
 		}
 		return out, err
 	}
 	refreshDNFRepoMetadata = func() error {
-		return sys.Run("sudo", host.DNFCommand(), "makecache", "-y", "--refresh", "--repo=ryoku")
+		return sys.Run("sudo", host.DNFCommand(), "makecache", "-y", "--refresh", "--repo=redku")
 	}
 )
 
-var errDNFRepoEmpty = errors.New("the Ryoku RPM repository serves no ryoku-desktop")
+var errDNFRepoEmpty = errors.New("the Redku RPM repository serves no redku-desktop")
 
 func servesRyokuDesktop(out string) bool {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "ryoku-desktop" || strings.HasPrefix(line, "ryoku-desktop-") {
+		if line == "redku-desktop" || strings.HasPrefix(line, "redku-desktop-") {
 			return true
 		}
 	}
@@ -1543,7 +1543,7 @@ func servesRyokuDesktop(out string) bool {
 }
 
 func dnfRepoRefreshAdvice() string {
-	return fmt.Sprintf("sudo %s makecache -y --refresh --repo=ryoku", host.DNFCommand())
+	return fmt.Sprintf("sudo %s makecache -y --refresh --repo=redku", host.DNFCommand())
 }
 
 var doctorFilteredRyokuDNS = host.FilteredRyokuDNS
@@ -1556,16 +1556,16 @@ func filteredDNSDoctorResult(repository string) (recResult, bool) {
 }
 
 func reconcileFedoraRyokuSyncDB(checkOnly bool) recResult {
-	if !doctorPackageInstalled("ryoku-desktop") {
+	if !doctorPackageInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
 	}
 	repository, err := host.Default().RepoURL()
 	if err != nil {
-		return okRes(i18n.T("Ryoku RPM repository absent; nothing to verify"))
+		return okRes(i18n.T("Redku RPM repository absent; nothing to verify"))
 	}
 	out, err := checkDNFRepoMetadata()
 	if err == nil {
-		return okRes(i18n.T("the Ryoku RPM repository metadata loads and verifies"))
+		return okRes(i18n.T("the Redku RPM repository metadata loads and verifies"))
 	}
 	if errors.Is(err, errDNFRepoEmpty) {
 		if status, _ := doctorFedoraReleaseStatus(); status.RepositoryChecked && !status.Published {
@@ -1580,14 +1580,14 @@ func reconcileFedoraRyokuSyncDB(checkOnly bool) recResult {
 		return result
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("the Ryoku RPM repository metadata does not load: %s"), detail).
+		return wouldRes(i18n.T("the Redku RPM repository metadata does not load: %s"), detail).
 			withFix(dnfRepoRefreshAdvice())
 	}
 	if err := refreshDNFRepoMetadata(); err != nil {
 		if result, filtered := filteredDNSDoctorResult(repository); filtered {
 			return result
 		}
-		return failRes(i18n.T("could not refresh the Ryoku RPM repository metadata: %v"), err).
+		return failRes(i18n.T("could not refresh the Redku RPM repository metadata: %v"), err).
 			withFix(dnfRepoRefreshAdvice())
 	}
 	if out, err := checkDNFRepoMetadata(); err != nil {
@@ -1595,22 +1595,22 @@ func reconcileFedoraRyokuSyncDB(checkOnly bool) recResult {
 		if detail == "" {
 			detail = err.Error()
 		}
-		return failRes(i18n.T("the Ryoku RPM repository metadata still does not load after refresh: %s"), detail).
+		return failRes(i18n.T("the Redku RPM repository metadata still does not load after refresh: %s"), detail).
 			withFix(dnfRepoRefreshAdvice())
 	}
-	return fixedRes(i18n.T("refreshed the Ryoku RPM repository metadata"))
+	return fixedRes(i18n.T("refreshed the Redku RPM repository metadata"))
 }
 
-// ---- reconciler: ryoku sync database health ----------------------------------
+// ---- reconciler: redku sync database health ----------------------------------
 
-// reconcileRyokuSyncDB heals a cached [ryoku] sync db wedged against its
+// reconcileRyokuSyncDB heals a cached [redku] sync db wedged against its
 // signature. The db is non-reproducible and its detached .sig is fetched fresh
 // on every refresh even when the db itself is unchanged (a 304), so any box
 // that syncs while the mirror briefly serves a db and .sig from different
 // builds caches a mismatched pair. pacman then rejects it -- "invalid or
 // corrupted database (PGP signature)" -- on every transaction, and -Sy will not
 // replace a db it thinks is current, so `pacman -S <anything>` stays wedged
-// until the cache is dropped. `ryoku update` self-heals on the spot; this
+// until the cache is dropped. `redku update` self-heals on the spot; this
 // catches a box a user only ever drives through plain pacman. Detection is
 // read-only (`pacman -Sl` loads and verifies the cached db); the fix drops it
 // and pulls a fresh, matched pair.
@@ -1622,77 +1622,77 @@ func reconcileRyokuSyncDB(checkOnly bool) recResult {
 	if err == nil && manager == host.XBPS {
 		return reconcileVoidRyokuSyncDB(checkOnly)
 	}
-	if result, applicable := pacmanHost(i18n.T("the Ryoku pacman database check")); !applicable {
+	if result, applicable := pacmanHost(i18n.T("the Redku pacman database check")); !applicable {
 		return result
 	}
-	if !sys.PkgInstalled("ryoku-desktop") {
+	if !sys.PkgInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
 	}
 	// a missing key is a keyring problem the channel reconciler owns; dropping
 	// the db would only refetch one that fails the same way.
-	if !sys.PkgInstalled("ryoku-keyring") || sys.RyokuServer() == "" {
-		return okRes(i18n.T("[ryoku] repo or keyring absent; nothing to verify"))
+	if !sys.PkgInstalled("redku-keyring") || sys.RyokuServer() == "" {
+		return okRes(i18n.T("[redku] repo or keyring absent; nothing to verify"))
 	}
-	if !sys.Exists("/var/lib/pacman/sync/ryoku.db") {
-		return okRes(i18n.T("no cached [ryoku] sync db to check"))
+	if !sys.Exists("/var/lib/pacman/sync/redku.db") {
+		return okRes(i18n.T("no cached [redku] sync db to check"))
 	}
-	out, err := sys.RunOut("sh", "-c", "LC_ALL=C pacman -Sl ryoku 2>&1")
+	out, err := sys.RunOut("sh", "-c", "LC_ALL=C pacman -Sl redku 2>&1")
 	if err == nil {
-		return okRes(i18n.T("the [ryoku] sync db loads and verifies"))
+		return okRes(i18n.T("the [redku] sync db loads and verifies"))
 	}
 	if !strings.Contains(out, "invalid or corrupted database") && !strings.Contains(out, "signature") {
 		if result, filtered := filteredDNSDoctorResult(sys.RyokuServer()); filtered {
 			return result
 		}
 		// another failure (offline, transient); not the stale-signature wedge.
-		return okRes(i18n.T("the [ryoku] sync db is present; no signature wedge"))
+		return okRes(i18n.T("the [redku] sync db is present; no signature wedge"))
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("the cached [ryoku] sync db no longer matches its signature; every pacman transaction fails until it is refreshed")).
-			withFix("ryoku doctor")
+		return wouldRes(i18n.T("the cached [redku] sync db no longer matches its signature; every pacman transaction fails until it is refreshed")).
+			withFix("redku doctor")
 	}
 	if err := sys.DropRyokuSyncDB(); err != nil {
-		return failRes(i18n.T("could not drop the stale [ryoku] sync db: %v"), err).
-			withFix("sudo rm -f /var/lib/pacman/sync/ryoku.* && sudo pacman -Syy")
+		return failRes(i18n.T("could not drop the stale [redku] sync db: %v"), err).
+			withFix("sudo rm -f /var/lib/pacman/sync/redku.* && sudo pacman -Syy")
 	}
 	// the db is gone now, so a plain -Sy pulls a fresh, matched pair; best-effort
 	// so an offline box simply refetches on its next update.
 	_ = sys.Sudo("pacman", "-Sy", "--noconfirm")
-	return fixedRes(i18n.T("dropped the stale [ryoku] sync db so pacman refetches a matched db and signature"))
+	return fixedRes(i18n.T("dropped the stale [redku] sync db so pacman refetches a matched db and signature"))
 }
 
 func reconcileVoidRyokuSyncDB(checkOnly bool) recResult {
-	if !doctorPackageInstalled("ryoku-desktop") {
+	if !doctorPackageInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install (desktop runs from a checkout)"))
 	}
 	app := host.Default()
 	repository, err := app.RepoURL()
 	if err != nil {
-		return okRes(i18n.T("Ryoku XBPS repository absent; the channel check owns its repair"))
+		return okRes(i18n.T("Redku XBPS repository absent; the channel check owns its repair"))
 	}
 	if _, err := app.RepoPackages(); err == nil {
-		return okRes(i18n.T("the Ryoku XBPS repository index loads and verifies"))
+		return okRes(i18n.T("the Redku XBPS repository index loads and verifies"))
 	} else if !strings.Contains(strings.ToLower(err.Error()), "signature") {
 		if result, filtered := filteredDNSDoctorResult(repository); filtered {
 			return result
 		}
-		return noteRes(i18n.T("the Ryoku XBPS repository index could not be checked: %v"), err)
+		return noteRes(i18n.T("the Redku XBPS repository index could not be checked: %v"), err)
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("the cached Ryoku XBPS repository index fails signature verification")).
-			withFix("ryoku doctor")
+		return wouldRes(i18n.T("the cached Redku XBPS repository index fails signature verification")).
+			withFix("redku doctor")
 	}
-	if err := sys.Sudo("ryoku-host", "repo", "sync", "--force"); err != nil {
-		return failRes(i18n.T("could not refresh the signed Ryoku XBPS repository index: %v"), err).
+	if err := sys.Sudo("redku-host", "repo", "sync", "--force"); err != nil {
+		return failRes(i18n.T("could not refresh the signed Redku XBPS repository index: %v"), err).
 			withFix("sudo xbps-install -S")
 	}
-	return fixedRes(i18n.T("refreshed the signed Ryoku XBPS repository index"))
+	return fixedRes(i18n.T("refreshed the signed Redku XBPS repository index"))
 }
 
 // ---- reconciler: Material Symbols icon font ------------------------------------
 
 // reconcileIconFont converges the icon font onto boxes that predate it being a
-// ryoku-desktop dependency: every shell glyph is a Material Symbols ligature
+// redku-desktop dependency: every shell glyph is a Material Symbols ligature
 // (MaterialIcon.qml), so without the font each icon renders as its name in
 // plain text ("network_wifi"). the package depend heals packaged boxes on
 // their next full update; this heals git-channel boxes and anyone already
@@ -1717,13 +1717,13 @@ func reconcileIconFont(checkOnly bool) recResult {
 		return warnRes(i18n.T("installed the Material Symbols font, but fontconfig cannot see it")).
 			withFix("fc-cache -f")
 	}
-	return fixedRes(i18n.T("installed the Material Symbols icon font; `ryoku reload` picks it up"))
+	return fixedRes(i18n.T("installed the Material Symbols icon font; `redku reload` picks it up"))
 }
 
 // ---- reconciler: shell config schema -------------------------------------------
 
 func reconcileShellConfig(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet (seeded on first shell run)"))
@@ -1738,9 +1738,9 @@ func reconcileShellConfig(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("shell.json carries retired state: %s"), strings.Join(changes, "; ")).
-			withFix(i18n.T("ryoku doctor migrates it in place"))
+			withFix(i18n.T("redku doctor migrates it in place"))
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, migrated, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}
@@ -1760,7 +1760,7 @@ func reconcileShellConfig(checkOnly bool) recResult {
 // string moves, every other key survives untouched, and a store already on a
 // current style (or with no style key) is left alone.
 func reconcileFrameBarsStyle(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet (seeded on first shell run)"))
@@ -1775,9 +1775,9 @@ func reconcileFrameBarsStyle(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("frameBars.style still names the retired bar style")).
-			withFix(i18n.T("ryoku doctor renames it in place"))
+			withFix(i18n.T("redku doctor renames it in place"))
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, migrated, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}
@@ -1841,7 +1841,7 @@ func migrateFrameBarsStyle(raw []byte) ([]byte, bool, error) {
 // Surgical and idempotent: only these keys move, every other key survives
 // untouched, and a store already free of them is left alone.
 func reconcileLegacyStyleKnobs(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet (seeded on first shell run)"))
@@ -1856,9 +1856,9 @@ func reconcileLegacyStyleKnobs(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("shell.json still carries retired style knobs (%s)"), strings.Join(legacyStyleKnobs, " / ")).
-			withFix(i18n.T("ryoku doctor strips them in place"))
+			withFix(i18n.T("redku doctor strips them in place"))
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, migrated, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}
@@ -1906,13 +1906,13 @@ func stripLegacyStyleKnobs(raw []byte) ([]byte, bool, error) {
 
 // reconcileBarStyle converges a persisted shell.json's barStyle onto the one bar
 // design Redku ships (the QS Bar folder style, "qsbar"). A store that predates
-// the pluggable bar styles has no key at all, and one carried over from Ryoku
+// the pluggable bar styles has no key at all, and one carried over from Redku
 // may still name a design this build no longer includes; either way the shell
 // would otherwise fall back to whatever the old value resolved to. Surgical and
 // idempotent: only the one string moves, every other key survives untouched,
 // and a store already on "qsbar" is left alone.
 func reconcileBarStyle(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet (seeded on first shell run)"))
@@ -1927,9 +1927,9 @@ func reconcileBarStyle(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("shell.json is missing barStyle or names a design this build does not ship")).
-			withFix(i18n.T("ryoku doctor converges it to the QS Bar default in place"))
+			withFix(i18n.T("redku doctor converges it to the QS Bar default in place"))
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, migrated, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}
@@ -2440,10 +2440,10 @@ func reconcilePortalRouting(checkOnly bool) recResult {
 	list := strings.Join(offenders, ", ")
 	if checkOnly {
 		return wouldRes(i18n.T("%s routes portals away from the %s backend; apps stall ~25s at launch and screenshare breaks"), list, backend).
-			withFix(i18n.T("ryoku doctor moves the file(s) aside and restarts the portal"))
+			withFix(i18n.T("redku doctor moves the file(s) aside and restarts the portal"))
 	}
 	for _, p := range offenders {
-		bak := p + ".ryoku-bak"
+		bak := p + ".redku-bak"
 		var err error
 		if strings.HasPrefix(p, sys.Home()+string(os.PathSeparator)) {
 			err = os.Rename(p, bak)
@@ -2469,7 +2469,7 @@ func reconcilePortalRouting(checkOnly bool) recResult {
 const defaultCursorTheme = "Bibata-Modern-Ice"
 
 // cursorSearchDirs: the XCursor theme search path, in load order. the system dir
-// (where ryoku-cursors installs the Bibata family) first, then the two per-user
+// (where redku-cursors installs the Bibata family) first, then the two per-user
 // dirs a Hub-installed third-party theme can land in.
 func cursorSearchDirs() []string {
 	return []string{
@@ -2545,8 +2545,8 @@ func resetCursorTheme(raw []byte, def string) ([]byte, error) {
 }
 
 // reconcileCursorTheme keeps the desktop pointing at a cursor theme that is
-// actually on disk. ryoku-cursors now ships the Bibata family as a hard
-// ryoku-desktop dependency, so the configured default is package-guaranteed and
+// actually on disk. redku-cursors now ships the Bibata family as a hard
+// redku-desktop dependency, so the configured default is package-guaranteed and
 // the failure worth healing is a Hub-picked third-party theme that was never
 // installed (or was removed): the pointer then falls back to a bare bitmap.
 // the fix is config-side -- reset hypr.json to the guaranteed default -- never a
@@ -2557,7 +2557,7 @@ func reconcileCursorTheme(checkOnly bool) recResult {
 		return okRes(i18n.T("no window manager provider"))
 	}
 	dirs := cursorSearchDirs()
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	raw, _ := os.ReadFile(store)
 	theme, size := configuredCursor(raw)
 	if cursorThemeInstalled(theme, dirs) {
@@ -2567,18 +2567,18 @@ func reconcileCursorTheme(checkOnly bool) recResult {
 		// the package default is missing too: no config edit can conjure the
 		// theme files, and doctor never drives pacman.
 		return warnRes(i18n.T("cursor theme %q is missing on disk and so is the default %q; the pointer falls back to a bitmap"), theme, defaultCursorTheme).
-			withFix("%s", doctorInstallAdvice("ryoku-cursors"))
+			withFix("%s", doctorInstallAdvice("redku-cursors"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("cursor theme %q missing on disk; would reset to %s"), theme, defaultCursorTheme).
-			withFix(i18n.T("ryoku doctor resets it to %s; re-pick your theme in the Hub after installing it"), defaultCursorTheme)
+			withFix(i18n.T("redku doctor resets it to %s; re-pick your theme in the Hub after installing it"), defaultCursorTheme)
 	}
 	out, err := resetCursorTheme(raw, defaultCursorTheme)
 	if err != nil {
 		return warnRes(i18n.T("cursor theme %q missing on disk and desktop.json does not parse (%v)"), theme, err).
 			withFix(i18n.T("set desktop.cursor.theme to %s in %s"), defaultCursorTheme, store)
 	}
-	tmp := store + ".ryoku-tmp"
+	tmp := store + ".redku-tmp"
 	if err := os.WriteFile(tmp, out, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}
@@ -2597,7 +2597,7 @@ func reconcileCursorTheme(checkOnly bool) recResult {
 // dark mode to the gsettings gtk-theme name, the exact C3 mapping the daemon
 // uses so doctor never converges to a variant the next repaint flips: adw uses
 // adw-gtk3 (whose widget rules derive from the named colours the palette emits),
-// adwaita the stock GNOME look, and system means Ryoku never owns gtk-theme.
+// adwaita the stock GNOME look, and system means Redku never owns gtk-theme.
 func resolveGtkThemeName(pref string, dark bool) string {
 	switch pref {
 	case "adwaita":
@@ -2621,7 +2621,7 @@ func gtkThemePref() string {
 	var s struct {
 		GtkTheme string `json:"gtkTheme"`
 	}
-	b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "ryoku", "theme.json"))
+	b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "redku", "theme.json"))
 	if err != nil || json.Unmarshal(b, &s) != nil || s.GtkTheme == "" {
 		return "adw"
 	}
@@ -2699,28 +2699,28 @@ func reconcileGtkSession(checkOnly bool) recResult {
 	if checkOnly {
 		switch {
 		case themeDrift && len(missing) > 0:
-			return wouldRes(i18n.T("GTK theme is %q, want %q, and %s missing"), cur, want, strings.Join(missing, ", ")).withFix("ryoku doctor")
+			return wouldRes(i18n.T("GTK theme is %q, want %q, and %s missing"), cur, want, strings.Join(missing, ", ")).withFix("redku doctor")
 		case themeDrift:
-			return wouldRes(i18n.T("GTK theme is %q, want %q for the current mode"), cur, want).withFix("ryoku doctor")
+			return wouldRes(i18n.T("GTK theme is %q, want %q for the current mode"), cur, want).withFix("redku doctor")
 		default:
-			return wouldRes(i18n.T("GTK settings.ini baseline(s) missing: %s"), strings.Join(missing, ", ")).withFix("ryoku doctor")
+			return wouldRes(i18n.T("GTK settings.ini baseline(s) missing: %s"), strings.Join(missing, ", ")).withFix("redku doctor")
 		}
 	}
 
 	var did []string
 	if themeDrift {
 		if err := sys.Run("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", want); err != nil {
-			return failRes(i18n.T("could not set gtk-theme to %s: %v"), want, err).withFix("ryoku doctor")
+			return failRes(i18n.T("could not set gtk-theme to %s: %v"), want, err).withFix("redku doctor")
 		}
 		did = append(did, fmt.Sprintf(i18n.T("set gtk-theme to %s"), want))
 	}
 	if len(missing) > 0 {
 		restored, err := restoreGtkSettingsIni(missing)
 		if err != nil {
-			return failRes(i18n.T("could not restore GTK settings.ini: %v"), err).withFix("ryoku materialize")
+			return failRes(i18n.T("could not restore GTK settings.ini: %v"), err).withFix("redku materialize")
 		}
 		if !restored {
-			return warnRes(i18n.T("GTK settings.ini missing (%s) and no packaged baseline to restore"), strings.Join(missing, ", ")).withFix("ryoku update")
+			return warnRes(i18n.T("GTK settings.ini missing (%s) and no packaged baseline to restore"), strings.Join(missing, ", ")).withFix("redku update")
 		}
 		did = append(did, i18n.Tf("restored %s", strings.Join(missing, ", ")))
 	}
@@ -2729,7 +2729,7 @@ func reconcileGtkSession(checkOnly bool) recResult {
 
 // ---- reconciler: SDDM greeter theme readable ---------------------------------
 
-const greeterThemeDir = "/usr/share/sddm/themes/ryoku"
+const greeterThemeDir = "/usr/share/sddm/themes/redku"
 
 // greeterThemeHealthy: can the unprivileged `sddm` greeter read the theme? sddm
 // is neither the owner nor a group member, so readability rides on the world
@@ -2740,20 +2740,20 @@ func greeterThemeHealthy(ownerUID uint32, dirPerm, mainPerm os.FileMode) bool {
 }
 
 // reconcileGreeterTheme keeps the SDDM greeter theme readable by the sddm user.
-// `ryoku-hub lock set` copies the picked skin into the fixed greeter dir; a skin
+// `redku-hub lock set` copies the picked skin into the fixed greeter dir; a skin
 // pulled from the catalogue downloads into an os.MkdirTemp dir (always 0700,
 // user-owned), so an older `cp -a` left the greeter unreadable to sddm and SDDM
 // silently fell back to its embedded theme on every boot. installGreeter now
 // normalizes on write; this backports the fix to boxes that already picked a
-// skin. only ever touches the one fixed Ryoku greeter dir.
+// skin. only ever touches the one fixed Redku greeter dir.
 func reconcileGreeterTheme(checkOnly bool) recResult {
 	di, err := os.Stat(greeterThemeDir)
 	if err != nil {
-		return okRes(i18n.T("no Ryoku greeter theme installed"))
+		return okRes(i18n.T("no Redku greeter theme installed"))
 	}
 	mi, err := os.Stat(filepath.Join(greeterThemeDir, "Main.qml"))
 	if err != nil {
-		return okRes(i18n.T("no Ryoku greeter theme installed"))
+		return okRes(i18n.T("no Redku greeter theme installed"))
 	}
 	st, ok := di.Sys().(*syscall.Stat_t)
 	if !ok {
@@ -2777,13 +2777,13 @@ func reconcileGreeterTheme(checkOnly bool) recResult {
 
 // ---- reconciler: SDDM greeter on Wayland ------------------------------------
 
-const sddmWaylandConf = "/etc/sddm.conf.d/10-ryoku-wayland.conf"
+const sddmWaylandConf = "/etc/sddm.conf.d/10-redku-wayland.conf"
 
-// The greeter compositor. When the ryoku-greeter wrapper is present (shipped by
-// ryoku-desktop) it runs weston --shell=kiosk at each output's top mode; else
+// The greeter compositor. When the redku-greeter wrapper is present (shipped by
+// redku-desktop) it runs weston --shell=kiosk at each output's top mode; else
 // plain weston at its preferred mode. Never set DisplayServer=wayland without
 // weston present -- the greeter could not start.
-var greeterCompositorBin = "/usr/share/ryoku/lockscreen/ryoku-greeter"
+var greeterCompositorBin = "/usr/share/redku/lockscreen/redku-greeter"
 
 // nvidiaVendorGlob is where sysfs exposes each DRM card's PCI vendor id.
 var nvidiaVendorGlob = "/sys/class/drm/card*/device/vendor"
@@ -2816,7 +2816,7 @@ func nvidiaDRMPresent() bool {
 // sessionWrapperBin waits for the greeter to release the GPU before the session
 // compositor probes KMS (see sddmWaylandBody). sddmDefaultWaylandSession is
 // SDDM's own default [Wayland] SessionCommand, used until the wrapper is shipped.
-const sessionWrapperBin = "/usr/share/ryoku/lockscreen/ryoku-wayland-session"
+const sessionWrapperBin = "/usr/share/redku/lockscreen/redku-wayland-session"
 const sddmDefaultWaylandSession = "/usr/share/sddm/scripts/wayland-session"
 
 // greeterEnvironment is SDDM's comma-separated GreeterEnvironment. The greeter
@@ -2824,7 +2824,7 @@ const sddmDefaultWaylandSession = "/usr/share/sddm/scripts/wayland-session"
 // no XCURSOR_*: Qt then asks libwayland-cursor for the "default" theme, and on a
 // box where that chain resolves to nothing the greeter sets a null cursor and
 // the login screen has no visible pointer. Pin the shipped Bibata set
-// (ryoku-cursors, a hard depend) at the size env.lua uses. This only helps
+// (redku-cursors, a hard depend) at the size env.lua uses. This only helps
 // clients that honor XCURSOR_THEME; reconcileGreeterCursor establishes the
 // "default" theme itself for the ones (SDDM's Wayland greeter, weston) that fall
 // back to it regardless. QML_XHR_ALLOW_FILE_READ lets the greeter theme's
@@ -2861,11 +2861,11 @@ func sddmWaylandBody() string {
 // that has not pulled the package yet.
 func reconcileGreeterDisplayServer(checkOnly bool) recResult {
 	if !sys.Exists(greeterThemeDir) {
-		return okRes(i18n.T("no Ryoku greeter installed"))
+		return okRes(i18n.T("no Redku greeter installed"))
 	}
 	if !sys.Exists("/usr/bin/weston") {
 		return warnRes(i18n.T("the Wayland greeter needs weston, which is not installed yet")).
-			withFix("ryoku update")
+			withFix("redku update")
 	}
 	want := sddmWaylandBody()
 	have := readFileSafe(sddmWaylandConf)
@@ -2875,21 +2875,21 @@ func reconcileGreeterDisplayServer(checkOnly bool) recResult {
 	if have != "" {
 		if checkOnly {
 			return wouldRes(i18n.T("SDDM greeter config is out of date (the pinned cursor theme, the compositor wrapper)")).
-				withFix("ryoku doctor")
+				withFix("redku doctor")
 		}
 		if err := writeRootFile(sddmWaylandConf, want, "0644"); err != nil {
 			return failRes(i18n.T("could not write %s: %v"), sddmWaylandConf, err).
-				withFix(i18n.T("check sudo access, then re-run ryoku doctor"))
+				withFix(i18n.T("check sudo access, then re-run redku doctor"))
 		}
 		return fixedRes(i18n.T("refreshed the SDDM greeter config; the login screen pointer uses the shipped cursor theme"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("SDDM greeter still runs on X11; it is orphaned when a Wayland session starts and keeps drawing power")).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	if err := writeRootFile(sddmWaylandConf, want, "0644"); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), sddmWaylandConf, err).
-			withFix(i18n.T("check sudo access, then re-run ryoku doctor"))
+			withFix(i18n.T("check sudo access, then re-run redku doctor"))
 	}
 	return fixedRes(i18n.T("moved the SDDM greeter to Wayland (weston kiosk); it is torn down cleanly at login now"))
 }
@@ -2903,13 +2903,13 @@ const defaultCursorIndex = defaultCursorDir + "/index.theme"
 // shipped Bibata set. libwayland-cursor (weston's own pointer, and the SDDM
 // greeter's Qt client) and libXcursor fall back to the theme literally named
 // "default" whenever the requested theme is missing -- or, as SDDM's Wayland
-// greeter does, silently ignored. Ryoku ships no /usr/share/icons/default, so
+// greeter does, silently ignored. Redku ships no /usr/share/icons/default, so
 // that fallback resolves to nothing and the login screen (at system start and
 // after logout) draws no pointer at all. An Inherits= stub gives "default" a
 // real target, covering every client that does not honor GreeterEnvironment's
 // XCURSOR_THEME. Kept as a stub, not a copy, so it tracks whatever Bibata ships.
 func defaultCursorIndexBody() string {
-	return "[Icon Theme]\nName=Default\nComment=Ryoku default cursor\nInherits=" + defaultCursorTheme + "\n"
+	return "[Icon Theme]\nName=Default\nComment=Redku default cursor\nInherits=" + defaultCursorTheme + "\n"
 }
 
 // defaultCursorEstablished: the system already has a "default" cursor theme --
@@ -2927,26 +2927,26 @@ func defaultCursorEstablished() bool {
 // pointer at all -- the "no cursor on login/logout" break. This establishes the
 // fallback, pointing "default" at the shipped Bibata set. Only ever creates the
 // stub when absent, so a user's own default cursor is left untouched. Scoped to
-// login boxes (a Ryoku greeter is installed) and only once ryoku-cursors, which
+// login boxes (a Redku greeter is installed) and only once redku-cursors, which
 // ships Bibata, has landed.
 func reconcileGreeterCursor(checkOnly bool) recResult {
 	if !sys.Exists(greeterThemeDir) {
-		return okRes(i18n.T("no Ryoku greeter installed"))
+		return okRes(i18n.T("no Redku greeter installed"))
 	}
 	if defaultCursorEstablished() {
 		return okRes(i18n.T("the \"default\" cursor theme resolves; the login screen has a pointer"))
 	}
 	if !cursorThemeInstalled(defaultCursorTheme, []string{"/usr/share/icons"}) {
 		return warnRes(i18n.T("cursor theme %q is not on disk yet; the login screen pointer cannot be pinned"), defaultCursorTheme).
-			withFix("ryoku update")
+			withFix("redku update")
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("no \"default\" cursor theme; the SDDM greeter draws no pointer at system start or after logout")).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	if err := writeRootFile(defaultCursorIndex, defaultCursorIndexBody(), "0644"); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), defaultCursorIndex, err).
-			withFix(i18n.T("check sudo access, then re-run ryoku doctor"))
+			withFix(i18n.T("check sudo access, then re-run redku doctor"))
 	}
 	return fixedRes(i18n.T("pointed the \"default\" cursor theme at %s; the login screen has a pointer now"), defaultCursorTheme)
 }
@@ -2958,7 +2958,7 @@ const fastfetchEmblem = "fastfetch-emblem.png"
 // fastfetchLogoSource pulls the logo image path out of a fastfetch config.jsonc
 // (JSONC, so it won't json.Unmarshal). the readout declares exactly one
 // "source", the logo image; comment lines are skipped. false when there is no
-// source line, i.e. no Ryoku fastfetch logo to keep alive.
+// source line, i.e. no Redku fastfetch logo to keep alive.
 func fastfetchLogoSource(cfg string) (string, bool) {
 	for _, ln := range strings.Split(cfg, "\n") {
 		ln = strings.TrimSpace(ln)
@@ -2998,16 +2998,16 @@ func expandTilde(p string) string {
 // reconcileFastfetchEmblem keeps the branded fastfetch readout off the stock
 // Arch logo. config.jsonc draws a kitty-direct logo from an image file; when
 // that file is missing fastfetch SILENTLY drops to its built-in distro logo
-// (empty stderr), so the terminal greets with Arch instead of the Ryoku emblem.
+// (empty stderr), so the terminal greets with Arch instead of the Redku emblem.
 // the emblem now materializes into the config dir beside config.jsonc, but a box
 // that updated before that shipped points config.jsonc at an emblem it never
 // received. restore it from the packaged base config tree, the same file
-// `ryoku materialize` lays. no-op when the readout resolves, when the logo is
-// user-customized, or on a box with no Ryoku fastfetch config.
+// `redku materialize` lays. no-op when the readout resolves, when the logo is
+// user-customized, or on a box with no Redku fastfetch config.
 func reconcileFastfetchEmblem(checkOnly bool) recResult {
 	src, ok := fastfetchLogoSource(readFileSafe(filepath.Join(sys.ConfigHome(), "fastfetch", "config.jsonc")))
 	if !ok {
-		return okRes(i18n.T("no Ryoku fastfetch logo configured"))
+		return okRes(i18n.T("no Redku fastfetch logo configured"))
 	}
 	if filepath.Base(src) != fastfetchEmblem {
 		return okRes(i18n.T("fastfetch logo is user-customized"))
@@ -3021,33 +3021,33 @@ func reconcileFastfetchEmblem(checkOnly bool) recResult {
 	base := filepath.Join(sys.BaseConfigDir(), "fastfetch", fastfetchEmblem)
 	if !sys.Exists(base) {
 		return warnRes(i18n.T("fastfetch emblem missing (%s); the readout shows the Arch logo"), dst).
-			withFix("ryoku update")
+			withFix("redku update")
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("fastfetch emblem missing (%s); the readout shows the Arch logo"), dst).
-			withFix("ryoku materialize")
+			withFix("redku materialize")
 	}
 	if err := sys.CopyFile(base, dst); err != nil {
-		return failRes(i18n.T("could not restore fastfetch emblem: %v"), err).withFix("ryoku materialize")
+		return failRes(i18n.T("could not restore fastfetch emblem: %v"), err).withFix("redku materialize")
 	}
 	return fixedRes(i18n.T("restored the fastfetch emblem; the readout no longer falls back to the Arch logo"))
 }
 
 // ---- reconciler: fastfetch OS line -------------------------------------------
 
-// fastfetch's OS line used to run `ryoku version`; with named releases it runs
-// `ryoku version --pretty` ("Ryoku Onogoro v0.56.3-beta.19"). config.jsonc is
+// fastfetch's OS line used to run `redku version`; with named releases it runs
+// `redku version --pretty` ("Redku Onogoro v0.56.3-beta.19"). config.jsonc is
 // seeded once and then owned by the box (the Hub, the store and the user edit
 // it in place), so the shipped change never reaches an existing box on its
 // own; this rewrites that one command and nothing else.
 // the shipped seed writes `2>`; a config the Hub saved carries Go's JSON
 // escape `2\u003e` for the same byte, so both spellings are the old line.
-var fastfetchOSLineOld = []string{`ryoku version 2>/dev/null`, `ryoku version 2\u003e/dev/null`}
+var fastfetchOSLineOld = []string{`redku version 2>/dev/null`, `redku version 2\u003e/dev/null`}
 
 func upgradeFastfetchOSLine(raw string) (string, bool) {
 	for _, old := range fastfetchOSLineOld {
 		if strings.Contains(raw, old) {
-			return strings.Replace(raw, old, strings.Replace(old, "ryoku version ", "ryoku version --pretty ", 1), 1), true
+			return strings.Replace(raw, old, strings.Replace(old, "redku version ", "redku version --pretty ", 1), 1), true
 		}
 	}
 	return raw, false
@@ -3057,17 +3057,17 @@ func reconcileFastfetchOSLine(checkOnly bool) recResult {
 	path := filepath.Join(sys.ConfigHome(), "fastfetch", "config.jsonc")
 	raw := readFileSafe(path)
 	if raw == "" {
-		return okRes(i18n.T("no Ryoku fastfetch config"))
+		return okRes(i18n.T("no Redku fastfetch config"))
 	}
 	migrated, changed := upgradeFastfetchOSLine(raw)
 	if !changed {
 		return okRes(i18n.T("fastfetch's OS line names the release"))
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("fastfetch's OS line predates named releases (ryoku version -> ryoku version --pretty)")).
-			withFix(i18n.T("ryoku doctor rewrites that one line"))
+		return wouldRes(i18n.T("fastfetch's OS line predates named releases (redku version -> redku version --pretty)")).
+			withFix(i18n.T("redku doctor rewrites that one line"))
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, []byte(migrated), 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}
@@ -3075,7 +3075,7 @@ func reconcileFastfetchOSLine(checkOnly bool) recResult {
 		os.Remove(tmp)
 		return failRes(i18n.T("could not replace %s: %v"), path, err)
 	}
-	return fixedRes(i18n.T("fastfetch's OS line now names the release (ryoku version --pretty)"))
+	return fixedRes(i18n.T("fastfetch's OS line now names the release (redku version --pretty)"))
 }
 
 // ---- reconciler: rice fastfetch emblem ---------------------------------------
@@ -3083,7 +3083,7 @@ func reconcileFastfetchOSLine(checkOnly bool) recResult {
 // riceEmblemAsset reports the active rice's fastfetch emblem (rice.json
 // assets.fastfetch), or false when no rice is active or it carries none.
 func riceEmblemAsset() (string, bool) {
-	rices := filepath.Join(sys.ConfigHome(), "ryoku", "rices")
+	rices := filepath.Join(sys.ConfigHome(), "redku", "rices")
 	slug := strings.TrimSpace(readFileSafe(filepath.Join(rices, ".active")))
 	if slug == "" {
 		return "", false
@@ -3101,9 +3101,9 @@ func riceEmblemAsset() (string, bool) {
 
 // reconcileRiceEmblem puts an applied rice's fastfetch emblem back after an
 // update. `rice apply` used to copy the emblem over the SHIPPED
-// fastfetch-emblem.png, which `ryoku materialize` re-lays on every update, so
+// fastfetch-emblem.png, which `redku materialize` re-lays on every update, so
 // the rice's logo reset to the brand mark each time. apply now lands it on the
-// user-owned ryoku-logo path; this converges boxes riced before that, exactly
+// user-owned redku-logo path; this converges boxes riced before that, exactly
 // once: it acts only while the readout still draws the shipped emblem and the
 // active rice carries one, and never touches a logo the user imported.
 func reconcileRiceEmblem(checkOnly bool) recResult {
@@ -3118,17 +3118,17 @@ func reconcileRiceEmblem(checkOnly bool) recResult {
 	if ok && filepath.Base(src) != fastfetchEmblem {
 		return okRes(i18n.T("rice emblem in place"))
 	}
-	if !sys.Has("ryoku-hub") {
-		return warnRes(i18n.T("the rice's fastfetch emblem was reset by an update; ryoku-hub is not installed to restore it")).
-			withFix("ryoku update")
+	if !sys.Has("redku-hub") {
+		return warnRes(i18n.T("the rice's fastfetch emblem was reset by an update; redku-hub is not installed to restore it")).
+			withFix("redku update")
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the rice's fastfetch emblem was reset to the brand mark by an update")).
-			withFix(i18n.T("ryoku doctor (runs `ryoku-hub rice emblem`)"))
+			withFix(i18n.T("redku doctor (runs `redku-hub rice emblem`)"))
 	}
-	if err := sys.Run("ryoku-hub", "rice", "emblem"); err != nil {
+	if err := sys.Run("redku-hub", "rice", "emblem"); err != nil {
 		return failRes(i18n.T("could not restore the rice's fastfetch emblem: %v"), err).
-			withFix(i18n.T("re-apply the rice from Ryoku Settings"))
+			withFix(i18n.T("re-apply the rice from Redku Settings"))
 	}
 	return fixedRes(i18n.T("restored the rice's fastfetch emblem on a path updates never overwrite"))
 }
@@ -3185,7 +3185,7 @@ func brandImageUsable(path string) bool {
 }
 
 // reconcileBrandLogo keeps the desktop brand off a broken image. brand.json's
-// markImage override (Ryoku Settings -> Shell -> Global) wins over the 力 text
+// markImage override (Redku Settings -> Shell -> Global) wins over the 力 text
 // seal everywhere in system chrome, but a moved, deleted, or unreadable image
 // leaves every branded surface (pill, launcher, fastfetch, ...) with an empty
 // mark: QML's Image renders nothing on a dangling source. clear the override so
@@ -3193,7 +3193,7 @@ func brandImageUsable(path string) bool {
 // no-op when brand.json is absent (text seal always renders), the file does not
 // parse, markImage is empty, or the image resolves.
 func reconcileBrandLogo(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "brand.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "brand.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no brand override yet (seeded on first shell run)"))
@@ -3208,13 +3208,13 @@ func reconcileBrandLogo(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("brand mark image missing or unreadable (%s); the mark renders empty"), resolved).
-			withFix(i18n.T("ryoku doctor clears it back to the text seal"))
+			withFix(i18n.T("redku doctor clears it back to the text seal"))
 	}
 	cleared, err := clearBrandImage(raw)
 	if err != nil {
 		return failRes(i18n.T("could not rewrite brand.json: %v"), err).withFix(i18n.T("delete %s to re-seed it"), path)
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, cleared, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}
@@ -3228,9 +3228,9 @@ func reconcileBrandLogo(checkOnly bool) recResult {
 // ---- reconciler: follow-mouse default ---------------------------------------
 
 // followMouseMarker records that the one-time follow-mouse heal has run, so a
-// later deliberate "detached" pick in Ryoku Settings is never quietly undone.
+// later deliberate "detached" pick in Redku Settings is never quietly undone.
 func followMouseMarker() string {
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "migrations", "follow-mouse-cursor-default")
+	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "migrations", "follow-mouse-cursor-default")
 }
 
 // hyprGetFollowMouse pulls desktop.input.followMouse out of the neutral store.
@@ -3290,7 +3290,7 @@ func reconcileFollowMouseDefault(checkOnly bool) recResult {
 		_ = os.MkdirAll(filepath.Dir(marker), 0o755)
 		_ = os.WriteFile(marker, []byte("done\n"), 0o644)
 	}
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	if !sys.Exists(store) {
 		mark() // nothing saved to migrate; the shipped base default (1) stands.
 		return okRes(i18n.T("no saved desktop input; follow-mouse uses the base default"))
@@ -3303,24 +3303,24 @@ func reconcileFollowMouseDefault(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("follow-mouse is pinned to the retired detached default 2; focus should follow the cursor")).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	fixed, err := hyprSetFollowMouse(raw, 1)
 	if err != nil {
 		return failRes(i18n.T("could not update desktop settings: %v"), err)
 	}
 	if err := writeStore(store, []byte(fixed)); err != nil {
-		return failRes(i18n.T("could not save the follow-mouse fix: %v"), err).withFix("ryoku doctor")
+		return failRes(i18n.T("could not save the follow-mouse fix: %v"), err).withFix("redku doctor")
 	}
 	_, _ = wm.Open().Apply(store)
 	mark()
 	return fixedRes(i18n.T("restored follow-mouse to 1; keyboard focus follows the cursor"))
 }
 
-// ---- reconciler: ryoku shell daemon ------------------------------------------
+// ---- reconciler: redku shell daemon ------------------------------------------
 
-// reconcileShellDaemon: is the Ryoku shell control plane alive? the daemon
-// (`ryoku-shell daemon`, autostarted by Hyprland) owns the Unix socket every
+// reconcileShellDaemon: is the Redku shell control plane alive? the daemon
+// (`redku-shell daemon`, autostarted by Hyprland) owns the Unix socket every
 // keybind and quickshell component talks to -- if it dies, the whole shell
 // is dead while the session target still looks up. Hyprland starts it once
 // at login, so a crash leaves nothing to bring it back: that's what doctor
@@ -3331,9 +3331,9 @@ func reconcileShellDaemon(checkOnly bool) recResult {
 	if live == "" {
 		return okRes(i18n.T("not in a live session"))
 	}
-	if !sys.Has("ryoku-shell") {
-		return warnRes(i18n.T("ryoku-shell is not installed; the desktop shell cannot run")).
-			withFix(i18n.T("redeploy the shell: `ryoku update` (or ryoku/shell/deploy.sh from a checkout)"))
+	if !sys.Has("redku-shell") {
+		return warnRes(i18n.T("redku-shell is not installed; the desktop shell cannot run")).
+			withFix(i18n.T("redeploy the shell: `redku update` (or ryoku/shell/deploy.sh from a checkout)"))
 	}
 	if shellDaemonReachable() {
 		// A reachable daemon can still be stale. One left over from a previous
@@ -3346,54 +3346,54 @@ func reconcileShellDaemon(checkOnly bool) recResult {
 		sig, ok := shellDaemonSignature()
 		if !daemonIsStale(live, sig, ok) {
 			// Same instance, but the binary under it may be gone: an update
-			// that replaced /usr/bin/ryoku-shell without quiescing the shell
+			// that replaced /usr/bin/redku-shell without quiescing the shell
 			// (updaters before beta-17 did) leaves the old daemon serving
 			// surfaces that hot-reload QML newer than it can host -- the
-			// "module Ryoku.FrameBars is not installed" class of breakage.
+			// "module Redku.FrameBars is not installed" class of breakage.
 			if !shellDaemonOutdated() {
 				return okRes(i18n.T("shell daemon reachable"))
 			}
 			if checkOnly {
 				return wouldRes(i18n.T("shell daemon is running a replaced binary; its surfaces load config newer than it")).
-					withFix(i18n.T("ryoku doctor restarts the daemon on the installed binary"))
+					withFix(i18n.T("redku doctor restarts the daemon on the installed binary"))
 			}
 			if err := restartShellDaemon(); err != nil {
 				return failRes(i18n.T("shell daemon runs a replaced binary and could not be restarted: %v"), err).
-					withFix(i18n.T("`ryoku-shell quit`, then `ryoku-shell daemon` in a terminal"))
+					withFix(i18n.T("`redku-shell quit`, then `redku-shell daemon` in a terminal"))
 			}
 			if waitDaemonReachable(5 * time.Second) {
 				return fixedRes(i18n.T("shell daemon was running a replaced binary; restarted it on the installed one"))
 			}
 			return failRes(i18n.T("restarted the outdated shell daemon but it did not come back")).
-				withFix(i18n.T("run `ryoku-shell daemon` in a terminal to see why it exits"))
+				withFix(i18n.T("run `redku-shell daemon` in a terminal to see why it exits"))
 		}
 		if checkOnly {
 			return wouldRes(i18n.T("shell daemon is bound to a previous Hyprland instance; workspaces and monitor-aware menus are dead")).
-				withFix(i18n.T("ryoku doctor restarts the daemon against the live session"))
+				withFix(i18n.T("redku doctor restarts the daemon against the live session"))
 		}
 		if err := restartShellDaemon(); err != nil {
 			return failRes(i18n.T("shell daemon is stale and could not be restarted: %v"), err).
-				withFix(i18n.T("`ryoku-shell quit`, then `ryoku-shell daemon` in a terminal"))
+				withFix(i18n.T("`redku-shell quit`, then `redku-shell daemon` in a terminal"))
 		}
 		if waitDaemonReachable(5 * time.Second) {
 			return fixedRes(i18n.T("shell daemon was bound to a dead Hyprland instance; restarted it against the live session"))
 		}
 		return failRes(i18n.T("restarted the stale shell daemon but it did not come back")).
-			withFix(i18n.T("run `ryoku-shell daemon` in a terminal to see why it exits"))
+			withFix(i18n.T("run `redku-shell daemon` in a terminal to see why it exits"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("shell daemon is down; the shell, keybinds and panels are dead")).
-			withFix(i18n.T("start it with `ryoku-shell daemon` (Hyprland autostarts it at login)"))
+			withFix(i18n.T("start it with `redku-shell daemon` (Hyprland autostarts it at login)"))
 	}
 	if err := startShellDaemon(); err != nil {
 		return failRes(i18n.T("shell daemon is down and could not be started: %v"), err).
-			withFix(i18n.T("start it in a terminal to see why: `ryoku-shell daemon`"))
+			withFix(i18n.T("start it in a terminal to see why: `redku-shell daemon`"))
 	}
 	if waitDaemonReachable(5 * time.Second) {
 		return fixedRes(i18n.T("shell daemon was down; restarted it"))
 	}
-	return failRes(i18n.T("started ryoku-shell daemon but it did not come up")).
-		withFix(i18n.T("run `ryoku-shell daemon` in a terminal to see why it exits"))
+	return failRes(i18n.T("started redku-shell daemon but it did not come up")).
+		withFix(i18n.T("run `redku-shell daemon` in a terminal to see why it exits"))
 }
 
 // shellDaemonReachable dials the shell control socket and pings it: same
@@ -3415,7 +3415,7 @@ func shellDaemonReachable() bool {
 	return strings.TrimSpace(string(buf[:n])) == "ok"
 }
 
-// startShellDaemon launches `ryoku-shell daemon` detached from doctor: own
+// startShellDaemon launches `redku-shell daemon` detached from doctor: own
 // session so it outlives this process, stdio to /dev/null. the daemon clears
 // a stale socket and refuses to double-start, so this is only safe to call
 // when the socket is already unreachable. On a packaged box the packaged
@@ -3440,12 +3440,12 @@ func startShellDaemon() error {
 		_ = exec.Command("dbus-update-activation-environment", "--all").Run()
 	}
 	_ = doctorService("--user", "daemon-reload")
-	if doctorService("--user", "restart", "ryoku-shell") == host.ExitOK {
+	if doctorService("--user", "restart", "redku-shell") == host.ExitOK {
 		return nil
 	}
-	shell := "ryoku-shell"
-	if sys.ResolveRepo() == "" && sys.Exists("/usr/bin/ryoku-shell") {
-		shell = "/usr/bin/ryoku-shell"
+	shell := "redku-shell"
+	if sys.ResolveRepo() == "" && sys.Exists("/usr/bin/redku-shell") {
+		shell = "/usr/bin/redku-shell"
 	}
 	cmd := exec.Command(shell, "daemon")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -3478,7 +3478,7 @@ func shellSockPath() string {
 	if dir == "" {
 		dir = "/tmp"
 	}
-	return filepath.Join(dir, "ryoku-shell.sock")
+	return filepath.Join(dir, "redku-shell.sock")
 }
 
 // shellDaemonSignature asks the running daemon which compositor instance it was
@@ -3523,7 +3523,7 @@ func liveInstance() string {
 }
 
 // shellDaemonOutdated: is the running daemon's binary gone from disk? pacman
-// replacing /usr/bin/ryoku-shell (or a deploy replacing the home build) turns
+// replacing /usr/bin/redku-shell (or a deploy replacing the home build) turns
 // the daemon's /proc exe link into "... (deleted)". Matches by exact cmdline,
 // never pgrep -f, so doctor's own shell can't shadow the answer.
 func shellDaemonOutdated() bool {
@@ -3552,7 +3552,7 @@ func shellDaemonOutdated() bool {
 // process is the shell daemon left running on a deleted binary.
 func daemonBinaryReplaced(cmdline, exeLink string) bool {
 	fields := strings.Split(cmdline, "\x00")
-	if len(fields) < 2 || fields[1] != "daemon" || filepath.Base(fields[0]) != "ryoku-shell" {
+	if len(fields) < 2 || fields[1] != "daemon" || filepath.Base(fields[0]) != "redku-shell" {
 		return false
 	}
 	return strings.HasSuffix(exeLink, " (deleted)")
@@ -3592,7 +3592,7 @@ func quitShellDaemon() {
 // ---- reconciler: Hyprland config integrity -----------------------------------
 
 // hyprDropin: a runtime-generated Hyprland Lua drop-in. hyprland.lua loads
-// monitors.lua (ryoku-monitor) and gpu.lua (ryoku-gpu); both get rewritten
+// monitors.lua (redku-monitor) and gpu.lua (redku-gpu); both get rewritten
 // while the session is live (a display hotplug or a GPU reset re-runs the
 // generators), so a crash or a torn write can leave one unparseable. on the
 // next Hyprland reload the whole config gets rejected and the compositor
@@ -3609,18 +3609,18 @@ func hyprDropins() []hyprDropin {
 	return []hyprDropin{
 		{
 			name:     "monitors.lua",
-			regen:    []string{"ryoku-monitor", "persist"},
+			regen:    []string{"redku-monitor", "persist"},
 			needLive: true,
-			seed: "-- Reset by ryoku doctor after a corrupt write. Brings every output up at a\n" +
-				"-- safe 1x; `ryoku-monitor autoscale` (runs at the next login) restores scaling.\n" +
+			seed: "-- Reset by redku doctor after a corrupt write. Brings every output up at a\n" +
+				"-- safe 1x; `redku-monitor autoscale` (runs at the next login) restores scaling.\n" +
 				"hl.monitor({ output = \"\", mode = \"highrr\", position = \"auto\", scale = 1 })\n",
 		},
 		{
 			name:     "gpu.lua",
-			regen:    []string{"ryoku-gpu", "persist"},
+			regen:    []string{"redku-gpu", "persist"},
 			needLive: false,
-			seed: "-- Reset by ryoku doctor after a corrupt write. Hyprland picks its own GPU;\n" +
-				"-- run `ryoku-gpu persist` to re-pin the primary on a multi-GPU machine.\n",
+			seed: "-- Reset by redku doctor after a corrupt write. Hyprland picks its own GPU;\n" +
+				"-- run `redku-gpu persist` to re-pin the primary on a multi-GPU machine.\n",
 		},
 		{
 			// user-owned and seeded once, so materialize never repairs it. no
@@ -3628,8 +3628,8 @@ func hyprDropins() []hyprDropin {
 			// re-pick in settings (input).
 			name:     "keyboard.lua",
 			needLive: false,
-			seed: "-- Reset by ryoku doctor after a corrupt write. Re-pick your layout in\n" +
-				"-- ryoku settings (input), or edit this file; see the wiki for variants.\n" +
+			seed: "-- Reset by redku doctor after a corrupt write. Re-pick your layout in\n" +
+				"-- redku settings (input), or edit this file; see the wiki for variants.\n" +
 				"hl.config({\n" +
 				"    input = {\n" +
 				"        kb_layout = \"us\",\n" +
@@ -3668,7 +3668,7 @@ func reconcileHyprlandConfig(checkOnly bool) recResult {
 		}
 		if len(broken) > 0 {
 			return wouldRes(i18n.T("corrupt Hyprland drop-in(s) would wedge the next reload into emergency mode: %s"), strings.Join(broken, ", ")).
-				withFix(i18n.T("run `ryoku doctor` to regenerate them"))
+				withFix(i18n.T("run `redku doctor` to regenerate them"))
 		}
 		return okRes(i18n.T("Hyprland config loads cleanly"))
 	}
@@ -3755,9 +3755,9 @@ func reconcileNiriConfig(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return warnRes(i18n.T("niri config does not load: %s"), failure(out)).
-			withFix(i18n.T("ryoku doctor"))
+			withFix(i18n.T("redku doctor"))
 	}
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	if _, err := wm.Open().Apply(store); err != nil {
 		return failRes(i18n.T("niri config does not load and re-applying the settings failed: %v"), err)
 	}
@@ -3780,7 +3780,7 @@ func reconcileThemeLua(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("orphaned theme.lua from the retired Themes feature: %s"), p).
-			withFix(i18n.T("run `ryoku doctor` to remove it"))
+			withFix(i18n.T("run `redku doctor` to remove it"))
 	}
 	if err := os.Remove(p); err != nil {
 		return failRes(i18n.T("could not remove orphaned theme.lua: %v"), err).
@@ -3794,27 +3794,27 @@ func reconcileThemeLua(checkOnly bool) recResult {
 // a DP/HDMI link can briefly advertise only a VESA fallback (e.g. 800x600);
 // Hyprland resolves monitors.lua's `highrr` against that list and never
 // re-picks once the link trains, so the panel stays low-res until a relogin.
-// `ryoku-monitor settle` re-asserts each output's intended mode (respecting
-// an explicit Ryoku Settings pick and monitors_user.lua); `settle --check`
+// `redku-monitor settle` re-asserts each output's intended mode (respecting
+// an explicit Redku Settings pick and monitors_user.lua); `settle --check`
 // is the read-only signal. live-only: no session = nothing to re-assert, the
 // next login takes care of it.
 func reconcileDisplayModes(checkOnly bool) recResult {
 	if !wm.Detect().Live {
 		return okRes(i18n.T("no live session; displays settle at the next login"))
 	}
-	if !sys.Has("ryoku-monitor") {
-		return okRes(i18n.T("ryoku-monitor not installed"))
+	if !sys.Has("redku-monitor") {
+		return okRes(i18n.T("redku-monitor not installed"))
 	}
-	if exec.Command("ryoku-monitor", "settle", "--check").Run() == nil {
+	if exec.Command("redku-monitor", "settle", "--check").Run() == nil {
 		return okRes(i18n.T("every display is at its best available resolution"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("a display is below its available resolution (the link came up degraded)")).
-			withFix(i18n.T("ryoku doctor (re-asserts each display's intended mode)"))
+			withFix(i18n.T("redku doctor (re-asserts each display's intended mode)"))
 	}
-	if err := exec.Command("ryoku-monitor", "settle").Run(); err != nil {
-		return warnRes(i18n.T("a display is below its available resolution and ryoku-monitor settle did not recover it")).
-			withFix(i18n.T("open Ryoku Settings > Displays and pick the resolution, or replug the cable"))
+	if err := exec.Command("redku-monitor", "settle").Run(); err != nil {
+		return warnRes(i18n.T("a display is below its available resolution and redku-monitor settle did not recover it")).
+			withFix(i18n.T("open Redku Settings > Displays and pick the resolution, or replug the cable"))
 	}
 	return fixedRes(i18n.T("re-asserted a display that came up below its available resolution"))
 }
@@ -3970,15 +3970,15 @@ type pacnewOutcome int
 
 const (
 	pacnewIdentical pacnewOutcome = iota // bytes match: pacman's new default is already in place
-	pacnewRyokuOnly                      // differs only by Ryoku's deterministic [ryoku] repo stanza
+	pacnewRyokuOnly                      // differs only by Redku's deterministic [redku] repo stanza
 	pacnewLocaleGen                      // locale.gen re-shipping the template that re-comments the user's locale
 	pacnewConflict                       // a real merge only a human should make
 )
 
 // classifyPacnew decides whether a .pacnew is safe to drop. identical bytes mean
 // the packaged default already equals the live file (the flagged edit was
-// reverted, or the bump was metadata-only). the [ryoku] repo stanza the
-// installer appends to pacman.conf is Ryoku's own deterministic addition, not a
+// reverted, or the bump was metadata-only). the [redku] repo stanza the
+// installer appends to pacman.conf is Redku's own deterministic addition, not a
 // user edit: a live pacman.conf that equals the .pacnew once that stanza is
 // stripped carries nothing to merge. anything else is a genuine conflict left
 // for the user + pacdiff.
@@ -4022,17 +4022,17 @@ func localeConfigured(live []byte) bool {
 	return false
 }
 
-// stripRyokuRepoStanza removes the `[ryoku]` section (and a single blank
+// stripRyokuRepoStanza removes the `[redku]` section (and a single blank
 // separator before it) the installer appends to pacman.conf, so what remains is
 // the base config pacman ships. a later section header ends the stanza, so a
-// user's edits after [ryoku] survive the comparison.
+// user's edits after [redku] survive the comparison.
 func stripRyokuRepoStanza(conf []byte) []byte {
 	lines := strings.Split(string(conf), "\n")
 	out := make([]string, 0, len(lines))
 	inRyoku := false
 	for _, l := range lines {
 		t := strings.TrimSpace(l)
-		if t == "[ryoku]" {
+		if t == "[redku]" {
 			inRyoku = true
 			for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
 				out = out[:len(out)-1]
@@ -4043,7 +4043,7 @@ func stripRyokuRepoStanza(conf []byte) []byte {
 			if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
 				inRyoku = false // a new section begins; keep it
 			} else {
-				continue // still inside the [ryoku] stanza
+				continue // still inside the [redku] stanza
 			}
 		}
 		out = append(out, l)
@@ -4090,7 +4090,7 @@ var boxInstalledAt = func() time.Time {
 // reconcilePacnew resolves the .pacnew files pacman drops when it upgrades a
 // package whose tracked /etc file the install (or a later edit) changed. it
 // auto-resolves only the provably safe ones: a .pacnew identical to the live
-// file, a pacman.conf whose sole diff is the [ryoku] repo stanza the installer
+// file, a pacman.conf whose sole diff is the [redku] repo stanza the installer
 // appends, or a re-commented locale.gen are dropped; a live file nobody has
 // written since before the box was installed is replaced by the packaged
 // update. it never overwrites a config written on this box. genuine merges are
@@ -4159,9 +4159,9 @@ func reconcilePacnew(checkOnly bool) recResult {
 	}
 	if conflicts == 0 {
 		if checkOnly {
-			return wouldRes(i18n.T("%d pending .pacnew are safe to resolve (identical to the live config, only the [ryoku] repo addition, a re-commented locale.gen, or a config never edited on this box)"), resolved)
+			return wouldRes(i18n.T("%d pending .pacnew are safe to resolve (identical to the live config, only the [redku] repo addition, a re-commented locale.gen, or a config never edited on this box)"), resolved)
 		}
-		return fixedRes(i18n.T("resolved %d safe .pacnew (identical to the live config, only the [ryoku] repo addition, a re-commented locale.gen, or a config never edited on this box)"), resolved)
+		return fixedRes(i18n.T("resolved %d safe .pacnew (identical to the live config, only the [redku] repo addition, a re-commented locale.gen, or a config never edited on this box)"), resolved)
 	}
 	msg := warnRes(i18n.T("%d pending config update(s) (.pacnew) need review"), conflicts)
 	if resolved > 0 {
@@ -4326,17 +4326,17 @@ func tailLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// ---- reconciler: unowned Ryoku system files (deploy-seeded) -------------------
+// ---- reconciler: unowned Redku system files (deploy-seeded) -------------------
 
-// ryokuSystemGlobs are the ryoku-desktop-owned paths that the ISO installer
+// ryokuSystemGlobs are the redku-desktop-owned paths that the ISO installer
 // (bootloader.sh) and ryoku/shell deploy.sh also seed unowned: the privileged
 // helpers + their polkit rules (so a dev checkout's pkexec has a rule to match),
-// the ryoku-owned systemd units, the shipped boot configs under
-// /usr/share/ryoku/boot, the Plymouth splash theme, and the logind lid-switch
+// the redku-owned systemd units, the shipped boot configs under
+// /usr/share/redku/boot, the Plymouth splash theme, and the logind lid-switch
 // drop-in. On a packaged box an unowned copy from an earlier dev deploy, an
-// older ISO, or `ryoku recovery` collides with the package on `pacman -Syu`
+// older ISO, or `redku recovery` collides with the package on `pacman -Syu`
 // ("exists in filesystem") and aborts the whole atomic transaction, so no update
-// lands. `ryoku update` now passes --overwrite for these
+// lands. `redku update` now passes --overwrite for these
 // (updater.RyokuOverwriteGlob), but a box already wedged cannot reach that fixed
 // binary; clearing the copies here lets the next update adopt them. The list is
 // the overwrite glob itself, split: one source of truth, no drift.
@@ -4373,17 +4373,17 @@ func reconcileConflictingRyokuFiles(checkOnly bool) recResult {
 	if result, applicable := pacmanHost(i18n.T("pacman file ownership checks")); !applicable {
 		return result
 	}
-	// Only a packaged box hits the conflict. A dev checkout has no ryoku-desktop,
+	// Only a packaged box hits the conflict. A dev checkout has no redku-desktop,
 	// and deploy.sh's unowned helpers there are correct, so leave them be.
-	if !sys.PkgInstalled("ryoku-desktop") {
-		return okRes(i18n.T("dev checkout (no ryoku-desktop); deploy-seeded helpers are expected"))
+	if !sys.PkgInstalled("redku-desktop") {
+		return okRes(i18n.T("dev checkout (no redku-desktop); deploy-seeded helpers are expected"))
 	}
 	stray := strayRyokuFiles(ryokuSystemGlobs, filepath.Glob, pkgOwnsFile)
 	if len(stray) == 0 {
-		return okRes(i18n.T("no unowned Ryoku files blocking pacman"))
+		return okRes(i18n.T("no unowned Redku files blocking pacman"))
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("%d unowned Ryoku file(s) block `pacman -Syu` (deploy-seeded): %s"),
+		return wouldRes(i18n.T("%d unowned Redku file(s) block `pacman -Syu` (deploy-seeded): %s"),
 			len(stray), strings.Join(stray, ", ")).
 			withFix("sudo rm -f %s", strings.Join(stray, " "))
 	}
@@ -4393,7 +4393,7 @@ func reconcileConflictingRyokuFiles(checkOnly bool) recResult {
 				withFix("sudo rm -f %s", strings.Join(stray, " "))
 		}
 	}
-	return fixedRes(i18n.T("removed %d unowned Ryoku file(s) so the next update adopts them: %s"),
+	return fixedRes(i18n.T("removed %d unowned Redku file(s) so the next update adopts them: %s"),
 		len(stray), strings.Join(stray, ", "))
 }
 

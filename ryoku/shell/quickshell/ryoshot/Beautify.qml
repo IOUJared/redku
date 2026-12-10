@@ -57,8 +57,8 @@ Item {
     property string ratioKey: "auto"
     property bool watermark: false
     readonly property string userName: Quickshell.env("USER") || "user"
-    // the desktop brand seal, user-overridable via ~/.config/ryoku/brand.json
-    // (Ryoku Settings -> Shell -> Global). the stamped watermark and the editor
+    // the desktop brand seal, user-overridable via ~/.config/redku/brand.json
+    // (Redku Settings -> Shell -> Global). the stamped watermark and the editor
     // seals follow it; the user@host handle beside the watermark stays as-is.
     // empty/absent markText falls back to the 力 default, so this never seeds.
     readonly property string mark: UiPreferences.brandMark(brandAdapter.markText)
@@ -225,7 +225,7 @@ Item {
 
     FileView {
         id: cfgFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/ryoshot-beautify.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/ryoshot-beautify.json"
         blockLoading: true
         printErrors: false
         JsonAdapter {
@@ -260,7 +260,7 @@ Item {
     // keys, so this reads gracefully with a 力 default and never writes back.
     FileView {
         id: brandFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/brand.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/brand.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

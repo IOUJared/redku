@@ -6,12 +6,12 @@ repo="$here/../.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/imports/Ryoku" "$work/config/ryoku"
-ln -s "$repo/ryoku/shell/framebars" "$work/imports/Ryoku/FrameBars"
+mkdir -p "$work/imports/Redku" "$work/config/redku"
+ln -s "$repo/ryoku/shell/framebars" "$work/imports/Redku/FrameBars"
 
 # A minimal store whose left rail diverges from every default, so a config
 # that silently falls back to the defaults cannot pass.
-cat >"$work/config/ryoku/shell.json" <<'EOF'
+cat >"$work/config/redku/shell.json" <<'EOF'
 {
   "frameBars": {
     "version": 1,

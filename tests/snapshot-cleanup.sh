@@ -21,17 +21,17 @@ for t in losetup mkfs.btrfs btrfs snapper truncate awk mountpoint unshare; do
 done
 
 # snapper runs client plugins from /usr/lib/snapper/plugins on every operation;
-# on a Ryoku box the limine-snapper-sync plugin fails against this throwaway
+# on a Redku box the limine-snapper-sync plugin fails against this throwaway
 # root and aborts snapper. Re-exec in a private mount namespace so the host
 # plugin dir can be hidden without touching the real system.
-if [[ -z ${RYOKU_SNAPTEST_NS:-} ]]; then
-  export RYOKU_SNAPTEST_NS=1
+if [[ -z ${REDKU_SNAPTEST_NS:-} ]]; then
+  export REDKU_SNAPTEST_NS=1
   exec unshare -m --propagation private -- bash "$0" "$@"
 fi
 
 # loop devices must actually work (a locked-down runner may have the tools but
 # no usable loop device): probe once and skip if attaching fails.
-probe_img="$(mktemp --suffix=.ryoku-snapprobe.img)"
+probe_img="$(mktemp --suffix=.redku-snapprobe.img)"
 truncate -s 8M "$probe_img" 2>/dev/null || { rm -f "$probe_img"; skip "cannot create a sparse file"; }
 probe_loop="$(losetup -f --show "$probe_img" 2>/dev/null || true)"
 [[ -n $probe_loop ]] || { rm -f "$probe_img"; skip "loop devices unavailable"; }
@@ -55,7 +55,7 @@ if [[ -d /usr/lib/snapper/plugins ]]; then
   mount --bind "$_empty" /usr/lib/snapper/plugins 2>/dev/null || skip "cannot isolate snapper plugins"
 fi
 
-IMG="$(mktemp --suffix=.ryoku-snap.img)"
+IMG="$(mktemp --suffix=.redku-snap.img)"
 truncate -s 2G "$IMG"
 LOOP="$(losetup -f --show "$IMG")"
 mkfs.btrfs -f -L ryokutest "$LOOP" >/dev/null 2>&1 || fail "mkfs.btrfs failed on the loop device"
@@ -63,8 +63,8 @@ MNT="$(mktemp -d)"
 mount "$LOOP" "$MNT" || fail "could not mount the loop device"
 
 # snapper's create-config needs snapperd (absent under --no-dbus) and system
-# templates, so write the config by hand exactly as Ryoku's installer does:
-# 5 numbered kept, pruned immediately, no timeline (Ryoku's number-only policy).
+# templates, so write the config by hand exactly as Redku's installer does:
+# 5 numbered kept, pruned immediately, no timeline (Redku's number-only policy).
 btrfs subvolume create "$MNT/.snapshots" >/dev/null || fail "could not create .snapshots subvolume"
 chmod 750 "$MNT/.snapshots"
 mkdir -p "$MNT/etc/snapper/configs" "$MNT/etc/conf.d"
@@ -96,7 +96,7 @@ n=$(count number)
 [[ $n -eq 8 ]] || fail "expected 8 numbered snapshots before cleanup, got $n"
 echo "  reproduced: 8 numbered snapshots accumulated, limit is 5 [ok]"
 
-# fix: the prune ryoku update runs inline and the reconciler runs on drift.
+# fix: the prune redku update runs inline and the reconciler runs on drift.
 "${SN[@]}" cleanup number >/dev/null || fail "snapper cleanup number failed"
 n=$(count number)
 [[ $n -eq 5 ]] || fail "expected 5 numbered snapshots after cleanup, got $n"

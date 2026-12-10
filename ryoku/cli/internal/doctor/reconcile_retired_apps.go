@@ -11,7 +11,7 @@ import (
 
 // ---- reconciler: retired first-party apps ------------------------------------
 
-// retiredApp is an application Ryoku used to ship and no longer does. It shipped
+// retiredApp is an application Redku used to ship and no longer does. It shipped
 // as a hard depend once, so a box installed before it was dropped still carries
 // it and pacman never removes it on its own. doctor removes it, the same way it
 // converges any other drift from the shipped package set.
@@ -20,17 +20,17 @@ type retiredApp struct {
 	label string
 }
 
-// retiredApps is the removal table. Ryoku Motion (ryomotion) was the screen-demo
+// retiredApps is the removal table. Redku Motion (ryomotion) was the screen-demo
 // recorder and editor; the recorder is GPU Screen Recorder now, driven by
-// `ryoku-shell record`, so ryomotion is no longer built or shipped.
+// `redku-shell record`, so ryomotion is no longer built or shipped.
 var retiredApps = []retiredApp{
-	{"ryomotion", "Ryoku Motion"},
+	{"ryomotion", "Redku Motion"},
 }
 
 // Seams: the live box's answers, replaced in tests.
 var (
 	retiredAppInstalled = func(pkg string) bool { return doctorPackageInstalled(pkg) }
-	removeRetiredApp    = func(pkg string) error { return sys.Sudo("ryoku-host", "pkg", "remove", pkg) }
+	removeRetiredApp    = func(pkg string) error { return sys.Sudo("redku-host", "pkg", "remove", pkg) }
 )
 
 func retiredAppRemovalArgs(pkg string) []string {

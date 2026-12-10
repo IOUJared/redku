@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Ryoku.FrameBars
+import Redku.FrameBars
 
 // A frame-bar config crossing into the installed module changes JS engines.
 // This probe feeds a real file through JsonAdapter - the exact shape the pill
@@ -11,7 +11,7 @@ import Ryoku.FrameBars
 ShellRoot {
     FileView {
         id: file
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/shell.json"
         blockLoading: true
         printErrors: true
 

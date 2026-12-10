@@ -1,7 +1,7 @@
 package main
 
-// cputune.go: `ryoku-hub cpu ...`, the Machine page's CPU power-profile and
-// battery surface. The host power seam owns every ryoku-power call, and this
+// cputune.go: `redku-hub cpu ...`, the Machine page's CPU power-profile and
+// battery surface. The host power seam owns every redku-power call, and this
 // backend reshapes its capability report into the []Tunable the page renders.
 // cpuTunables is unit-tested without executing either command.
 
@@ -13,9 +13,9 @@ import (
 	"strconv"
 )
 
-const ryokuHostBin = "ryoku-host"
+const ryokuHostBin = "redku-host"
 
-// cpuCaps mirrors `ryoku-power capabilities --json`. Every knob is a pointer so
+// cpuCaps mirrors `redku-power capabilities --json`. Every knob is a pointer so
 // an absent capability key drops its Tunable rather than rendering an empty row.
 type cpuCaps struct {
 	ActiveProfile string      `json:"activeProfile"`
@@ -47,7 +47,7 @@ type sliderCap struct {
 	Options []string `json:"options"`
 }
 
-// idleCaps mirrors `ryoku-power capabilities --json` .idle: the merged idle
+// idleCaps mirrors `redku-power capabilities --json` .idle: the merged idle
 // policy (defaults overlaid with power.json). Seconds are the stored unit; the
 // page shows minutes.
 type idleCaps struct {
@@ -64,7 +64,7 @@ type idleStages struct {
 	SuspendSec   int `json:"suspendSec"`
 }
 
-// profileDef is one profile's stored definition from `ryoku-power profile get`.
+// profileDef is one profile's stored definition from `redku-power profile get`.
 // A missing key means "unset": the reshape falls back to the live capability
 // value, never a forced default.
 type profileDef struct {
@@ -105,7 +105,7 @@ func runCpu(args []string) error {
 // cpuSwitch changes the LIVE power profile. The write goes through the shell
 // daemon, not straight at ppd: the daemon is the single owner of the user's
 // pick (it banks it for the reboot restore, keeps game mode's stash intact,
-// and re-applies the Ryoku CPU definition after ppd settles). A second, raw
+// and re-applies the Redku CPU definition after ppd settles). A second, raw
 // writer would silently undo all three.
 func cpuSwitch(profile string) error {
 	return daemonCall("powerprofiles.setProfile", map[string]string{"profile": profile}, nil)
@@ -139,7 +139,7 @@ func readCapabilities() (cpuCaps, error) {
 	var caps cpuCaps
 	out, err := exec.Command(ryokuHostBin, "power", "capabilities", "--json").Output()
 	if err != nil {
-		return caps, fmt.Errorf("ryoku-host power capabilities: %w", err)
+		return caps, fmt.Errorf("redku-host power capabilities: %w", err)
 	}
 	if err := json.Unmarshal(out, &caps); err != nil {
 		return caps, fmt.Errorf("parse capabilities: %w", err)
@@ -319,7 +319,7 @@ func idleSet(id, value string) error {
 	if err := ttyRun(ryokuHostBin, "power", "idle", "set", id, stored); err != nil {
 		return err
 	}
-	return exec.Command("ryoku-idle", "apply").Run()
+	return exec.Command("redku-idle", "apply").Run()
 }
 
 // firstNonEmpty returns the first non-empty value, so a stored policy falls

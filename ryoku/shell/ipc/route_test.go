@@ -167,7 +167,7 @@ func TestDispatchAskRoutes(t *testing.T) {
 
 // Every shell surface is reachable as a bare kebab verb, each emitting the
 // exact openSurface id the shell routes to that surface. A niri keybind spawns
-// `ryoku-shell <verb>`, so a missing or misspelled verb here is a dead keybind.
+// `redku-shell <verb>`, so a missing or misspelled verb here is a dead keybind.
 func TestDispatchSurfaceVerbs(t *testing.T) {
 	want := map[string]string{
 		"bar-toggle":    "openSurface DP-1 barToggle",

@@ -14,11 +14,11 @@ import (
 //
 // ryowalls (a Quickshell wallpaper app on PATH) was retired and deleted from the
 // repo. pacman drops the packaged /usr/bin and /usr/share copies on
-// `ryoku update`, but a box that ran the dev deploy or materialized the app keeps
+// `redku update`, but a box that ran the dev deploy or materialized the app keeps
 // per-user leftovers pacman never owned: the launcher on PATH, its launcher entry
 // (.desktop + hicolor icon), the app's Quickshell config, and its thumbnail cache.
 // They are inert but clutter the launcher and the apps grid. Only paths that are
-// unmistakably ryowalls' are swept; the shared ryoku-wallpaper state and every
+// unmistakably ryowalls' are swept; the shared redku-wallpaper state and every
 // user's own wallpapers are never touched. No-op once clean; idempotent.
 
 // ryowallsLeftovers lists the per-user paths the sunset ryowalls app leaves
@@ -31,7 +31,7 @@ func ryowallsLeftovers() []string {
 		filepath.Join(data, "applications", "ryowalls.desktop"),
 		filepath.Join(data, "icons", "hicolor", "scalable", "apps", "ryowalls.svg"),
 		filepath.Join(configHome(), "quickshell", "ryowalls"),
-		filepath.Join(sys.Xdg("XDG_CACHE_HOME", ".cache"), "ryoku", "ryowalls"),
+		filepath.Join(sys.Xdg("XDG_CACHE_HOME", ".cache"), "redku", "ryowalls"),
 	}
 }
 
@@ -47,7 +47,7 @@ func reconcileRyowallsRemoval(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("stale ryowalls leftovers from the sunset app remain: %s"), tildeList(present)).
-			withFix(i18n.T("ryoku doctor removes the ryowalls launcher, launcher entry, config and cache"))
+			withFix(i18n.T("redku doctor removes the ryowalls launcher, launcher entry, config and cache"))
 	}
 	var removed []string
 	for _, p := range present {

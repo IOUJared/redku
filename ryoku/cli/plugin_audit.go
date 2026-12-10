@@ -15,8 +15,8 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// plugin_audit.go is the static security audit `ryoku plugin validate` and
-// `ryoku plugin add` run over a plugin tree, on top of the manifest checks in
+// plugin_audit.go is the static security audit `redku plugin validate` and
+// `redku plugin add` run over a plugin tree, on top of the manifest checks in
 // plugin.go. It reads bytes only; it never executes anything from the plugin.
 // Each finding carries a stable rule id, the file, the line, and one sentence.
 // Blocking findings fail validation (exit 1) unless downgraded with --allow;
@@ -53,7 +53,7 @@ var blockingRules = map[string]bool{
 // declaring them in dependencies.commands (contract 2). Everything else the
 // plugin runs must be in its own bin/ or in dependencies.commands.
 var commandAllowlist = map[string]bool{
-	"ryoku": true, "ryoku-shell": true, "ryoku-plugins-place": true,
+	"redku": true, "redku-shell": true, "redku-plugins-place": true,
 	"notify-send": true, "xdg-open": true,
 	"wl-copy": true, "wl-paste": true, "sh": true, "bash": true, "jq": true,
 	"cat": true, "grep": true, "sed": true, "awk": true, "head": true,
@@ -65,7 +65,7 @@ var (
 	escalationRe   = regexp.MustCompile(`\b(sudo|doas|su)\b`)
 	pipeShellRe    = regexp.MustCompile(`(?:curl|wget)[^|\n]*\|\s*(?:sh|bash|zsh)|eval\s+"\$\(curl`)
 	importShellRe  = regexp.MustCompile(`^\s*import\s+shell\.`)
-	importUiRe     = regexp.MustCompile(`^\s*import\s+Ryoku\.Ui`)
+	importUiRe     = regexp.MustCompile(`^\s*import\s+Redku\.Ui`)
 	importRelRe    = regexp.MustCompile(`^\s*import\s+"(\.\./[^"]*)"`)
 	secretRe       = regexp.MustCompile(`(?:sk|ghp|gho|xox[abp])-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY`)
 	cmdArrayRe     = regexp.MustCompile(`command\s*:\s*\[\s*([^,\]\n]+)`)
@@ -226,9 +226,9 @@ func auditFile(p string, content []byte, am auditManifest, add func(rule, p stri
 		if qmlLike {
 			switch {
 			case importShellRe.MatchString(code):
-				add("internal-import", p, line, i18n.T("imports shell internals; only Ryoku.PluginKit is allowed (R4)"))
+				add("internal-import", p, line, i18n.T("imports shell internals; only Redku.PluginKit is allowed (R4)"))
 			case importUiRe.MatchString(code):
-				add("internal-import", p, line, i18n.T("imports Ryoku.Ui internals; only Ryoku.PluginKit is allowed (R4)"))
+				add("internal-import", p, line, i18n.T("imports Ryoku.Ui internals; only Redku.PluginKit is allowed (R4)"))
 			default:
 				if mm := importRelRe.FindStringSubmatch(code); mm != nil && importEscapes(p, mm[1]) {
 					add("internal-import", p, line, i18n.T("a relative import climbs out of the plugin folder (R4)"))
@@ -425,12 +425,12 @@ func normalizeCmd(s string) string {
 
 // auditConfigWrite flags references to files a plugin must never write: shell
 // config, ssh keys, /etc, and shell rc files. plugins.json is allowed when the
-// line hands it to ryoku-plugins-place, the sanctioned placement tool.
+// line hands it to redku-plugins-place, the sanctioned placement tool.
 func auditConfigWrite(p string, line int, code string, add func(rule, p string, line int, msg string)) {
 	if strings.Contains(code, "shell.json") {
 		add("config-write", p, line, i18n.T("references shell.json; settings go through pluginApi.saveSetting (R5)"))
 	}
-	if strings.Contains(code, "plugins.json") && !strings.Contains(code, "ryoku-plugins-place") {
+	if strings.Contains(code, "plugins.json") && !strings.Contains(code, "redku-plugins-place") {
 		add("config-write", p, line, i18n.T("references plugins.json; settings go through pluginApi.saveSetting (R5)"))
 	}
 	if strings.Contains(code, "~/.ssh") {
@@ -489,8 +489,8 @@ func commandAllowed(name string, deps []string) bool {
 	if commandAllowlist[name] {
 		return true
 	}
-	// ryoku-wm-<name> is the provider binary a plugin reaches the compositor through.
-	if strings.HasPrefix(name, "ryoku-wm-") {
+	// redku-wm-<name> is the provider binary a plugin reaches the compositor through.
+	if strings.HasPrefix(name, "redku-wm-") {
 		return true
 	}
 	for _, d := range deps {

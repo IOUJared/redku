@@ -133,7 +133,7 @@ func TestClampAndValidate(t *testing.T) {
 // nvidia knobs go through nvidia-smi (a real exec) and are not covered here.
 func TestApplyKnobFakeSysfs(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("RYOKU_SYSFS_ROOT", root)
+	t.Setenv("REDKU_SYSFS_ROOT", root)
 	dev := filepath.Join(root, "sys/class/drm/card0/device")
 	hw := filepath.Join(dev, "hwmon", "hwmon3")
 	mustMkdir(t, hw)

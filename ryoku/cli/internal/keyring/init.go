@@ -7,13 +7,13 @@ import (
 )
 
 // runInit is the first-login keyring default, run by each compositor's
-// autostart (`ryoku keyring init`) every login. Its job is that no app ever
+// autostart (`redku keyring init`) every login. Its job is that no app ever
 // prompts for a keyring password out of the box: it records the mode for a user
 // who has never chosen one and seeds the blank, passwordless default keyring
 // that never-ask needs. Idempotent and user-side only (it never edits the root
 // PAM stack).
 //
-//   - Already configured -> no-op, so a user who picked a mode in Ryoku Settings
+//   - Already configured -> no-op, so a user who picked a mode in Redku Settings
 //     keeps it.
 //   - PAM already wired (unlock-on-login) -> record that and touch nothing.
 //   - Otherwise never-ask: seed a blank default keyring so nothing prompts. This
@@ -24,7 +24,7 @@ import (
 //     state.
 func runInit(args []string) error {
 	if len(args) > 0 {
-		return fmt.Errorf(i18n.T("usage: ryoku keyring init"))
+		return fmt.Errorf(i18n.T("usage: redku keyring init"))
 	}
 	if mode, ok := readConfig(); ok {
 		fmt.Printf(i18n.T("keyring: already configured (%s); leaving it\n"), mode)
@@ -51,7 +51,7 @@ func runInit(args []string) error {
 			return fmt.Errorf(i18n.T("record keyring mode: %w"), err)
 		}
 		fmt.Printf(i18n.T("keyring: the %q keyring is password-protected; leaving it intact\n"), name)
-		fmt.Println(i18n.T("keyring: run 'ryoku keyring set never-ask --reset' (or use Ryoku Settings) to blank it and stop the prompts"))
+		fmt.Println(i18n.T("keyring: run 'redku keyring set never-ask --reset' (or use Redku Settings) to blank it and stop the prompts"))
 		return nil
 	default:
 		// absent or already blank: make sure a blank passwordless keyring is the

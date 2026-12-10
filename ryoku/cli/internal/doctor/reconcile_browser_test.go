@@ -49,7 +49,7 @@ func TestReconcileBrowserTheme(t *testing.T) {
 		t.Fatalf("first run: status=%s want fixed", r.status.label())
 	}
 
-	launcher := filepath.Join(home, ".local", "share", "ryoku", "ryoku-browser-host")
+	launcher := filepath.Join(home, ".local", "share", "redku", "redku-browser-host")
 	body, err := os.ReadFile(launcher)
 	if err != nil {
 		t.Fatalf("launcher missing: %v", err)
@@ -103,7 +103,7 @@ func TestReconcileBrowserThemeZen(t *testing.T) {
 	if r := reconcileBrowserTheme(false); r.status != recFixed {
 		t.Fatalf("zen install: status=%s want fixed", r.status.label())
 	}
-	launcher := filepath.Join(home, ".local", "share", "ryoku", "ryoku-browser-host")
+	launcher := filepath.Join(home, ".local", "share", "redku", "redku-browser-host")
 	m := browserReadManifest(t, filepath.Join(home, ".mozilla", "native-messaging-hosts", "ryoku_theme.json"))
 	if m["name"] != browserHostName || m["path"] != launcher {
 		t.Fatalf("zen manifest wrong: %v", m)

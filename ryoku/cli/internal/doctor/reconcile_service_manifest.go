@@ -23,7 +23,7 @@ var serviceManifestSystemCheck = func() int {
 }
 
 var serviceManifestSystemReconcile = func() error {
-	return sys.Sudo("ryoku-host", "svc", "reconcile", "--system")
+	return sys.Sudo("redku-host", "svc", "reconcile", "--system")
 }
 
 func reconcileServiceManifest(checkOnly bool) recResult {
@@ -32,7 +32,7 @@ func reconcileServiceManifest(checkOnly bool) recResult {
 	if userCode == host.ExitOK && systemCode == host.ExitOK {
 		return okRes(i18n.T("user and system-wide services match the activation manifest"))
 	}
-	fix := i18n.T("sudo ryoku-host svc reconcile --system && ryoku-host svc reconcile --user")
+	fix := i18n.T("sudo redku-host svc reconcile --system && redku-host svc reconcile --user")
 	if userCode != host.ExitOK && userCode != host.ExitFalse {
 		return warnRes(i18n.T("could not inspect the user service activation manifest (exit %d)"), userCode).withFix(fix)
 	}

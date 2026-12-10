@@ -68,8 +68,8 @@ func TestAsusAuraServiceUsesSystemHostSeam(t *testing.T) {
 }
 
 func TestAsusAuraRunitRemedyUsesHostService(t *testing.T) {
-	t.Setenv("RYOKU_HOST_INIT", "runit")
-	if got := asusServiceAdvice(); got != "sudo ryoku-host svc --system start asusd" {
+	t.Setenv("REDKU_HOST_INIT", "runit")
+	if got := asusServiceAdvice(); got != "sudo redku-host svc --system start asusd" {
 		t.Fatalf("remedy = %q, want runit-safe host service command", got)
 	}
 }

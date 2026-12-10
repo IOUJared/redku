@@ -8,10 +8,10 @@ import (
 )
 
 // Default Apps: the swappable roles the Default Apps page offers, each with a
-// short list of common candidates. `ryoku-hub apps` reports which candidates are
+// short list of common candidates. `redku-hub apps` reports which candidates are
 // installed (a binary on PATH) so the page can show them as chips; the field
 // still accepts any command. The chosen command is stored in desktop.json under
-// desktop.apps and launched by the ryoku-app resolver.
+// desktop.apps and launched by the redku-app resolver.
 
 type appAlias struct {
 	Cmd       string `json:"cmd"`
@@ -29,7 +29,7 @@ type appRole struct {
 	Role       string         `json:"role"`
 	Label      string         `json:"label"`
 	Fallback   string         `json:"fallback"`        // the shipped default when unset
-	Combo      string         `json:"combo,omitempty"` // shipped combo bound to `ryoku-app <role>`
+	Combo      string         `json:"combo,omitempty"` // shipped combo bound to `redku-app <role>`
 	Candidates []appCandidate `json:"candidates"`
 }
 
@@ -108,7 +108,7 @@ func appRoles() []appRole {
 	combos := roleCombos()
 	for _, d := range appRoleDefs {
 		fallback := d.Fallback
-		// Browser default follows ryoku-app: Zen when installed (under either the
+		// Browser default follows redku-app: Zen when installed (under either the
 		// tarball name `zen` or the AUR `zen-browser`), else the shipped Chromium.
 		if d.Role == "browser" {
 			if cmd, ok := resolveCandidate("zen|zen-browser"); ok {
@@ -128,7 +128,7 @@ func appRoles() []appRole {
 	return out
 }
 
-// roleCombos maps each app role to the shipped combo its `ryoku-app <role>`
+// roleCombos maps each app role to the shipped combo its `redku-app <role>`
 // launch is bound to in binds.lua, so the Keybinds page can show and rebind the
 // key beside the app. A role with no shipped bind is absent.
 func roleCombos() map[string]string {
@@ -146,10 +146,10 @@ func roleCombos() map[string]string {
 			continue
 		}
 		em := reExec.FindStringSubmatch(m[2])
-		if em == nil || !strings.HasPrefix(strings.TrimSpace(em[1]), "ryoku-app ") {
+		if em == nil || !strings.HasPrefix(strings.TrimSpace(em[1]), "redku-app ") {
 			continue
 		}
-		role := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(em[1]), "ryoku-app "))
+		role := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(em[1]), "redku-app "))
 		if _, combo := resolveKeys(m[1], ""); combo != "" {
 			out[role] = combo
 		}

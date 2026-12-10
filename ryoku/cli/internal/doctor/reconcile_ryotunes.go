@@ -27,7 +27,7 @@ var (
 	}
 )
 
-// Ryotunes is part of the Ryoku desktop and ships as a native repository package
+// Ryotunes is part of the Redku desktop and ships as a native repository package
 // on every supported edition. Arch also follows the app's independently
 // published package between repository imports. The reconcile removes stale
 // user-local launchers, delivers the package once on managed desktops, and keeps
@@ -51,9 +51,9 @@ func reconcileRyotunes(checkOnly bool) recResult {
 	}
 	installFix := doctorInstallAdvice("ryotunes")
 	if manager == host.Pacman {
-		installFix = "ryoku update"
+		installFix = "redku update"
 	}
-	managedDesktop := sys.ResolveRepo() != "" || doctorPackageInstalled("ryoku-desktop")
+	managedDesktop := sys.ResolveRepo() != "" || doctorPackageInstalled("redku-desktop")
 	desktopMissingRyotunes := managedDesktop && !installed && !removedByUser("ryotunes")
 	if desktopMissingRyotunes {
 		problems = append(problems, i18n.T("the ryotunes package is not installed"))
@@ -94,7 +94,7 @@ func reconcileRyotunes(checkOnly bool) recResult {
 		for _, p := range []string{
 			bin,
 			filepath.Join(appshare, "applications", "ryotunes.desktop"),
-			filepath.Join(appshare, "ryoku", "ryotunes.commit"),
+			filepath.Join(appshare, "redku", "ryotunes.commit"),
 			filepath.Join(appshare, "icons", "hicolor", "scalable", "apps", "ryotunes.svg"),
 		} {
 			_ = os.Remove(p)
@@ -110,7 +110,7 @@ func reconcileRyotunes(checkOnly bool) recResult {
 			_, err = ryotunesEnsure(ctx)
 			cancel()
 		} else {
-			err = sys.Sudo("ryoku-host", "pkg", "install", "ryotunes")
+			err = sys.Sudo("redku-host", "pkg", "install", "ryotunes")
 		}
 		if err != nil {
 			return failRes(i18n.T("could not install ryotunes: %v"), err).withFix(installFix)
@@ -143,8 +143,8 @@ func ryotunesUpdateNote() (recResult, bool) {
 	if !st.Available {
 		return recResult{}, false
 	}
-	return noteRes(i18n.T("a newer Ryotunes (%s) is available; `ryoku update` installs it"), st.Latest).
-		withFix("ryoku update"), true
+	return noteRes(i18n.T("a newer Ryotunes (%s) is available; `redku update` installs it"), st.Latest).
+		withFix("redku update"), true
 }
 
 func ryotunesSocketEnabled() bool {
@@ -169,7 +169,7 @@ func staleUserRyotunes(bin string) string {
 	if strings.HasPrefix(string(head), "#!") && strings.Contains(string(head), "music.youtube.com") {
 		return "the Chromium YouTube Music wrapper"
 	}
-	if sys.Exists(filepath.Join(sys.Xdg("XDG_DATA_HOME", ".local/share"), "ryoku", "ryotunes.commit")) {
+	if sys.Exists(filepath.Join(sys.Xdg("XDG_DATA_HOME", ".local/share"), "redku", "ryotunes.commit")) {
 		return "a locally built ryotunes"
 	}
 	return ""

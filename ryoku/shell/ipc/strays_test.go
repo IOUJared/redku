@@ -176,7 +176,7 @@ func TestOwnedPidsExcludesOurOwnChildFromTheReap(t *testing.T) {
 // The lock is the guard that keeps a second daemon from supervising a second
 // desktop when the socket file is missing or was cleaned away.
 func TestHoldDaemonLockIsExclusive(t *testing.T) {
-	path := t.TempDir() + "/ryoku-shell.sock.lock"
+	path := t.TempDir() + "/redku-shell.sock.lock"
 	first, err := holdDaemonLock(path)
 	if err != nil {
 		t.Fatalf("first daemon could not take the lock: %v", err)
@@ -223,12 +223,12 @@ func TestIsShellWatcherCoversKeyboardWatcherForms(t *testing.T) {
 		return strings.Join(append(append([]string{}, argv...), ""), "\x00") + "\x00"
 	}
 	watchers := [][]string{
-		{"python3", "-u", "-c", "# ryoku-python kb_locks watcher\nimport sys\n"},
+		{"python3", "-u", "-c", "# redku-python kb_locks watcher\nimport sys\n"},
 		{"python3", "-u", "/home/u/.config/quickshell/inir/scripts/daemon/keyboard_lock_state_daemon.py"},
 		{"python3", "-u", "-c", "import glob\nlast_caps = read_sysfs(\"/sys/class/leds/*capslock*/brightness\")\n"},
 		{"bash", "/home/u/.config/quickshell/shell/.../watchers/kb_locks.sh", "watch"},
-		{"inotifywait", "-m", "-e", "modify", "/home/u/.cache/ryoku/python/recording"},
-		{"cava", "-p", "/tmp/ryoku-cava.piper"},
+		{"inotifywait", "-m", "-e", "modify", "/home/u/.cache/redku/python/recording"},
+		{"cava", "-p", "/tmp/redku-cava.piper"},
 	}
 	for _, argv := range watchers {
 		if !isShellWatcher(joined(argv...)) {

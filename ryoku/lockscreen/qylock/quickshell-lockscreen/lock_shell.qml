@@ -1,6 +1,6 @@
-// lock_shell.qml - Ryoku in-session Wayland lock screen
+// lock_shell.qml - Redku in-session Wayland lock screen
 //
-// This is the entry point for the lock screen launched by `ryoku-shell lock`.
+// This is the entry point for the lock screen launched by `redku-shell lock`.
 // It creates a secure Wayland session lock and loads the selected qylock theme
 // (default: clockwork/orbital).
 //
@@ -283,7 +283,7 @@ ShellRoot {
     property color fpAccent: "#ffb59b"
     FileView {
         id: paletteFile
-        path: (Quickshell.env("HOME") || "") + "/.cache/ryoku/colors.json"
+        path: (Quickshell.env("HOME") || "") + "/.cache/redku/colors.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

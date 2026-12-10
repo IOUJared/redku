@@ -21,12 +21,12 @@ import (
 // settings.kdl carries the full effective config, not a diff, because the shipped
 // niri tree has no defaults module: config.kdl plus five comment-only seeds, so
 // settings.kdl and rebinds.kdl are the only writers of real config. A leaf left
-// out here would boot as stock niri, not Ryoku.
+// out here would boot as stock niri, not Redku.
 
 // Appearance: the window-frame, gap, shadow and opacity leaves niri can express.
 // Window blur is deliberately absent: niri 26.04's forced background-effect
 // renders translucent windows opaque instead of frosted on real hardware, so
-// Ryoku does not model it and the neutral blur keys are reported unhonored. The
+// Redku does not model it and the neutral blur keys are reported unhonored. The
 // rest of the neutral appearance model (glow, per-window dim) has no niri setting
 // and is reported unhonored too.
 type Appearance struct {
@@ -367,7 +367,7 @@ func defaultAnim() AnimSpec {
 
 // defaultStore is niri's baseline. It differs from Hyprland where niri has its
 // own opinion (gaps 16, border width 4, no rounding); the pointer and keyboard
-// leaves match the recommended niri session; the wm.niri block is the Ryoku look
+// leaves match the recommended niri session; the wm.niri block is the Redku look
 // for the settings niri owns alone.
 func defaultStore() niriStore {
 	return niriStore{
@@ -543,7 +543,7 @@ func dataHome() string {
 // storePath is the neutral settings store this provider reads for the runtime
 // behaviours that never reach the config file, like taming a maximised open.
 func storePath() string {
-	return filepath.Join(configHome(), "ryoku", "desktop.json")
+	return filepath.Join(configHome(), "redku", "desktop.json")
 }
 
 // borderPalettePath is where the border act records the live palette's active
@@ -555,7 +555,7 @@ func borderPalettePath() string {
 	if dir == "" {
 		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
-	return filepath.Join(dir, "ryoku", "niri-border-palette.json")
+	return filepath.Join(dir, "redku", "niri-border-palette.json")
 }
 
 // borderPaletteColors reads the active and inactive colours the border act last
@@ -583,10 +583,10 @@ func borderPaletteColors() (active, inactive string, ok bool) {
 // lives here so it survives an update as a user edit; writeOverlayKdl reflects
 // the same bytes into the live niri dir so a reload picks them up at once.
 func userEditsNiriDir() string {
-	return filepath.Join(configHome(), "ryoku", "user_edits", "niri")
+	return filepath.Join(configHome(), "redku", "user_edits", "niri")
 }
 
-// keysoundsConfPath is the neutral `key=value` file the ryoku-keysounds daemon
+// keysoundsConfPath is the neutral `key=value` file the redku-keysounds daemon
 // reads. It is generated at runtime, so it lives under state beside the border
 // palette rather than in the shipped config.
 func keysoundsConfPath() string {
@@ -594,7 +594,7 @@ func keysoundsConfPath() string {
 	if dir == "" {
 		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
-	return filepath.Join(dir, "ryoku", "keysounds.conf")
+	return filepath.Join(dir, "redku", "keysounds.conf")
 }
 
 // writeKeysounds feeds the daemon the store's keysounds leaves. A profile with a

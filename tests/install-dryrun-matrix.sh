@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end dry-run coverage for strategy, encryption, swap, ESP mode, and ISO
 # variant. Every successful run must emit the canonical stage sentinels and end
-# with exactly one @@RYOKU_DONE.
+# with exactly one @@REDKU_DONE.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -15,9 +15,9 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 # The installer refuses to run without a compositor choice and the config dir
 # the TUI derives from the seam for it; the matrix asserts the Hyprland tree's
 # paths, so that is the one it installs.
-export RYOKU_COMPOSITOR="${RYOKU_COMPOSITOR:-hyprland}"
-export RYOKU_COMPOSITOR_CONFIG_DIR="${RYOKU_COMPOSITOR_CONFIG_DIR:-hypr}"
-export RYOKU_COMPOSITOR_GPU_PIN="${RYOKU_COMPOSITOR_GPU_PIN:-gpu.lua}"
+export REDKU_COMPOSITOR="${REDKU_COMPOSITOR:-hyprland}"
+export REDKU_COMPOSITOR_CONFIG_DIR="${REDKU_COMPOSITOR_CONFIG_DIR:-hypr}"
+export REDKU_COMPOSITOR_GPU_PIN="${REDKU_COMPOSITOR_GPU_PIN:-gpu.lua}"
 
 canonical="partition filesystems mount pacstrap configure bootloader"
 
@@ -26,9 +26,9 @@ run_backend() {
   local output=$tmp/arch.out
   rc=0
   install_dryrun_run arch "$output" \
-    RYOKU_DISK_STRATEGY="$1" RYOKU_ENCRYPT="$2" RYOKU_SWAP_GIB="$3" \
-    RYOKU_ESP_MODE="${4:-auto}" RYOKU_VARIANT="${5:-plain}" \
-    RYOKU_LUKS_PASSPHRASE=passphrase || rc=$?
+    REDKU_DISK_STRATEGY="$1" REDKU_ENCRYPT="$2" REDKU_SWAP_GIB="$3" \
+    REDKU_ESP_MODE="${4:-auto}" REDKU_VARIANT="${5:-plain}" \
+    REDKU_LUKS_PASSPHRASE=passphrase || rc=$?
   out=$(<"$output")
 }
 
@@ -41,15 +41,15 @@ for strategy in whole alongside; do
       run_backend "$strategy" "$encrypt" "$swap" "$mode"
       [[ $rc -eq 0 ]] || fail "$tag: dry run exited $rc: $out"
 
-      # exactly six @@RYOKU_STEP sentinels, in the canonical order.
-      steps="$(grep -oE '@@RYOKU_STEP [a-z]+' <<<"$out" | awk '{print $2}' | tr '\n' ' ')"
+      # exactly six @@REDKU_STEP sentinels, in the canonical order.
+      steps="$(grep -oE '@@REDKU_STEP [a-z]+' <<<"$out" | awk '{print $2}' | tr '\n' ' ')"
       [[ ${steps% } == "$canonical" ]] || fail "$tag: step order is '${steps% }', expected '$canonical'"
 
-      # exactly one @@RYOKU_DONE, and it is the LAST sentinel of any kind.
-      done_n="$(grep -cF '@@RYOKU_DONE' <<<"$out")"
-      [[ $done_n -eq 1 ]] || fail "$tag: expected exactly 1 @@RYOKU_DONE, got $done_n"
-      last="$(grep -E '@@RYOKU_STEP|@@RYOKU_DONE' <<<"$out" | tail -n1)"
-      [[ $last == '@@RYOKU_DONE' ]] || fail "$tag: @@RYOKU_DONE is not the last sentinel (last='$last')"
+      # exactly one @@REDKU_DONE, and it is the LAST sentinel of any kind.
+      done_n="$(grep -cF '@@REDKU_DONE' <<<"$out")"
+      [[ $done_n -eq 1 ]] || fail "$tag: expected exactly 1 @@REDKU_DONE, got $done_n"
+      last="$(grep -E '@@REDKU_STEP|@@REDKU_DONE' <<<"$out" | tail -n1)"
+      [[ $last == '@@REDKU_DONE' ]] || fail "$tag: @@REDKU_DONE is not the last sentinel (last='$last')"
 
       # secure-boot gate is narrated in every run (the preflight dry-run note).
       grep -qiF 'secure boot' <<<"$out" || fail "$tag: preflight did not narrate the Secure Boot gate"
@@ -85,7 +85,7 @@ done
 # must choose the path it wants narrated.
 run_backend alongside 0 0 auto
 [[ $rc -ne 0 ]] || fail "alongside auto dry-run silently selected an ESP mode"
-grep -qF 'set RYOKU_ESP_MODE=shared or dedicated' <<<"$out" \
+grep -qF 'set REDKU_ESP_MODE=shared or dedicated' <<<"$out" \
   || fail "alongside auto dry-run did not explain how to select a mode"
 
 # Dedicated mode must stay entirely on the new ESP for both ISO variants.
@@ -96,25 +96,25 @@ for variant in plain cachyos; do
     || fail "$variant dedicated-ESP dry run lost the partition mode"
   grep -qF '/mnt/boot/EFI/limine/limine_x64.efi' <<<"$out" \
     || fail "$variant dedicated-ESP dry run did not install Limine on the new ESP"
-  grep -qF '/mnt/efi/EFI/ryoku' <<<"$out" \
+  grep -qF '/mnt/efi/EFI/redku' <<<"$out" \
     && fail "$variant dedicated-ESP dry run touched the existing ESP path"
-  grep -qF '@@RYOKU_DONE' <<<"$out" \
+  grep -qF '@@REDKU_DONE' <<<"$out" \
     || fail "$variant dedicated-ESP dry run did not complete"
 done
 
-# RYOKU_GPU_MODE wiring: the value is now CONSUMED. under dry-run the mapped
-# `ryoku-gpu mode` call is narrated against the user's gpu.lua; sync->performance.
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole RYOKU_GPU_MODE=sync \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" || fail "gpu-mode dry run exited nonzero: $out"
-grep -qF 'ryoku-gpu mode performance' <<<"$out" || fail "RYOKU_GPU_MODE=sync did not narrate 'ryoku-gpu mode performance'"
+# REDKU_GPU_MODE wiring: the value is now CONSUMED. under dry-run the mapped
+# `redku-gpu mode` call is narrated against the user's gpu.lua; sync->performance.
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole REDKU_GPU_MODE=sync \
+  bash "$root/installation/backend/redku-install" 2>&1)" || fail "gpu-mode dry run exited nonzero: $out"
+grep -qF 'redku-gpu mode performance' <<<"$out" || fail "REDKU_GPU_MODE=sync did not narrate 'redku-gpu mode performance'"
 grep -qF '/home/ryoku/.config/hypr/gpu.lua' <<<"$out" || fail "gpu-mode narration did not target the user's gpu.lua"
 
-# absent by default: no ryoku-gpu mode call when RYOKU_GPU_MODE is unset.
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" || fail "no-gpu-mode dry run exited nonzero: $out"
-grep -qF 'ryoku-gpu mode' <<<"$out" && fail "ryoku-gpu mode narrated when RYOKU_GPU_MODE was unset"
+# absent by default: no redku-gpu mode call when REDKU_GPU_MODE is unset.
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole \
+  bash "$root/installation/backend/redku-install" 2>&1)" || fail "no-gpu-mode dry run exited nonzero: $out"
+grep -qF 'redku-gpu mode' <<<"$out" && fail "redku-gpu mode narrated when REDKU_GPU_MODE was unset"
 
 
 # Browser, login-shell, and app-choice wiring. Direct backend calls use the same
@@ -123,14 +123,14 @@ grep -qF 'ryoku-gpu mode' <<<"$out" && fail "ryoku-gpu mode narrated when RYOKU_
 pcount() {
   grep -oE 'installing [0-9]+ packages' <<<"$1" | grep -oE '[0-9]+' | head -1
 }
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" || fail "default product-choice dry run exited nonzero: $out"
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole \
+  bash "$root/installation/backend/redku-install" 2>&1)" || fail "default product-choice dry run exited nonzero: $out"
 grep -qF 'DRYRUN: set firefox as the default web browser' <<<"$out" \
   || fail "the empty browser choice did not default to firefox"
-grep -qF 'useradd -M -U -d /home/ryoku -s /usr/bin/fish -G wheel,input,video ryoku' <<<"$out" \
+grep -qF 'useradd -M -U -d /home/ryoku -s /usr/bin/fish -G wheel,input,video redku' <<<"$out" \
   || fail "the empty login-shell choice did not create the user with fish"
-grep -qF 'DRYRUN: write /mnt/home/ryoku/.local/state/ryoku/default-rice-pending:' <<<"$out" \
+grep -qF 'DRYRUN: write /mnt/home/ryoku/.local/state/redku/default-rice-pending:' <<<"$out" \
   || fail "the first-boot default-rice marker write was not narrated"
 grep -qF '        | default' <<<"$out" \
   || fail "the first-boot default-rice marker did not contain default"
@@ -141,63 +141,63 @@ grep -qF 'ryotunes ryomanager nautilus nautilus-python' <<<"$out" \
 base_n=$(pcount "$out")
 [[ -n $base_n ]] || fail "no pacstrap package count in the default dry run"
 
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole \
-  RYOKU_BROWSER=chromium RYOKU_LOGIN_SHELL=zsh \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" || fail "chromium/zsh dry run exited nonzero: $out"
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole \
+  REDKU_BROWSER=chromium REDKU_LOGIN_SHELL=zsh \
+  bash "$root/installation/backend/redku-install" 2>&1)" || fail "chromium/zsh dry run exited nonzero: $out"
 grep -qF 'DRYRUN: set chromium as the default web browser' <<<"$out" \
-  || fail "RYOKU_BROWSER=chromium did not narrate chromium"
-grep -qF 'useradd -M -U -d /home/ryoku -s /usr/bin/zsh -G wheel,input,video ryoku' <<<"$out" \
-  || fail "RYOKU_LOGIN_SHELL=zsh did not reach useradd"
-ledger="$(grep -F 'DRYRUN: seed /mnt/home/ryoku/.local/state/ryoku/provisioned with the dropped packages' <<<"$out" | tail -n1)"
+  || fail "REDKU_BROWSER=chromium did not narrate chromium"
+grep -qF 'useradd -M -U -d /home/ryoku -s /usr/bin/zsh -G wheel,input,video redku' <<<"$out" \
+  || fail "REDKU_LOGIN_SHELL=zsh did not reach useradd"
+ledger="$(grep -F 'DRYRUN: seed /mnt/home/ryoku/.local/state/redku/provisioned with the dropped packages' <<<"$out" | tail -n1)"
 [[ -n $ledger ]] || fail "the drop list did not narrate provisioning-ledger seeding"
 ledger_pkgs="${ledger##*packages (}"
 ledger_pkgs="${ledger_pkgs%)}"
 for pkg in firefox zen-browser-bin fish blesh; do
   [[ " $ledger_pkgs " == *" $pkg "* ]] || fail "chromium/zsh ledger is missing $pkg: $ledger"
 done
-for pkg in chromium zsh zsh-autosuggestions zsh-history-substring-search zsh-syntax-highlighting ryoku-oh-my-zsh; do
+for pkg in chromium zsh zsh-autosuggestions zsh-history-substring-search zsh-syntax-highlighting redku-oh-my-zsh; do
   [[ " $ledger_pkgs " != *" $pkg "* ]] || fail "chromium/zsh ledger drops selected package $pkg: $ledger"
 done
 
 for shell in fish zsh bash; do
-  out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-    RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole RYOKU_LOGIN_SHELL="$shell" \
-    bash "$root/installation/backend/ryoku-install" 2>&1)" || fail "$shell dry run exited nonzero: $out"
-  grep -qF "useradd -M -U -d /home/ryoku -s /usr/bin/$shell -G wheel,input,video ryoku" <<<"$out" \
+  out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+    REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole REDKU_LOGIN_SHELL="$shell" \
+    bash "$root/installation/backend/redku-install" 2>&1)" || fail "$shell dry run exited nonzero: $out"
+  grep -qF "useradd -M -U -d /home/ryoku -s /usr/bin/$shell -G wheel,input,video redku" <<<"$out" \
     || fail "$shell did not reach useradd"
 done
 
 # Dropping two base-set apps removes exactly two packages from the transaction.
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole RYOKU_DROP_PACKAGES=docker,flatpak \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" || fail "drop dry run exited nonzero: $out"
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole REDKU_DROP_PACKAGES=docker,flatpak \
+  bash "$root/installation/backend/redku-install" 2>&1)" || fail "drop dry run exited nonzero: $out"
 drop_n=$(pcount "$out")
 [[ $drop_n -eq $((base_n - 2)) ]] \
-  || fail "RYOKU_DROP_PACKAGES=docker,flatpak did not remove exactly 2 packages ($base_n -> $drop_n)"
+  || fail "REDKU_DROP_PACKAGES=docker,flatpak did not remove exactly 2 packages ($base_n -> $drop_n)"
 
 # Unknown choices are refused before anything runs.
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole RYOKU_BROWSER=brave \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" && fail "RYOKU_BROWSER=brave was accepted"
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole REDKU_BROWSER=brave \
+  bash "$root/installation/backend/redku-install" 2>&1)" && fail "REDKU_BROWSER=brave was accepted"
 grep -qF 'not one of the shipped browsers' <<<"$out" \
   || fail "the browser gate did not explain the allowed values"
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole RYOKU_LOGIN_SHELL=nu \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" && fail "RYOKU_LOGIN_SHELL=nu was accepted"
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole REDKU_LOGIN_SHELL=nu \
+  bash "$root/installation/backend/redku-install" 2>&1)" && fail "REDKU_LOGIN_SHELL=nu was accepted"
 grep -qF 'not one of the shipped login shells' <<<"$out" \
   || fail "the login-shell gate did not explain the allowed values"
 
 # File manager and hidden-launcher decisions share the drop ledger with the
 # existing browser and login-shell choices.
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole \
-  RYOKU_FILE_MANAGER=dolphin \
-  RYOKU_HIDE_APPS=ryomanager.desktop,ryotunes.desktop \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" \
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole \
+  REDKU_FILE_MANAGER=dolphin \
+  REDKU_HIDE_APPS=ryomanager.desktop,ryotunes.desktop \
+  bash "$root/installation/backend/redku-install" 2>&1)" \
   || fail "file-manager/app-choice dry run exited nonzero: $out"
 grep -qF 'DRYRUN: set dolphin as the default file manager (inode/directory + desktop.apps.files)' <<<"$out" \
-  || fail "RYOKU_FILE_MANAGER=dolphin did not reach the files role"
+  || fail "REDKU_FILE_MANAGER=dolphin did not reach the files role"
 grep -qF 'ryomanager dolphin' <<<"$out" \
   || fail "dolphin and the default apps were not in the desktop transaction"
 grep -qF '/home/ryoku/.local/share/applications/ryomanager.desktop' <<<"$out" \
@@ -208,27 +208,27 @@ grep -qF '        | [Desktop Entry]' <<<"$out" \
   || fail "hidden desktop entry did not contain a Desktop Entry section"
 grep -qF '        | Hidden=true' <<<"$out" \
   || fail "hidden desktop entry did not set Hidden=true"
-ledger="$(grep -F 'DRYRUN: seed /mnt/home/ryoku/.local/state/ryoku/provisioned with the dropped packages' <<<"$out" | tail -n1)"
+ledger="$(grep -F 'DRYRUN: seed /mnt/home/ryoku/.local/state/redku/provisioned with the dropped packages' <<<"$out" | tail -n1)"
 ledger=${ledger//[()]/ }
 for pkg in nautilus nautilus-python thunar; do
   [[ " $ledger " == *" $pkg "* ]] || fail "dolphin ledger is missing $pkg: $ledger"
 done
 [[ " $ledger " != *" dolphin "* ]] || fail "dolphin ledger drops selected dolphin: $ledger"
 
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole RYOKU_FILE_MANAGER=pcmanfm \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" && fail "unknown file manager was accepted"
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole REDKU_FILE_MANAGER=pcmanfm \
+  bash "$root/installation/backend/redku-install" 2>&1)" && fail "unknown file manager was accepted"
 grep -qF 'not one of the shipped file managers' <<<"$out" \
   || fail "the file-manager gate did not explain the allowed values"
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole RYOKU_HIDE_APPS=../bad.desktop \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" && fail "path-like hidden desktop id was accepted"
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole REDKU_HIDE_APPS=../bad.desktop \
+  bash "$root/installation/backend/redku-install" 2>&1)" && fail "path-like hidden desktop id was accepted"
 grep -qF 'use plain *.desktop file names' <<<"$out" \
   || fail "the hidden-app gate did not explain the required desktop id form"
-for bad_env in RYOKU_CACHYOS_LAYER; do
-  out="$(env RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-    RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole "$bad_env"=yes \
-    bash "$root/installation/backend/ryoku-install" 2>&1)" && fail "$bad_env=yes was accepted"
+for bad_env in REDKU_CACHYOS_LAYER; do
+  out="$(env REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+    REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole "$bad_env"=yes \
+    bash "$root/installation/backend/redku-install" 2>&1)" && fail "$bad_env=yes was accepted"
   grep -qF "$bad_env must be 0 or 1" <<<"$out" \
     || fail "$bad_env gate did not explain its allowed values"
 done
@@ -238,19 +238,19 @@ done
 # linux-cachyos the default while retaining stock linux as the flat fallback.
 mkdir -p "$tmp/offline-repo"
 : >"$tmp/offline-repo/offline.db"
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole \
-  RYOKU_CACHYOS_LAYER=1 RYOKU_ONLINE=0 RYOKU_OFFLINE_REPO="$tmp/offline-repo" \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" \
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole \
+  REDKU_CACHYOS_LAYER=1 REDKU_ONLINE=0 REDKU_OFFLINE_REPO="$tmp/offline-repo" \
+  bash "$root/installation/backend/redku-install" 2>&1)" \
   || fail "offline-base CachyOS layer dry run exited nonzero: $out"
 grep -qF 'check the target CPU for x86-64-v3 and the CachyOS mirror for reachability' <<<"$out" \
   || fail "offline-base CachyOS layer did not narrate its reachability check"
 grep -qF 'run pacman -Syu for linux-cachyos' <<<"$out" \
   || fail "offline-base CachyOS layer did not narrate its full-upgrade transaction"
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole \
-  RYOKU_CACHYOS_LAYER=1 RYOKU_ONLINE=1 \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" \
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole \
+  REDKU_CACHYOS_LAYER=1 REDKU_ONLINE=1 \
+  bash "$root/installation/backend/redku-install" 2>&1)" \
   || fail "plain online CachyOS layer dry run exited nonzero: $out"
 grep -qF 'enable [cachyos-v3], [cachyos], and multilib with the shipped helpers' <<<"$out" \
   || fail "plain CachyOS layer did not narrate repository setup"
@@ -285,24 +285,24 @@ set -euo pipefail
 target=$1
 shift
 [[ $* == '/usr/share/libalpm/scripts/mkinitcpio install' ]]
-cat >"$RYOKU_HOOK_STDIN"
+cat >"$REDKU_HOOK_STDIN"
 while IFS= read -r source; do
   module_dir=${source%/vmlinuz}
   pkgbase=$(<"$target/$module_dir/pkgbase")
   cp "$target/$source" "$target/boot/vmlinuz-$pkgbase"
   : >"$target/etc/mkinitcpio.d/$pkgbase.preset"
-done <"$RYOKU_HOOK_STDIN"
+done <"$REDKU_HOOK_STDIN"
 EOF
 chmod +x "$tmp/fake-kernel-chroot"
 (
   log() { :; }
   # shellcheck source=../installation/backend/lib/cachyos.sh
   source "$root/installation/backend/lib/cachyos.sh"
-  export RYOKU_HOOK_STDIN="$hook_input"
-  RYOKU_DRYRUN='' \
-    RYOKU_CACHYOS_TARGET_ROOT="$kernel_target" \
-    RYOKU_TARGET_CHROOT="$tmp/fake-kernel-chroot" \
-    ryoku_cachyos_refresh_kernel_assets
+  export REDKU_HOOK_STDIN="$hook_input"
+  REDKU_DRYRUN='' \
+    REDKU_CACHYOS_TARGET_ROOT="$kernel_target" \
+    REDKU_TARGET_CHROOT="$tmp/fake-kernel-chroot" \
+    redku_cachyos_refresh_kernel_assets
 ) || fail "CachyOS layer kernel hook replay failed"
 grep -qxF 'usr/lib/modules/6.12-arch/vmlinuz' "$hook_input" \
   || fail "kernel hook replay omitted upgraded stock linux"
@@ -318,10 +318,10 @@ grep -qxF 'cachyos-image' "$kernel_target/boot/vmlinuz-linux-cachyos" \
 missing_components="$tmp/components-without-cachyos-layer.tsv"
 printf 'id\tlabel\tgroup\tgroup_label\tpackages\tdesktop_ids\tdefault\tstep\tneeds_network\teditions\tlock_editions\tlock_reason\tdetail\n' \
   >"$missing_components"
-out="$(RYOKU_DRYRUN=1 RYOKU_REPO="$root" RYOKU_DISK=/dev/vda \
-  RYOKU_PASSWORD_HASH='$6$fake$hash' RYOKU_DISK_STRATEGY=whole \
-  RYOKU_CACHYOS_LAYER=1 RYOKU_INSTALLER_COMPONENTS_FILE="$missing_components" \
-  bash "$root/installation/backend/ryoku-install" 2>&1)" \
+out="$(REDKU_DRYRUN=1 REDKU_REPO="$root" REDKU_DISK=/dev/vda \
+  REDKU_PASSWORD_HASH='$6$fake$hash' REDKU_DISK_STRATEGY=whole \
+  REDKU_CACHYOS_LAYER=1 REDKU_INSTALLER_COMPONENTS_FILE="$missing_components" \
+  bash "$root/installation/backend/redku-install" 2>&1)" \
   || fail "missing CachyOS component row made the whole install fail: $out"
 grep -qF 'the cachyos-layer package row is missing; skipping the layer' <<<"$out" \
   || fail "missing CachyOS component row was not reported"
@@ -334,10 +334,10 @@ grep -qF '        | /Arch Linux (fallback)' <<<"$out" \
 # the CachyOS-only switch.
 void_out=$tmp/void.out
 install_dryrun_run void "$void_out" \
-  RYOKU_DISK_STRATEGY=whole RYOKU_FIRMWARE_MODE=uefi \
-  RYOKU_COMPOSITOR=niri RYOKU_COMPOSITOR_CONFIG_DIR=niri \
-  RYOKU_COMPOSITOR_GPU_PIN=gpu.kdl RYOKU_FILE_MANAGER=thunar \
-  RYOKU_CACHYOS_LAYER=1 RYOKU_HIDE_APPS=ryomanager.desktop \
+  REDKU_DISK_STRATEGY=whole REDKU_FIRMWARE_MODE=uefi \
+  REDKU_COMPOSITOR=niri REDKU_COMPOSITOR_CONFIG_DIR=niri \
+  REDKU_COMPOSITOR_GPU_PIN=gpu.kdl REDKU_FILE_MANAGER=thunar \
+  REDKU_CACHYOS_LAYER=1 REDKU_HIDE_APPS=ryomanager.desktop \
   || fail "Void install-choice dry run exited nonzero: $(<"$void_out")"
 out=$(<"$void_out")
 grep -qF 'CachyOS layer is not available on Void' <<<"$out" \

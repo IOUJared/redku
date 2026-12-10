@@ -5,7 +5,7 @@ import Ryoku.Ui.Singletons as Ui
 
 // Overview palette + geometry, a focused twin of the shell Theme (docs/ui-ux.md
 // tokens). Accent follows the wallpaper when Match wallpaper is on; the fixed
-// fallback is the Ryoku brand vermillion. Brutalist geometry: radius 0, hairline
+// fallback is the Redku brand vermillion. Brutalist geometry: radius 0, hairline
 // borders, hard offset shadows.
 Singleton {
     readonly property color brand:    Config.matchWallpaper ? Scheme.accent : "#e2342a"
@@ -39,13 +39,13 @@ Singleton {
     readonly property string font:    Config.fontFamily.length > 0 ? Config.fontFamily : "Space Grotesk"
     readonly property string fontJp:  "Noto Sans CJK JP"
     readonly property string mono:    "JetBrainsMono Nerd Font"
-    // brand mark + name, user-overridable via ~/.config/ryoku/brand.json (Shell ->
-    // Global). defaults to the 力 seal / "Ryoku". BrandMark renders `mark`, or
-    // `markSource` (an image) when set. Ryoku's own apps never read these.
+    // brand mark + name, user-overridable via ~/.config/redku/brand.json (Shell ->
+    // Global). defaults to the 力 seal / "Redku". BrandMark renders `mark`, or
+    // `markSource` (an image) when set. Redku's own apps never read these.
     readonly property string mark: Ui.UiPreferences.brandMark(Config.markText)
     readonly property string markSource: Config.markImage
     readonly property bool markTint: Config.markTint
-    readonly property string brandName: Config.brandName.length > 0 ? Config.brandName : "Ryoku"
+    readonly property string brandName: Config.brandName.length > 0 ? Config.brandName : "Redku"
     readonly property int    radius:  0
     readonly property int    shadowStep: 6
 }

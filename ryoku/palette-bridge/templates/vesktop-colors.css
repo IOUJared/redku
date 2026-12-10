@@ -1,4 +1,4 @@
-/* ryoku-palette-bridge:begin */
+/* redku-palette-bridge:begin */
 /* Generated palette only. The selected theme remains loaded in a stable layer. */
 :root {
   --ryo-bridge-enabled: 1;
@@ -54,4 +54,4 @@
   --green-to-accent-3-filter: hue-rotate(56deg) saturate(1.43);
   --blurple-to-accent-3-filter: hue-rotate(304deg) saturate(0.84) brightness(1.2);
 }
-/* ryoku-palette-bridge:end */
+/* redku-palette-bridge:end */

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# fixture test for ryoku_fix_clock_skew (installation/backend/lib/network.sh) and
-# its wiring into ryoku_ensure_mirrors: a dead CMOS battery leaves the clock
+# fixture test for redku_fix_clock_skew (installation/backend/lib/network.sh) and
+# its wiring into redku_ensure_mirrors: a dead CMOS battery leaves the clock
 # years off, TLS then rejects every cert (not yet valid / expired) and pacman
 # signatures fail. the helper reads the server's own clock over an UNVERIFIED
 # connection (curl -k) and, only when ours is off by more than a day, sets it
@@ -32,7 +32,7 @@ curl() {
 date() { if [[ ${1:-} == -s ]]; then echo "CLOCK-SET: $2"; return 0; fi; command date "$@"; }
 '
 
-# run_skew <date-header>: call ryoku_fix_clock_skew with curl serving that Date
+# run_skew <date-header>: call redku_fix_clock_skew with curl serving that Date
 # header. leaves the log+stderr in $out and the exit code in $rc. rc=0 means it
 # judged the skew > 24h and set the clock.
 run_skew() {
@@ -42,7 +42,7 @@ run_skew() {
     source "$ROOT/installation/backend/lib/network.sh"
     eval "$MOCKS"
     set -euo pipefail
-    ryoku_fix_clock_skew https://fake.invalid/probe
+    redku_fix_clock_skew https://fake.invalid/probe
   ' 2>&1)" || rc=$?
 }
 
@@ -69,14 +69,14 @@ run_skew ""
 grep -qF 'CLOCK-SET' <<<"$out" && fail "set the clock with no Date header at all"
 
 # --- wiring: a TLS/reach failure heals the clock, then the mirror re-probe wins -
-# ryoku_ensure_mirrors' first reach probe fails; the skew heal sets the clock;
+# redku_ensure_mirrors' first reach probe fails; the skew heal sets the clock;
 # the second reach probe (the re-probe) succeeds, so the install proceeds.
 rc=0
 out="$(ROOT="$root" HDR="Sat, 01 Jan 2000 00:00:00 GMT" MOCKS="$mocks" bash -c '
   source "$ROOT/installation/backend/lib/common.sh"
   source "$ROOT/installation/backend/lib/network.sh"
-  export RYOKU_MIRROR_PROBE_URLS="https://fake.invalid/core.db"
-  export RYOKU_ONLINE=1
+  export REDKU_MIRROR_PROBE_URLS="https://fake.invalid/core.db"
+  export REDKU_ONLINE=1
   n=0
   curl() {
     case "${1:-}" in
@@ -86,7 +86,7 @@ out="$(ROOT="$root" HDR="Sat, 01 Jan 2000 00:00:00 GMT" MOCKS="$mocks" bash -c '
   }
   date() { if [[ ${1:-} == -s ]]; then echo "CLOCK-SET: $2"; return 0; fi; command date "$@"; }
   set -euo pipefail
-  ryoku_ensure_mirrors
+  redku_ensure_mirrors
 ' 2>&1)" || rc=$?
 [[ $rc -eq 0 ]] || fail "the mirror re-probe after the clock heal must succeed (rc=$rc): $out"
 grep -qF 'clock skew' <<<"$out" || fail "wiring did not heal the clock on the reach failure"

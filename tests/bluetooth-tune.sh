@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-TUNE="$ROOT/system/hardware/bluetooth/ryoku-bluetooth-tune"
+TUNE="$ROOT/system/hardware/bluetooth/redku-bluetooth-tune"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 CONF="$WORK/main.conf"
@@ -20,9 +20,9 @@ Name = keep-me
 AutoEnable = false
 EOF
 
-RYOKU_BT_MAIN_CONF="$CONF" "$TUNE" >/dev/null
+REDKU_BT_MAIN_CONF="$CONF" "$TUNE" >/dev/null
 cp "$CONF" "$WORK/first-run.conf"
-RYOKU_BT_MAIN_CONF="$CONF" "$TUNE" >/dev/null
+REDKU_BT_MAIN_CONF="$CONF" "$TUNE" >/dev/null
 
 if ! cmp -s "$WORK/first-run.conf" "$CONF"; then
   printf 'Bluetooth tuning is not idempotent\n' >&2

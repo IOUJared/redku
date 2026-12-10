@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# fixture test for ryoku_release_disk (installation/backend/lib/disk.sh): the
+# fixture test for redku_release_disk (installation/backend/lib/disk.sh): the
 # pre-wipe teardown that frees a busy target disk so wipefs/sgdisk can't
 # fail with "Device or resource busy". runs dry; lsblk is mocked and the
 # /proc/mounts + /proc/swaps sources are redirected to fixtures via the
-# RYOKU_PROC_MOUNTS / RYOKU_PROC_SWAPS seams (tests only), so what we assert is
+# REDKU_PROC_MOUNTS / REDKU_PROC_SWAPS seams (tests only), so what we assert is
 # the teardown PLAN (commands, in order). no real device or /proc touched.
 set -euo pipefail
 
@@ -11,21 +11,21 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/.."
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-# run ryoku_release_disk against a mocked block tree + injected /proc fixtures,
-# capture the dry-run plan. RYOKU_PROC_MOUNTS / RYOKU_PROC_SWAPS are the (tests
+# run redku_release_disk against a mocked block tree + injected /proc fixtures,
+# capture the dry-run plan. REDKU_PROC_MOUNTS / REDKU_PROC_SWAPS are the (tests
 # only) seams disk.sh reads instead of the real /proc, so the mounts + swapfiles
 # are ours, not the host's; pvs is stubbed for the same reason (never query real
 # LVM on the host's devices).
 release() {
-  RYOKU_DRYRUN=1 ROOT="$root" MOCK="$1" MOUNTS="${2:-}" SWAPS="${3:-}" bash -c '
+  REDKU_DRYRUN=1 ROOT="$root" MOCK="$1" MOUNTS="${2:-}" SWAPS="${3:-}" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
-    [[ -n $MOUNTS ]] && export RYOKU_PROC_MOUNTS=$MOUNTS
-    [[ -n $SWAPS ]] && export RYOKU_PROC_SWAPS=$SWAPS
+    [[ -n $MOUNTS ]] && export REDKU_PROC_MOUNTS=$MOUNTS
+    [[ -n $SWAPS ]] && export REDKU_PROC_SWAPS=$SWAPS
     pvs() { :; }             # (tests only) never touch real LVM on host devices
     dmsetup() { return 1; }  # default: no stale mapper present; a case overrides.
     eval "$MOCK"
-    ryoku_release_disk /dev/nvme0n1
+    redku_release_disk /dev/nvme0n1
   '
 }
 

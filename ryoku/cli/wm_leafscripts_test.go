@@ -19,7 +19,7 @@ func checkoutRepo(t *testing.T) string {
 	if err := os.MkdirAll(scripts, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ryoku-monitor", "ryoku-workspace", "magick-policy"} {
+	for _, name := range []string{"redku-monitor", "redku-workspace", "magick-policy"} {
 		if err := os.WriteFile(filepath.Join(scripts, name), []byte("#!"+name+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -30,14 +30,14 @@ func checkoutRepo(t *testing.T) string {
 func TestSyncLeafScriptsLaysTarget(t *testing.T) {
 	repo := checkoutRepo(t)
 	home := t.TempDir()
-	t.Setenv("RYOKU_REPO", repo)
+	t.Setenv("REDKU_REPO", repo)
 	t.Setenv("HOME", home)
 
 	if err := syncLeafScripts("hyprland"); err != nil {
 		t.Fatalf("syncLeafScripts: %v", err)
 	}
 	bindir := filepath.Join(home, ".local", "bin")
-	for _, name := range []string{"ryoku-monitor", "ryoku-workspace"} {
+	for _, name := range []string{"redku-monitor", "redku-workspace"} {
 		st, err := os.Stat(filepath.Join(bindir, name))
 		if err != nil {
 			t.Fatalf("%s not laid: %v", name, err)
@@ -46,7 +46,7 @@ func TestSyncLeafScriptsLaysTarget(t *testing.T) {
 			t.Errorf("%s is not executable", name)
 		}
 	}
-	// The glob is ryoku-*, matching deploy.sh; a provider's other payload files
+	// The glob is redku-*, matching deploy.sh; a provider's other payload files
 	// are not bare-name executables and must not land on PATH.
 	if _, err := os.Stat(filepath.Join(bindir, "magick-policy")); err == nil {
 		t.Error("non-ryoku file was laid into the bindir")
@@ -58,13 +58,13 @@ func TestSyncLeafScriptsLaysTarget(t *testing.T) {
 func TestSyncLeafScriptsNoopWithoutScripts(t *testing.T) {
 	repo := checkoutRepo(t)
 	home := t.TempDir()
-	t.Setenv("RYOKU_REPO", repo)
+	t.Setenv("REDKU_REPO", repo)
 	t.Setenv("HOME", home)
 
 	if err := syncLeafScripts("niri"); err != nil {
 		t.Fatalf("niri sync: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".local", "bin", "ryoku-monitor")); err == nil {
+	if _, err := os.Stat(filepath.Join(home, ".local", "bin", "redku-monitor")); err == nil {
 		t.Error("niri laid hyprland's scripts")
 	}
 }
@@ -74,7 +74,7 @@ func TestSyncLeafScriptsNoopWithoutScripts(t *testing.T) {
 // dev-residue doctor heals. The switch must lay nothing.
 func TestSyncLeafScriptsSkipsPackagedBox(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	t.Setenv("HOME", home)
 	// ResolveRepo falls back to ~/ryoku-arch only when a channel is recorded;
 	// an empty state dir keeps this a packaged box.
@@ -88,16 +88,16 @@ func TestSyncLeafScriptsSkipsPackagedBox(t *testing.T) {
 	}
 }
 
-// A stale copy is the actual defect: the June-19 ryoku-monitor had no `apply`
+// A stale copy is the actual defect: the June-19 redku-monitor had no `apply`
 // verb, so every Hub display change failed silently and login recomputed the
 // scale. Laying the target's scripts must overwrite what is already there.
 func TestSyncLeafScriptsOverwritesStale(t *testing.T) {
 	repo := checkoutRepo(t)
 	home := t.TempDir()
-	t.Setenv("RYOKU_REPO", repo)
+	t.Setenv("REDKU_REPO", repo)
 	t.Setenv("HOME", home)
 
-	stale := filepath.Join(home, ".local", "bin", "ryoku-monitor")
+	stale := filepath.Join(home, ".local", "bin", "redku-monitor")
 	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
 		t.Fatal(err)
 	}

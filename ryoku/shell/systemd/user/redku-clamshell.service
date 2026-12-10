@@ -1,0 +1,18 @@
+[Unit]
+Description=Redku clamshell policy daemon
+ConditionUser=!@system
+PartOf=redku-session.target
+After=redku-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/redku-clamshell daemon
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+Slice=session.slice
+
+[Install]
+WantedBy=redku-session.target

@@ -74,13 +74,13 @@ ShellRoot {
             screen: modelData
             color: "transparent"
             exclusiveZone: 0
-            WlrLayershell.namespace: "ryoku-keys-hint"
+            WlrLayershell.namespace: "redku-keys-hint"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             anchors { top: true; left: true; right: true }
             implicitHeight: 210
 
-            // Show only on the monitor the user is on when Ryoku first comes up.
+            // Show only on the monitor the user is on when Redku first comes up.
             readonly property bool onFocused: {
                 var fo = Wm.focusedOutput;
                 return fo ? (modelData ? fo === modelData.name : false) : true;

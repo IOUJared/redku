@@ -22,23 +22,23 @@ import (
 // The snapshot boot menu makes snapper snapshots bootable from Fedora's GRUB
 // without touching what Secure Boot verifies. Pieces (fedora/system/boot/):
 //
-//   - /etc/grub.d/15_ryoku_snapshots, rendered into grub.cfg once, sources
-//     snapshotMenuCfg, which `ryoku boot-menu sync` rewrites after every
-//     snapshot: ryoku-snapshot-menu.path starts ryoku-snapshot-menu.service
+//   - /etc/grub.d/15_redku_snapshots, rendered into grub.cfg once, sources
+//     snapshotMenuCfg, which `redku boot-menu sync` rewrites after every
+//     snapshot: redku-snapshot-menu.path starts redku-snapshot-menu.service
 //     when /.snapshots changes, and the snapper plugin touches /.snapshots once
 //     a snapshot is complete.
 //   - GRUB cannot read the root filesystem on an encrypted install, so each
 //     kernel version a snapshot needs gets a copy on /boot under
 //     snapshotKernelDir: Fedora's signed vmlinuz, which shim and GRUB verify
-//     like any other kernel, and an initramfs built with the ryoku-snapshot
+//     like any other kernel, and an initramfs built with the redku-snapshot
 //     dracut module.
 //   - Each snapshot gets one entry, a look boot: the snapshot read-only with
-//     its writes in RAM (rd.ryoku.preview). `ryoku boot-menu restore`, run in
+//     its writes in RAM (rd.redku.preview). `redku boot-menu restore`, run in
 //     that boot, makes it the root again, as limine-snapper-restore does on
 //     Arch (bootmenu_restore.go).
 const (
-	snapshotMenuID    = "ryoku-snapshots"
-	snapshotDracutMod = "ryoku-snapshot"
+	snapshotMenuID    = "redku-snapshots"
+	snapshotDracutMod = "redku-snapshot"
 	// what a new kernel copy must leave free on /boot, so a Fedora kernel
 	// update still fits after it.
 	bootHeadroom = 300 << 20
@@ -54,21 +54,21 @@ var (
 	kernelCmdline   = "/etc/kernel/cmdline"
 	procCmdline     = "/proc/cmdline"
 	mountInfo       = "/proc/self/mountinfo"
-	dracutModuleDir = "/usr/lib/dracut/modules.d/90ryoku-snapshot"
+	dracutModuleDir = "/usr/lib/dracut/modules.d/90redku-snapshot"
 	// dracut itself, the other half of what a kernel copy's look boot runs.
 	// Its configuration is left out: a copy built under an earlier one still
 	// boots, and driver packages change it often.
 	dracutVersionFile = "/usr/lib/dracut/dracut-version.sh"
 )
 
-func snapshotMenuCfg() string   { return filepath.Join(bootDir, "grub2", "ryoku-snapshots.cfg") }
-func snapshotKernelDir() string { return filepath.Join(bootDir, "ryoku", "snapshots") }
+func snapshotMenuCfg() string   { return filepath.Join(bootDir, "grub2", "redku-snapshots.cfg") }
+func snapshotKernelDir() string { return filepath.Join(bootDir, "redku", "snapshots") }
 
-// BootMenu is `ryoku boot-menu`, run as root by the snapshot units, and by the
+// BootMenu is `redku boot-menu`, run as root by the snapshot units, and by the
 // user (through sudo) for a restore from a look boot.
 func BootMenu(args []string) error {
 	if os.Geteuid() != 0 {
-		return fmt.Errorf(i18n.T("ryoku boot-menu runs as root (sudo ryoku boot-menu %s)"), strings.Join(args, " "))
+		return fmt.Errorf(i18n.T("redku boot-menu runs as root (sudo redku boot-menu %s)"), strings.Join(args, " "))
 	}
 	if len(args) == 1 {
 		switch args[0] {
@@ -91,7 +91,7 @@ func BootMenu(args []string) error {
 			return snapshotRestored()
 		}
 	}
-	return fmt.Errorf(i18n.T("usage: ryoku boot-menu sync|restore|restored"))
+	return fmt.Errorf(i18n.T("usage: redku boot-menu sync|restore|restored"))
 }
 
 // bootSnapshot is one snapper snapshot as the menu shows it.
@@ -143,7 +143,7 @@ func syncSnapshotMenu() error {
 	}
 	pruneSnapshotKernels(used)
 	pruneBrokenRoots(layout.rootSubvol)
-	fmt.Printf(i18n.T("boot menu: %d snapshot(s) in the Ryoku snapshots menu\n"), len(listed))
+	fmt.Printf(i18n.T("boot menu: %d snapshot(s) in the Redku snapshots menu\n"), len(listed))
 	return nil
 }
 
@@ -164,7 +164,7 @@ func readMenuLayout() (menuLayout, error) {
 	}
 	snaps, ok := mounts[snapshotsDir]
 	if !ok || snaps.fstype != "btrfs" {
-		return l, fmt.Errorf(i18n.T("%s is not mounted from its own top-level btrfs subvolume; snapshots are not bootable (ryoku doctor moves it there)"), snapshotsDir)
+		return l, fmt.Errorf(i18n.T("%s is not mounted from its own top-level btrfs subvolume; snapshots are not bootable (redku doctor moves it there)"), snapshotsDir)
 	}
 	l.rootSubvol = strings.Trim(root.root, "/")
 	l.snapSubvol = strings.Trim(snaps.root, "/")
@@ -235,7 +235,7 @@ func parseMountInfo(text string) map[string]mountEntry {
 
 // baseSnapshotOptions splits a kernel command line into the options every
 // entry repeats and the rootflags besides subvol=, dropping what each entry
-// sets itself: the image, ro/rw, the subvolume, and earlier Ryoku or unit
+// sets itself: the image, ro/rw, the subvolume, and earlier Redku or unit
 // overrides.
 func baseSnapshotOptions(cmdline string) (opts string, rootflags []string) {
 	var keep []string
@@ -244,7 +244,7 @@ func baseSnapshotOptions(cmdline string) (opts string, rootflags []string) {
 		case tok == "ro", tok == "rw",
 			strings.HasPrefix(tok, "BOOT_IMAGE="),
 			strings.HasPrefix(tok, "systemd.unit="),
-			strings.HasPrefix(tok, "rd.ryoku."):
+			strings.HasPrefix(tok, "rd.redku."):
 		case strings.HasPrefix(tok, "rootflags="):
 			for _, o := range strings.Split(strings.TrimPrefix(tok, "rootflags="), ",") {
 				if o != "" && !strings.HasPrefix(o, "subvol=") && !strings.HasPrefix(o, "subvolid=") {
@@ -259,7 +259,7 @@ func baseSnapshotOptions(cmdline string) (opts string, rootflags []string) {
 }
 
 // entryOptions is the full cmdline of one entry: the shared options, the root
-// mounted read-only from subvol, then the Ryoku argument.
+// mounted read-only from subvol, then the Redku argument.
 func (l menuLayout) entryOptions(subvol, arg string) string {
 	flags := strings.Join(append([]string{"subvol=" + subvol}, l.rootflags...), ",")
 	return strings.TrimSpace(l.options + " ro rootflags=" + flags + " " + arg)
@@ -460,21 +460,21 @@ func pruneSnapshotKernels(used map[string]bool) {
 // snapshotEntryID is the GRUB id of a snapshot's look entry; grub2-reboot
 // takes it as "<menu>><entry>".
 func snapshotEntryID(num string) string {
-	return snapshotMenuID + ">" + "ryoku-snapshot-" + num
+	return snapshotMenuID + ">" + "redku-snapshot-" + num
 }
 
-// renderSnapshotMenu is the whole ryoku-snapshots.cfg.
+// renderSnapshotMenu is the whole redku-snapshots.cfg.
 func renderSnapshotMenu(snaps []bootSnapshot, l menuLayout) string {
 	var b strings.Builder
-	b.WriteString("# Written by `ryoku boot-menu sync` after every snapshot; edits are lost.\n")
+	b.WriteString("# Written by `redku boot-menu sync` after every snapshot; edits are lost.\n")
 	if len(snaps) == 0 {
 		return b.String()
 	}
-	fmt.Fprintf(&b, "submenu 'Ryoku snapshots' --id %s {\n", snapshotMenuID)
+	fmt.Fprintf(&b, "submenu 'Redku snapshots' --id %s {\n", snapshotMenuID)
 	for _, s := range snaps {
 		snap := l.snapSubvol + "/" + s.Num + "/snapshot"
-		fmt.Fprintf(&b, "  menuentry '%s' --id ryoku-snapshot-%s {\n", grubQuote(snapshotLabel(s)), s.Num)
-		writeKernelLines(&b, "    ", l, s.kver, l.entryOptions(snap, "rd.ryoku.preview="+snap))
+		fmt.Fprintf(&b, "  menuentry '%s' --id redku-snapshot-%s {\n", grubQuote(snapshotLabel(s)), s.Num)
+		writeKernelLines(&b, "    ", l, s.kver, l.entryOptions(snap, "rd.redku.preview="+snap))
 		b.WriteString("  }\n")
 	}
 	b.WriteString("}\n")
@@ -484,11 +484,11 @@ func renderSnapshotMenu(snaps []bootSnapshot, l menuLayout) string {
 // writeKernelLines are the lines an entry boots a kernel copy with.
 func writeKernelLines(b *strings.Builder, indent string, l menuLayout, kver, options string) {
 	fmt.Fprintf(b, "%ssearch --no-floppy --fs-uuid --set=root %s\n", indent, l.bootUUID)
-	fmt.Fprintf(b, "%slinux %s/ryoku/snapshots/%s/vmlinuz %s\n", indent, l.bootPrefix, kver, options)
-	fmt.Fprintf(b, "%sinitrd %s/ryoku/snapshots/%s/initramfs.img\n", indent, l.bootPrefix, kver)
+	fmt.Fprintf(b, "%slinux %s/redku/snapshots/%s/vmlinuz %s\n", indent, l.bootPrefix, kver, options)
+	fmt.Fprintf(b, "%sinitrd %s/redku/snapshots/%s/initramfs.img\n", indent, l.bootPrefix, kver)
 }
 
-// snapshotLabel: "Snapshot 42, 2026-09-20 10:11 UTC, before ryoku update".
+// snapshotLabel: "Snapshot 42, 2026-09-20 10:11 UTC, before redku update".
 func snapshotLabel(s bootSnapshot) string {
 	label := "Snapshot " + s.Num + ", " + shortSnapDate(s.Date) + " UTC"
 	// snapper's type reads as a word only for a pair: a pre snapshot is the

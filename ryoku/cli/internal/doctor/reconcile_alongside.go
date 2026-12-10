@@ -12,16 +12,16 @@ import (
 // ---- reconciler: alongside UEFI boot entry -----------------------------------
 
 // An alongside install shares the existing OS's ESP: the installer writes our
-// static stage-1 hop to /efi/EFI/ryoku/limine.conf (the shared ESP is mounted at
+// static stage-1 hop to /efi/EFI/redku/limine.conf (the shared ESP is mounted at
 // /efi, an fstab line the installer added) and registers an NVRAM entry loading
-// \EFI\ryoku\BOOTX64.EFI so the firmware boots us. Some firmware silently drops
+// \EFI\redku\BOOTX64.EFI so the firmware boots us. Some firmware silently drops
 // NVRAM entries across updates (the QEMU/OVMF install demonstrated the class);
 // when that happens the box falls off the boot menu and boots only via the
 // shared ESP's removable EFI/BOOT fallback, if at all.
 
 const (
-	alongsideHopPath    = "/efi/EFI/ryoku/limine.conf"
-	alongsideLoaderPath = `\EFI\ryoku\BOOTX64.EFI`
+	alongsideHopPath    = "/efi/EFI/redku/limine.conf"
+	alongsideLoaderPath = `\EFI\redku\BOOTX64.EFI`
 )
 
 // isAlongsideSystem: an alongside box has the shared ESP mounted at /efi (an
@@ -48,9 +48,9 @@ func fstabHasMount(fstab, mp string) bool {
 }
 
 // hasAlongsideBootEntry: does any active NVRAM entry load our stage-1 hop
-// (\EFI\ryoku\BOOTX64.EFI)? efibootmgr -v prints the loader path in the device
+// (\EFI\redku\BOOTX64.EFI)? efibootmgr -v prints the loader path in the device
 // path; match case-insensitively (firmware may upcase it). matching the LOADER
-// PATH, not the "Ryoku" label, disambiguates from a whole-disk Ryoku entry. pure,
+// PATH, not the "Redku" label, disambiguates from a whole-disk Redku entry. pure,
 // so the watch is testable with fixture efibootmgr output.
 func hasAlongsideBootEntry(efibootmgr string) bool {
 	needle := strings.ToLower(alongsideLoaderPath)
@@ -95,8 +95,8 @@ func reconcileAlongsideBootEntry(_ bool) recResult {
 		return okRes(i18n.T("no UEFI boot entries to check"))
 	}
 	if hasAlongsideBootEntry(out) {
-		return okRes(i18n.T("alongside UEFI boot entry present (loads \\EFI\\ryoku\\BOOTX64.EFI)"))
+		return okRes(i18n.T("alongside UEFI boot entry present (loads \\EFI\\redku\\BOOTX64.EFI)"))
 	}
-	return warnRes(i18n.T("the alongside 'Ryoku' UEFI boot entry (\\EFI\\ryoku\\BOOTX64.EFI on the shared ESP) is missing; some firmware drops NVRAM entries across updates, so the machine now boots only via the removable EFI/BOOT fallback, if at all")).
-		withFix(`sudo efibootmgr --create --disk <shared-ESP disk> --part <shared-ESP part> --label Ryoku --loader '\EFI\ryoku\BOOTX64.EFI' --unicode`)
+	return warnRes(i18n.T("the alongside 'Redku' UEFI boot entry (\\EFI\\redku\\BOOTX64.EFI on the shared ESP) is missing; some firmware drops NVRAM entries across updates, so the machine now boots only via the removable EFI/BOOT fallback, if at all")).
+		withFix(`sudo efibootmgr --create --disk <shared-ESP disk> --part <shared-ESP part> --label Redku --loader '\EFI\redku\BOOTX64.EFI' --unicode`)
 }

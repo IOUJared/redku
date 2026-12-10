@@ -6,8 +6,8 @@
 # Nothing here touches the host: a stub weston scripted per attempt, a stub
 # logger, and a DRM fixture directory.
 set -euo pipefail
-repo=${RYOKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
-greeter=$repo/ryoku/lockscreen/sddm/ryoku-greeter
+repo=${REDKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
+greeter=$repo/ryoku/lockscreen/sddm/redku-greeter
 tmp=$(mktemp -d)
 wrapper=""
 trap 'rm -rf "$tmp"; if [ -n "$wrapper" ]; then kill "$wrapper" 2>/dev/null || true; fi' EXIT
@@ -21,9 +21,9 @@ fail() { printf 'sddm-greeter-supervise: %s\n' "$*" >&2; exit 1; }
 # exits 0 at once (a death too, nobody asked for it).
 cat >"$bin/weston" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" | sed 's/--config=[^ ]*/--config=<generated>/' >>"$RYOKU_TEST_WESTON_ARGS"
-step=$(head -n 1 "$RYOKU_TEST_WESTON_SCRIPT")
-sed -i '1d' "$RYOKU_TEST_WESTON_SCRIPT"
+printf '%s\n' "$*" | sed 's/--config=[^ ]*/--config=<generated>/' >>"$REDKU_TEST_WESTON_ARGS"
+step=$(head -n 1 "$REDKU_TEST_WESTON_SCRIPT")
+sed -i '1d' "$REDKU_TEST_WESTON_SCRIPT"
 case "$step" in
   fail*) read -r _ status message <<<"$step"; echo "$message" >&2; exit "$status" ;;
   stay)
@@ -34,7 +34,7 @@ esac
 STUB
 cat >"$bin/logger" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$RYOKU_TEST_LOGGER_LOG"
+printf '%s\n' "$*" >>"$REDKU_TEST_LOGGER_LOG"
 STUB
 # modetest stub: one connected panel with one mode, so the card path composes a
 # config without ever opening a host device.
@@ -61,15 +61,15 @@ add_card() {
 run_wrapper() {
   : >"$tmp/run/args"
   : >"$tmp/run/logger"
-  RYOKU_GREETER_DRM_ROOT="$tmp/drm" \
-    RYOKU_GREETER_CONF="$tmp/none.conf" \
-    RYOKU_GREETER_PRIMARY_FILE="$tmp/none-primary" \
-    RYOKU_GREETER_NUMLOCK_FILE="$tmp/none-numlock" \
-    RYOKU_TEST_WESTON_ARGS="$tmp/run/args" \
-    RYOKU_TEST_WESTON_SCRIPT="$tmp/run/script" \
-    RYOKU_TEST_LOGGER_LOG="$tmp/run/logger" \
-    RYOKU_GREETER_SETTLE=0 \
-    RYOKU_GREETER_DEADLINE=0 \
+  REDKU_GREETER_DRM_ROOT="$tmp/drm" \
+    REDKU_GREETER_CONF="$tmp/none.conf" \
+    REDKU_GREETER_PRIMARY_FILE="$tmp/none-primary" \
+    REDKU_GREETER_NUMLOCK_FILE="$tmp/none-numlock" \
+    REDKU_TEST_WESTON_ARGS="$tmp/run/args" \
+    REDKU_TEST_WESTON_SCRIPT="$tmp/run/script" \
+    REDKU_TEST_LOGGER_LOG="$tmp/run/logger" \
+    REDKU_GREETER_SETTLE=0 \
+    REDKU_GREETER_DEADLINE=0 \
     TMPDIR="$tmp/run" \
     PATH="$bin:$PATH" \
     exec "$@" "$greeter" 2>"$tmp/run/stderr"
@@ -99,7 +99,7 @@ grep -q 'weston exited with status 1 (attempt 1, card none): fatal: no DRM devic
 grep -q 'weston exited with status 1 (attempt 2, card card0): fatal: failed to create compositor backend' "$tmp/run/logger" ||
   fail "the second report does not name the re-chosen card: $(sed -n 2p "$tmp/run/logger")"
 grep -q -- '--drm-device=card0' <(sed -n 2p "$tmp/run/args") || fail "the first retry did not re-choose the card"
-grep -q -- '-t ryoku-greeter -p daemon.err' "$tmp/run/logger" || fail "reports do not go to the system log under the ryoku-greeter tag"
+grep -q -- '-t redku-greeter -p daemon.err' "$tmp/run/logger" || fail "reports do not go to the system log under the redku-greeter tag"
 kill -0 "$wrapper" 2>/dev/null || fail "the wrapper exited while weston was still running"
 kill -TERM "$wrapper"
 wait "$wrapper" && status=0 || status=$?
@@ -122,7 +122,7 @@ wait "$wrapper" || true
 
 # --- the retry limit bounds the loop; the last status is the wrapper's own.
 printf 'fail 3 a\nfail 3 b\nfail 3 c\nfail 3 d\n' >"$tmp/run/script"
-(run_wrapper env RYOKU_GREETER_RETRY_LIMIT=2) && status=0 || status=$?
+(run_wrapper env REDKU_GREETER_RETRY_LIMIT=2) && status=0 || status=$?
 [ "$status" -eq 3 ] || fail "the wrapper did not exit with weston's status after the retry limit (got $status)"
 [ "$(wc -l <"$tmp/run/args")" -eq 2 ] || fail "the retry limit was not honoured: $(wc -l <"$tmp/run/args") starts"
 

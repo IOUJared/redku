@@ -9,7 +9,7 @@ import (
 // The wayfire half of the window-manager seam, and the only program allowed to
 // dial wayfire's socket or write wayfire's config.
 //
-// Shipped by ryoku-desktop-wayfire, so a box without the variant simply lacks
+// Shipped by redku-desktop-wayfire, so a box without the variant simply lacks
 // the binary and wm.Client reports no provider.
 //
 //	caps            capability manifest
@@ -68,13 +68,13 @@ func main() {
 	// failed still shows what it managed.
 	_ = stdout.Flush()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ryoku-wm-wayfire: %v\n", err)
+		fmt.Fprintf(os.Stderr, "redku-wm-wayfire: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `ryoku-wm-wayfire: the wayfire window-manager provider
+	fmt.Fprint(os.Stderr, `redku-wm-wayfire: the wayfire window-manager provider
 
   caps             capability manifest (JSON)
   act <id> [args]  perform a neutral action

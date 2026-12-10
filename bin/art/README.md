@@ -1,8 +1,8 @@
-# bin/art -- baking Ryoku decor art
+# bin/art -- baking Redku decor art
 
 `Decor` and `Placard` render a shared art set from `ryodecors/` under the
 configured Pictures folder (seeded from `ryoku/assets/ryodecors`; resolved by
-`ryoku/ui/Singletons/Ryodecors.qml`). Every file there is reduced to Ryoku
+`ryoku/ui/Singletons/Ryodecors.qml`). Every file there is reduced to Redku
 **bone** (`#e8d8c9`) on a transparent ground, so it composites on any surface
 and reads as one set. These scripts do the reducing.
 
@@ -34,8 +34,8 @@ looks flat, dither it.
 | `regrade-svg.py` | maps a recraft `line_art` SVG onto the ink ramp. |
 
 Both bakers default their output into `ryoku/assets/ryodecors`, so a new decor
-ships everywhere at once: the installer seeds it, the `ryoku-desktop` package
-carries it to `/usr/share/ryoku/ryodecors`, and `ryoku doctor` lays it into
+ships everywhere at once: the installer seeds it, the `redku-desktop` package
+carries it to `/usr/share/redku/ryodecors`, and `redku doctor` lays it into
 `ryodecors/` under each user's configured Pictures folder. Reference it by bare
 filename in a `Decor`/`Placard` `art:`. `--invert` inks dark-on-light sources (a
 scanned patent); `--out /tmp` bakes elsewhere to preview first. `ryodither

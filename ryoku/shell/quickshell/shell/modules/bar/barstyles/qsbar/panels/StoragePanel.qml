@@ -14,7 +14,7 @@ PanelWindow {
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "ryoku-storage"
+    WlrLayershell.namespace: "redku-storage"
 
     readonly property int barBottom: root.v2BarHeight
     readonly property int gap: 6

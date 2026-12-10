@@ -90,9 +90,9 @@ printf '0\n' >"$tmp/state/connect-count"
 address=12:34:56:78:9A:BC
 BT_FAKE_STATE="$tmp/state" \
 BT_FAKE_LOG="$tmp/calls" \
-RYOKU_BLUETOOTHCTL="$tmp/bluetoothctl" \
-RYOKU_BLUETOOTH_NO_SLEEP=1 \
-  "$repo/ryoku/shell/scripts/ryoku-bluetooth-link" "$address"
+REDKU_BLUETOOTHCTL="$tmp/bluetoothctl" \
+REDKU_BLUETOOTH_NO_SLEEP=1 \
+  "$repo/ryoku/shell/scripts/redku-bluetooth-link" "$address"
 
 cat >"$tmp/want" <<EOF
 scan off

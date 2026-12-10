@@ -4,7 +4,7 @@ import QtQuick
 import "popouts"
 import shell.services
 
-// One Ryoku-owned surface riding the shared Popout. Credential prompts, voice,
+// One Redku-owned surface riding the shared Popout. Credential prompts, voice,
 // capture, and small rail cards mount on demand.
 Popout {
     id: root

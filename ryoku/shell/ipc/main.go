@@ -1,7 +1,7 @@
-// ryoku-shell = single control plane for the Ryoku desktop shell. as
-// `ryoku-shell daemon` it supervises the Quickshell components, brings up the
+// redku-shell = single control plane for the Redku desktop shell. as
+// `redku-shell daemon` it supervises the Quickshell components, brings up the
 // clipboard and wallpaper helpers, and owns one Unix socket. as
-// `ryoku-shell <command>` it forwards that command to the daemon over the
+// `redku-shell <command>` it forwards that command to the daemon over the
 // socket; Hyprland keybinds use this client form.
 package main
 
@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const sockName = "ryoku-shell.sock"
+const sockName = "redku-shell.sock"
 
 func sockPath() string {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
@@ -36,7 +36,7 @@ func main() {
 	}
 	if args[0] == "daemon" {
 		if err := runDaemon(); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-shell:", err)
+			fmt.Fprintln(os.Stderr, "redku-shell:", err)
 			os.Exit(1)
 		}
 		return
@@ -53,7 +53,7 @@ func main() {
 		// ryowalls live preview. Runs standalone -- no daemon round trip -- so the
 		// same generator serves apply and preview from one binary.
 		if err := matugenPreview(args[1]); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-shell:", err)
+			fmt.Fprintln(os.Stderr, "redku-shell:", err)
 			os.Exit(1)
 		}
 		return
@@ -77,7 +77,7 @@ func main() {
 		os.Exit(runBrowserHost())
 	}
 	if err := sendCommand(strings.Join(args, " ")); err != nil {
-		fmt.Fprintln(os.Stderr, "ryoku-shell:", err)
+		fmt.Fprintln(os.Stderr, "redku-shell:", err)
 		os.Exit(1)
 	}
 }
@@ -91,7 +91,7 @@ func sendCommand(line string) error {
 		if len(fields) > 0 && fields[0] == "powerprofiles" {
 			return directPowerProfilesCLI(fields[1:])
 		}
-		return fmt.Errorf("daemon not reachable at %s (is `ryoku-shell daemon` running?)", sockPath())
+		return fmt.Errorf("daemon not reachable at %s (is `redku-shell daemon` running?)", sockPath())
 	}
 	defer conn.Close()
 	// Generous: a reload waits for the surface to come back and report, and a
@@ -119,17 +119,17 @@ func sendCommand(line string) error {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage:")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell daemon")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell <launcher|overview|clipboard|settings|quicksettings|notifications|cheatsheet|screenshot>")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell menu <app-launcher|quick-settings|screenshot>")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell plugin <id>")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell lock")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell suspend")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell theme [<scheme>|catalog]")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell wallpaper [set <path>]")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell gtk apply <light|dark>")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell voice")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell bar <list|catalog|move|show|hide|set|position|form|defaults|settings>")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell powerprofiles <state|set PROFILE>")
-	fmt.Fprintln(os.Stderr, "  ryoku-shell <reload|status|ping|quit>")
+	fmt.Fprintln(os.Stderr, "  redku-shell daemon")
+	fmt.Fprintln(os.Stderr, "  redku-shell <launcher|overview|clipboard|settings|quicksettings|notifications|cheatsheet|screenshot>")
+	fmt.Fprintln(os.Stderr, "  redku-shell menu <app-launcher|quick-settings|screenshot>")
+	fmt.Fprintln(os.Stderr, "  redku-shell plugin <id>")
+	fmt.Fprintln(os.Stderr, "  redku-shell lock")
+	fmt.Fprintln(os.Stderr, "  redku-shell suspend")
+	fmt.Fprintln(os.Stderr, "  redku-shell theme [<scheme>|catalog]")
+	fmt.Fprintln(os.Stderr, "  redku-shell wallpaper [set <path>]")
+	fmt.Fprintln(os.Stderr, "  redku-shell gtk apply <light|dark>")
+	fmt.Fprintln(os.Stderr, "  redku-shell voice")
+	fmt.Fprintln(os.Stderr, "  redku-shell bar <list|catalog|move|show|hide|set|position|form|defaults|settings>")
+	fmt.Fprintln(os.Stderr, "  redku-shell powerprofiles <state|set PROFILE>")
+	fmt.Fprintln(os.Stderr, "  redku-shell <reload|status|ping|quit>")
 }

@@ -34,7 +34,7 @@ Singleton {
         if (!argv || argv.length === 0)
             return;
         const options = opts || {};
-        const command = ["ryoku-host", "app"];
+        const command = ["redku-host", "app"];
         if (options.cwd)
             command.push("--cwd", String(options.cwd));
         if (options.label)

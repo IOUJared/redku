@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 
-// Integration check: needs Quickshell, ryoku-shell icons and an installed icon theme.
+// Integration check: needs Quickshell, redku-shell icons and an installed icon theme.
 const root = resolve(import.meta.dir, '..');
 for (let attempt = 1; attempt <= 3; attempt++) {
     const proc = Bun.spawn(['qs', '-p', resolve(import.meta.dir, 'fixtures/shell-icons'), '--no-color'], {

@@ -47,7 +47,7 @@ func TestSetWallpaperPaintsAndRecords(t *testing.T) {
 		t.Fatalf("setWallpaper = %q, want ok", got)
 	}
 
-	got, err := os.ReadFile(filepath.Join(state, "ryoku-wallpaper"))
+	got, err := os.ReadFile(filepath.Join(state, "redku-wallpaper"))
 	if err != nil {
 		t.Fatalf("state file: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestSetWallpaperRejectsNonStill(t *testing.T) {
 			t.Errorf("%s: setWallpaper = %q, want err containing %q", tc.name, got, tc.want)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(stateDir(), "ryoku-wallpaper")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(stateDir(), "redku-wallpaper")); !os.IsNotExist(err) {
 		t.Fatal("a rejected pick wrote the state file")
 	}
 }

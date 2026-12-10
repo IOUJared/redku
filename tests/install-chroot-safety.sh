@@ -6,7 +6,7 @@
 # (|| true, or 2>/dev/null fallthrough).
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 phases="$ROOT/installation/backend/lib"
 
 fail=0

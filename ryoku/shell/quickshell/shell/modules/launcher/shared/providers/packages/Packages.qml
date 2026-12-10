@@ -216,7 +216,7 @@ Provider {
         property bool didStart: false
         property string out: ""
         command: ["/usr/bin/bash", "-c",
-            "manager=$(ryoku-host pkgmgr 2>/dev/null); " +
+            "manager=$(redku-host pkgmgr 2>/dev/null); " +
             "case \"$manager\" in dnf|xbps) ;; pacman) manager=pacman,aur ;; *) exit 0 ;; esac; " +
             "exec gpk search \"$1\" --json --limit 30 --manager \"$manager\"",
             "gpk-fast-search", term]

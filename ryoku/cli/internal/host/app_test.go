@@ -20,7 +20,7 @@ func TestSystemdAppArguments(t *testing.T) {
 		"--collect",
 		"--quiet",
 		"--slice=app.slice",
-		"--unit=app-ryoku-org-example-strange-app-desktop-001122aabbcc.scope",
+		"--unit=app-redku-org-example-strange-app-desktop-001122aabbcc.scope",
 		"--working-directory=/home/ryoku/My Files",
 		"--",
 		"demo-app",
@@ -34,7 +34,7 @@ func TestSystemdAppArguments(t *testing.T) {
 
 func TestSystemdAppExecsUniqueScopes(t *testing.T) {
 	runner := &fakeRunner{paths: map[string]bool{"demo-app": true}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	for range 2 {
 		if code := app.Execute([]string{"app", "--label", "Demo.desktop", "--", "demo-app"}); code != ExitOK {
 			t.Fatalf("app exit = %d", code)
@@ -53,7 +53,7 @@ func TestSystemdAppExecsUniqueScopes(t *testing.T) {
 				units[i] = arg
 			}
 		}
-		if !strings.HasPrefix(units[i], "--unit=app-ryoku-demo-desktop-") || !strings.HasSuffix(units[i], ".scope") {
+		if !strings.HasPrefix(units[i], "--unit=app-redku-demo-desktop-") || !strings.HasSuffix(units[i], ".scope") {
 			t.Fatalf("unit %d = %q", i, units[i])
 		}
 	}
@@ -88,7 +88,7 @@ func TestAppScrubsOnlyQuickshellCrashEnvironment(t *testing.T) {
 			return Result{}
 		},
 	}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.App([]string{"--", "demo-app"}); code != ExitOK {
 		t.Fatalf("app exit = %d", code)
 	}
@@ -116,7 +116,7 @@ func TestRunitAppStartsDetachedInWorkingDirectory(t *testing.T) {
 			return Result{PID: 42}
 		},
 	}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit"})
 	if code := app.App([]string{"--cwd", cwd, "--", "demo-app", "--flag"}); code != ExitOK {
 		t.Fatalf("app exit = %d", code)
 	}
@@ -137,11 +137,11 @@ func TestRunitAppStartsDetachedInWorkingDirectory(t *testing.T) {
 
 func TestAppCommandNotFound(t *testing.T) {
 	runner := &fakeRunner{}
-	app, stdout, stderr := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.Execute([]string{"app", "--", "missing-app"}); code != appCommandNotFound {
 		t.Fatalf("app exit = %d, want %d", code, appCommandNotFound)
 	}
-	if got := stderr.String(); got != "ryoku-host: missing-app: command not found\n" {
+	if got := stderr.String(); got != "redku-host: missing-app: command not found\n" {
 		t.Fatalf("stderr = %q", got)
 	}
 	if stdout.Len() != 0 || len(runner.commands) != 0 {

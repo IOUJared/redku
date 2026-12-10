@@ -70,7 +70,7 @@ Item {
     function readTz() { tzRead.running = false; tzRead.running = true; }
     function applyTimezone(z) {
         if (!z) return;
-        tzApply.command = ["ryoku-host", "time", "set-zone", z];
+        tzApply.command = ["redku-host", "time", "set-zone", z];
         tzApply.running = false;
         tzApply.running = true;
         tzMap.close();
@@ -87,12 +87,12 @@ Item {
     }
     Process {
         id: tzRead
-        command: ["ryoku-host", "time", "zone"]
+        command: ["redku-host", "time", "zone"]
         stdout: StdioCollector { onStreamFinished: pg.currentTimezone = ("" + text).trim() }
     }
     Process {
         id: shellRestart
-        command: ["ryoku-host", "svc", "restart", "ryoku-shell"]
+        command: ["redku-host", "svc", "restart", "redku-shell"]
         onExited: function(code) {
             if (code === 4) {
                 shellReload.running = false;
@@ -102,7 +102,7 @@ Item {
     }
     Process {
         id: shellReload
-        command: ["ryoku-shell", "reload"]
+        command: ["redku-shell", "reload"]
     }
     Process {
         id: tzApply

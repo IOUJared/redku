@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+
+# enable [multilib] in pacman.conf, idempotent. some bundles (Gaming) need
+# 32-bit pkgs (Steam, the lib32 overlay libs) which only live in multilib,
+# so any bundle with `"requires": ["multilib"]` shells out here before its
+# packages route. needs a TTY for sudo.
+
+set -euo pipefail
+
+manager=$(redku-host pkgmgr 2>/dev/null || true)
+if [[ -n $manager && $manager != pacman ]]; then
+  echo "redku-pkg-multilib: Arch's multilib repository is available only on pacman hosts (this host uses ${manager:-an unknown manager})" >&2
+  exit 5
+fi
+
+conf=/etc/pacman.conf
+
+# serialize the pacman.conf mutation below (same lock as redku-pkg-cachyos):
+# concurrent edits could double-uncomment or interleave; the second holder
+# waits, then exits on the idempotence check.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/redku-pkg-conf.lock"
+flock 9
+
+if grep -qE '^\[multilib\]' "$conf"; then
+  echo "multilib: already enabled"
+  exit 0
+fi
+
+# uncomment the stock commented multilib block (header + Include) shipped
+# in pacman.conf, then -Sy that db.
+sudo sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "$conf"
+grep -qE '^\[multilib\]' "$conf" || {
+  echo "redku-pkg-multilib: could not enable multilib in $conf" >&2
+  exit 1
+}
+sudo pacman -Sy

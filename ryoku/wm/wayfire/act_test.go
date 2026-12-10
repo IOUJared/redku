@@ -701,10 +701,10 @@ func TestBorderColors(t *testing.T) {
 	t.Run("a fixed border colour wins over the wallpaper", func(t *testing.T) {
 		calls := stubAct(t, stageReplies())
 		wayfireHome(t)
-		if err := os.MkdirAll(filepath.Join(configHome(), "ryoku"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(configHome(), "redku"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		store := filepath.Join(configHome(), "ryoku", "desktop.json")
+		store := filepath.Join(configHome(), "redku", "desktop.json")
 		body := `{"desktop":{"appearance":{"borderFollowsPalette":false}}}`
 		if err := os.WriteFile(store, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -787,7 +787,7 @@ func TestOutputCycleAndEnable(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantCall(t, *calls, "wayfire/set-config-options", `{"output:HEADLESS-1/mode":"auto"}`)
-		b, err := os.ReadFile(filepath.Join(state, "ryoku", "wayfire-output-cycle"))
+		b, err := os.ReadFile(filepath.Join(state, "redku", "wayfire-output-cycle"))
 		if err != nil || string(b) != "0" {
 			t.Errorf("cycle position = %q (%v), want 0", b, err)
 		}

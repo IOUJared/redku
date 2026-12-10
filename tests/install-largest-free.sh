@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fixture test for ryoku_free_regions (installation/backend/lib/disk.sh): the
+# fixture test for redku_free_regions (installation/backend/lib/disk.sh): the
 # sfdisk-based free-space prober the 'alongside' strategy uses to place its boot
 # + root partitions. it parses `sfdisk --json` (sectorsize, firstlba, lastlba,
 # partitions), computes the gaps, aligns each region's start UP and end DOWN to
@@ -18,14 +18,14 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 skip() { echo "install-largest-free: SKIP ($1)"; exit 0; }
 command -v jq >/dev/null 2>&1 || skip "missing jq"
 
-# regions <sfdisk-json>: run ryoku_free_regions with sfdisk mocked to emit the
+# regions <sfdisk-json>: run redku_free_regions with sfdisk mocked to emit the
 # fixture JSON. the disk arg is ignored by the mock. lines on stdout.
 regions() {
   ROOT="$root" FIXTURE="$1" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
     sfdisk() { printf "%s\n" "$FIXTURE"; }
-    ryoku_free_regions /dev/fake
+    redku_free_regions /dev/fake
   '
 }
 

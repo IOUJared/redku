@@ -16,7 +16,7 @@ import (
 //
 // Every installed kernel keeps its boot image on /boot, and limine-snapper-sync
 // keeps one history copy per kernel so the snapshot entries have a kernel that
-// matches them. Ryoku sizes /boot at 2 GiB, which fits that for two kernels
+// matches them. Redku sizes /boot at 2 GiB, which fits that for two kernels
 // with room to rebuild -- until it does not: a third kernel, a fallback image,
 // or the nouveau firmware the GPU trim removes push it over. What makes a full
 // /boot expensive is how quietly it fails: mkinitcpio builds the image in /tmp
@@ -120,7 +120,7 @@ func enoughBootHeadroom(st bootImageSpace) bool {
 
 func reconcileBootSpace(checkOnly bool) recResult {
 	if dnfHost() {
-		return okRes(i18n.T("Fedora uses GRUB; Ryoku's boot-image headroom check does not apply"))
+		return okRes(i18n.T("Fedora uses GRUB; Redku's boot-image headroom check does not apply"))
 	}
 	if !limineManagedBoot() {
 		return unmanagedBootResult()
@@ -132,11 +132,11 @@ func reconcileBootSpace(checkOnly bool) recResult {
 	if st.inaccessible {
 		return inspectionRes(st.permissionDenied && !st.otherInspectionError,
 			i18n.T("cannot inspect kernel images on /boot to verify headroom")).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	}
 	if !st.freeMeasured {
 		return warnRes(i18n.T("cannot measure free space on /boot to verify headroom")).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	}
 	if st.largest == 0 {
 		return okRes(i18n.T("no kernel images on /boot to size against"))
@@ -148,12 +148,12 @@ func reconcileBootSpace(checkOnly bool) recResult {
 	if xbpsHost() {
 		return warnRes(i18n.T("/boot has only %s free but a kernel image is %s: the next kernel update cannot write the new dracut image, so the box can keep booting the old kernel"),
 			humanSize(st.free), humanSize(st.largest)).
-			withFix(i18n.T("run `ryoku doctor`, then remove a kernel you do not boot (`sudo ryoku-host pkg remove <kernel>`) or lower MAX_SNAPSHOT_ENTRIES in /etc/default/limine"))
+			withFix(i18n.T("run `redku doctor`, then remove a kernel you do not boot (`sudo redku-host pkg remove <kernel>`) or lower MAX_SNAPSHOT_ENTRIES in /etc/default/limine"))
 	}
 	// Nothing safe to delete, in check mode or out of it: name the wall.
 	return warnRes(i18n.T("/boot has only %s free but a kernel image is %s: the next kernel update builds its image and cannot copy it in, and pacman reports success anyway (the box then keeps booting the old kernel)"),
 		humanSize(st.free), humanSize(st.largest)).
-		withFix(i18n.T("run `ryoku doctor` to trim the initramfs, then remove a kernel you do not boot (`pacman -Rns <kernel>`) or lower MAX_SNAPSHOT_ENTRIES in /etc/default/limine"))
+		withFix(i18n.T("run `redku doctor` to trim the initramfs, then remove a kernel you do not boot (`pacman -Rns <kernel>`) or lower MAX_SNAPSHOT_ENTRIES in /etc/default/limine"))
 }
 
 // humanSize: MiB up to a gibibyte, then GiB with one decimal. Sizes here are

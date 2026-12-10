@@ -14,8 +14,8 @@ import (
 // ---- reconciler: leaked update sleep guard ---------------------------------
 //
 // The update cutover takes a durable sleep inhibitor
-// (ryoku-power-cutover-guard.service) before it stops the lid and idle
-// owners, and it holds ryoku-power-cutover.lock for the whole run. Builds
+// (redku-power-cutover-guard.service) before it stops the lid and idle
+// owners, and it holds redku-power-cutover.lock for the whole run. Builds
 // before the guard-release fix could exit on a mid-cutover failure with the
 // inhibitor still live, and logind then denied every later suspend with
 // "Operation denied due to active block inhibitor" until logout or a reboot
@@ -24,11 +24,11 @@ import (
 // active while the lock is free belongs to a process that is already gone.
 // The one honest gap is the deferred generation cutover, which keeps the
 // guard between the deferring run and its waiter; a live
-// ryoku-qylock-cutover-wait.service owns it and is left alone.
+// redku-qylock-cutover-wait.service owns it and is left alone.
 
 const (
-	updateSleepGuardUnit = "ryoku-power-cutover-guard.service"
-	cutoverWaiterUnit    = "ryoku-qylock-cutover-wait.service"
+	updateSleepGuardUnit = "redku-power-cutover-guard.service"
+	cutoverWaiterUnit    = "redku-qylock-cutover-wait.service"
 )
 
 // cutoverLockFree reports whether this user's power-cutover lock can be
@@ -39,7 +39,7 @@ var cutoverLockFree = func() bool {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "ryoku-power-cutover.lock"),
+	f, err := os.OpenFile(filepath.Join(dir, "redku-power-cutover.lock"),
 		os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return false
@@ -77,7 +77,7 @@ func reconcileLeakedSleepGuard(checkOnly bool) recResult {
 	if userUnitActive(cutoverWaiterUnit) {
 		return okRes(i18n.T("a deferred generation cutover owns the sleep guard"))
 	}
-	fix := "ryoku-host svc --user stop " + updateSleepGuardUnit
+	fix := "redku-host svc --user stop " + updateSleepGuardUnit
 	if checkOnly {
 		return wouldRes(i18n.T("a crashed update left its sleep guard active; suspend is denied")).
 			withFix("%s", fix)

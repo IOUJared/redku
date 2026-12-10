@@ -29,7 +29,7 @@ Item {
             return;
         root.error = "";
         root.applying = true;
-        applyTheme.command = ["ryoku-hub", "desktop", "icon-theme", "set", theme];
+        applyTheme.command = ["redku-hub", "desktop", "icon-theme", "set", theme];
         applyTheme.running = false;
         applyTheme.running = true;
     }
@@ -37,7 +37,7 @@ Item {
     Process {
         id: catalog
         running: false
-        command: ["ryoku-hub", "desktop", "icons"]
+        command: ["redku-hub", "desktop", "icons"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -65,7 +65,7 @@ Item {
     Process {
         id: currentTheme
         running: false
-        command: ["ryoku-hub", "desktop", "icon-theme"]
+        command: ["redku-hub", "desktop", "icon-theme"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -108,7 +108,7 @@ Item {
             label: I18n.tr("Icon theme")
             desc: root.error !== ""
                 ? root.error
-                : I18n.tr("The installed icon set used by apps and the Ryoku shell.")
+                : I18n.tr("The installed icon set used by apps and the Redku shell.")
 
             PickBar {
                 anchors.fill: parent

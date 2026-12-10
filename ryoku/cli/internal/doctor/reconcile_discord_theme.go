@@ -17,12 +17,12 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// ---- reconciler: Ryoku Discord theme -----------------------------------------
+// ---- reconciler: Redku Discord theme -----------------------------------------
 //
-// ryoku ships its Discord theme for Vesktop and Equibop beside Matugen's
+// redku ships its Discord theme for Vesktop and Equibop beside Matugen's
 // Midnight (matugen.css), and the settings seed turns it on in a profile the
 // client has not written yet. A profile from before that is switched once: a
-// theme Ryoku provided (Midnight or the palette bridge's Midnight base) or no
+// theme Redku provided (Midnight or the palette bridge's Midnight base) or no
 // theme at all becomes the shipped one, and a theme picked from elsewhere stays.
 // The switch is recorded per client, so a later choice made in the client stands.
 //
@@ -112,13 +112,13 @@ var (
 )
 
 func discordThemeMarker(client string) string {
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "migrations", client+"-ryoku-discord-theme")
+	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "migrations", client+"-ryoku-discord-theme")
 }
 
 // switchedDiscordThemes is the one-time switch of a profile's enabled themes.
-// The themes Ryoku provided (Midnight and the bridge's Midnight base) give way
+// The themes Redku provided (Midnight and the bridge's Midnight base) give way
 // to the shipped theme, which takes the first one's place, and an empty list
-// gains it. A list that already shows the Ryoku theme, or only themes from
+// gains it. A list that already shows the Redku theme, or only themes from
 // elsewhere, is left as it is.
 func switchedDiscordThemes(themes []string) ([]string, bool) {
 	for _, theme := range themes {
@@ -143,7 +143,7 @@ func switchedDiscordThemes(themes []string) ([]string, bool) {
 	return out, placed
 }
 
-// showsRyokuTheme reports whether the enabled themes include the Ryoku theme:
+// showsRyokuTheme reports whether the enabled themes include the Redku theme:
 // the shipped copy, or one installed under its upstream name.
 func showsRyokuTheme(themes []string) bool {
 	return slices.ContainsFunc(themes, func(theme string) bool {
@@ -204,10 +204,10 @@ func reconcileDiscordTheme(checkOnly bool) recResult {
 		}
 	}
 	if len(did) == 0 {
-		return okRes(i18n.T("Discord clients show the Ryoku theme or one you picked"))
+		return okRes(i18n.T("Discord clients show the Redku theme or one you picked"))
 	}
 	if checkOnly {
-		return wouldRes("%s", strings.Join(did, "; ")).withFix("ryoku doctor")
+		return wouldRes("%s", strings.Join(did, "; ")).withFix("redku doctor")
 	}
 	return fixedRes("%s", strings.Join(did, "; "))
 }
@@ -227,7 +227,7 @@ func reconcileDiscordProfile(p discordProfile, checkOnly bool) (did []string, st
 	if p.app != "" {
 		ready, changed, err := layDiscordTheme(p.dir, checkOnly)
 		if err != nil {
-			r := failRes(i18n.T("could not copy the Ryoku Discord theme for %s: %v"), p.name, err).withFix("ryoku doctor")
+			r := failRes(i18n.T("could not copy the Redku Discord theme for %s: %v"), p.name, err).withFix("redku doctor")
 			return nil, &r
 		}
 		if !ready {
@@ -235,9 +235,9 @@ func reconcileDiscordProfile(p discordProfile, checkOnly bool) (did []string, st
 		}
 		switch {
 		case changed && checkOnly:
-			did = append(did, i18n.Tf("%s would get the Ryoku Discord theme in its own folder", p.name))
+			did = append(did, i18n.Tf("%s would get the Redku Discord theme in its own folder", p.name))
 		case changed:
-			did = append(did, i18n.Tf("%s has the Ryoku Discord theme in its own folder", p.name))
+			did = append(did, i18n.Tf("%s has the Redku Discord theme in its own folder", p.name))
 		}
 	} else if !sys.Exists(filepath.Join(p.dir, "themes", ryokuDiscordTheme)) {
 		return nil, nil // not laid yet: switching now would enable a missing file
@@ -272,7 +272,7 @@ func reconcileDiscordProfile(p discordProfile, checkOnly bool) (did []string, st
 			return nil
 		}
 		if err := s.save(themes); err != nil {
-			r := failRes(i18n.T("could not save the %s settings: %v"), p.name, err).withFix("ryoku doctor")
+			r := failRes(i18n.T("could not save the %s settings: %v"), p.name, err).withFix("redku doctor")
 			return &r
 		}
 		did = append(did, done)
@@ -285,11 +285,11 @@ func reconcileDiscordProfile(p discordProfile, checkOnly bool) (did []string, st
 	case first || pendingHere:
 		next, changed := switchedDiscordThemes(s.themes)
 		if changed {
-			done := i18n.Tf("%s now uses the Ryoku Discord theme", p.name)
+			done := i18n.Tf("%s now uses the Redku Discord theme", p.name)
 			if instance != "" {
-				done = i18n.Tf("%s switches to the Ryoku Discord theme when it next starts", p.name)
+				done = i18n.Tf("%s switches to the Redku Discord theme when it next starts", p.name)
 			}
-			if r := apply(next, done, i18n.Tf("%s would switch to the Ryoku Discord theme", p.name)); r != nil {
+			if r := apply(next, done, i18n.Tf("%s would switch to the Redku Discord theme", p.name)); r != nil {
 				return did, r
 			}
 		}
@@ -306,11 +306,11 @@ func reconcileDiscordProfile(p discordProfile, checkOnly bool) (did []string, st
 	}
 
 	// The palette bridge's Midnight base is only ever enabled by a bridge setup,
-	// and layered under the Ryoku theme it changes the theme's layout.
+	// and layered under the Redku theme it changes the theme's layout.
 	if i := slices.Index(s.themes, bridgeMidnightTheme); i >= 0 && showsRyokuTheme(s.themes) {
 		next := slices.Delete(slices.Clone(s.themes), i, i+1)
-		done := i18n.Tf("%s stops layering the palette bridge's Midnight under the Ryoku Discord theme", p.name)
-		if r := apply(next, done, i18n.Tf("%s would stop layering the palette bridge's Midnight under the Ryoku Discord theme", p.name)); r != nil {
+		done := i18n.Tf("%s stops layering the palette bridge's Midnight under the Redku Discord theme", p.name)
+		if r := apply(next, done, i18n.Tf("%s would stop layering the palette bridge's Midnight under the Redku Discord theme", p.name)); r != nil {
 			return did, r
 		}
 	}
@@ -319,7 +319,7 @@ func reconcileDiscordProfile(p discordProfile, checkOnly bool) (did []string, st
 
 // layDiscordTheme keeps the shipped theme in a profile materialize does not
 // reach, copied from the one it laid for native Vesktop. The file name is
-// Ryoku's own, so an older copy is replaced. ready is false while there is
+// Redku's own, so an older copy is replaced. ready is false while there is
 // nothing to copy yet; changed reports a copy written, or one checkOnly would
 // write.
 func layDiscordTheme(dir string, checkOnly bool) (ready, changed bool, err error) {

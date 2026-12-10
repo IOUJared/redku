@@ -28,7 +28,7 @@ source "$root/installation/backend/lib/common.sh"
 
 # loop devices must actually work (a locked-down runner can have the tools yet no
 # usable loop node). probe once and skip if attaching fails.
-probe_img="$(mktemp --suffix=.ryoku-probe.img)"
+probe_img="$(mktemp --suffix=.redku-probe.img)"
 truncate -s 8M "$probe_img" 2>/dev/null || { rm -f "$probe_img"; skip "cannot create a sparse file"; }
 probe_loop="$(losetup -f --show "$probe_img" 2>/dev/null || true)"
 [[ -n $probe_loop ]] || { rm -f "$probe_img"; skip "loop devices unavailable"; }
@@ -101,7 +101,7 @@ check_data() {
 }
 
 # expected_carved_start <disk> <part> <take_mib>: the sector the freed gap must
-# begin at, computed with the SAME arithmetic as ryoku_carve (align end down 1 MiB).
+# begin at, computed with the SAME arithmetic as redku_carve (align end down 1 MiB).
 expected_carved_start() {
   local disk=$1 part=$2 take=$3 ss spm pstart psize pend take_s pnew_end
   ss="$(blockdev --getss "$disk")"; spm=$(( 1048576 / ss ))
@@ -111,7 +111,7 @@ expected_carved_start() {
   echo $(( pnew_end + 1 ))
 }
 
-# run_carve <disk> <part> <take_mib>: run ryoku_carve in a subshell (so a die's
+# run_carve <disk> <part> <take_mib>: run redku_carve in a subshell (so a die's
 # exit can't kill the test). leaves the log in $out, exit code in $rc, the freed
 # region in $region_start/$region_end.
 run_carve() {
@@ -120,20 +120,20 @@ run_carve() {
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
     source "$ROOT/installation/backend/lib/resize.sh"
-    export RYOKU_DISK="$DISK" RYOKU_DISK_STRATEGY=alongside RYOKU_SWAP_GIB=0
-    export RYOKU_RESIZE_PART="$PART" RYOKU_RESIZE_TAKE_MIB="$TAKE"
+    export REDKU_DISK="$DISK" REDKU_DISK_STRATEGY=alongside REDKU_SWAP_GIB=0
+    export REDKU_RESIZE_PART="$PART" REDKU_RESIZE_TAKE_MIB="$TAKE"
     set -euo pipefail
-    ryoku_carve
-    printf "RESULT_RS=%s\n" "${RYOKU_REGION_START:-}"
-    printf "RESULT_RE=%s\n" "${RYOKU_REGION_END:-}"
+    redku_carve
+    printf "RESULT_RS=%s\n" "${REDKU_REGION_START:-}"
+    printf "RESULT_RE=%s\n" "${REDKU_REGION_END:-}"
   ' 2>&1)" || rc=$?
   region_start="$(sed -n 's/^RESULT_RS=//p' <<<"$out" | tail -n1)"
 }
 
 # probe_resize <disk>: the machine report the TUI carve view consumes.
-probe_resize() { "$root/installation/backend/ryoku-install" probe resize "$1" 2>/dev/null; }
+probe_resize() { "$root/installation/backend/redku-install" probe resize "$1" 2>/dev/null; }
 
-TAKE=26624   # 26 GiB: comfortably above the 22 GiB Ryoku floor (2 boot + 20 root)
+TAKE=26624   # 26 GiB: comfortably above the 22 GiB Redku floor (2 boot + 20 root)
 
 # carve_case <name> <mkfs-cmd...> then relies on $DISK/$P2 being set by the caller.
 # builds fs on p2, seeds data, carves, and runs the full battery.
@@ -151,7 +151,7 @@ carve_battery() {
   settle "$disk" 2
 
   # carved region at the exact expected geometry, handed to alongside.
-  [[ -n $region_start ]] || fail "$name: carve exported no RYOKU_REGION_START: $out"
+  [[ -n $region_start ]] || fail "$name: carve exported no REDKU_REGION_START: $out"
   [[ $region_start == "$exp_start" ]] || fail "$name: freed region starts at $region_start, want $exp_start"
 
   # identity preserved.
@@ -231,11 +231,11 @@ sgdisk -n 1:2048:+100M -t 1:ef00 -c 1:"EFI system partition" \
        -n 2:0:0        -t 2:8300 -c 2:"Basic data partition" "$disk" >/dev/null
 settle "$disk" 2
 mkfs.vfat -F 32 -n BOOT "${disk}p1" >/dev/null 2>&1 || fail "verdict: could not format the ESP"
-mkfs.btrfs -q -L ryoku "${disk}p2" >/dev/null 2>&1
-aprobe="$("$root/installation/backend/ryoku-install" probe alongside "$disk" 2>/dev/null)"
+mkfs.btrfs -q -L redku "${disk}p2" >/dev/null 2>&1
+aprobe="$("$root/installation/backend/redku-install" probe alongside "$disk" 2>/dev/null)"
 grep -qE '^region ' <<<"$aprobe" && fail "verdict: fixture was expected to be fully allocated (a free region appeared): $aprobe"
 grep -qx 'verdict ok' <<<"$aprobe" || fail "verdict: fully-allocated shrinkable disk was not verdict ok: $aprobe"
-grep -qE '^esp_kind (ryoku|linux)$' <<<"$aprobe" || fail "verdict: expected esp_kind for the shared ESP: $aprobe"
+grep -qE '^esp_kind (redku|linux)$' <<<"$aprobe" || fail "verdict: expected esp_kind for the shared ESP: $aprobe"
 echo "   verdict ok on a fully-allocated disk via btrfs shrinkability"
 
 # ==========================================================================

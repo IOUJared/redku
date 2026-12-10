@@ -34,13 +34,13 @@ func residueFixture(t *testing.T) residueLayout {
 		baseDir:    filepath.Join(root, "base"),
 		usrUnits:   filepath.Join(root, "usr-units"),
 	}
-	l.editsDir = filepath.Join(l.configHome, "ryoku", "user_edits")
+	l.editsDir = filepath.Join(l.configHome, "redku", "user_edits")
 	return l
 }
 
 var packagedNames = func(name string) bool {
 	switch name {
-	case "ryoku-shell", "ryoku-qylock-activate", "ryoku-palette-bridge":
+	case "redku-shell", "redku-qylock-activate", "redku-palette-bridge":
 		return true
 	}
 	return false
@@ -52,12 +52,12 @@ var packagedNames = func(name string) bool {
 // back, or the shell never starts after the next login.
 func TestDevUnitsForkAndLiveCopyReturnToTheShippedUnit(t *testing.T) {
 	l := residueFixture(t)
-	shipped := "[Service]\nExecStartPre=/usr/bin/ryoku-qylock-activate\nExecStart=/usr/bin/ryoku-shell daemon\n"
-	dev := "[Service]\nExecStartPre=" + l.localBin + "/ryoku-qylock-activate\nExecStart=" + l.localBin + "/ryoku-shell daemon\n"
-	writeFile(t, filepath.Join(l.baseDir, "systemd/user/ryoku-shell.service"), shipped)
-	fork := filepath.Join(l.editsDir, "systemd/user/ryoku-shell.service")
+	shipped := "[Service]\nExecStartPre=/usr/bin/redku-qylock-activate\nExecStart=/usr/bin/redku-shell daemon\n"
+	dev := "[Service]\nExecStartPre=" + l.localBin + "/redku-qylock-activate\nExecStart=" + l.localBin + "/redku-shell daemon\n"
+	writeFile(t, filepath.Join(l.baseDir, "systemd/user/redku-shell.service"), shipped)
+	fork := filepath.Join(l.editsDir, "systemd/user/redku-shell.service")
 	writeFile(t, fork, dev)
-	live := filepath.Join(l.userUnits(), "ryoku-shell.service")
+	live := filepath.Join(l.userUnits(), "redku-shell.service")
 	writeFile(t, live, dev)
 
 	units, failed := l.applyDevUnits(l.planDevUnits(packagedNames))
@@ -70,7 +70,7 @@ func TestDevUnitsForkAndLiveCopyReturnToTheShippedUnit(t *testing.T) {
 	if got := readFile(t, live); got != shipped {
 		t.Fatalf("live unit = %q, want the shipped unit", got)
 	}
-	if len(units) != 1 || units[0] != "ryoku-shell.service" {
+	if len(units) != 1 || units[0] != "redku-shell.service" {
 		t.Fatalf("touched units = %v", units)
 	}
 	if again := l.planDevUnits(packagedNames); len(again) != 0 {
@@ -80,9 +80,9 @@ func TestDevUnitsForkAndLiveCopyReturnToTheShippedUnit(t *testing.T) {
 
 func TestDevUnitsDropInIsRemoved(t *testing.T) {
 	l := residueFixture(t)
-	dropIn := filepath.Join(l.userUnits(), "ryoku-aux.service.d", devBinDropIn)
-	writeFile(t, dropIn, "[Service]\nExecStart=\nExecStart="+l.localBin+"/ryoku-aux\n")
-	keep := filepath.Join(l.userUnits(), "ryoku-shell.service.d", "media.conf")
+	dropIn := filepath.Join(l.userUnits(), "redku-aux.service.d", devBinDropIn)
+	writeFile(t, dropIn, "[Service]\nExecStart=\nExecStart="+l.localBin+"/redku-aux\n")
+	keep := filepath.Join(l.userUnits(), "redku-shell.service.d", "media.conf")
 	writeFile(t, keep, "[Service]\nEnvironment=QT_MEDIA_BACKEND=ffmpeg\n")
 
 	units, failed := l.applyDevUnits(l.planDevUnits(packagedNames))
@@ -95,7 +95,7 @@ func TestDevUnitsDropInIsRemoved(t *testing.T) {
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("an unrelated drop-in went too: %v", err)
 	}
-	if len(units) != 1 || units[0] != "ryoku-aux.service" {
+	if len(units) != 1 || units[0] != "redku-aux.service" {
 		t.Fatalf("touched units = %v", units)
 	}
 }
@@ -104,11 +104,11 @@ func TestDevUnitsPaletteBridgeHomeSpecifier(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "disabled", true: "enabled"}[enabled], func(t *testing.T) {
 			l := residueFixture(t)
-			unit := "ryoku-palette-bridge.service"
+			unit := "redku-palette-bridge.service"
 			home := filepath.Join(l.userUnits(), unit)
-			writeFile(t, home, "[Service]\nExecStart=%h/.local/bin/ryoku-palette-bridge\n")
+			writeFile(t, home, "[Service]\nExecStart=%h/.local/bin/redku-palette-bridge\n")
 			pkg := filepath.Join(l.usrUnits, unit)
-			writeFile(t, pkg, "[Service]\nExecStart=/usr/bin/ryoku-palette-bridge\n")
+			writeFile(t, pkg, "[Service]\nExecStart=/usr/bin/redku-palette-bridge\n")
 			link := filepath.Join(l.userUnits(), "default.target.wants", unit)
 			if enabled {
 				if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
@@ -122,7 +122,7 @@ func TestDevUnitsPaletteBridgeHomeSpecifier(t *testing.T) {
 			if len(plan) != 1 {
 				t.Fatalf("plan = %v, want the stale bridge unit even with its binary absent", plan)
 			}
-			if got := readFile(t, home); got != "[Service]\nExecStart=%h/.local/bin/ryoku-palette-bridge\n" {
+			if got := readFile(t, home); got != "[Service]\nExecStart=%h/.local/bin/redku-palette-bridge\n" {
 				t.Fatal("planning changed the unit")
 			}
 			units, failed := l.applyDevUnits(plan)
@@ -148,8 +148,8 @@ func TestDevUnitsPaletteBridgeHomeSpecifier(t *testing.T) {
 
 func TestDevUnitsHomeSpecifierPreservesUnrelatedUnits(t *testing.T) {
 	l := residueFixture(t)
-	for _, unit := range []string{"mika.service", "custom-shell.service", "ryoku-palette-bridge.service"} {
-		writeFile(t, filepath.Join(l.userUnits(), unit), "[Service]\nExecStart=%h/.local/bin/ryoku-palette-bridge\n")
+	for _, unit := range []string{"mika.service", "custom-shell.service", "redku-palette-bridge.service"} {
+		writeFile(t, filepath.Join(l.userUnits(), unit), "[Service]\nExecStart=%h/.local/bin/redku-palette-bridge\n")
 	}
 	if plan := l.planDevUnits(packagedNames); len(plan) != 0 {
 		t.Fatalf("planned %v without a packaged unit to return to", plan)
@@ -177,10 +177,10 @@ func TestReloadDevUnitsRestartsOnlyOptedInPaletteBridge(t *testing.T) {
 				}
 				return 0
 			}
-			reloadDevUnits([]string{"ryoku-shell.service", "ryoku-palette-bridge.service"})
+			reloadDevUnits([]string{"redku-shell.service", "redku-palette-bridge.service"})
 			var want []string
 			if state != "disabled" {
-				want = []string{"ryoku-palette-bridge.service"}
+				want = []string{"redku-palette-bridge.service"}
 			}
 			if !reflect.DeepEqual(restarted, want) {
 				t.Fatalf("restarted = %v, want %v", restarted, want)
@@ -191,9 +191,9 @@ func TestReloadDevUnitsRestartsOnlyOptedInPaletteBridge(t *testing.T) {
 
 func TestDevUnitsHomeSpecifierPreservesCustomBridge(t *testing.T) {
 	l := residueFixture(t)
-	unit := "ryoku-palette-bridge.service"
-	writeFile(t, filepath.Join(l.userUnits(), unit), "[Service]\nExecStart=%h/custom/ryoku-palette-bridge\n")
-	writeFile(t, filepath.Join(l.usrUnits, unit), "[Service]\nExecStart=/usr/bin/ryoku-palette-bridge\n")
+	unit := "redku-palette-bridge.service"
+	writeFile(t, filepath.Join(l.userUnits(), unit), "[Service]\nExecStart=%h/custom/redku-palette-bridge\n")
+	writeFile(t, filepath.Join(l.usrUnits, unit), "[Service]\nExecStart=/usr/bin/redku-palette-bridge\n")
 	if plan := l.planDevUnits(packagedNames); len(plan) != 0 {
 		t.Fatalf("planned %v for a custom executable", plan)
 	}
@@ -210,7 +210,7 @@ func TestReloadDevUnitsReportsServiceFailures(t *testing.T) {
 				}
 				return 0
 			}
-			units := []string{"ryoku-palette-bridge.service"}
+			units := []string{"redku-palette-bridge.service"}
 			if failed := reloadDevUnits(units); !reflect.DeepEqual(failed, units) {
 				t.Fatalf("failed = %v, want %v", failed, units)
 			}
@@ -223,7 +223,7 @@ func TestReloadDevUnitsReportsServiceFailures(t *testing.T) {
 func TestDevUnitsLeavesUnitsWithNothingPackagedToReturnTo(t *testing.T) {
 	l := residueFixture(t)
 	writeFile(t, filepath.Join(l.userUnits(), "mika.service"), "[Service]\nExecStart="+l.localBin+"/mika\n")
-	writeFile(t, filepath.Join(l.userUnits(), "custom-shell.service"), "[Service]\nExecStart="+l.localBin+"/ryoku-shell daemon\n")
+	writeFile(t, filepath.Join(l.userUnits(), "custom-shell.service"), "[Service]\nExecStart="+l.localBin+"/redku-shell daemon\n")
 	if heals := l.planDevUnits(packagedNames); len(heals) != 0 {
 		t.Fatalf("planned %v for units with no packaged counterpart", heals)
 	}
@@ -231,12 +231,12 @@ func TestDevUnitsLeavesUnitsWithNothingPackagedToReturnTo(t *testing.T) {
 
 func TestHomeRyokuWrapperMatchesOnlyTheHomeCLI(t *testing.T) {
 	cfg := t.TempDir()
-	p := filepath.Join(cfg, "fish", "functions", "ryoku.fish")
-	writeFile(t, p, "function ryoku\n    command $HOME/.local/bin/ryoku-shell $argv\nend\n")
+	p := filepath.Join(cfg, "fish", "functions", "redku.fish")
+	writeFile(t, p, "function redku\n    command $HOME/.local/bin/redku-shell $argv\nend\n")
 	if got := homeRyokuWrapper(cfg); got != "" {
 		t.Fatalf("a wrapper for another binary matched: %q", got)
 	}
-	writeFile(t, p, "function ryoku\n    command $HOME/.local/bin/ryoku $argv\nend\n")
+	writeFile(t, p, "function redku\n    command $HOME/.local/bin/redku $argv\nend\n")
 	if got := homeRyokuWrapper(cfg); got != p {
 		t.Fatalf("homeRyokuWrapper = %q, want %q", got, p)
 	}
@@ -245,13 +245,13 @@ func TestHomeRyokuWrapperMatchesOnlyTheHomeCLI(t *testing.T) {
 func TestPackagedTwinUsesNativeOwnershipOnXBPS(t *testing.T) {
 	oldOwner, oldExists := devPackageOwner, devPathExists
 	t.Cleanup(func() { devPackageOwner, devPathExists = oldOwner, oldExists })
-	devPathExists = func(path string) bool { return path == "/usr/bin/ryoku-shell" }
+	devPathExists = func(path string) bool { return path == "/usr/bin/redku-shell" }
 	called := ""
 	devPackageOwner = func(path string) (string, error) {
 		called = path
-		return "ryoku-shell", nil
+		return "redku-shell", nil
 	}
-	if !packagedTwin("ryoku-shell") || called != "/usr/bin/ryoku-shell" {
+	if !packagedTwin("redku-shell") || called != "/usr/bin/redku-shell" {
 		t.Fatalf("native ownership not consulted: called=%q", called)
 	}
 }
@@ -265,14 +265,14 @@ func TestReloadDevUnitsUsesUserServiceSeam(t *testing.T) {
 	}
 	t.Cleanup(func() { devService = old })
 
-	reloadDevUnits([]string{"ryoku-shell.service"})
+	reloadDevUnits([]string{"redku-shell.service"})
 	if len(calls) != 2 {
 		t.Fatalf("service calls = %v, want daemon-reload and reset-failed", calls)
 	}
 	if len(calls[0]) != 2 || calls[0][0] != "--user" || calls[0][1] != "daemon-reload" {
 		t.Fatalf("daemon reload = %v, want user service seam", calls[0])
 	}
-	if len(calls[1]) != 3 || calls[1][0] != "--user" || calls[1][1] != "reset-failed" || calls[1][2] != "ryoku-shell.service" {
+	if len(calls[1]) != 3 || calls[1][0] != "--user" || calls[1][1] != "reset-failed" || calls[1][2] != "redku-shell.service" {
 		t.Fatalf("reset failed = %v, want user service seam", calls[1])
 	}
 }

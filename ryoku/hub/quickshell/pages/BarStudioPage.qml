@@ -18,7 +18,7 @@ Item {
 
     // ── QS Bar layout summary ─────────────────────────────────────────────────
     // The QS Bar's layout, widgets and form are arranged in QS Bar Settings
-    // (the bar logo opens it, or `ryoku-shell bar settings`). This page keeps
+    // (the bar logo opens it, or `redku-shell bar settings`). This page keeps
     // only a read-only summary of the order, watched off shell.json so it tracks a
     // move made from the panel or the CLI without a Hub reload.
     property var qsbarLayout: ({})
@@ -30,7 +30,7 @@ Item {
     }
     FileView {
         id: shellJsonFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/shell.json"
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
@@ -44,7 +44,7 @@ Item {
         }
     }
     function openQsBarSettings() {
-        Quickshell.execDetached(["ryoku-shell", "bar", "settings"]);
+        Quickshell.execDetached(["redku-shell", "bar", "settings"]);
     }
 
     // ── head: the eyebrow band, the title, the blurb ─────────────────────────

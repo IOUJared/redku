@@ -2,12 +2,12 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Ryoku.FrameBars
+import Redku.FrameBars
 import Ryoku.Ui.Singletons
 
-// live shell appearance config. one source of truth for the look knobs Ryoku
+// live shell appearance config. one source of truth for the look knobs Redku
 // Settings' Shell section edits, plus the shipped defaults the shell falls back
-// to. JSON at ~/.config/ryoku/shell.json, watched, so a save in Settings
+// to. JSON at ~/.config/redku/shell.json, watched, so a save in Settings
 // retunes the running shell on the next file event. no reload. defaults here
 // are canonical; Settings mirrors them for reset-to-default and seeds nothing
 // of its own.
@@ -203,12 +203,12 @@ Singleton {
         controls = nextControls;
     }
 
-    // brand: the desktop's mark + name, user-overridable from Ryoku Settings ->
+    // brand: the desktop's mark + name, user-overridable from Redku Settings ->
     // Shell -> Global. a small cross-cutting identity master (like theme.json).
     // markText is the glyph/short-text seal (default 力); markImage an optional
     // image path that wins over the text; markTint recolours a single-colour
-    // image to the accent; name is the wordmark ("Ryoku") shown in chrome copy.
-    // Ryoku's own apps (the Hub, ryo* apps) never read this and keep the 力 brand.
+    // image to the accent; name is the wordmark ("Redku") shown in chrome copy.
+    // Redku's own apps (the Hub, ryo* apps) never read this and keep the 力 brand.
     property alias markText:  brandAdapter.markText
     property alias markImage: brandAdapter.markImage
     property alias markTint:  brandAdapter.markTint
@@ -216,7 +216,7 @@ Singleton {
 
     FileView {
         id: file
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/shell.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -281,7 +281,7 @@ Singleton {
     // window borders and shell chrome all read it). true = follow the wallpaper.
     FileView {
         id: themeFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/theme.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/theme.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -293,7 +293,7 @@ Singleton {
     // Hub's Shell -> Global editor. seeded once on first run below.
     FileView {
         id: brandFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/brand.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/brand.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -304,7 +304,7 @@ Singleton {
             property string markText: "力"
             property string markImage: ""
             property bool markTint: true
-            property string name: "Ryoku"
+            property string name: "Redku"
         }
     }
 
@@ -312,7 +312,7 @@ Singleton {
     // it and serialises every writer), so a persisted write goes through it.
     Socket {
         id: shaderCtl
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
         property string queued: ""
         function flushQueued() {
             if (queued.length === 0)

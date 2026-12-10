@@ -28,13 +28,13 @@ type presenceState struct {
 }
 
 func idleOutputStateDir() string {
-	if dir := os.Getenv("RYOKU_IDLE_OUTPUT_STATE_DIR"); dir != "" {
+	if dir := os.Getenv("REDKU_IDLE_OUTPUT_STATE_DIR"); dir != "" {
 		return dir
 	}
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
-		return filepath.Join(dir, "ryoku-idle-output")
+		return filepath.Join(dir, "redku-idle-output")
 	}
-	return filepath.Join(os.TempDir(), "ryoku-idle-output")
+	return filepath.Join(os.TempDir(), "redku-idle-output")
 }
 
 func (p *presenceState) refresh(lockChanged, displayChanged bool) {
@@ -74,7 +74,7 @@ func (p *presenceState) watch(quit <-chan struct{}) {
 	p.refresh(true, true)
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
-		log.Printf("ryoku-shell: presence watch unavailable, using slow reconciliation: %v", err)
+		log.Printf("redku-shell: presence watch unavailable, using slow reconciliation: %v", err)
 		p.watchFallback(quit)
 		return
 	}
@@ -82,19 +82,19 @@ func (p *presenceState) watch(quit <-chan struct{}) {
 	mask := uint32(unix.IN_CLOSE_WRITE | unix.IN_CREATE | unix.IN_DELETE | unix.IN_MOVED_TO | unix.IN_MOVED_FROM)
 	runtimeWatch, err := unix.InotifyAddWatch(fd, filepath.Dir(p.marker), mask)
 	if err != nil {
-		log.Printf("ryoku-shell: presence watch unavailable, using slow reconciliation: %v", err)
+		log.Printf("redku-shell: presence watch unavailable, using slow reconciliation: %v", err)
 		p.watchFallback(quit)
 		return
 	}
 	outputWatch, err := unix.InotifyAddWatch(fd, filepath.Dir(p.generation), mask)
 	if err != nil {
-		log.Printf("ryoku-shell: presence watch unavailable, using slow reconciliation: %v", err)
+		log.Printf("redku-shell: presence watch unavailable, using slow reconciliation: %v", err)
 		p.watchFallback(quit)
 		return
 	}
 	stopFD, stopQuitWake, err := quitEventFD(quit)
 	if err != nil {
-		log.Printf("ryoku-shell: presence watch unavailable, using slow reconciliation: %v", err)
+		log.Printf("redku-shell: presence watch unavailable, using slow reconciliation: %v", err)
 		p.watchFallback(quit)
 		return
 	}
@@ -116,7 +116,7 @@ func (p *presenceState) watch(quit <-chan struct{}) {
 			if err == unix.EINTR {
 				continue
 			}
-			log.Printf("ryoku-shell: presence watch failed, using slow reconciliation: %v", err)
+			log.Printf("redku-shell: presence watch failed, using slow reconciliation: %v", err)
 			p.watchFallback(quit)
 			return
 		}
@@ -150,7 +150,7 @@ func (p *presenceState) watch(quit <-chan struct{}) {
 func (d *daemon) startPresence() {
 	outputDir := idleOutputStateDir()
 	if err := os.MkdirAll(outputDir, 0o700); err != nil {
-		log.Printf("ryoku-shell: create idle output state directory: %v", err)
+		log.Printf("redku-shell: create idle output state directory: %v", err)
 	}
 	p := &presenceState{
 		topic:          d.registerTopic("presence"),

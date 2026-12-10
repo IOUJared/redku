@@ -23,7 +23,7 @@ ignore_files:
   # upstream syncs stay clean.
   - ryoku/shell/quickshell/shell/modules/bar/barstyles/python/scripts/weather.sh
 
-# `blacklist` is the exact modprobe.d directive Ryoku writes and greps for to keep
+# `blacklist` is the exact modprobe.d directive Redku writes and greps for to keep
 # nouveau from racing the NVIDIA driver (system/hardware/drivers/*, the doctor's
 # reconcile_hardware.go, their tests, and the changelogs describing them). It is
 # kernel syntax, not a word choice, and every occurrence in the tree is that one

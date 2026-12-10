@@ -18,7 +18,7 @@ func TestTimeSetZoneValidationAndWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.ZoneinfoDir, app.cfg.LocaltimePath = zoneRoot, filepath.Join(dir, "localtime")
 	app.cfg.UID, app.cfg.UIDSet = 0, true
 	for _, invalid := range []string{"../etc/passwd", "/Europe/Paris", "Europe/Missing", "Europe/../Paris"} {
@@ -43,7 +43,7 @@ func TestTimeSetZoneValidationAndWrite(t *testing.T) {
 
 func TestTimeAndKeymapSystemdArgv(t *testing.T) {
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.Time([]string{"set-zone", "Europe/Paris"}); code != ExitOK {
 		t.Fatal(code)
 	}
@@ -61,8 +61,8 @@ func TestTimeAndKeymapSystemdArgv(t *testing.T) {
 func TestKeymapApplyUsesHostInitramfsBackend(t *testing.T) {
 	runner := &fakeRunner{paths: map[string]bool{"mkinitcpio": true}}
 	app, _, _ := testApp(runner, map[string]string{
-		"RYOKU_HOST_INIT":   "systemd",
-		"RYOKU_HOST_PKGMGR": "pacman",
+		"REDKU_HOST_INIT":   "systemd",
+		"REDKU_HOST_PKGMGR": "pacman",
 	})
 	app.cfg.UID, app.cfg.UIDSet = 0, true
 	if code := app.Keymap([]string{"apply", "de", "nodeadkeys", "ctrl:nocaps"}); code != ExitOK {
@@ -86,7 +86,7 @@ func TestKeymapApplyEscalatesWholeTransaction(t *testing.T) {
 	if code := app.Keymap([]string{"apply", "fr", "", "compose:ralt"}); code != ExitOK {
 		t.Fatalf("keymap apply exit = %d", code)
 	}
-	if got := argv(runner.commands[0]); got != "pkexec ryoku-host keymap apply fr  compose:ralt" {
+	if got := argv(runner.commands[0]); got != "pkexec redku-host keymap apply fr  compose:ralt" {
 		t.Fatalf("keymap apply escalation = %q", got)
 	}
 }
@@ -98,7 +98,7 @@ func TestRunitKeymapWritesRCConfAndEscalates(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.RCConfPath, app.cfg.UID, app.cfg.UIDSet = rc, 0, true
 	if code := app.Keymap([]string{"set", "fr"}); code != ExitOK {
 		t.Fatal(code)
@@ -115,14 +115,14 @@ func TestRunitKeymapWritesRCConfAndEscalates(t *testing.T) {
 	if code := app.Keymap([]string{"set", "gb", "", "ctrl:nocaps"}); code != ExitOK {
 		t.Fatal(code)
 	}
-	if got := argv(runner.commands[0]); got != "pkexec ryoku-host keymap set gb  ctrl:nocaps" {
+	if got := argv(runner.commands[0]); got != "pkexec redku-host keymap set gb  ctrl:nocaps" {
 		t.Fatalf("pkexec argv = %q", got)
 	}
 }
 
 func TestKeymapSetKeepsEveryLayoutOnSystemdAndOnlyTheFirstOnRunit(t *testing.T) {
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.Keymap([]string{"set", "ir,us", ",winkeys", "grp:alt_shift_toggle"}); code != ExitOK {
 		t.Fatal(code)
 	}
@@ -135,7 +135,7 @@ func TestKeymapSetKeepsEveryLayoutOnSystemdAndOnlyTheFirstOnRunit(t *testing.T) 
 
 	dir := t.TempDir()
 	rc, x11 := filepath.Join(dir, "rc.conf"), filepath.Join(dir, "xorg.conf.d", "00-keyboard.conf")
-	app, _, _ = testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ = testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.RCConfPath, app.cfg.X11KeymapPath, app.cfg.UID, app.cfg.UIDSet = rc, x11, 0, true
 	if code := app.Keymap([]string{"set", "ir,us", ",winkeys", "grp:alt_shift_toggle"}); code != ExitOK {
 		t.Fatal(code)
@@ -168,7 +168,7 @@ func TestTimeZonesUsesSystemdList(t *testing.T) {
 		}
 		return Result{Code: 1}
 	}}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd", "RYOKU_HOST_PKGMGR": "pacman"})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd", "REDKU_HOST_PKGMGR": "pacman"})
 	if code := app.Time([]string{"zones"}); code != ExitOK {
 		t.Fatalf("zones exit = %d", code)
 	}
@@ -186,7 +186,7 @@ func TestTimeZonesReadsTZDataOnRunit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "tzdata.zi"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app, stdout, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_INIT": "runit", "RYOKU_HOST_PKGMGR": "xbps"})
+	app, stdout, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_INIT": "runit", "REDKU_HOST_PKGMGR": "xbps"})
 	app.cfg.ZoneinfoDir = root
 	if code := app.Time([]string{"zones"}); code != ExitOK {
 		t.Fatalf("zones exit = %d", code)
@@ -210,7 +210,7 @@ func TestTimeZonesFallsBackToTZifTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "README"), []byte("not a zone"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app, stdout, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_INIT": "runit", "RYOKU_HOST_PKGMGR": "xbps"})
+	app, stdout, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_INIT": "runit", "REDKU_HOST_PKGMGR": "xbps"})
 	app.cfg.ZoneinfoDir = root
 	if code := app.Time([]string{"zones"}); code != ExitOK {
 		t.Fatalf("zones exit = %d", code)

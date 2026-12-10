@@ -25,7 +25,7 @@ func isolatedWayfirePluginDir(t *testing.T) string {
 // list, owns every satellite and blocks all their removal. Both drifts fail
 // here, against the real PKGBUILD.
 func TestReclaimListMatchesVariantDepends(t *testing.T) {
-	raw, err := os.ReadFile("../../../release/packages/ryoku-desktop-wayfire/PKGBUILD")
+	raw, err := os.ReadFile("../../../release/packages/redku-desktop-wayfire/PKGBUILD")
 	if err != nil {
 		t.Skip("no PKGBUILD beside the test")
 	}
@@ -40,7 +40,7 @@ func TestReclaimListMatchesVariantDepends(t *testing.T) {
 		if i := strings.Index(pkg, "="); i >= 0 {
 			pkg = pkg[:i] // a version bound: "wayfire=0.11" names wayfire
 		}
-		if pkg == "" || pkg == "ryoku-desktop" {
+		if pkg == "" || pkg == "redku-desktop" {
 			continue // the umbrella is shared with the incoming compositor
 		}
 		want[pkg] = true
@@ -49,7 +49,7 @@ func TestReclaimListMatchesVariantDepends(t *testing.T) {
 	for _, p := range compositorPackages {
 		have[p] = true
 	}
-	if !have["ryoku-desktop-wayfire"] {
+	if !have["redku-desktop-wayfire"] {
 		t.Error("the variant package must be in its own reclaim list")
 	}
 	for p := range want {

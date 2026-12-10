@@ -13,13 +13,13 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// plugin.go is the `ryoku plugin` CLI: install a shell plugin from a git repo
+// plugin.go is the `redku plugin` CLI: install a shell plugin from a git repo
 // or a local folder, remove it, list what is installed, or validate a local
 // plugin tree (export lives in plugin_share.go). Install stages a copy,
 // validates the manifest against the shared rules (relative entry points, a
 // known host set, no symlinks, an id that is neither a reserved built-in widget
 // nor already installed), then moves it into
-// ~/.local/share/ryoku/plugins/<id>. It never executes anything from the plugin.
+// ~/.local/share/redku/plugins/<id>. It never executes anything from the plugin.
 
 // knownHosts is the set a manifest may declare (docs/plugins.md). A manifest
 // naming any other host is rejected.
@@ -82,17 +82,17 @@ func cmdPlugin(args []string) error {
 }
 
 func pluginUsage() error {
-	fmt.Print(i18n.T("Usage: ryoku plugin <command>\n\n  new <id> [--bar|--desktop|--popout|--sidebar] [--name N] [--author \"N <m>\"] [--to <dir>]\n                                     scaffold a new plugin folder and git-init it\n                                     (--bar is the default host; adds a panel)\n  add <git-url|dir> [--bar] [--yes] [--allow-findings]\n                                     fetch, validate, audit, and install a plugin;\n                                     --bar puts it on the QS Bar;\n                                     --allow-findings installs despite blocking audit findings\n  remove <id>                        uninstall a plugin and drop its placement\n  list [--json]                      installed plugins (--json adds capabilities)\n  validate <dir> [--allow <rule,..>] validate manifest and run the R1-R11 audit\n  export <id> [--to <path>]          copy an installed plugin to a shareable folder\n"))
+	fmt.Print(i18n.T("Usage: redku plugin <command>\n\n  new <id> [--bar|--desktop|--popout|--sidebar] [--name N] [--author \"N <m>\"] [--to <dir>]\n                                     scaffold a new plugin folder and git-init it\n                                     (--bar is the default host; adds a panel)\n  add <git-url|dir> [--bar] [--yes] [--allow-findings]\n                                     fetch, validate, audit, and install a plugin;\n                                     --bar puts it on the QS Bar;\n                                     --allow-findings installs despite blocking audit findings\n  remove <id>                        uninstall a plugin and drop its placement\n  list [--json]                      installed plugins (--json adds capabilities)\n  validate <dir> [--allow <rule,..>] validate manifest and run the R1-R11 audit\n  export <id> [--to <path>]          copy an installed plugin to a shareable folder\n"))
 	return nil
 }
 
-// pluginsInstallRoot is where `add` installs: ~/.local/share/ryoku/plugins.
+// pluginsInstallRoot is where `add` installs: ~/.local/share/redku/plugins.
 func pluginsInstallRoot() string {
-	return filepath.Join(sys.Xdg("XDG_DATA_HOME", ".local/share"), "ryoku", "plugins")
+	return filepath.Join(sys.Xdg("XDG_DATA_HOME", ".local/share"), "redku", "plugins")
 }
 
 // catalogPath resolves the widget catalogue: the packaged base (or
-// RYOKU_CONFIG_BASE) first, then a dev checkout via ResolveRepo.
+// REDKU_CONFIG_BASE) first, then a dev checkout via ResolveRepo.
 func catalogPath() string {
 	rel := filepath.Join("quickshell", "shell", "modules", "bar", "barstyles", "qsbar", "core", "widgets.json")
 	if p := filepath.Join(sys.BaseConfigDir(), rel); sys.Exists(p) {
@@ -130,16 +130,16 @@ func reservedIDs() map[string]bool {
 	return out
 }
 
-// placeTool resolves ryoku-plugins-place: the checkout copy, else the packaged
+// placeTool resolves redku-plugins-place: the checkout copy, else the packaged
 // name on PATH.
 func placeTool() string {
 	if repo := sys.ResolveRepo(); repo != "" {
-		p := filepath.Join(repo, "ryoku", "shell", "quickshell", "plugins", "ryoku-plugins-place")
+		p := filepath.Join(repo, "ryoku", "shell", "quickshell", "plugins", "redku-plugins-place")
 		if sys.Exists(p) {
 			return p
 		}
 	}
-	return "ryoku-plugins-place"
+	return "redku-plugins-place"
 }
 
 // safeRel reports whether p is a relative path that stays inside its root: no
@@ -238,7 +238,7 @@ func cmdPluginAdd(args []string) error {
 		}
 	}
 	if url == "" {
-		return fmt.Errorf(i18n.T("usage: ryoku plugin add <git-url|dir> [--bar] [--yes] [--allow-findings]"))
+		return fmt.Errorf(i18n.T("usage: redku plugin add <git-url|dir> [--bar] [--yes] [--allow-findings]"))
 	}
 	// A local folder (a widget written on this desktop, by hand or by an agent)
 	// is copied; anything else is a git URL and is cloned.
@@ -259,7 +259,7 @@ func cmdPluginAdd(args []string) error {
 
 	// Stage a copy in a temp dir and validate it there, so a bad tree never
 	// lands in the install root the shell loads from.
-	staging, err := os.MkdirTemp("", "ryoku-plugin-staging-")
+	staging, err := os.MkdirTemp("", "redku-plugin-staging-")
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func cmdPluginAdd(args []string) error {
 
 func cmdPluginRemove(args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf(i18n.T("usage: ryoku plugin remove <id>"))
+		return fmt.Errorf(i18n.T("usage: redku plugin remove <id>"))
 	}
 	id := args[0]
 	dir := filepath.Join(pluginsInstallRoot(), id)
@@ -356,7 +356,7 @@ func cmdPluginValidate(args []string) error {
 		}
 	}
 	if dir == "" {
-		return fmt.Errorf(i18n.T("usage: ryoku plugin validate <dir> [--json] [--allow <rule>,...]"))
+		return fmt.Errorf(i18n.T("usage: redku plugin validate <dir> [--json] [--allow <rule>,...]"))
 	}
 	_, mErr := validateManifest(dir, reservedIDs())
 	res := auditPlugin(dir, allow)
@@ -380,7 +380,7 @@ func addAllowed(allow map[string]bool, list string) {
 }
 
 // pluginRow is one `plugin list` element. source is "installed" for a copy under
-// the install root and "dev" for a RYOKU_PLUGINS_DIR override.
+// the install root and "dev" for a REDKU_PLUGINS_DIR override.
 type pluginRow struct {
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`
@@ -473,11 +473,11 @@ func pluginListRows() []pluginRow {
 	return rows
 }
 
-// devPluginDirs are the RYOKU_PLUGINS_DIR override dirs, colon-separated,
+// devPluginDirs are the REDKU_PLUGINS_DIR override dirs, colon-separated,
 // mirroring discover.sh.
 func devPluginDirs() []string {
 	var dirs []string
-	if pd := os.Getenv("RYOKU_PLUGINS_DIR"); pd != "" {
+	if pd := os.Getenv("REDKU_PLUGINS_DIR"); pd != "" {
 		for _, d := range strings.Split(pd, ":") {
 			if d != "" {
 				dirs = append(dirs, d)
@@ -506,7 +506,7 @@ type pluginState struct {
 
 func readPluginsState() map[string]pluginState {
 	out := map[string]pluginState{}
-	b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "ryoku", "plugins.json"))
+	b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "redku", "plugins.json"))
 	if err != nil {
 		return out
 	}

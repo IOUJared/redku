@@ -16,18 +16,18 @@ import (
 // The Hyprland compositor plugins the desktop manages. A plugin is one .so
 // Hyprland dlopens, ABI-locked to the exact compositor build. Three tiers can
 // hold a copy: the package under pluginDir, a local build under userPluginDir,
-// and hyprpm's own tree. Beside every copy Ryoku builds sits a <id>.abi receipt
+// and hyprpm's own tree. Beside every copy Redku builds sits a <id>.abi receipt
 // so the roster and settings.lua can tell a stale build from a working one
 // without loading it.
 
-// pluginDef is one plugin Ryoku bundles.
+// pluginDef is one plugin Redku bundles.
 type pluginDef struct {
 	ID            string
 	Name          string
 	Desc          string
 	Repo          string // upstream git URL; "" for a plugin authored in this repo
 	Plugin        string // the [table] in the repo's hyprpm.toml
-	Local         string // in-tree source dir for a Ryoku-authored plugin
+	Local         string // in-tree source dir for a Redku-authored plugin
 	Package       string // the native package that ships the .so
 	Docs          string
 	Sounds        string
@@ -40,7 +40,7 @@ var bundledPlugins = []pluginDef{
 		ID: "hyprbars", Name: "Title bars",
 		Desc: "A bar with the window's title and close/maximise buttons above every window.",
 		Repo: "https://github.com/hyprwm/hyprland-plugins", Plugin: "hyprbars",
-		Package: "ryoku-hypr-plugins",
+		Package: "redku-hypr-plugins",
 		Docs:    "https://github.com/hyprwm/hyprland-plugins/tree/main/hyprbars",
 		Loaded:  "hyprbars", ConfigSection: "hyprbars",
 	},
@@ -72,7 +72,7 @@ var bundledPlugins = []pluginDef{
 		ID: "hyprfocus", Name: "Focus flash",
 		Desc: "Flashes, shrinks or slides a window as it takes focus.",
 		Repo: "https://github.com/hyprwm/hyprland-plugins", Plugin: "hyprfocus",
-		Package: "ryoku-hypr-plugins",
+		Package: "redku-hypr-plugins",
 		Docs:    "https://github.com/hyprwm/hyprland-plugins/tree/main/hyprfocus",
 		Loaded:  "hyprfocus", ConfigSection: "hyprfocus",
 	},
@@ -80,7 +80,7 @@ var bundledPlugins = []pluginDef{
 		ID: "borders-plus-plus", Name: "Extra borders",
 		Desc: "One or two static borders outside the window's own, each with its colour and width.",
 		Repo: "https://github.com/hyprwm/hyprland-plugins", Plugin: "borders-plus-plus",
-		Package: "ryoku-hypr-plugins",
+		Package: "redku-hypr-plugins",
 		Docs:    "https://github.com/hyprwm/hyprland-plugins/tree/main/borders-plus-plus",
 		Loaded:  "borders-plus-plus", ConfigSection: "borders_plus_plus",
 	},
@@ -96,7 +96,7 @@ var bundledPlugins = []pluginDef{
 		ID: "keysounds", Name: "Key sounds",
 		Desc:   "Plays a keyboard sound on every key press: real switch recordings, or your own samples.",
 		Plugin: "keysounds", Local: "ryoku/hyprland/plugins/keysounds",
-		Package: "ryoku-keysounds",
+		Package: "redku-keysounds",
 		Docs:    "https://github.com/ryoku-dev/ryoku/blob/unstable-dev/ryoku/hyprland/plugins/keysounds/README.md",
 		Sounds:  "https://github.com/hainguyents13/mechvibes/tree/main/src/audio",
 		Loaded:  "keysounds", ConfigSection: "keysounds",
@@ -111,7 +111,7 @@ func keysoundsUserDir() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".local", "share")
 	}
-	dir := filepath.Join(base, "ryoku", "keysounds")
+	dir := filepath.Join(base, "redku", "keysounds")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return dir
 	}
@@ -124,7 +124,7 @@ replaces it.
 From a Mechvibes pack (mechvibes.com, or github.com/hainguyents13/mechvibes
 src/audio): unpack it anywhere, then
 
-    ryoku-keysounds-import <pack-dir> --name <profile>
+    redku-keysounds-import <pack-dir> --name <profile>
 
 cuts it into a folder here. Or make one by hand: short .wav/.ogg files named
 
@@ -134,7 +134,7 @@ cuts it into a folder here. Or make one by hand: short .wav/.ogg files named
     space-up-1.wav enter-up-1.wav backspace-up-1.wav   their releases
 
 A missing role falls back to down (or up). The shipped profiles are a good
-starting point to copy from: /usr/share/ryoku/keysounds.
+starting point to copy from: /usr/share/redku/keysounds.
 `), 0o644)
 	}
 	return dir
@@ -146,7 +146,7 @@ func keysoundsShippedDir() string {
 	if local := filepath.Join(userPluginDir(), "keysounds"); fileExists(filepath.Join(local, "cherry-mx-brown")) {
 		return local
 	}
-	return "/usr/share/ryoku/keysounds"
+	return "/usr/share/redku/keysounds"
 }
 
 func bundledByID(id string) (pluginDef, bool) {
@@ -158,9 +158,9 @@ func bundledByID(id string) (pluginDef, bool) {
 	return pluginDef{}, false
 }
 
-// sharedRecipeDir is where ryoku-desktop lays the source of a plugin Ryoku
+// sharedRecipeDir is where redku-desktop lays the source of a plugin Redku
 // authors (keysounds), so a packaged box can rebuild it without a checkout.
-const sharedRecipeDir = "/usr/share/ryoku/hypr-plugins"
+const sharedRecipeDir = "/usr/share/redku/hypr-plugins"
 
 // userPluginDir is the local-build tier: what deploy.sh, Rebuild and Add write.
 func userPluginDir() string {
@@ -709,7 +709,7 @@ func packageVersion(pkg string) string {
 	if pkg == "" {
 		return ""
 	}
-	out, err := exec.Command("ryoku-host", "pkg", "version", pkg).Output()
+	out, err := exec.Command("redku-host", "pkg", "version", pkg).Output()
 	if err != nil {
 		return ""
 	}
@@ -908,7 +908,7 @@ func pluginNvidiaNote(id string, loaded, nvidia bool) string {
 }
 
 // nvidiaGPU reports an active NVIDIA driver by its device nodes, the same
-// signal ryoku-gpu-detect reads; no subprocess.
+// signal redku-gpu-detect reads; no subprocess.
 func nvidiaGPU() bool {
 	for _, dev := range []string{"/dev/nvidia0", "/dev/nvidiactl"} {
 		if _, err := os.Stat(dev); err == nil {

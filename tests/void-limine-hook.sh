@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo=${RYOKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
-hook=$repo/system/boot/limine/50-ryoku-limine
+repo=${REDKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
+hook=$repo/system/boot/limine/50-redku-limine
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -31,9 +31,9 @@ done
 
 absent_boot=$tmp/absent/boot
 PATH=$no_lss_bin \
-RYOKU_LIMINE_BOOT_DIR=$absent_boot \
-RYOKU_LIMINE_CONF=$absent_boot/limine.conf \
-RYOKU_LIMINE_BRANDING_FILE=$tmp/missing-branding.conf \
+REDKU_LIMINE_BOOT_DIR=$absent_boot \
+REDKU_LIMINE_CONF=$absent_boot/limine.conf \
+REDKU_LIMINE_BRANDING_FILE=$tmp/missing-branding.conf \
   "$hook"
 [[ ! -e $absent_boot/limine.conf ]]
 
@@ -54,8 +54,8 @@ cat >"$tmp/branding.conf" <<'EOF'
 timeout: 7
 default_entry: 1
 remember_last_entry: yes
-interface_branding: Ryoku Test
-/Ryoku Linux
+interface_branding: Redku Test
+/Redku Linux
     protocol: efi
 EOF
 cat >"$tmp/extra.conf" <<'EOF'
@@ -66,29 +66,29 @@ EOF
 cat >"$boot/limine.conf" <<'EOF'
 timeout: 2
 default_entry: 1
-/Ryoku Linux 6.0.1_1
+/Redku Linux 6.0.1_1
     protocol: linux
     path: boot():/vmlinuz-6.0.1_1
 EOF
 
 PATH=$no_lss_bin \
-RYOKU_LIMINE_BOOT_DIR=$boot \
-RYOKU_LIMINE_CONF=$boot/limine.conf \
-RYOKU_LIMINE_BRANDING_FILE=$tmp/branding.conf \
-RYOKU_LIMINE_EXTRA_FILE=$tmp/extra.conf \
-RYOKU_WINDOWS_HELPER=/nonexistent \
-RYOKU_LIMINE_LOADER=/nonexistent \
-RYOKU_MODULES_DIR=$modules \
-RYOKU_LIMINE_CMDLINE='root=/dev/mapper/root rootflags=subvol=@ rw rd.luks.uuid=luks-test' \
+REDKU_LIMINE_BOOT_DIR=$boot \
+REDKU_LIMINE_CONF=$boot/limine.conf \
+REDKU_LIMINE_BRANDING_FILE=$tmp/branding.conf \
+REDKU_LIMINE_EXTRA_FILE=$tmp/extra.conf \
+REDKU_WINDOWS_HELPER=/nonexistent \
+REDKU_LIMINE_LOADER=/nonexistent \
+REDKU_MODULES_DIR=$modules \
+REDKU_LIMINE_CMDLINE='root=/dev/mapper/root rootflags=subvol=@ rw rd.luks.uuid=luks-test' \
   "$hook"
 
 conf=$boot/limine.conf
-assert_contains 'interface_branding: Ryoku Test' "$conf"
-assert_contains 'default_entry: Ryoku Linux/linux6.12' "$conf"
+assert_contains 'interface_branding: Redku Test' "$conf"
+assert_contains 'default_entry: Redku Linux/linux6.12' "$conf"
 [[ $(grep -c '^default_entry:' "$conf") -eq 1 ]]
-[[ $(grep -c '^/Ryoku Linux$' "$conf") -eq 1 ]]
-if [[ $(awk '/^\/Ryoku Linux$/ { getline; print; exit }' "$conf") != '  //linux6.12' ]]; then
-  printf 'the Ryoku Linux directory must be followed directly by its first kernel entry\n' >&2
+[[ $(grep -c '^/Redku Linux$' "$conf") -eq 1 ]]
+if [[ $(awk '/^\/Redku Linux$/ { getline; print; exit }' "$conf") != '  //linux6.12' ]]; then
+  printf 'the Redku Linux directory must be followed directly by its first kernel entry\n' >&2
   exit 1
 fi
 assert_contains '  //linux6.12' "$conf"
@@ -97,7 +97,7 @@ assert_contains '  comment: kernel-id=linux6.12' "$conf"
 assert_contains '  //linux6.6' "$conf"
 assert_not_contains '6.14.1_1' "$conf"
 assert_not_contains '6.1.1_1' "$conf"
-assert_not_contains '/Ryoku Linux 6.0.1_1' "$conf"
+assert_not_contains '/Redku Linux 6.0.1_1' "$conf"
 assert_not_contains '//Snapshots' "$conf"
 assert_contains 'path: boot():/vmlinuz-6.12.30_1' "$conf"
 assert_contains 'module_path: boot():/initramfs-6.12.30_1.img' "$conf"
@@ -116,16 +116,16 @@ mkdir -p "$fallback/boot" "$fallback/modules/custom+debug"
 : >"$fallback/boot/vmlinuz-custom+debug"
 : >"$fallback/boot/initramfs-custom+debug.img"
 PATH=$no_lss_bin \
-RYOKU_LIMINE_BOOT_DIR=$fallback/boot \
-RYOKU_LIMINE_CONF=$fallback/boot/limine.conf \
-RYOKU_LIMINE_BRANDING_FILE=$tmp/branding.conf \
-RYOKU_LIMINE_EXTRA_FILE=/nonexistent \
-RYOKU_WINDOWS_HELPER=/nonexistent \
-RYOKU_LIMINE_LOADER=/nonexistent \
-RYOKU_MODULES_DIR=$fallback/modules \
-RYOKU_LIMINE_CMDLINE='root=UUID=fallback rw' \
+REDKU_LIMINE_BOOT_DIR=$fallback/boot \
+REDKU_LIMINE_CONF=$fallback/boot/limine.conf \
+REDKU_LIMINE_BRANDING_FILE=$tmp/branding.conf \
+REDKU_LIMINE_EXTRA_FILE=/nonexistent \
+REDKU_WINDOWS_HELPER=/nonexistent \
+REDKU_LIMINE_LOADER=/nonexistent \
+REDKU_MODULES_DIR=$fallback/modules \
+REDKU_LIMINE_CMDLINE='root=UUID=fallback rw' \
   "$hook"
-assert_contains 'default_entry: Ryoku Linux/linux-custom_debug' "$fallback/boot/limine.conf"
+assert_contains 'default_entry: Redku Linux/linux-custom_debug' "$fallback/boot/limine.conf"
 assert_contains '  //linux-custom_debug' "$fallback/boot/limine.conf"
 
 fake_bin=$tmp/fake-bin
@@ -137,35 +137,35 @@ lock_state_log=$tmp/lock-state.log
 
 cat >"$fake_bin/flock" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$RYOKU_TEST_FLOCK_LOG"
+printf '%s\n' "$*" >>"$REDKU_TEST_FLOCK_LOG"
 exec /usr/bin/flock "$@"
 EOF
 cat >"$fake_bin/limine-snapper-sync" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$RYOKU_TEST_SYNC_LOG"
-if /usr/bin/flock -n "$RYOKU_LIMINE_LOCK_FILE" -c true; then
-  printf 'unlocked\n' >>"$RYOKU_TEST_LOCK_STATE_LOG"
+printf '%s\n' "$*" >>"$REDKU_TEST_SYNC_LOG"
+if /usr/bin/flock -n "$REDKU_LIMINE_LOCK_FILE" -c true; then
+  printf 'unlocked\n' >>"$REDKU_TEST_LOCK_STATE_LOG"
   exit 90
 fi
-printf 'held\n' >>"$RYOKU_TEST_LOCK_STATE_LOG"
+printf 'held\n' >>"$REDKU_TEST_LOCK_STATE_LOG"
 EOF
 chmod +x "$fake_bin/flock" "$fake_bin/limine-snapper-sync"
 
 common_snapshot_env=(
   PATH="$fake_bin:$base_path"
-  RYOKU_LIMINE_BOOT_DIR="$boot"
-  RYOKU_LIMINE_CONF="$conf"
-  RYOKU_LIMINE_BRANDING_FILE="$tmp/branding.conf"
-  RYOKU_LIMINE_EXTRA_FILE="$tmp/extra.conf"
-  RYOKU_WINDOWS_HELPER=/nonexistent
-  RYOKU_LIMINE_LOADER=/nonexistent
-  RYOKU_MODULES_DIR="$modules"
-  RYOKU_SNAPPER_ROOT_CONFIG="$tmp/etc/snapper/configs/root"
-  RYOKU_LIMINE_LOCK_FILE="$tmp/boot-partition.lock"
-  RYOKU_TEST_FLOCK_LOG="$flock_log"
-  RYOKU_TEST_SYNC_LOG="$sync_log"
-  RYOKU_TEST_LOCK_STATE_LOG="$lock_state_log"
-  RYOKU_LIMINE_CMDLINE='root=UUID=test rootflags=subvol=@ rw'
+  REDKU_LIMINE_BOOT_DIR="$boot"
+  REDKU_LIMINE_CONF="$conf"
+  REDKU_LIMINE_BRANDING_FILE="$tmp/branding.conf"
+  REDKU_LIMINE_EXTRA_FILE="$tmp/extra.conf"
+  REDKU_WINDOWS_HELPER=/nonexistent
+  REDKU_LIMINE_LOADER=/nonexistent
+  REDKU_MODULES_DIR="$modules"
+  REDKU_SNAPPER_ROOT_CONFIG="$tmp/etc/snapper/configs/root"
+  REDKU_LIMINE_LOCK_FILE="$tmp/boot-partition.lock"
+  REDKU_TEST_FLOCK_LOG="$flock_log"
+  REDKU_TEST_SYNC_LOG="$sync_log"
+  REDKU_TEST_LOCK_STATE_LOG="$lock_state_log"
+  REDKU_LIMINE_CMDLINE='root=UUID=test rootflags=subvol=@ rw'
 )
 
 env "${common_snapshot_env[@]}" "$hook"
@@ -178,8 +178,8 @@ assert_contains '--unlock' "$flock_log"
 
 cat >"$conf" <<'EOF'
 timeout: 7
-default_entry: Ryoku Linux/linux6.12
-/Ryoku Linux
+default_entry: Redku Linux/linux6.12
+/Redku Linux
 
   //linux6.12
   protocol: linux
@@ -223,7 +223,7 @@ mkdir -p "$modules/6.14.1_1"
 env "${common_snapshot_env[@]}" "$hook"
 extract_snapshots "$conf" >"$tmp/snapshots.after-add"
 cmp "$tmp/snapshots.before" "$tmp/snapshots.after-add"
-assert_contains 'default_entry: Ryoku Linux/linux6.14' "$conf"
+assert_contains 'default_entry: Redku Linux/linux6.14' "$conf"
 assert_contains '  //linux6.14' "$conf"
 assert_not_contains '/Old flat neighbor' "$conf"
 
@@ -231,13 +231,13 @@ rm "$boot/initramfs-6.14.1_1.img"
 env "${common_snapshot_env[@]}" "$hook"
 extract_snapshots "$conf" >"$tmp/snapshots.after-remove"
 cmp "$tmp/snapshots.before" "$tmp/snapshots.after-remove"
-assert_contains 'default_entry: Ryoku Linux/linux6.12' "$conf"
+assert_contains 'default_entry: Redku Linux/linux6.12' "$conf"
 assert_not_contains '6.14.1_1' "$conf"
 
 printf 'root=UUID=from-file rootflags=subvol=@ rw console=ttyS0\n' >"$tmp/etc/kernel-cmdline"
 file_cmdline_env=("${common_snapshot_env[@]}")
 unset 'file_cmdline_env[${#file_cmdline_env[@]}-1]'
-file_cmdline_env+=(RYOKU_LIMINE_CMDLINE_FILE="$tmp/etc/kernel-cmdline")
+file_cmdline_env+=(REDKU_LIMINE_CMDLINE_FILE="$tmp/etc/kernel-cmdline")
 env "${file_cmdline_env[@]}" "$hook" linux6.12 6.12.30_1
 assert_contains 'cmdline: root=UUID=from-file rootflags=subvol=@ rw console=ttyS0' "$conf"
 
@@ -249,15 +249,15 @@ mkdir -p "$fresh_boot" "$fresh/modules/6.12.30_1"
 printf 'current-loader\n' >"$fresh/BOOTX64.EFI"
 
 PATH=$no_lss_bin \
-RYOKU_LIMINE_BOOT_DIR=$fresh_boot \
-RYOKU_LIMINE_CONF=$fresh_boot/limine.conf \
-RYOKU_LIMINE_BRANDING_FILE=$tmp/branding.conf \
-RYOKU_LIMINE_EXTRA_FILE=/nonexistent \
-RYOKU_WINDOWS_HELPER=/nonexistent \
-RYOKU_LIMINE_LOADER=$fresh/BOOTX64.EFI \
-RYOKU_LIMINE_SHARED_ESP=$fresh/shared \
-RYOKU_MODULES_DIR=$fresh/modules \
-RYOKU_LIMINE_CMDLINE='root=UUID=fresh rootflags=subvol=@ rw' \
+REDKU_LIMINE_BOOT_DIR=$fresh_boot \
+REDKU_LIMINE_CONF=$fresh_boot/limine.conf \
+REDKU_LIMINE_BRANDING_FILE=$tmp/branding.conf \
+REDKU_LIMINE_EXTRA_FILE=/nonexistent \
+REDKU_WINDOWS_HELPER=/nonexistent \
+REDKU_LIMINE_LOADER=$fresh/BOOTX64.EFI \
+REDKU_LIMINE_SHARED_ESP=$fresh/shared \
+REDKU_MODULES_DIR=$fresh/modules \
+REDKU_LIMINE_CMDLINE='root=UUID=fresh rootflags=subvol=@ rw' \
   "$hook"
 [[ -f $fresh_boot/limine.conf ]]
 [[ ! -e $fresh_boot/EFI/BOOT/BOOTX64.EFI ]]
@@ -265,15 +265,15 @@ RYOKU_LIMINE_CMDLINE='root=UUID=fresh rootflags=subvol=@ rw' \
 mkdir -p "$fresh_boot/EFI/BOOT"
 printf 'stale-loader\n' >"$fresh_boot/EFI/BOOT/BOOTX64.EFI"
 PATH=$no_lss_bin \
-RYOKU_LIMINE_BOOT_DIR=$fresh_boot \
-RYOKU_LIMINE_CONF=$fresh_boot/limine.conf \
-RYOKU_LIMINE_BRANDING_FILE=$tmp/branding.conf \
-RYOKU_LIMINE_EXTRA_FILE=/nonexistent \
-RYOKU_WINDOWS_HELPER=/nonexistent \
-RYOKU_LIMINE_LOADER=$fresh/BOOTX64.EFI \
-RYOKU_LIMINE_SHARED_ESP=$fresh/shared \
-RYOKU_MODULES_DIR=$fresh/modules \
-RYOKU_LIMINE_CMDLINE='root=UUID=fresh rootflags=subvol=@ rw' \
+REDKU_LIMINE_BOOT_DIR=$fresh_boot \
+REDKU_LIMINE_CONF=$fresh_boot/limine.conf \
+REDKU_LIMINE_BRANDING_FILE=$tmp/branding.conf \
+REDKU_LIMINE_EXTRA_FILE=/nonexistent \
+REDKU_WINDOWS_HELPER=/nonexistent \
+REDKU_LIMINE_LOADER=$fresh/BOOTX64.EFI \
+REDKU_LIMINE_SHARED_ESP=$fresh/shared \
+REDKU_MODULES_DIR=$fresh/modules \
+REDKU_LIMINE_CMDLINE='root=UUID=fresh rootflags=subvol=@ rw' \
   "$hook"
 cmp "$fresh/BOOTX64.EFI" "$fresh_boot/EFI/BOOT/BOOTX64.EFI"
 
@@ -295,62 +295,62 @@ printf 'current-bios\n' >"$bios_source"
 
 cat >"$fake_bin/findmnt" <<'EOF'
 #!/usr/bin/env bash
-printf 'findmnt %s\n' "$*" >>"$RYOKU_TEST_BIOS_EVENTS"
+printf 'findmnt %s\n' "$*" >>"$REDKU_TEST_BIOS_EVENTS"
 printf '/dev/vda1\n'
 EOF
 cat >"$fake_bin/lsblk" <<'EOF'
 #!/usr/bin/env bash
-printf 'lsblk %s\n' "$*" >>"$RYOKU_TEST_BIOS_EVENTS"
+printf 'lsblk %s\n' "$*" >>"$REDKU_TEST_BIOS_EVENTS"
 if [[ " $* " == *" PKNAME "* ]]; then
   printf 'vda\n'
 else
   printf '/dev/vda2 21686148-6449-6e6f-744e-656564454649 2\n'
-  if [[ ${RYOKU_TEST_BIOS_AMBIGUOUS:-0} == 1 ]]; then
+  if [[ ${REDKU_TEST_BIOS_AMBIGUOUS:-0} == 1 ]]; then
     printf '/dev/vda3 21686148-6449-6e6f-744e-656564454649 3\n'
   fi
 fi
 EOF
 cat >"$fake_bin/limine" <<'EOF'
 #!/usr/bin/env bash
-printf 'limine %s\n' "$*" >>"$RYOKU_TEST_BIOS_EVENTS"
-printf 'installed-before=%s\n' "$(<"$RYOKU_TEST_BIOS_INSTALLED")" >>"$RYOKU_TEST_BIOS_EVENTS"
-[[ ${RYOKU_TEST_BIOS_FAIL:-0} != 1 ]]
+printf 'limine %s\n' "$*" >>"$REDKU_TEST_BIOS_EVENTS"
+printf 'installed-before=%s\n' "$(<"$REDKU_TEST_BIOS_INSTALLED")" >>"$REDKU_TEST_BIOS_EVENTS"
+[[ ${REDKU_TEST_BIOS_FAIL:-0} != 1 ]]
 EOF
 cat >"$fake_bin/mv" <<'EOF'
 #!/usr/bin/env bash
-if [[ ${*: -1} == "$RYOKU_TEST_BIOS_INSTALLED" ]]; then
-  printf 'mv-bios\n' >>"$RYOKU_TEST_BIOS_EVENTS"
+if [[ ${*: -1} == "$REDKU_TEST_BIOS_INSTALLED" ]]; then
+  printf 'mv-bios\n' >>"$REDKU_TEST_BIOS_EVENTS"
 fi
 exec /usr/bin/mv "$@"
 EOF
 cat >"$fake_bin/sync" <<'EOF'
 #!/usr/bin/env bash
-printf 'sync\n' >>"$RYOKU_TEST_BIOS_EVENTS"
+printf 'sync\n' >>"$REDKU_TEST_BIOS_EVENTS"
 EOF
 cat >"$fake_bin/logger" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$RYOKU_TEST_BIOS_JOURNAL"
+printf '%s\n' "$*" >>"$REDKU_TEST_BIOS_JOURNAL"
 EOF
 chmod +x "$fake_bin/findmnt" "$fake_bin/lsblk" "$fake_bin/limine" \
   "$fake_bin/mv" "$fake_bin/sync" "$fake_bin/logger"
 
 bios_env=(
   PATH="$fake_bin:$base_path"
-  RYOKU_LIMINE_BOOT_DIR="$bios_boot"
-  RYOKU_LIMINE_CONF="$bios_boot/limine.conf"
-  RYOKU_LIMINE_BRANDING_FILE="$tmp/branding.conf"
-  RYOKU_LIMINE_EXTRA_FILE=/nonexistent
-  RYOKU_WINDOWS_HELPER=/nonexistent
-  RYOKU_LIMINE_LOADER=/nonexistent
-  RYOKU_LIMINE_BIOS_SYS="$bios_source"
-  RYOKU_MODULES_DIR="$bios_modules"
-  RYOKU_SNAPPER_ROOT_CONFIG=/nonexistent
-  RYOKU_LIMINE_LOCK_FILE="$bios/boot-partition.lock"
-  RYOKU_LIMINE_CMDLINE='root=UUID=bios rootflags=subvol=@ rw'
-  RYOKU_TEST_FLOCK_LOG="$bios_flock"
-  RYOKU_TEST_BIOS_EVENTS="$bios_events"
-  RYOKU_TEST_BIOS_INSTALLED="$bios_installed"
-  RYOKU_TEST_BIOS_JOURNAL="$bios_journal"
+  REDKU_LIMINE_BOOT_DIR="$bios_boot"
+  REDKU_LIMINE_CONF="$bios_boot/limine.conf"
+  REDKU_LIMINE_BRANDING_FILE="$tmp/branding.conf"
+  REDKU_LIMINE_EXTRA_FILE=/nonexistent
+  REDKU_WINDOWS_HELPER=/nonexistent
+  REDKU_LIMINE_LOADER=/nonexistent
+  REDKU_LIMINE_BIOS_SYS="$bios_source"
+  REDKU_MODULES_DIR="$bios_modules"
+  REDKU_SNAPPER_ROOT_CONFIG=/nonexistent
+  REDKU_LIMINE_LOCK_FILE="$bios/boot-partition.lock"
+  REDKU_LIMINE_CMDLINE='root=UUID=bios rootflags=subvol=@ rw'
+  REDKU_TEST_FLOCK_LOG="$bios_flock"
+  REDKU_TEST_BIOS_EVENTS="$bios_events"
+  REDKU_TEST_BIOS_INSTALLED="$bios_installed"
+  REDKU_TEST_BIOS_JOURNAL="$bios_journal"
 )
 
 # No installed BIOS image means this is not a BIOS install.
@@ -369,7 +369,7 @@ printf 'old-ambiguous\n' >"$bios_installed"
 printf 'new-ambiguous\n' >"$bios_source"
 : >"$bios_events"
 : >"$bios_journal"
-env "${bios_env[@]}" RYOKU_TEST_BIOS_AMBIGUOUS=1 "$hook" 2>"$bios/stderr-ambiguous.log"
+env "${bios_env[@]}" REDKU_TEST_BIOS_AMBIGUOUS=1 "$hook" 2>"$bios/stderr-ambiguous.log"
 [[ $(<"$bios_installed") == old-ambiguous ]]
 assert_not_contains 'limine bios-install' "$bios_events"
 assert_contains 'expected one GPT BIOS boot partition on /dev/vda' "$bios/stderr-ambiguous.log"
@@ -394,11 +394,11 @@ printf 'new-again\n' >"$bios_source"
 : >"$bios_events"
 : >"$bios_journal"
 bios_stderr=$bios/stderr.log
-env "${bios_env[@]}" RYOKU_TEST_BIOS_FAIL=1 "$hook" 2>"$bios_stderr"
+env "${bios_env[@]}" REDKU_TEST_BIOS_FAIL=1 "$hook" 2>"$bios_stderr"
 [[ $(<"$bios_installed") == old-again ]]
 assert_not_contains 'mv-bios' "$bios_events"
 assert_contains 'BIOS refresh failed: limine bios-install /dev/vda 2' "$bios_stderr"
-assert_contains '-t 50-ryoku-limine -- BIOS refresh failed: limine bios-install /dev/vda 2' "$bios_journal"
+assert_contains '-t 50-redku-limine -- BIOS refresh failed: limine bios-install /dev/vda 2' "$bios_journal"
 [[ $(grep -c 'BIOS refresh failed: limine bios-install /dev/vda 2' "$bios_journal") -eq 1 ]]
 shopt -s nullglob
 bios_temps=("$bios_boot"/limine/.limine-bios.sys.*)

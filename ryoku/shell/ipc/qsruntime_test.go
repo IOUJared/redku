@@ -14,7 +14,7 @@ import (
 // A lock held by this process proves nothing: POSIX record locks belong to the
 // process, so a same-process probe always succeeds and would pass whatever the
 // prune does. These tests hold the lock from a child, the way quickshell does.
-const lockHolderEnv = "RYOKU_TEST_HOLD_QS_LOCK"
+const lockHolderEnv = "REDKU_TEST_HOLD_QS_LOCK"
 
 func TestMain(m *testing.M) {
 	if path := os.Getenv(lockHolderEnv); path != "" {

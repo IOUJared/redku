@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ryoku pre-commit, on staged additions:
+# Redku pre-commit, on staged additions:
 #   1. no em-dash in text files (prose stays plain, not machine-styled)
 #   2. bash syntax on staged shell scripts
 #   3. no low-value filler phrases in added comment lines
@@ -46,8 +46,8 @@ for f in "${staged[@]}"; do
 			[[ $first == '#!'*bash* || $first == '#!/bin/sh' || $first == '#!/usr/bin/env sh' ]] || continue
 			;;
 	esac
-	if ! git show ":$f" | bash -n 2>/tmp/ryoku-bashn.err; then
-		cat /tmp/ryoku-bashn.err >&2
+	if ! git show ":$f" | bash -n 2>/tmp/redku-bashn.err; then
+		cat /tmp/redku-bashn.err >&2
 		fail "bash syntax error in $f."
 	fi
 done
@@ -75,7 +75,7 @@ fi
 # 7. review gate (rashin-reviewer, settings in .rashin-reviewer.yaml): no
 #    secrets or conflict markers, no JSON, YAML, TOML, Python, Lua or QML file
 #    the commit leaves unparseable, and ShellCheck (CI's flags) and gofmt clean
-#    on the added lines. A clone that sets `git config ryoku.reviewGate
+#    on the added lines. A clone that sets `git config redku.reviewGate
 #    required` refuses to commit without the reviewer; elsewhere a missing
 #    reviewer skips this step, like ShellCheck in pre-push.
 reviewer=$(command -v rashin-reviewer || true)
@@ -88,8 +88,8 @@ if [[ -n $reviewer ]]; then
 		1) fail "rashin-reviewer found blocking issues (see above)." ;;
 		*) fail "rashin-reviewer could not run (exit $rc); fix or reinstall it." ;;
 	esac
-elif [[ $(git config --get ryoku.reviewGate || true) == required ]]; then
-	fail "this clone requires the review gate (git config ryoku.reviewGate required), but rashin-reviewer is not installed."
+elif [[ $(git config --get redku.reviewGate || true) == required ]]; then
+	fail "this clone requires the review gate (git config redku.reviewGate required), but rashin-reviewer is not installed."
 fi
 
 exit 0

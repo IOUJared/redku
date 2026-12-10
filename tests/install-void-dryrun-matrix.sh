@@ -49,41 +49,41 @@ run_case() {
   local esp_mode=${6:-shared} online=${7:-0} snapshots=${8:-1}
   local out=$tmp/$name.out
   local -a envs=(
-    RYOKU_DRYRUN=1
-    RYOKU_DISK=/dev/vda
-    RYOKU_PASSWORD_HASH=x
-    RYOKU_DISK_STRATEGY="$strategy"
-    RYOKU_PROFILE="$profile"
-    RYOKU_REPO="$repo"
-    RYOKU_COMPOSITOR=niri
-    RYOKU_COMPOSITOR_CONFIG_DIR=niri
-    RYOKU_BROWSER=firefox
-    RYOKU_LOGIN_SHELL=fish
-    RYOKU_KEYMAP=de
-    RYOKU_ONLINE="$online"
-    RYOKU_XKB_LAYOUT=de
-    RYOKU_FIRMWARE_MODE="$firmware"
-    RYOKU_ESP_MODE="$esp_mode"
-    RYOKU_SUBVOL_SNAPSHOTS="$snapshots"
+    REDKU_DRYRUN=1
+    REDKU_DISK=/dev/vda
+    REDKU_PASSWORD_HASH=x
+    REDKU_DISK_STRATEGY="$strategy"
+    REDKU_PROFILE="$profile"
+    REDKU_REPO="$repo"
+    REDKU_COMPOSITOR=niri
+    REDKU_COMPOSITOR_CONFIG_DIR=niri
+    REDKU_BROWSER=firefox
+    REDKU_LOGIN_SHELL=fish
+    REDKU_KEYMAP=de
+    REDKU_ONLINE="$online"
+    REDKU_XKB_LAYOUT=de
+    REDKU_FIRMWARE_MODE="$firmware"
+    REDKU_ESP_MODE="$esp_mode"
+    REDKU_SUBVOL_SNAPSHOTS="$snapshots"
   )
   if [[ $encrypt == yes ]]; then
-    envs+=(RYOKU_ENCRYPT=1 RYOKU_LUKS_PASSPHRASE=secret)
+    envs+=(REDKU_ENCRYPT=1 REDKU_LUKS_PASSPHRASE=secret)
   fi
   install_dryrun_run void "$out" "${envs[@]}"
 
-  mapfile -t stages < <(grep '^@@RYOKU_STEP ' "$out" | awk '{print $2}')
+  mapfile -t stages < <(grep '^@@REDKU_STEP ' "$out" | awk '{print $2}')
   [[ ${stages[*]} == 'partition filesystems mount pacstrap configure bootloader' ]] \
     || { printf '%s: bad stages: %s\n' "$name" "${stages[*]}" >&2; exit 1; }
-  [[ $(grep -c '^@@RYOKU_DONE$' "$out") == 1 ]]
-  grep -q 'xbps-install -r /mnt -R /run/initramfs/live/ryoku/repo -i -Sy' "$out"
-  grep -q 'ryoku-desktop-niri' "$out"
-  grep -q 'ryoku-host session ensure --system' "$out"
-  grep -q 'ryoku-host session ensure --user' "$out"
+  [[ $(grep -c '^@@REDKU_DONE$' "$out") == 1 ]]
+  grep -q 'xbps-install -r /mnt -R /run/initramfs/live/redku/repo -i -Sy' "$out"
+  grep -q 'redku-desktop-niri' "$out"
+  grep -q 'redku-host session ensure --system' "$out"
+  grep -q 'redku-host session ensure --user' "$out"
   grep -q 'desktop.input.kbLayout=de' "$out"
-  grep -q '/.local/state/ryoku/provisioned' "$out"
-  grep -q '/.local/state/ryoku/default-rice-pending' "$out"
+  grep -q '/.local/state/redku/provisioned' "$out"
+  grep -q '/.local/state/redku/default-rice-pending' "$out"
   grep -q '/Pictures/Wallpapers' "$out"
-  grep -q 'ryoku materialize' "$out"
+  grep -q 'redku materialize' "$out"
   ! grep -q 'XBPS_REPOSITORY=' "$out"
   ! grep -q 'Snapshots are not available on Void Linux' "$out"
   if [[ $snapshots == 1 ]]; then
@@ -95,7 +95,7 @@ run_case() {
     grep -q 'NUMBER_LIMIT="10"' "$out"
     grep -q 'SNAPPER_CONFIGS="root"' "$out"
     grep -q 'write /mnt/etc/default/limine' "$out"
-    grep -q 'TARGET_OS_NAME="Ryoku Linux"' "$out"
+    grep -q 'TARGET_OS_NAME="Redku Linux"' "$out"
     grep -q 'ESP_PATH="/boot"' "$out"
     grep -q 'MAX_SNAPSHOT_ENTRIES=10' "$out"
     grep -q 'SNAPSHOT_FORMAT_CHOICE=5' "$out"
@@ -105,14 +105,14 @@ run_case() {
     grep -qE 'xbps-install .* limine-snapper-sync( |$)' "$out"
     local snap_config_line limine_hook_line
     snap_config_line=$(grep -n -m1 'write /mnt/etc/snapper/configs/root' "$out" | cut -d: -f1)
-    limine_hook_line=$(grep -n -m1 '/etc/kernel.d/post-install/50-ryoku-limine' "$out" | cut -d: -f1)
+    limine_hook_line=$(grep -n -m1 '/etc/kernel.d/post-install/50-redku-limine' "$out" | cut -d: -f1)
     (( snap_config_line < limine_hook_line )) \
       || { printf '%s: snapshot config was written after the Limine hook\n' "$name" >&2; exit 1; }
-    ! grep -q '/mnt/etc/ryoku/snapshots-disabled' "$out"
+    ! grep -q '/mnt/etc/redku/snapshots-disabled' "$out"
   else
     ! grep -q 'subvol=@snapshots' "$out"
-    grep -q 'write /mnt/etc/ryoku/snapshots-disabled' "$out"
-    grep -q 'Snapshots were declined at install (RYOKU_SUBVOL_SNAPSHOTS=0)' "$out"
+    grep -q 'write /mnt/etc/redku/snapshots-disabled' "$out"
+    grep -q 'Snapshots were declined at install (REDKU_SUBVOL_SNAPSHOTS=0)' "$out"
     ! grep -q 'write /mnt/etc/snapper/configs/root' "$out"
     ! grep -q 'write /mnt/etc/default/limine' "$out"
   fi
@@ -120,14 +120,14 @@ run_case() {
   local package_line keymap_line materialize_line ledger_line marker_line
   local qylock_line user_services_line xdg_dirs_line recordings_line
   local -a chown_lines=()
-  package_line=$(grep -n -m1 'installing Ryoku desktop' "$out" | cut -d: -f1)
+  package_line=$(grep -n -m1 'installing Redku desktop' "$out" | cut -d: -f1)
   keymap_line=$(grep -n -m1 'desktop.input.kbLayout=de' "$out" | cut -d: -f1)
   mapfile -t chown_lines < <(grep -n 'fixing ownership of /home/' "$out" | cut -d: -f1)
-  materialize_line=$(grep -n -m1 'ryoku materialize' "$out" | cut -d: -f1)
-  ledger_line=$(grep -n -m1 '/.local/state/ryoku/provisioned' "$out" | cut -d: -f1)
-  marker_line=$(grep -n -m1 '/.local/state/ryoku/default-rice-pending' "$out" | cut -d: -f1)
+  materialize_line=$(grep -n -m1 'redku materialize' "$out" | cut -d: -f1)
+  ledger_line=$(grep -n -m1 '/.local/state/redku/provisioned' "$out" | cut -d: -f1)
+  marker_line=$(grep -n -m1 '/.local/state/redku/default-rice-pending' "$out" | cut -d: -f1)
   qylock_line=$(grep -n -m1 'deploying qylock bundle' "$out" | cut -d: -f1)
-  user_services_line=$(grep -n -m1 'ryoku-host session ensure --user' "$out" | cut -d: -f1)
+  user_services_line=$(grep -n -m1 'redku-host session ensure --user' "$out" | cut -d: -f1)
   xdg_dirs_line=$(grep -n -m1 'xdg-user-dirs-update' "$out" | cut -d: -f1)
   recordings_line=$(grep -n -m1 'config=.*recording.json' "$out" | cut -d: -f1)
   [[ ${#chown_lines[@]} == 2 ]] \
@@ -154,7 +154,7 @@ run_case() {
       'rm -f /mnt/etc/xbps.d/00-repository-main.conf' "$out" \
       | cut -d: -f1)
     final_repo_line=$(grep -n -m1 \
-      'write /mnt/etc/xbps.d/20-ryoku.conf' "$out" \
+      'write /mnt/etc/xbps.d/20-redku.conf' "$out" \
       | cut -d: -f1)
     (( mask_line < drivers_line &&
        drivers_line < unmask_line &&
@@ -173,7 +173,7 @@ run_case() {
     grep -q 'bios_grub on' "$out"
     grep -q 'mkfs.vfat -F32 -n BOOT /dev/vda1' "$out"
     grep -q 'mount /dev/vda1 /mnt/boot' "$out"
-    grep -q '/etc/kernel.d/post-install/50-ryoku-limine' "$out"
+    grep -q '/etc/kernel.d/post-install/50-redku-limine' "$out"
     grep -q 'limine-bios.sys /mnt/boot/limine/limine-bios.sys' "$out"
     grep -q 'limine bios-install /dev/vda 2' "$out"
     ! grep -q 'efibootmgr --create' "$out"
@@ -192,17 +192,17 @@ run_case alongside-dedicated alongside amd-nvidia yes uefi dedicated
 
 bios_alongside_out=$tmp/alongside-bios-refused.out
 if install_dryrun_run void "$bios_alongside_out" \
-  RYOKU_DISK_STRATEGY=alongside \
-  RYOKU_PROFILE=vm \
-  RYOKU_COMPOSITOR=niri \
-  RYOKU_COMPOSITOR_CONFIG_DIR=niri \
-  RYOKU_FIRMWARE_MODE=bios \
-  RYOKU_ESP_MODE=shared; then
+  REDKU_DISK_STRATEGY=alongside \
+  REDKU_PROFILE=vm \
+  REDKU_COMPOSITOR=niri \
+  REDKU_COMPOSITOR_CONFIG_DIR=niri \
+  REDKU_FIRMWARE_MODE=bios \
+  REDKU_ESP_MODE=shared; then
   fail 'legacy BIOS accepted an alongside install'
 fi
 grep -q 'legacy BIOS supports whole-disk installation only' "$bios_alongside_out" \
   || fail 'legacy BIOS alongside refusal did not explain the whole-disk requirement'
-! grep -q '^@@RYOKU_STEP ' "$bios_alongside_out" \
+! grep -q '^@@REDKU_STEP ' "$bios_alongside_out" \
   || fail 'legacy BIOS alongside refusal reached an install stage'
 
 mkdir -p "$tmp/bin"
@@ -218,9 +218,9 @@ EOF
 chmod +x "$tmp/bin/xbps-query"
 # shellcheck source=void/iso/backend/lib/base.sh
 source "$repo/void/iso/backend/lib/base.sh"
-packages=(base-system adwaita-icon-theme qt6-5compat ryoku-desktop)
+packages=(base-system adwaita-icon-theme qt6-5compat redku-desktop)
 PATH="$tmp/bin:$PATH" void_keep_uninstalled_packages packages
-[[ ${packages[*]} == ryoku-desktop ]] \
+[[ ${packages[*]} == redku-desktop ]] \
   || { printf 'installed package filter kept: %s\n' "${packages[*]}" >&2; exit 1; }
 
 printf 'void installer dry-run matrix: ok\n'

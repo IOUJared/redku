@@ -7,7 +7,7 @@ import shell.services
 // One-click update glyph next to the clock. The daemon runs the background check
 // and streams it on the "updates" topic (via the Updates service), so this only
 // renders it: hovering shows the incoming commits and pending packages, clicking
-// starts the update and opens Ryoku Settings on it, right-click forces a re-check.
+// starts the update and opens Redku Settings on it, right-click forces a re-check.
 Item {
     id: rootMod
     required property var root
@@ -25,10 +25,10 @@ Item {
     implicitHeight: 28
 
     readonly property string tooltipText: {
-        if (!updateAvailable) return I18n.tr("Ryoku is up to date")
+        if (!updateAvailable) return I18n.tr("Redku is up to date")
         var lines = []
         if (pending > 0) {
-            var head = I18n.tr("Ryoku update") + " · " + (pending === 1
+            var head = I18n.tr("Redku update") + " · " + (pending === 1
                 ? I18n.tr("%1 commit").arg(pending) : I18n.tr("%1 commits").arg(pending))
             if (Updates.channel !== "") head += " · " + Updates.channel
             lines.push(head)
@@ -65,12 +65,12 @@ Item {
         function onUpdateRefreshTickChanged() { Updates.check() }
     }
 
-    // The update runs in the background and reports to Ryoku Settings, which
+    // The update runs in the background and reports to Redku Settings, which
     // opens on its Updates page to show the run and ask for the password.
     function startUpdate() {
         if (!(Updates.notifySystem && Updates.systemPending > 0))
-            Spawn.run(["ryoku", "update", "--gui"])
-        Spawn.run(["ryoku-shell", "hub", "open", "updates"])
+            Spawn.run(["redku", "update", "--gui"])
+        Spawn.run(["redku-shell", "hub", "open", "updates"])
     }
 
     IconText {

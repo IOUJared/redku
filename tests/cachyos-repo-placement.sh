@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
-helper="$root/system/extras/ryoku-pkg-cachyos"
+root=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+helper="$root/system/extras/redku-pkg-cachyos"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 mkdir -p "$tmp/bin" "$tmp/runtime"
-cat >"$tmp/bin/ryoku-host" <<'EOF'
+cat >"$tmp/bin/redku-host" <<'EOF'
 #!/usr/bin/env bash
 [[ ${1:-} == pkgmgr ]] && printf '%s\n' pacman
 EOF
@@ -22,18 +22,18 @@ exit 0
 EOF
 cat >"$tmp/bin/pacman" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$RYOKU_TEST_CALLS"
+printf '%s\n' "$*" >>"$REDKU_TEST_CALLS"
 EOF
 chmod +x "$tmp/bin"/*
 
 run_helper() {
   local conf=$1
   # The installer exports its host-side offline config under
-  # RYOKU_PACMAN_CONF. The target helper must ignore that leaked path.
+  # REDKU_PACMAN_CONF. The target helper must ignore that leaked path.
   PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp/runtime" \
-    RYOKU_PACMAN_CONF=/nonexistent/offline.conf \
-    RYOKU_PKG_CACHYOS_CONF="$conf" RYOKU_PRIVILEGE_COMMAND='' \
-    RYOKU_LD_LINUX="$tmp/bin/ld-linux" RYOKU_TEST_CALLS="$tmp/pacman.calls" \
+    REDKU_PACMAN_CONF=/nonexistent/offline.conf \
+    REDKU_PKG_CACHYOS_CONF="$conf" REDKU_PRIVILEGE_COMMAND='' \
+    REDKU_LD_LINUX="$tmp/bin/ld-linux" REDKU_TEST_CALLS="$tmp/pacman.calls" \
     "$helper" >/dev/null
 }
 
@@ -43,17 +43,17 @@ section_line() {
 }
 
 assert_appended_order() {
-  local conf=$1 core extra multilib ryoku v3 cachyos
+  local conf=$1 core extra multilib redku v3 cachyos
   core=$(section_line "$conf" core)
   extra=$(section_line "$conf" extra)
   multilib=$(section_line "$conf" multilib)
-  ryoku=$(section_line "$conf" ryoku)
+  redku=$(section_line "$conf" redku)
   v3=$(section_line "$conf" cachyos-v3)
   cachyos=$(section_line "$conf" cachyos)
-  [[ -n $core && -n $extra && -n $multilib && -n $ryoku && -n $v3 && -n $cachyos ]] \
+  [[ -n $core && -n $extra && -n $multilib && -n $redku && -n $v3 && -n $cachyos ]] \
     || fail "missing repository stanza in $conf"
-  (( core < extra && extra < multilib && multilib < ryoku && ryoku < v3 && v3 < cachyos )) \
-    || fail "CachyOS repositories are not after Arch and ryoku in $conf"
+  (( core < extra && extra < multilib && multilib < redku && redku < v3 && v3 < cachyos )) \
+    || fail "CachyOS repositories are not after Arch and redku in $conf"
   [[ $(grep -c '^\[cachyos-v3\]$' "$conf") -eq 1 ]] \
     || fail "expected one [cachyos-v3] stanza in $conf"
   [[ $(grep -c '^\[cachyos\]$' "$conf") -eq 1 ]] \
@@ -76,8 +76,8 @@ Server = https://arch.example/extra
 [multilib]
 Server = https://arch.example/multilib
 
-[ryoku]
-Server = https://repo.example/ryoku
+[redku]
+Server = https://repo.example/redku
 EOF
 run_helper "$stock"
 assert_appended_order "$stock"
@@ -107,8 +107,8 @@ Server = https://arch.example/extra
 [multilib]
 Server = https://arch.example/multilib
 
-[ryoku]
-Server = https://repo.example/ryoku
+[redku]
+Server = https://repo.example/redku
 EOF
 run_helper "$old"
 assert_appended_order "$old"
@@ -146,8 +146,8 @@ Server = https://arch.example/extra
 [multilib]
 Server = https://arch.example/multilib
 
-[ryoku]
-Server = https://repo.example/ryoku
+[redku]
+Server = https://repo.example/redku
 
 [cachyos-v3]
 Server = https://mirror.cachyos.org/repo/x86_64_v3/cachyos-v3

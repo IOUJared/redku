@@ -62,7 +62,7 @@ done
 table_dir=$(CDPATH='' cd -P "$(dirname "$table")" && pwd)
 session_set=$table_dir/sets/session.packages
 build_set=$table_dir/sets/build.packages
-tmp=$(mktemp "${TMPDIR:-/tmp}/ryoku-packages.XXXXXX") || exit 1
+tmp=$(mktemp "${TMPDIR:-/tmp}/redku-packages.XXXXXX") || exit 1
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 
 awk -F '\t' -v table="$table" -v wanted="$wanted_lanes" -v dropped="$dropped" '
@@ -112,23 +112,23 @@ BEGIN {
 	repository = "main"
 	if (edition == "void" && $4 ~ /^repo=/) {
 		repository = substr($4, 6)
-		if (repository !~ /^(ryoku|multilib|nonfree|multilib-nonfree)$/)
+		if (repository !~ /^(redku|multilib|nonfree|multilib-nonfree)$/)
 			bad("unknown package repository " repository)
 	}
 
 	if ($2 == "@fetch")
-		bad("@fetch mappings are no longer supported; package the source in the Ryoku repository")
+		bad("@fetch mappings are no longer supported; package the source in the Redku repository")
 	special = ($2 == "@repo" || $2 == "-")
 	if (special) {
 		if ($4 == "") bad("special mapping " $2 " requires notes")
 		if (edition == "void" && $4 ~ /^repo=/)
 			bad("special mapping cannot declare a package repository")
 		if (edition == "void" && $2 == "@repo" &&
-		    $4 != "Ryoku-owned package built from the checkout.")
+		    $4 != "Redku-owned package built from the checkout.")
 			bad("@repo mapping must use the checkout-owned package note")
 	} else {
 		if (edition == "void" && $4 != "" &&
-		    $4 !~ /^repo=(ryoku|multilib|nonfree|multilib-nonfree)$/)
+		    $4 !~ /^repo=(redku|multilib|nonfree|multilib-nonfree)$/)
 			bad("plain mapping notes must be a repository declaration")
 		name_count = split($2, names, /[[:space:]]+/)
 		for (i = 1; i <= name_count; i++)

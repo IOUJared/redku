@@ -223,7 +223,7 @@ func isBuiltin(name string) bool {
 	return false
 }
 
-// ── storage: ~/.config/ryoku/gpu-presets.json ───────────────────────────────
+// ── storage: ~/.config/redku/gpu-presets.json ───────────────────────────────
 
 type presetFile struct {
 	Presets []preset `json:"presets"`
@@ -234,7 +234,7 @@ func presetsPath() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	return filepath.Join(base, "ryoku", "gpu-presets.json")
+	return filepath.Join(base, "redku", "gpu-presets.json")
 }
 
 func loadCustomPresets() []preset {

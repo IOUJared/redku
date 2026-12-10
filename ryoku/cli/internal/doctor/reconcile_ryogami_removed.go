@@ -18,7 +18,7 @@ import (
 // has the unit under ~/.config/systemd/user, so systemd tries to start the
 // missing binary at every login and leaves a failed unit behind. This disables
 // and stops the unit best-effort, drops the unit file and its drop-in directory,
-// and is done: it never touches ~/.config/ryoku/ryogami.json, whose wallpaper
+// and is done: it never touches ~/.config/redku/ryogami.json, whose wallpaper
 // directory listing still tells a user where their wallpapers are. Only a unit
 // whose ExecStart really is the ryogami daemon is removed, so a hand-written
 // unit that merely shares the name is left alone. No-op once clean; idempotent.
@@ -75,7 +75,7 @@ func reconcileRyogamiRemoved(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the retired ryogami wallpaper daemon still has a user unit; systemd fails it at every login")).
-			withFix(i18n.T("ryoku doctor disables it and removes %s"), unit)
+			withFix(i18n.T("redku doctor disables it and removes %s"), unit)
 	}
 	// Best effort: the unit may already be disabled, stopped, or unknown to a
 	// systemd that never saw it.

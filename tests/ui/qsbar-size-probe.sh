@@ -8,9 +8,9 @@ src="$repo/ryoku/shell/quickshell/shell"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/Ryoku" "$work/shell/modules" "$work/cfg/ryoku"
+mkdir -p "$work/Redku" "$work/shell/modules" "$work/cfg/redku"
 ln -s "$repo/ryoku/ui" "$work/Ryoku/Ui"
-ln -s "$repo/ryoku/shell/framebars" "$work/Ryoku/FrameBars"
+ln -s "$repo/ryoku/shell/framebars" "$work/Redku/FrameBars"
 for child in "$src"/*; do
     name="$(basename "$child")"
     [[ "$name" == modules ]] && continue
@@ -21,7 +21,7 @@ for child in "$src/modules"/*; do
 done
 cp "$here/qsbar-size-probe.qml" "$work/shell/probe.qml"
 
-cat >"$work/cfg/ryoku/shell.json" <<'JSON'
+cat >"$work/cfg/redku/shell.json" <<'JSON'
 {"qsbar":{"barScale":1.5}}
 JSON
 

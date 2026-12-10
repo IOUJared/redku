@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// shippedMap is what Ryoku lays in the vendor layer.
+// shippedMap is what Redku lays in the vendor layer.
 const shippedMap = `[Default Applications]
-text/plain=ryoku-nvim.desktop
-text/html=ryoku-nvim.desktop
+text/plain=redku-nvim.desktop
+text/html=redku-nvim.desktop
 video/mp4=mpv.desktop
 `
 
@@ -43,8 +43,8 @@ func mimeSandbox(t *testing.T, userFile string) (string, string) {
 }
 
 func TestMimeDefaultsFrozenCopyIsRemoved(t *testing.T) {
-	// the exact damage this fixes: an update had laid Ryoku's map into the
-	// user's own file, so their choices were overwritten and Ryoku's later
+	// the exact damage this fixes: an update had laid Redku's map into the
+	// user's own file, so their choices were overwritten and Redku's later
 	// changes could never reach them.
 	_, path := mimeSandbox(t, shippedMap)
 
@@ -70,9 +70,9 @@ func TestMimeDefaultsFrozenCopyIsRemoved(t *testing.T) {
 
 func TestMimeDefaultsKeepsTheUsersOwnPicks(t *testing.T) {
 	// Firefox for links and images is the user's choice; the nvim and mpv lines
-	// are Ryoku's, frozen into their file by an old update.
+	// are Redku's, frozen into their file by an old update.
 	user := `[Default Applications]
-text/plain=ryoku-nvim.desktop
+text/plain=redku-nvim.desktop
 text/html=firefox.desktop
 x-scheme-handler/http=firefox.desktop
 image/png=org.gnome.Loupe.desktop
@@ -110,10 +110,10 @@ video/mp4=mpv.desktop
 func TestMimeDefaultsLeavesOtherSectionsAndComments(t *testing.T) {
 	user := `# my associations
 [Added Associations]
-text/plain=ryoku-nvim.desktop;kate.desktop;
+text/plain=redku-nvim.desktop;kate.desktop;
 
 [Default Applications]
-text/plain=ryoku-nvim.desktop
+text/plain=redku-nvim.desktop
 application/pdf=org.gnome.Evince.desktop
 
 [Removed Associations]
@@ -130,19 +130,19 @@ text/html=chromium.desktop;
 	}
 	text := string(got)
 	for _, want := range []string{"# my associations", "[Added Associations]", "[Removed Associations]",
-		"text/plain=ryoku-nvim.desktop;kate.desktop;", "application/pdf=org.gnome.Evince.desktop"} {
+		"text/plain=redku-nvim.desktop;kate.desktop;", "application/pdf=org.gnome.Evince.desktop"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("lost %q from:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "\n[Default Applications]\ntext/plain=ryoku-nvim.desktop\n") {
+	if strings.Contains(text, "\n[Default Applications]\ntext/plain=redku-nvim.desktop\n") {
 		t.Fatalf("the redundant default should be gone:\n%s", text)
 	}
 }
 
 func TestMimeDefaultsEmptySectionHeaderGoesToo(t *testing.T) {
 	user := `[Default Applications]
-text/plain=ryoku-nvim.desktop
+text/plain=redku-nvim.desktop
 
 [Added Associations]
 image/png=org.gnome.Loupe.desktop;

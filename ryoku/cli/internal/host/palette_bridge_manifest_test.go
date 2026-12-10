@@ -6,18 +6,18 @@ import (
 )
 
 func TestSystemdPaletteBridgeOnDemandPreservesManualActivation(t *testing.T) {
-	fixture := newSystemdManifestFixture(t, "ryoku-palette-bridge\tuser\ton-demand\tryoku-palette-bridge.service\tryoku-palette-bridge\tpreserve\n", nil)
-	touchFixture(t, filepath.Join(fixture.userUnits, "ryoku-palette-bridge.service"))
+	fixture := newSystemdManifestFixture(t, "redku-palette-bridge\tuser\ton-demand\tredku-palette-bridge.service\tredku-palette-bridge\tpreserve\n", nil)
+	touchFixture(t, filepath.Join(fixture.userUnits, "redku-palette-bridge.service"))
 	if code := fixture.app.Service([]string{"reconcile", "--user"}); code != ExitOK {
 		t.Fatalf("reconcile = %d", code)
 	}
 	if got := manifestCommandLines(fixture.runner); got != "" {
 		t.Fatalf("on-demand reconcile changed service: %s", got)
 	}
-	if code := fixture.app.Service([]string{"--user", "enable", "--now", "ryoku-palette-bridge.service"}); code != ExitOK {
+	if code := fixture.app.Service([]string{"--user", "enable", "--now", "redku-palette-bridge.service"}); code != ExitOK {
 		t.Fatalf("manual enable = %d", code)
 	}
-	if got := manifestCommandLines(fixture.runner); got != "systemctl --user enable --now ryoku-palette-bridge.service" {
+	if got := manifestCommandLines(fixture.runner); got != "systemctl --user enable --now redku-palette-bridge.service" {
 		t.Fatalf("manual enable commands = %s", got)
 	}
 	fixture.runner.commands = nil

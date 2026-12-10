@@ -97,7 +97,7 @@ Item {
 
     Process {
         id: killStatus
-        command: ["ryoku-host", "network", "kill", "status"]
+        command: ["redku-host", "network", "kill", "status"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -123,7 +123,7 @@ Item {
     Process {
         id: killSetProc
         property string target: ""
-        command: ["ryoku-host", "network", "kill", target]
+        command: ["redku-host", "network", "kill", target]
         stderr: StdioCollector {}
         onExited: function(exitCode) {
             pg.killBusy = false;
@@ -595,7 +595,7 @@ Item {
             if (wifi.backendBusy || choice === wifi.wifiBackend)
                 return;
             wifi.backendBusy = true;
-            backendSetProc.command = ["ryoku-host", "network", "wifi-backend", "set", choice];
+            backendSetProc.command = ["redku-host", "network", "wifi-backend", "set", choice];
             backendSetProc.running = true;
         }
 
@@ -755,7 +755,7 @@ Item {
             wifi.attemptAutoOff = wifi.knownProfiles[ssid] === true && wifi.autoconnectMap[ssid] === false;
             wifi.pendingPw = pw;
             wifi.fallbackPw = pw;
-            connProc.command = ["ryoku-hub", "wifi", "connect", ssid];
+            connProc.command = ["redku-hub", "wifi", "connect", ssid];
             connProc.stdinEnabled = true;
             connProc.running = true;
         }
@@ -946,7 +946,7 @@ Item {
                 stdinEnabled = false;
             }
             onExited: function(exitCode) {
-                // ryoku-hub exits 3 when the daemon did not run the join (it never
+                // redku-hub exits 3 when the daemon did not run the join (it never
                 // answered, or answered with anything but a rejected password),
                 // so the join falls back to nmcli
                 if (wifi.attemptViaDaemon && exitCode === 3 && wifi.fallbackPw.length) {
@@ -1063,7 +1063,7 @@ Item {
         // Read the current NM Wi-Fi backend through the host seam.
         Process {
             id: backendGetProc
-            command: ["ryoku-host", "network", "wifi-backend", "get"]
+            command: ["redku-host", "network", "wifi-backend", "get"]
             stdout: StdioCollector {
                 onStreamFinished: {
                     var v = this.text.trim();
@@ -1780,14 +1780,14 @@ Item {
                 bt.adapter.discovering = false;
             bt.pairingAddress = d.address;
             bt.failedAddress = "";
-            pairProc.command = ["ryoku-bluetooth-link", d.address];
+            pairProc.command = ["redku-bluetooth-link", d.address];
             pairProc.running = true;
         }
 
         // Keep the fresh-install default on, but persist every explicit choice.
         // The helper can recover a soft-blocked radio before BlueZ has an adapter.
         function setAdapterEnabled(v) {
-            Quickshell.execDetached(["ryoku-bluetooth-power", v ? "on" : "off"]);
+            Quickshell.execDetached(["redku-bluetooth-power", v ? "on" : "off"]);
         }
 
         function startService() {
@@ -1835,7 +1835,7 @@ Item {
             }
         }
 
-        // WirePlumber's own setting, read and written through ryoku-bt-audio;
+        // WirePlumber's own setting, read and written through redku-bt-audio;
         // unknown until the first read lands, so a missing helper or a stopped
         // WirePlumber leaves the row disabled with the reason shown.
         property bool micKnown: false
@@ -1844,13 +1844,13 @@ Item {
         function setMic(on) {
             if (!bt.micKnown || micWrite.running)
                 return;
-            micWrite.command = ["ryoku-bt-audio", "mic", on ? "on" : "off"];
+            micWrite.command = ["redku-bt-audio", "mic", on ? "on" : "off"];
             micWrite.running = true;
         }
 
         Process {
             id: micRead
-            command: ["ryoku-bt-audio", "mic"]
+            command: ["redku-bt-audio", "mic"]
             running: true
             stdout: StdioCollector { id: micOut }
             onExited: function(exitCode) {
@@ -1887,7 +1887,7 @@ Item {
         // enable --now so it also survives the next boot.
         Process {
             id: svcProc
-            command: ["pkexec", "ryoku-host", "svc", "--system", "enable", "--now", "bluetooth"]
+            command: ["pkexec", "redku-host", "svc", "--system", "enable", "--now", "bluetooth"]
             stdout: StdioCollector {}
             stderr: StdioCollector {}
             onExited: function(exitCode) {
@@ -2288,7 +2288,7 @@ Item {
 
         readonly property string hsCon: "RyokuHotspot"
         readonly property string hsIface: hs.wifiDev ? (hs.wifiDev.name || "wlan0") : "wlan0"
-        property string hsName: "Ryoku"
+        property string hsName: "Redku"
         property string hsPw: ""
         property bool hsActive: false
         property bool hsBusy: false
@@ -2511,7 +2511,7 @@ Item {
                     field: "name"
                     label: I18n.tr("Network name")
                     value: hs.hsName
-                    placeholder: "Ryoku"
+                    placeholder: "Redku"
                     editing: hs.hsEdit === "name"
                     draft: hs.hsDraft
                     onBeginEdit: { hs.hsDraft = value; hs.hsEdit = "name"; }

@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-
-# is this command on $PATH. one helper, shared by the package helpers, so
-# "is X here?" has one answer.
-
-command -v "${1:?usage: ryoku-cmd-present <command>}" >/dev/null 2>&1

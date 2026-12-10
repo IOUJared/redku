@@ -1,4 +1,4 @@
-# Ryoku palette for Bash. Rendered by the theme daemon; do not edit.
+# Redku palette for Bash. Rendered by the theme daemon; do not edit.
 
 ble-face -s syntax_default 'fg={{colors.on_surface.default.hex}}' 2>/dev/null || true
 ble-face -s syntax_command 'fg={{colors.primary.default.hex}}' 2>/dev/null || true

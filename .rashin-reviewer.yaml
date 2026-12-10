@@ -26,7 +26,7 @@ rules:
     large-file:
       - "ryoku/assets/wallpapers/**"
       - "**/fonts/**"
-      - "ryoku-shell-installer/ryoku-shell-install"
+      - "redku-shell-installer/redku-shell-install"
       - "release/packages/*/*.bundle"
     # The R2 retention Worker logs through console.log; wrangler tail reads it.
     debug-leftover: ["release/r2-retention/**"]

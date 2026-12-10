@@ -62,7 +62,7 @@ while IFS= read -r line; do
   [[ $line == *-S* ]] || continue
   [[ $line == *--noconfirm* || $line == *-Sy* || $line == *-Sp* || $line == *-Si* ]] \
     || fail "in-chroot pacman transaction without --noconfirm: $line"
-done < <(grep -rhE '^[^#]*(arch-chroot /mnt pacman|ryoku_offline_pacman) ' \
+done < <(grep -rhE '^[^#]*(arch-chroot /mnt pacman|redku_offline_pacman) ' \
   "$root/installation/backend/lib/" || true)
 
 # 5. every hardware profile pins a concrete vulkan-driver provider, so pacman has

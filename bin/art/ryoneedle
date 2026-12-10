@@ -6,7 +6,7 @@ The needle is the compass's own. The poster is a tarot-card figure: a needle
 standing on a burst of rays and an eight-point star, stars scattered in the
 field, a wave at the foot. Bone line-art on black; ryoduo bakes it smooth, and a
 Placard wraps it with the title, seal and barcode. Composition follows the
-reference tarot "The Needle"; the register is Ryoku's clean engraving, not woodcut.
+reference tarot "The Needle"; the register is Redku's clean engraving, not woodcut.
 
     ryoneedle --out /tmp/n.png && ryoduo /tmp/n.png --name needle
 

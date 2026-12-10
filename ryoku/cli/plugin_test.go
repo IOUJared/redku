@@ -152,7 +152,7 @@ func TestSafeRel(t *testing.T) {
 // is still reserved, so a manifest can never claim one before the catalogue
 // ships.
 func TestReservedIDsFallback(t *testing.T) {
-	t.Setenv("RYOKU_CONFIG_BASE", t.TempDir()) // empty: no widgets.json
+	t.Setenv("REDKU_CONFIG_BASE", t.TempDir()) // empty: no widgets.json
 	r := reservedIDs()
 	for _, id := range []string{"clock", "launcher", "cputemp", "ai"} {
 		if !r[id] {
@@ -172,10 +172,10 @@ func TestPluginListRows(t *testing.T) {
 	devRoot := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("RYOKU_PLUGINS_DIR", devRoot)
+	t.Setenv("REDKU_PLUGINS_DIR", devRoot)
 
 	// An installed plugin: its manifest under the install root.
-	pdir := filepath.Join(data, "ryoku", "plugins", "weathercard")
+	pdir := filepath.Join(data, "redku", "plugins", "weathercard")
 	if err := os.MkdirAll(pdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestPluginListRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A dev-override plugin under RYOKU_PLUGINS_DIR.
+	// A dev-override plugin under REDKU_PLUGINS_DIR.
 	ddir := filepath.Join(devRoot, "devcard")
 	if err := os.MkdirAll(ddir, 0o755); err != nil {
 		t.Fatal(err)
@@ -194,11 +194,11 @@ func TestPluginListRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ryoku := filepath.Join(cfg, "ryoku")
-	if err := os.MkdirAll(ryoku, 0o755); err != nil {
+	redku := filepath.Join(cfg, "redku")
+	if err := os.MkdirAll(redku, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(ryoku, "plugins.json"),
+	if err := os.WriteFile(filepath.Join(redku, "plugins.json"),
 		[]byte(`{"weathercard":{"enabled":true,"host":"topbarGlyph"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -238,9 +238,9 @@ func TestPluginListDevShadowsInstalled(t *testing.T) {
 	devRoot := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("RYOKU_PLUGINS_DIR", devRoot)
+	t.Setenv("REDKU_PLUGINS_DIR", devRoot)
 
-	pdir := filepath.Join(data, "ryoku", "plugins", "dup")
+	pdir := filepath.Join(data, "redku", "plugins", "dup")
 	if err := os.MkdirAll(pdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -271,13 +271,13 @@ func TestInstallAndRemovePlugin(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("RYOKU_PLUGINS_DIR", "")
+	t.Setenv("REDKU_PLUGINS_DIR", "")
 
 	src := writePlugin(t, goodManifest, "service/Main.qml", "content/Widget.qml")
 	if err := installPluginTree(src, "weathercard"); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(data, "ryoku", "plugins", "weathercard")
+	dir := filepath.Join(data, "redku", "plugins", "weathercard")
 	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil {
 		t.Fatalf("installed tree missing: %v", err)
 	}

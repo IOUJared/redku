@@ -95,7 +95,7 @@ Item {
 
     Process {
         id: clipStatsProc
-        command: ["ryoku-hub", "clipboard", "stats"]
+        command: ["redku-hub", "clipboard", "stats"]
         stdout: StdioCollector { id: clipStatsOut }
         stderr: StdioCollector { id: clipStatsErr }
         onExited: (code) => {
@@ -118,7 +118,7 @@ Item {
     // command instead of two racing ones.
     Process {
         id: clipPruneProc
-        command: ["ryoku-hub", "clipboard", "prune"]
+        command: ["redku-hub", "clipboard", "prune"]
         stdout: StdioCollector { id: clipPruneOut }
         stderr: StdioCollector { id: clipPruneErr }
         onExited: (code) => {

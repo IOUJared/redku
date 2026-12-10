@@ -5,13 +5,13 @@ import Quickshell.Io
 import "lib/screens.js" as Screens
 
 // Screen recording state + control for GPU Screen Recorder. The backend
-// (ryoku-cmd-record) writes recorder-status.json the moment it launches the
+// (redku-cmd-record) writes recorder-status.json the moment it launches the
 // recorder and removes it on every exit, so that file is the capture's lifetime:
 // watching it shows the island at once for a capture started anywhere (the
 // capture card, ryoshot, the CLI) and carries the launch time, so the clock is
 // right from its first frame and survives a shell reload. GSR's IPC socket is
 // polled as the backstop for a stale file. Control goes through the one command
-// API -- `ryoku-shell record start|stop|pause|resume` and `record settings` --
+// API -- `redku-shell record start|stop|pause|resume` and `record settings` --
 // so nothing here builds a recorder invocation of its own.
 // The capture popout and the floating record island share this single source of truth.
 Singleton {
@@ -74,7 +74,7 @@ Singleton {
     property alias discordMode: recPrefs.discord
     FileView {
         id: recPrefsFile
-        path: (Quickshell.env("RYOKU_STATE_PATH") || (Quickshell.env("HOME") + "/.local/state/ryoku")) + "/record.json"
+        path: (Quickshell.env("REDKU_STATE_PATH") || (Quickshell.env("HOME") + "/.local/state/redku")) + "/record.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -94,7 +94,7 @@ Singleton {
     }
 
     // Read-only mirror of the daemon-owned recording settings. The daemon is the
-    // sole writer (ryoku-shell record settings); the capture popout shows these and
+    // sole writer (redku-shell record settings); the capture popout shows these and
     // edits them through setSetting(), never by writing the file here. watchChanges
     // picks up the daemon's writes so the chips stay in sync. Defaults match the
     // daemon's so a missing file still reads sensibly.
@@ -106,7 +106,7 @@ Singleton {
     property bool recCursor: true
     FileView {
         id: recSettingsFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/recording.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/recording.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -127,10 +127,10 @@ Singleton {
     // Route one setting change through the daemon, which validates it and rewrites
     // the whole merged file; the mirror above then reloads from the watch.
     function setSetting(key, value) {
-        Quickshell.execDetached(["ryoku-shell", "record", "settings", key, String(value)]);
+        Quickshell.execDetached(["redku-shell", "record", "settings", key, String(value)]);
     }
 
-    // desktop-audio + mic flags -> ryoku-shell record args, shared by the card and
+    // desktop-audio + mic flags -> redku-shell record args, shared by the card and
     // any other trigger so the argument list is never built two ways.
     function recordArgs() {
         var a = [];
@@ -185,7 +185,7 @@ Singleton {
     }
     FileView {
         id: statusView
-        path: (Quickshell.env("RYOKU_STATE_PATH") || (Quickshell.env("HOME") + "/.local/state/ryoku")) + "/recorder-status.json"
+        path: (Quickshell.env("REDKU_STATE_PATH") || (Quickshell.env("HOME") + "/.local/state/redku")) + "/recorder-status.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -243,7 +243,7 @@ Singleton {
         if (!root.available)
             return;
         var a = (extraArgs || []).slice();
-        // Discord quick-compress rides the backend: pass --discord and ryoku-cmd-
+        // Discord quick-compress rides the backend: pass --discord and redku-cmd-
         // record writes the <name>.discord.mp4 copy once the capture is finalised.
         if (root.discordMode)
             a.push("--discord");
@@ -262,7 +262,7 @@ Singleton {
         } else {
             root.regionGeom = "";
         }
-        Quickshell.execDetached(["ryoku-shell", "record", "start"].concat(a));
+        Quickshell.execDetached(["redku-shell", "record", "start"].concat(a));
         // Optimistic, so the island shows at once; the backend's status file then
         // supplies the launch time and the poll confirms the recorder came up.
         root.active = true;
@@ -274,7 +274,7 @@ Singleton {
     // Pause/resume the live capture through the daemon (which relays to GSR's IPC
     // socket). Optimistic: flipped here, and the poll resets it when a capture ends.
     function togglePause() {
-        Quickshell.execDetached(["ryoku-shell", "record", root.paused ? "resume" : "pause"]);
+        Quickshell.execDetached(["redku-shell", "record", root.paused ? "resume" : "pause"]);
         root.paused = !root.paused;
     }
 
@@ -285,7 +285,7 @@ Singleton {
             root.cancelCountdown();
             return;
         }
-        Quickshell.execDetached(["ryoku-shell", "record", "stop"]);
+        Quickshell.execDetached(["redku-shell", "record", "stop"]);
         root.active = false;
         root.paused = false;
         root.regionGeom = "";
@@ -309,7 +309,7 @@ Singleton {
         id: poll
         property bool launched: false
         command: ["gsr-cli", "-ipc",
-            (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-gsr.sock",
+            (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-gsr.sock",
             "status"]
         onStarted: poll.launched = true
         onRunningChanged: {

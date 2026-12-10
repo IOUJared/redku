@@ -12,7 +12,7 @@ func (a *App) Session(args []string) int {
 		return a.failf("%v", err)
 	}
 	if init == Runit {
-		lib := a.getenv("RYOKU_INIT_LIB")
+		lib := a.getenv("REDKU_INIT_LIB")
 		if lib == "" {
 			lib = a.cfg.InitLibDir
 		}
@@ -22,8 +22,8 @@ func (a *App) Session(args []string) int {
 	// These first steps deliberately continue after failure. The session's
 	// original shell chain only gated portal restart on power cutover.
 	_ = a.run("dbus-update-activation-environment", "--systemd", "--all")
-	_ = a.run("ryoku-reload-cover", "begin", "boot")
-	if result := a.run("ryoku-power-cutover", "session-start-logged"); result.Code != 0 {
+	_ = a.run("redku-reload-cover", "begin", "boot")
+	if result := a.run("redku-power-cutover", "session-start-logged"); result.Code != 0 {
 		return ExitFailure
 	}
 	units := []string{"--user", "try-restart", "xdg-desktop-portal.service"}

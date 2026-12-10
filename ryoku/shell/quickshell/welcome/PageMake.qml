@@ -83,7 +83,7 @@ Item {
                         primary: true
                         onAct: {
                             wallpaperKey.pulse++
-                            root.runCommand(["ryoku-shell", "wallpaper"])
+                            root.runCommand(["redku-shell", "wallpaper"])
                         }
                     }
                 }

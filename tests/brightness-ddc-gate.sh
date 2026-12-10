@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Regression test for ryoku-cmd-brightness: the DDC/CI branch must not walk
+# Regression test for redku-cmd-brightness: the DDC/CI branch must not walk
 # every i2c bus when no external monitor is connected. `ddcutil detect` is the
 # freeze (#176): on a hybrid laptop it touches 28 i2c buses for over 11s, and
 # i2c traffic on the display controller is what locks the whole session on a
 # brightness keypress. Gate it on a connected non-panel DRM connector (a sysfs
 # read), the same protection 755ed028 added to the sidebar but not to this key
-# handler. RYOKU_DRM_PATH lets the connector set be faked.
+# handler. REDKU_DRM_PATH lets the connector set be faked.
 #
 # It must also cache the detected buses per connected-external set, so a docked
 # user's repeated presses do not re-walk i2c every time, while a plug/unplug
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-script="$here/ryoku/shell/scripts/ryoku-cmd-brightness"
+script="$here/ryoku/shell/scripts/redku-cmd-brightness"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -28,8 +28,8 @@ chmod +x "$tmp/bin/ddcutil"
 
 # Fake the panel side too, so the test never touches a real backlight.
 printf '#!/usr/bin/env bash\nexit 0\n' >"$tmp/bin/brightnessctl"
-printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/bin/ryoku-hw-backlight"
-chmod +x "$tmp/bin/brightnessctl" "$tmp/bin/ryoku-hw-backlight"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/bin/redku-hw-backlight"
+chmod +x "$tmp/bin/brightnessctl" "$tmp/bin/redku-hw-backlight"
 
 # connectors <set> -- build a fake DRM tree for a named connector set.
 connectors() {
@@ -54,7 +54,7 @@ press() {
   mkdir -p "$rt"
   : >"$tmp/ddc_ran"
   PATH="$tmp/bin:$PATH" DDC_RAN="$tmp/ddc_ran" XDG_RUNTIME_DIR="$rt" \
-    RYOKU_DRM_PATH="$tmp/drm" "$script" +5 >/dev/null 2>&1 || true
+    REDKU_DRM_PATH="$tmp/drm" "$script" +5 >/dev/null 2>&1 || true
   wc -l <"$tmp/ddc_ran" | tr -d ' '
 }
 
@@ -83,4 +83,4 @@ mkdir -p "$tmp/drm/card2-DP-1"; echo connected >"$tmp/drm/card2-DP-1/status"
 n="$(press "$tmp/rt3")"
 [[ $n == 1 ]] || { echo "FAIL: changed dock set did not re-walk ($n); want 1" >&2; exit 1; }
 
-echo "PASS: ryoku-cmd-brightness gates the i2c walk and caches it per dock set"
+echo "PASS: redku-cmd-brightness gates the i2c walk and caches it per dock set"

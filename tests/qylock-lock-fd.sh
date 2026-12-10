@@ -47,7 +47,7 @@ sleep 600 &
 printf '%s\n' "$!" >>"$QYLOCK_TEST_WATCHERS"
 exit 0
 EOF
-cat >"$tmp/fakebin/ryoku" <<'EOF'
+cat >"$tmp/fakebin/redku" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
@@ -60,13 +60,13 @@ cat >"$tmp/fakebin/loginctl" <<'EOF'
 [[ $(cat "$QYLOCK_TEST_SESSION_STATE") == active ]] || exit 1
 printf 'active\n'
 EOF
-chmod +x "$tmp/fakebin/quickshell" "$tmp/fakebin/ryoku" \
+chmod +x "$tmp/fakebin/quickshell" "$tmp/fakebin/redku" \
   "$tmp/fakebin/killall" "$tmp/fakebin/loginctl"
 export PATH="$tmp/fakebin:$PATH"
 export QYLOCK_TEST_SESSION_STATE="$session_state"
 export QYLOCK_TEST_WATCHERS="$watchers"
 
-RYOKU_QYLOCK_LOCK_SCRIPT="$dir/lock.sh" bash "$repo/ryoku/lockscreen/ryoku-qylock-lock"
+REDKU_QYLOCK_LOCK_SCRIPT="$dir/lock.sh" bash "$repo/ryoku/lockscreen/redku-qylock-lock"
 
 [[ -s $watchers ]] || {
   printf 'qylock-fd: first lock never started a client\n' >&2
@@ -91,7 +91,7 @@ fi
 # The real consumer of that guard: a second lock while the first one's watcher
 # is still alive must still start a client.
 : >"$watchers"
-RYOKU_QYLOCK_LOCK_SCRIPT="$dir/lock.sh" bash "$repo/ryoku/lockscreen/ryoku-qylock-lock"
+REDKU_QYLOCK_LOCK_SCRIPT="$dir/lock.sh" bash "$repo/ryoku/lockscreen/redku-qylock-lock"
 [[ -s $watchers ]] || {
   printf 'qylock-fd: the second lock silently no-oped; the guard is stuck\n' >&2
   kill -9 "$W" 2>/dev/null || true
@@ -113,8 +113,8 @@ EOF
 chmod +x "$tmp/fakebin/quickshell"
 export QYLOCK_TEST_ATTEMPTS="$attempts"
 printf 'active\n' >"$session_state"
-RYOKU_QYLOCK_LOCK_SCRIPT="$dir/lock.sh" \
-  bash "$repo/ryoku/lockscreen/ryoku-qylock-lock" &
+REDKU_QYLOCK_LOCK_SCRIPT="$dir/lock.sh" \
+  bash "$repo/ryoku/lockscreen/redku-qylock-lock" &
 lock_pid=$!
 for _ in {1..100}; do
   [[ $(wc -l <"$attempts" 2>/dev/null || printf 0) -ge 3 ]] && break

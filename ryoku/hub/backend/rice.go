@@ -15,7 +15,7 @@ import (
 )
 
 // rice = a named, versioned look document for the whole desktop. it captures a
-// curated view of the four user-owned stores under ~/.config/ryoku (hypr.json,
+// curated view of the four user-owned stores under ~/.config/redku (hypr.json,
 // shell.json, theme.json, launcher.json) plus assets (wallpaper, launcher hero,
 // cursor, fonts), so a whole desktop look can be saved, applied, shared, and
 // reverted in one click. see docs/superpowers/specs (local).
@@ -66,16 +66,16 @@ func ryokuConfigDir() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	return filepath.Join(base, "ryoku")
+	return filepath.Join(base, "redku")
 }
 
 func ricesDir() string { return filepath.Join(ryokuConfigDir(), "rices") }
 
 func systemRicesDir() string {
-	if dir := os.Getenv("RYOKU_SYSTEM_RICES_DIR"); dir != "" {
+	if dir := os.Getenv("REDKU_SYSTEM_RICES_DIR"); dir != "" {
 		return dir
 	}
-	return "/usr/share/ryoku/rices"
+	return "/usr/share/redku/rices"
 }
 
 func shellStorePath() string      { return filepath.Join(ryokuConfigDir(), "shell.json") }
@@ -373,10 +373,10 @@ func currentUser() string {
 	return ""
 }
 
-// ryokuVersion is the running Ryoku base version (the createdWith tag). Best
-// effort: an empty string when the ryoku CLI is not on PATH (e.g. tests).
+// ryokuVersion is the running Redku base version (the createdWith tag). Best
+// effort: an empty string when the redku CLI is not on PATH (e.g. tests).
 func ryokuVersion() string {
-	out, err := exec.Command("ryoku", "version").Output()
+	out, err := exec.Command("redku", "version").Output()
 	if err != nil {
 		return ""
 	}
@@ -450,7 +450,7 @@ func stateHome() string {
 }
 
 func recordedWallpaper() string {
-	b, err := os.ReadFile(filepath.Join(stateHome(), "ryoku-wallpaper"))
+	b, err := os.ReadFile(filepath.Join(stateHome(), "redku-wallpaper"))
 	if err != nil {
 		return ""
 	}
@@ -548,7 +548,7 @@ func liveWallDir() string { return filepath.Join(os.Getenv("HOME"), "Pictures", 
 // from the same per-video ryowalls tune the shell samples its palette at, so
 // the rice preview shows the frame the user actually tuned the look around.
 func previewFrameOffset(video string) string {
-	b, err := os.ReadFile(filepath.Join(stateHome(), "ryoku-ryowalls.json"))
+	b, err := os.ReadFile(filepath.Join(stateHome(), "redku-ryowalls.json"))
 	if err != nil {
 		return "1"
 	}
@@ -772,7 +772,7 @@ func captureRice(name string, layers []string) (Rice, error) {
 		// live (video) wall.
 		writeRicePreview(dir, wp)
 	} else if recorded := recordedWallpaper(); recorded != "" {
-		fmt.Fprintf(os.Stderr, "ryoku-hub: rice capture: wallpaper %q is missing and no Ryogami replacement was found\n", recorded)
+		fmt.Fprintf(os.Stderr, "redku-hub: rice capture: wallpaper %q is missing and no Ryogami replacement was found\n", recorded)
 	}
 	if hero := launcherHero(); isFile(hero) {
 		asset := "hero" + filepath.Ext(hero)
@@ -921,7 +921,7 @@ func snapshotStores(slot string) error {
 	if wp := currentWallpaper(); wp != "" {
 		_ = atomicWrite(filepath.Join(dir, "wallpaper.path"), []byte(wp), 0o644)
 	}
-	// the fastfetch readout and the qylock skin live outside ~/.config/ryoku, so
+	// the fastfetch readout and the qylock skin live outside ~/.config/redku, so
 	// snapshot them explicitly to keep a revert whole.
 	if isFile(fastfetchConfigPath()) {
 		_ = copyFile(fastfetchConfigPath(), filepath.Join(dir, "fastfetch.jsonc"))
@@ -960,7 +960,7 @@ func restoreRice(slot string) error {
 		return fmt.Errorf("no backup to restore at %q", slot)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "wallpaper.path")); err == nil && isFile(strings.TrimSpace(string(b))) {
-		_ = riceRun("ryoku-shell", "wallpaper", "set", strings.TrimSpace(string(b)))
+		_ = riceRun("redku-shell", "wallpaper", "set", strings.TrimSpace(string(b)))
 	}
 	if src := filepath.Join(dir, "fastfetch.jsonc"); isFile(src) {
 		_ = copyFile(src, fastfetchConfigPath())
@@ -1185,7 +1185,7 @@ func applyRice(slug string, layers []string) error {
 	}
 	if r.Assets.Wallpaper != "" {
 		// a video wall lands in the livewalls pool (Super+W cycles it like the
-		// shell's own), a still in the wallpapers pool. `ryoku-shell wallpaper
+		// shell's own), a still in the wallpapers pool. `redku-shell wallpaper
 		// set` paints stills only, so a rice's video wall is placed for the pool
 		// and the shell's own picker owns switching to it.
 		destDir := wallpaperDir()
@@ -1197,7 +1197,7 @@ func applyRice(slug string, layers []string) error {
 		src := filepath.Join(dir, r.Assets.Wallpaper)
 		if filesIdentical(src, dst) || copyFile(src, dst) == nil {
 			if !isVideo(r.Assets.Wallpaper) {
-				_ = riceRun("ryoku-shell", "wallpaper", "set", dst)
+				_ = riceRun("redku-shell", "wallpaper", "set", dst)
 			}
 		}
 	}
@@ -1308,8 +1308,8 @@ func setActiveRice(slug string) { _ = atomicWrite(activePath(), []byte(slug), 0o
 
 // reapplyRiceEmblem lands the active rice's fastfetch emblem again when the
 // readout is back on the shipped brand mark. Boxes riced before applyRice used
-// the user-owned ryoku-logo path had the rice's emblem copied over the shipped
-// fastfetch-emblem.png, which every update re-laid; `ryoku doctor` calls this
+// the user-owned redku-logo path had the rice's emblem copied over the shipped
+// fastfetch-emblem.png, which every update re-laid; `redku doctor` calls this
 // so one update after the fix restores the rice's logo. A logo the user imported
 // themselves (any other source) is never touched. Returns the stored source, or
 // "" when nothing needed doing.
@@ -1331,7 +1331,7 @@ func reapplyRiceEmblem() (string, error) {
 // --- the UI-facing list ----------------------------------------------------
 
 // riceListEntry is a rice plus the fields the Rices tab needs: compatibility
-// against the running Ryoku, whether it is the applied rice, a preview URL,
+// against the running Redku, whether it is the applied rice, a preview URL,
 // and whether its wallpaper is a live (video) wall.
 type riceListEntry struct {
 	Rice
@@ -1428,7 +1428,7 @@ func riceTouches(r Rice, dir string) []riceTouch {
 	}
 	if r.Color.Mode == "fixed" {
 		touches = append(touches,
-			riceTouch{homeRel(filepath.Join(ryokuCacheDir(), "colors.json")), "output", "refresh", "Colour palette (ryoku cache)", true},
+			riceTouch{homeRel(filepath.Join(ryokuCacheDir(), "colors.json")), "output", "refresh", "Colour palette (redku cache)", true},
 			riceTouch{homeRel(kittyThemePath()), "output", "terminal", "kitty colours", true},
 		)
 	}
@@ -1569,7 +1569,7 @@ func exportReadme(r Rice) string {
 		name = r.Slug
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Ryoku rice: %s\n", name)
+	fmt.Fprintf(&b, "Redku rice: %s\n", name)
 	if r.Author != "" {
 		fmt.Fprintf(&b, "By %s\n", r.Author)
 	}
@@ -1595,7 +1595,7 @@ func exportReadme(r Rice) string {
 	if len(r.Look["decor"]) > 0 {
 		b.WriteString("  decor-*      the desktop decors' pictures\n")
 	}
-	fmt.Fprintf(&b, "\nDrop this folder into ~/.config/ryoku/rices/ and apply it from\nthe Ryogami picker's Rices tab, or `ryoku-hub rice apply %s`.\n", r.Slug)
+	fmt.Fprintf(&b, "\nDrop this folder into ~/.config/redku/rices/ and apply it from\nthe Ryogami picker's Rices tab, or `redku-hub rice apply %s`.\n", r.Slug)
 	return b.String()
 }
 
@@ -1838,7 +1838,7 @@ func runRice(args []string) error {
 }
 
 // riceCompat compares the major/minor version a rice was created with against
-// the running Ryoku version. Patch and prerelease suffixes do not change the
+// the running Redku version. Patch and prerelease suffixes do not change the
 // rice schema compatibility boundary.
 func riceCompat(createdWith, running string) string {
 	createdMajor, createdMinor, createdOK := riceMajorMinor(createdWith)

@@ -1,4 +1,4 @@
-# Ryoku: the shell's keypress overlay (the keycast shown while recording) reads
+# Redku: the shell's keypress overlay (the keycast shown while recording) reads
 # keyboard evdev devices through the daemon. Grant the active-seat user an ACL on
 # keyboards via uaccess so the feature works without the broad `input` group,
 # which grants raw keyboard access on every seat and bypasses Wayland's input

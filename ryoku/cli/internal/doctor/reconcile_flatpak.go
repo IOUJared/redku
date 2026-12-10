@@ -13,7 +13,7 @@ import (
 
 // ---- reconciler: the flatpak app channel ------------------------------------
 //
-// Ryoku ships the `flatpak` package in base.packages, which means it is in the
+// Redku ships the `flatpak` package in base.packages, which means it is in the
 // ISO's offline closure and installs with no network. What it does NOT ship is a
 // configured remote: until this reconciler, the only thing that ever added
 // flathub was stash-install.sh, per-user, and only while installing a .flatpak
@@ -24,7 +24,7 @@ import (
 // Adding the remote needs the network, and an offline install must stay quiet
 // rather than warn about a thing it cannot do, so this is deliberately a no-op
 // when flatpak is absent or the machine cannot reach flathub. The remote then
-// appears on the first online `ryoku update`, which is the moment it becomes
+// appears on the first online `redku update`, which is the moment it becomes
 // useful. That ordering is the whole design: ship the client offline, wire the
 // catalogue when there is a network to wire it to.
 //
@@ -49,11 +49,11 @@ func reconcileFlatpakRemote(checkOnly bool) recResult {
 	// a network yet.
 	if !flathubReachable() {
 		return noteRes(i18n.T("no flathub remote yet, and flathub is not reachable to add one")).
-			withFix(i18n.T("connect to a network and run `ryoku update`; it adds the remote"))
+			withFix(i18n.T("connect to a network and run `redku update`; it adds the remote"))
 	}
 	if checkOnly {
 		return noteRes(i18n.T("the flathub remote is missing")).
-			withFix(i18n.T("ryoku doctor (adds the flathub remote)"))
+			withFix(i18n.T("redku doctor (adds the flathub remote)"))
 	}
 	if err := addFlathub(); err != nil {
 		return warnRes(i18n.T("could not add the flathub remote: %v"), err).

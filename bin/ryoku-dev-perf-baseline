@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# ryoku-dev-perf-baseline: measure what the running Ryoku desktop costs.
+# ryoku-dev-perf-baseline: measure what the running Redku desktop costs.
 #
 # Samples every process the desktop owns for one window (default 60 s) and
 # prints, per process and per group: proportional memory (PSS), CPU, wakeups,
@@ -15,12 +15,12 @@
 #                           [--label NAME] [--json OUT]
 #   ryoku-dev-perf-baseline --compare BEFORE.json AFTER.json
 #
-# --restart   restart ryoku-shell first, then wait --settle seconds (default 120)
+# --restart   restart redku-shell first, then wait --settle seconds (default 120)
 # --frames    restart the shell with QSG_RENDER_TIMING=1 and count rendered
 #             frames per shell window (the timing log costs CPU itself, so the
 #             CPU numbers of a --frames run are not comparable; run it apart)
 # --surfaces  restart the shell with WAYLAND_DEBUG=client and count commits per
-#             layer surface by namespace (ryoku-bar, ryoku-widgets, ...): which
+#             layer surface by namespace (redku-bar, redku-widgets, ...): which
 #             surface keeps the compositor busy. Same caveat as --frames
 # --startup   time a shell restart until its configuration has loaded
 # --spawns    count process launches (exec) per owner through ftrace (needs sudo)
@@ -45,7 +45,7 @@ import time
 HZ = os.sysconf("SC_CLK_TCK")
 UID = os.getuid()
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{UID}"
-SHELL_LOG = os.path.expanduser("~/.local/state/ryoku/surfaces/shell.log")
+SHELL_LOG = os.path.expanduser("~/.local/state/redku/surfaces/shell.log")
 
 BASE_GROUPS = [
     "shell-ui", "shell-daemon", "shell-helpers",
@@ -196,13 +196,13 @@ def classify(procs):
             g = "tooling"
         elif unit.startswith("docker-") and unit.endswith(".scope"):
             name = docker.get(unit[len("docker-"):-len(".scope")], "")
-            g = "cobalt" if name == "ryoku-cobalt" else "other"
-        elif cmd.startswith("ryoku-wm-") or "/ryoku-wm-" in cmd.split(" ")[0]:
+            g = "cobalt" if name == "redku-cobalt" else "other"
+        elif cmd.startswith("redku-wm-") or "/redku-wm-" in cmd.split(" ")[0]:
             g = "wm-provider"
-        elif unit == "ryoku-shell.service":
+        elif unit == "redku-shell.service":
             if comm in ("qs", "quickshell"):
                 g = "hub" if " -c hub" in cmd else "shell-ui" if " -c shell" in cmd or cmd.endswith("shell") else "shell-helpers"
-            elif comm == "ryoku-shell":
+            elif comm == "redku-shell":
                 g = "shell-daemon"
             else:
                 g = "shell-helpers"
@@ -210,7 +210,7 @@ def classify(procs):
             g = "system-daemons"
         elif unit in ("niri.service",) or comm in ("niri", "Hyprland", "Xwayland", "xwayland-satell") or cmd.split(" ")[0].endswith(("Hyprland", "/niri")):
             g = "compositor"
-        elif unit.startswith("ryoku-") or unit.startswith("app-limine") or comm in ("limine-snapper-", "ryoku-clamshell"):
+        elif unit.startswith("redku-") or unit.startswith("app-limine") or comm in ("limine-snapper-", "redku-clamshell"):
             g = "session-daemons"
         elif unit == "voxtype.service":
             g = "dictation"
@@ -230,9 +230,9 @@ def snapshot():
         system = False
         if owner_of(pid) != UID:
             unit = unit_of(pid)
-            # docker containers run as other users but Ryoku owns ryoku-cobalt;
+            # docker containers run as other users but Redku owns redku-cobalt;
             # the base system's own root services count as the desktop's too
-            system = unit.startswith("ryoku-") or unit in SYSTEM_UNITS
+            system = unit.startswith("redku-") or unit in SYSTEM_UNITS
             if not (unit.startswith("docker-") or system):
                 continue
         st = stat_of(pid)
@@ -397,14 +397,14 @@ def restart_shell(env_set=None, env_unset=None):
         subprocess.run(["systemctl", "--user", "set-environment"] + [f"{k}={v}" for k, v in env_set.items()], check=False)
     if env_unset:
         subprocess.run(["systemctl", "--user", "unset-environment"] + list(env_unset), check=False)
-    subprocess.run(["systemctl", "--user", "restart", "ryoku-shell.service"], check=False)
+    subprocess.run(["systemctl", "--user", "restart", "redku-shell.service"], check=False)
 
 
 class SpawnTrace:
     """Process launches during the window, from the sched fork/exec tracepoints."""
 
     def __init__(self):
-        self.dir = f"/sys/kernel/tracing/instances/ryoku-perf-{os.getpid()}"
+        self.dir = f"/sys/kernel/tracing/instances/redku-perf-{os.getpid()}"
         self.ok = False
 
     def _sudo(self, *args, data=None):

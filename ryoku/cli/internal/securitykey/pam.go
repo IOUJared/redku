@@ -12,7 +12,7 @@ import (
 )
 
 func pamRoot() string {
-	if p := os.Getenv("RYOKU_SECURITY_KEY_PAM_ROOT"); p != "" {
+	if p := os.Getenv("REDKU_SECURITY_KEY_PAM_ROOT"); p != "" {
 		return p
 	}
 	return "/etc/pam.d"
@@ -122,7 +122,7 @@ func applyPAMFile(path string, on bool) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".ryoku-u2f-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".redku-u2f-*")
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func applyPAMHalf(target string, on bool) error {
 			return nil
 		}
 	}
-	if os.Getenv("RYOKU_SECURITY_KEY_PAM_ROOT") != "" && pamWritable(path) {
+	if os.Getenv("REDKU_SECURITY_KEY_PAM_ROOT") != "" && pamWritable(path) {
 		return applyPAMFile(path, on)
 	}
 	return escalateApplyPAM(target, on)
@@ -214,12 +214,12 @@ func selfExe() string {
 	if e, err := os.Executable(); err == nil {
 		return e
 	}
-	return "ryoku"
+	return "redku"
 }
 
 func runApplyPAM(args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf(i18n.T("usage: ryoku security-key apply-pam <sudo|polkit|login> <on|off>"))
+		return fmt.Errorf(i18n.T("usage: redku security-key apply-pam <sudo|polkit|login> <on|off>"))
 	}
 	on, err := parseOnOff(args[1])
 	if err != nil {

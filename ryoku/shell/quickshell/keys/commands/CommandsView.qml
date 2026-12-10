@@ -14,7 +14,7 @@ Item {
     required property var controller
     required property var store
     property string query: ""
-    property string railCurrent: "group:ryoku:start"
+    property string railCurrent: "group:redku:start"
     property bool active: false
     property string copiedId: ""
     property bool appeared: Tokens.reduceMotion
@@ -100,7 +100,7 @@ Item {
     function run(entry) {
         if (!entry)
             return;
-        Spawn.runApp(["ryoku-app", "terminal", "--", "/usr/bin/bash", "-lc", entry.command], { label: "terminal" });
+        Spawn.runApp(["redku-app", "terminal", "--", "/usr/bin/bash", "-lc", entry.command], { label: "terminal" });
         root.requestClose();
     }
 
@@ -283,7 +283,7 @@ Item {
                             width: parent.width
                             height: cautionText.implicitHeight + Tokens.s3 * 2
                             visible: rowDelegate.modelData.firstGroup
-                                && rowDelegate.modelData.groupId === "ryoku-internal"
+                                && rowDelegate.modelData.groupId === "redku-internal"
                             color: Tokens.tint5
                             border.width: Tokens.border
                             border.color: Tokens.line
@@ -293,7 +293,7 @@ Item {
                                 id: cautionText
                                 anchors.fill: parent
                                 anchors.margins: Tokens.s3
-                                text: I18n.tr("Ryoku runs these itself. You rarely need them by hand.")
+                                text: I18n.tr("Redku runs these itself. You rarely need them by hand.")
                                 color: Tokens.inkMuted
                                 font.family: Tokens.ui
                                 font.pixelSize: Tokens.fSmall

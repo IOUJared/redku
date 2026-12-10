@@ -21,7 +21,7 @@ func TestSnapshotsCapabilityAndCommand(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			app, stdout, stderr := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": tt.manager})
+			app, stdout, stderr := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": tt.manager})
 			supported, reason := app.Snapshots()
 			if supported != tt.supported {
 				t.Fatalf("Snapshots supported = %v, want %v", supported, tt.supported)
@@ -46,7 +46,7 @@ func TestSnapshotsCapabilityAndCommand(t *testing.T) {
 }
 
 func TestSnapshotsCommandRejectsArguments(t *testing.T) {
-	app, stdout, stderr := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, stdout, stderr := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	if code := app.Execute([]string{"snapshots", "extra"}); code != ExitUsage {
 		t.Fatalf("snapshots with arguments exit = %d, want %d", code, ExitUsage)
 	}
@@ -57,7 +57,7 @@ func TestSnapshotsCommandRejectsArguments(t *testing.T) {
 
 func TestSnapshotCreateRunsNumberedSnapshotAndCleanup(t *testing.T) {
 	runner := &fakeRunner{paths: map[string]bool{"snapper": true}}
-	app, stdout, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	config := filepath.Join(t.TempDir(), "root")
 	if err := os.WriteFile(config, []byte("[root]\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestSnapshotCreateStopsAfterSnapperFailure(t *testing.T) {
 		paths:   map[string]bool{"snapper": true},
 		results: []Result{{Code: 7}},
 	}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps"})
 	config := filepath.Join(t.TempDir(), "root")
 	if err := os.WriteFile(config, []byte("[root]\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestSnapshotCreateStopsAfterSnapperFailure(t *testing.T) {
 }
 
 func TestSnapshotCreateRequiresToolAndRootConfig(t *testing.T) {
-	app, _, stderr := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, stderr := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	if code := app.Execute([]string{"snapshots", "create", "before change"}); code != ExitAbsent {
 		t.Fatalf("missing snapper exit = %d, want %d", code, ExitAbsent)
 	}
@@ -114,7 +114,7 @@ func TestSnapshotCreateRequiresToolAndRootConfig(t *testing.T) {
 	}
 
 	runner := &fakeRunner{paths: map[string]bool{"snapper": true}}
-	app, _, stderr = testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, stderr = testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	app.cfg.SnapperRootConfig = filepath.Join(t.TempDir(), "missing")
 	if code := app.Execute([]string{"snapshots", "create", "before change"}); code != ExitAbsent {
 		t.Fatalf("missing root config exit = %d, want %d", code, ExitAbsent)
@@ -129,7 +129,7 @@ func TestSnapshotCreateRequiresToolAndRootConfig(t *testing.T) {
 
 func TestSnapshotCreateKeepsUnsupportedReason(t *testing.T) {
 	runner := &fakeRunner{paths: map[string]bool{"snapper": true}}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "other"})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "other"})
 	if code := app.Execute([]string{"snapshots", "create", "before change"}); code != ExitNotProvided {
 		t.Fatalf("unsupported snapshot exit = %d, want %d", code, ExitNotProvided)
 	}
@@ -143,9 +143,9 @@ func TestSnapshotCreateKeepsUnsupportedReason(t *testing.T) {
 
 func TestSnapshotsUnavailableInSnapshotLookBoot(t *testing.T) {
 	runner := &fakeRunner{paths: map[string]bool{"snapper": true}}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 	cmdline := filepath.Join(t.TempDir(), "cmdline")
-	if err := os.WriteFile(cmdline, []byte("BOOT_IMAGE=/ryoku/snapshots/7.2/vmlinuz ro rootflags=subvol=.snapshots/12/snapshot rd.ryoku.preview=.snapshots/12/snapshot quiet\n"), 0o644); err != nil {
+	if err := os.WriteFile(cmdline, []byte("BOOT_IMAGE=/redku/snapshots/7.2/vmlinuz ro rootflags=subvol=.snapshots/12/snapshot rd.redku.preview=.snapshots/12/snapshot quiet\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	app.cfg.ProcCmdline = cmdline
@@ -157,7 +157,7 @@ func TestSnapshotsUnavailableInSnapshotLookBoot(t *testing.T) {
 	if supported {
 		t.Fatal("a look boot reported snapshots as supported")
 	}
-	if want := "This boot runs snapshot 12 read-only and keeps its changes in RAM. Run `sudo ryoku boot-menu restore` to make it the system, or reboot to go back."; reason != want {
+	if want := "This boot runs snapshot 12 read-only and keeps its changes in RAM. Run `sudo redku boot-menu restore` to make it the system, or reboot to go back."; reason != want {
 		t.Fatalf("look boot reason = %q, want %q", reason, want)
 	}
 	if code := app.Execute([]string{"snapshots", "create", "inside the look"}); code != ExitNotProvided {

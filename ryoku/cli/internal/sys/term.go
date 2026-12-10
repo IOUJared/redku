@@ -8,7 +8,7 @@ import (
 	"unsafe"
 )
 
-// tiny terminal-styling helpers, stdlib only. colour is Ryoku vermilion
+// tiny terminal-styling helpers, stdlib only. colour is Redku vermilion
 // (#F25623) plus a few accents, emitted only on a real terminal and never
 // under NO_COLOR, so piped/redirected output (and the report file) stays
 // plain text.
@@ -26,7 +26,7 @@ func colorWanted() bool {
 // StdinIsTTY reports whether stdin is a real terminal. TCGETS succeeds only on
 // a tty; unlike an os.ModeCharDevice check it isn't fooled by /dev/null (also a
 // character device), so a GUI poller wiring stdin to /dev/null or a pipe reads
-// as non-interactive. This is what keeps `ryoku status` from escalating to
+// as non-interactive. This is what keeps `redku status` from escalating to
 // sudo when no human is present.
 func StdinIsTTY() bool {
 	var t syscall.Termios

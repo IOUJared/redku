@@ -23,7 +23,7 @@ import (
 const (
 	// retiredSessionTarget is named only to migrate off it.
 	retiredSessionTarget = "hyprland-session.target"
-	sessionTarget        = "ryoku-session.target"
+	sessionTarget        = "redku-session.target"
 )
 
 func userUnitDir() string {
@@ -84,7 +84,7 @@ func reconcileSessionTarget(checkOnly bool) recResult {
 	list := strings.Join(stale, ", ")
 	if checkOnly {
 		return wouldRes(i18n.T("session units are still wanted by the retired target, so the desktop comes up with no shell: %s"), list).
-			withFix(i18n.T("ryoku doctor re-enables them under the current session target"))
+			withFix(i18n.T("redku doctor re-enables them under the current session target"))
 	}
 	dir := retiredWantsDir()
 	var migrated, failed []string
@@ -104,7 +104,7 @@ func reconcileSessionTarget(checkOnly bool) recResult {
 	reloadUserDaemon()
 	if len(failed) > 0 {
 		return failRes(i18n.T("could not migrate every session unit onto %s: %s"), sessionTarget, strings.Join(failed, ", ")).
-			withFix(i18n.T("ryoku-host svc --user enable %s"), strings.Join(failed, " "))
+			withFix(i18n.T("redku-host svc --user enable %s"), strings.Join(failed, " "))
 	}
 	return fixedRes(i18n.T("re-enabled session units under %s: %s"), sessionTarget, strings.Join(migrated, ", "))
 }

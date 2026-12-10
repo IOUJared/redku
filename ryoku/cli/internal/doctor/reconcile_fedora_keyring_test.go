@@ -20,15 +20,15 @@ func TestReconcileFedoraKeyring(t *testing.T) {
 		wantImport bool
 	}{
 		{name: "checkout desktop", wantStatus: recOK},
-		{name: "keyring removed, key file kept", installed: []string{"ryoku-desktop"}, keyPresent: true, wantStatus: recWarn},
-		{name: "keyring and key file removed", installed: []string{"ryoku-desktop"}, wantStatus: recWarn},
-		{name: "key file missing", installed: []string{"ryoku-desktop", "ryoku-keyring"}, verify: "missing" + keyLine + "\n", verifyErr: verifyFailed, wantStatus: recWarn},
-		{name: "key file changed", installed: []string{"ryoku-desktop", "ryoku-keyring"}, verify: "S.5....T." + keyLine + "\n", verifyErr: verifyFailed, wantStatus: recWarn},
-		{name: "only the timestamp moved", installed: []string{"ryoku-desktop", "ryoku-keyring"}, verify: ".......T." + keyLine + "\n", verifyErr: verifyFailed, trusted: []string{ryokuReleaseKeyFingerprint}, wantStatus: recOK},
-		{name: "rpm cannot verify", installed: []string{"ryoku-desktop", "ryoku-keyring"}, verifyErr: verifyFailed, wantStatus: recWarn},
-		{name: "trusted", installed: []string{"ryoku-desktop", "ryoku-keyring"}, trusted: []string{"105ef944105ef944105ef944105ef944105ef944", ryokuReleaseKeyFingerprint}, wantStatus: recOK},
-		{name: "check reports an untrusted key", installed: []string{"ryoku-desktop", "ryoku-keyring"}, trusted: []string{"105ef944105ef944105ef944105ef944105ef944"}, checkOnly: true, wantStatus: recWouldFix},
-		{name: "repair imports the packaged key", installed: []string{"ryoku-desktop", "ryoku-keyring"}, wantStatus: recFixed, wantImport: true},
+		{name: "keyring removed, key file kept", installed: []string{"redku-desktop"}, keyPresent: true, wantStatus: recWarn},
+		{name: "keyring and key file removed", installed: []string{"redku-desktop"}, wantStatus: recWarn},
+		{name: "key file missing", installed: []string{"redku-desktop", "redku-keyring"}, verify: "missing" + keyLine + "\n", verifyErr: verifyFailed, wantStatus: recWarn},
+		{name: "key file changed", installed: []string{"redku-desktop", "redku-keyring"}, verify: "S.5....T." + keyLine + "\n", verifyErr: verifyFailed, wantStatus: recWarn},
+		{name: "only the timestamp moved", installed: []string{"redku-desktop", "redku-keyring"}, verify: ".......T." + keyLine + "\n", verifyErr: verifyFailed, trusted: []string{ryokuReleaseKeyFingerprint}, wantStatus: recOK},
+		{name: "rpm cannot verify", installed: []string{"redku-desktop", "redku-keyring"}, verifyErr: verifyFailed, wantStatus: recWarn},
+		{name: "trusted", installed: []string{"redku-desktop", "redku-keyring"}, trusted: []string{"105ef944105ef944105ef944105ef944105ef944", ryokuReleaseKeyFingerprint}, wantStatus: recOK},
+		{name: "check reports an untrusted key", installed: []string{"redku-desktop", "redku-keyring"}, trusted: []string{"105ef944105ef944105ef944105ef944105ef944"}, checkOnly: true, wantStatus: recWouldFix},
+		{name: "repair imports the packaged key", installed: []string{"redku-desktop", "redku-keyring"}, wantStatus: recFixed, wantImport: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			oldInstalled, oldKey := doctorPackageInstalled, dnfRepoKeyPresent

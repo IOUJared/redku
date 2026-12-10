@@ -1,12 +1,12 @@
-# The build recipe: what `ryoku-hub desktop plugins rebuild` runs on a checkout or
-# a packaged box, in the format hyprpm reads. The plugin lives in the Ryoku
+# The build recipe: what `redku-hub desktop plugins rebuild` runs on a checkout or
+# a packaged box, in the format hyprpm reads. The plugin lives in the Redku
 # monorepo, so it tracks the Hyprland the repo ships and carries no commit pins.
-# The sample profiles are not built here: they ship in ryoku-keysounds-profiles
-# under /usr/share/ryoku/keysounds, which this .so reads at runtime.
+# The sample profiles are not built here: they ship in redku-keysounds-profiles
+# under /usr/share/redku/keysounds, which this .so reads at runtime.
 
 [repository]
-name = "ryoku-keysounds"
-authors = ["Ryoku"]
+name = "redku-keysounds"
+authors = ["Redku"]
 description = "Keyboard sounds for Hyprland"
 commit_pins = []
 

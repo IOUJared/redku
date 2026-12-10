@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# hermetic test for ryoku-gpu-mux: the ASUS GPU MUX reporter/switcher. The two
-# firmware knob roots (RYOKU_MUX_ARMOURY_ROOT, RYOKU_MUX_LEGACY_ROOT) and the DRM
-# tree (RYOKU_GPU_DRM_ROOT, read by the sourced detector) point at fake sysfs in a
+# hermetic test for redku-gpu-mux: the ASUS GPU MUX reporter/switcher. The two
+# firmware knob roots (REDKU_MUX_ARMOURY_ROOT, REDKU_MUX_LEGACY_ROOT) and the DRM
+# tree (REDKU_GPU_DRM_ROOT, read by the sourced detector) point at fake sysfs in a
 # tmp dir, and nvidia-smi is a sentinel stub on PATH, so no firmware is touched,
 # no dGPU is woken, and no root is needed: the tmp knob files are writable, so
 # `set` writes directly and never reaches sudo.
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-helper="$here/../system/hardware/gpu/ryoku-gpu-mux"
+helper="$here/../system/hardware/gpu/redku-gpu-mux"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -63,7 +63,7 @@ mk_conn() { # <drm-root> <cardN-CONNECTOR> <connected|disconnected>
 # leaks its own firmware-attributes / platform / drm trees into the result.
 mux() { # <armoury-root> <legacy-root> <drm-root> [args...]
   local a="$1" l="$2" d="$3"; shift 3
-  RYOKU_MUX_ARMOURY_ROOT="$a" RYOKU_MUX_LEGACY_ROOT="$l" RYOKU_GPU_DRM_ROOT="$d" \
+  REDKU_MUX_ARMOURY_ROOT="$a" REDKU_MUX_LEGACY_ROOT="$l" REDKU_GPU_DRM_ROOT="$d" \
     "$helper" "$@"
 }
 

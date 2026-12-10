@@ -3,9 +3,9 @@
 # a manifest.json with the user's placement from plugins.json:
 #   { "id", "dir", "version", "manifest": {...}, "placement": {...} }
 # sources, first wins on duplicate id:
-#   $RYOKU_PLUGINS_DIR (dev override, colon-separated)
-#   ~/.local/share/ryoku/plugins (installs from `ryoku plugin add`)
-# placement + per-plugin settings live in ~/.config/ryoku/plugins.json:
+#   $REDKU_PLUGINS_DIR (dev override, colon-separated)
+#   ~/.local/share/redku/plugins (installs from `redku plugin add`)
+# placement + per-plugin settings live in ~/.config/redku/plugins.json:
 #   { "<id>": { "enabled": bool, "host": "...", "<host>": {...}, "key": "...",
 #               "settings": {...} } }
 # no entry or enabled=false = skipped. the shell only loads what the user
@@ -21,7 +21,7 @@ set -euo pipefail
 
 cfg_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
-installed_root="$data_home/ryoku/plugins"
+installed_root="$data_home/redku/plugins"
 
 # --all = every installed plugin (Settings wants that). default = only enabled
 # (the runtime wants that).
@@ -34,8 +34,8 @@ shopt -s nullglob
 manifest_files=()
 manifest_dirs=()
 dirs=()
-if [ -n "${RYOKU_PLUGINS_DIR:-}" ]; then
-	IFS=':' read -r -a extra <<<"$RYOKU_PLUGINS_DIR"
+if [ -n "${REDKU_PLUGINS_DIR:-}" ]; then
+	IFS=':' read -r -a extra <<<"$REDKU_PLUGINS_DIR"
 	dirs+=("${extra[@]}")
 fi
 dirs+=("$installed_root")
@@ -58,8 +58,8 @@ done
 
 # missing, empty or unreadable reads as empty text and parses to nothing.
 user_src=/dev/null
-if [ -s "$cfg_home/ryoku/plugins.json" ] && [ -r "$cfg_home/ryoku/plugins.json" ]; then
-	user_src="$cfg_home/ryoku/plugins.json"
+if [ -s "$cfg_home/redku/plugins.json" ] && [ -r "$cfg_home/redku/plugins.json" ]; then
+	user_src="$cfg_home/redku/plugins.json"
 fi
 
 # path lists travel as one separator-joined string: the record separator cannot

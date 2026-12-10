@@ -137,7 +137,7 @@ var rows = [
         "label": "Apply system-wide",
         "desc": "Match the login screen, TTYs, and boot prompt too.",
         "ctl": "action",
-        "src": "ryoku-host keymap apply"
+        "src": "redku-host keymap apply"
     },
     {
         "tab": "",

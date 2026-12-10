@@ -32,8 +32,8 @@ func gitInitRyokuArch(t *testing.T, dir string) {
 func TestRetireSourceTrackingMigratesOffCheckout(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("RYOKU_REPO", "")
-	t.Setenv("RYOKU_WM", "hyprland") // the retire flow edits hypr/user.lua; Detect must not follow the test host's compositor
+	t.Setenv("REDKU_REPO", "")
+	t.Setenv("REDKU_WM", "hyprland") // the retire flow edits hypr/user.lua; Detect must not follow the test host's compositor
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
 
@@ -47,18 +47,18 @@ func TestRetireSourceTrackingMigratesOffCheckout(t *testing.T) {
 	if err := os.WriteFile(pointer, []byte(clone+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	envFile := filepath.Join(ConfigHome(), "environment.d", "ryoku.conf")
+	envFile := filepath.Join(ConfigHome(), "environment.d", "redku.conf")
 	if err := os.MkdirAll(filepath.Dir(envFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(envFile, []byte("RYOKU_CHANNEL=unstable-dev\n"), 0o644); err != nil {
+	if err := os.WriteFile(envFile, []byte("REDKU_CHANNEL=unstable-dev\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	luaFile := filepath.Join(ConfigHome(), "hypr", "user.lua")
 	if err := os.MkdirAll(filepath.Dir(luaFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(luaFile, []byte("-- user config\nhl.env(\"RYOKU_CHANNEL\", \"unstable-dev\")\nhl.keyword(\"misc:vfr\", true)\n"), 0o644); err != nil {
+	if err := os.WriteFile(luaFile, []byte("-- user config\nhl.env(\"REDKU_CHANNEL\", \"unstable-dev\")\nhl.keyword(\"misc:vfr\", true)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -89,7 +89,7 @@ func TestRetireSourceTrackingMigratesOffCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "RYOKU_CHANNEL") {
+	if strings.Contains(string(b), "REDKU_CHANNEL") {
 		t.Fatalf("user.lua still carries the channel line:\n%s", b)
 	}
 	if !strings.Contains(string(b), "hl.keyword") {
@@ -98,12 +98,12 @@ func TestRetireSourceTrackingMigratesOffCheckout(t *testing.T) {
 }
 
 // ResolveRepo's ~/ryoku-arch fallback is gated on the tracked channel: a
-// migrated box (no RYOKU_CHANNEL) never re-adopts the clone it left on disk,
-// while a source box (a recorded RYOKU_CHANNEL) still self-heals a lost pointer.
+// migrated box (no REDKU_CHANNEL) never re-adopts the clone it left on disk,
+// while a source box (a recorded REDKU_CHANNEL) still self-heals a lost pointer.
 func TestResolveRepoFallbackNeedsTracking(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state")) // no recorded pointer
 
@@ -114,11 +114,11 @@ func TestResolveRepoFallbackNeedsTracking(t *testing.T) {
 		t.Fatalf("ResolveRepo without tracking = %q, want empty (clone left deliberately)", got)
 	}
 
-	envFile := filepath.Join(ConfigHome(), "environment.d", "ryoku.conf")
+	envFile := filepath.Join(ConfigHome(), "environment.d", "redku.conf")
 	if err := os.MkdirAll(filepath.Dir(envFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(envFile, []byte("RYOKU_CHANNEL=unstable-dev\n"), 0o644); err != nil {
+	if err := os.WriteFile(envFile, []byte("REDKU_CHANNEL=unstable-dev\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := ResolveRepo(); got != clone {

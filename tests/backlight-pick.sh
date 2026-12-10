@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression test for ryoku-hw-backlight: pick the backlight on the CONNECTED
+# Regression test for redku-hw-backlight: pick the backlight on the CONNECTED
 # internal panel, not the first name-sorted device. Multi-backlight laptops
 # expose several devices (several amdgpu_bl* for connected + disconnected
 # connectors, or nvidia_0 beside amdgpu_bl*), and a fixed name list grabbed the
@@ -8,11 +8,11 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-helper="$here/system/hardware/display/ryoku-hw-backlight"
+helper="$here/system/hardware/display/redku-hw-backlight"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-run() { RYOKU_BACKLIGHT_PATH="$tmp/bl" RYOKU_DRM_PATH="$tmp/drm" "$helper"; }
+run() { REDKU_BACKLIGHT_PATH="$tmp/bl" REDKU_DRM_PATH="$tmp/drm" "$helper"; }
 reset() { rm -rf "$tmp/bl" "$tmp/drm" "$tmp/pci"; mkdir -p "$tmp/bl" "$tmp/drm" "$tmp/pci"; }
 
 # 1. Two amdgpu_bl*: the panel is on the connected connector (bl2/eDP-2), bl0's

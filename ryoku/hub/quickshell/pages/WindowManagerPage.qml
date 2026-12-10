@@ -125,7 +125,7 @@ Item {
     // the saved state is the source of truth: startup and every failed write re-read it
     Process {
         id: tilingGet
-        command: ["ryoku-output-tiling", "get"]
+        command: ["redku-output-tiling", "get"]
         running: pg.perOutput
         stdout: StdioCollector {
             onStreamFinished: {
@@ -176,12 +176,12 @@ Item {
     // failure is reported and the page re-reads the real state
     property string tilingError: ""
     function setOutputLayout(output, layout) {
-        tilingSet.command = ["ryoku-output-tiling", "set", output, layout];
+        tilingSet.command = ["redku-output-tiling", "set", output, layout];
         tilingSet.running = true;
     }
     function setLink(on) {
         pg.linked = on;
-        tilingLink.command = ["ryoku-output-tiling", "link", on ? "on" : "off"];
+        tilingLink.command = ["redku-output-tiling", "link", on ? "on" : "off"];
         tilingLink.running = true;
     }
     Component {

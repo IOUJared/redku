@@ -103,7 +103,7 @@ func TestClassifyMouseDevices(t *testing.T) {
 	// A built-in virtual mouse: realpath under the virtual bus.
 	addFakeInput(t, sysRoot, devRoot, "event3", "devices/virtual/input/input8", capKey(272, 273), "Virtual core pointer", true)
 	// One of our own clones by name, on a non-virtual path.
-	addFakeInput(t, sysRoot, devRoot, "event5", "devices/pci0000/usb1/1-3/input10", capKey(272, 273), "Ryoku Mouse Logitech G502", true)
+	addFakeInput(t, sysRoot, devRoot, "event5", "devices/pci0000/usb1/1-3/input10", capKey(272, 273), "Redku Mouse Logitech G502", true)
 
 	got := classifyMouseDevices(sysRoot, devRoot, byIDRoot)
 	if len(got) != 2 {
@@ -344,10 +344,10 @@ func TestClassifyMouseVirtualPairRequiresExplicitTestOptIn(t *testing.T) {
 	}
 
 	addFakeInput(t, sysRoot, devRoot, "event20", "devices/virtual/input/input20",
-		capKey(272, 273, 274, 275, 276), "Ryoku Test Mouse Razer Naga V2 Pro", true)
+		capKey(272, 273, 274, 275, 276), "Redku Test Mouse Razer Naga V2 Pro", true)
 	addFakeInput(t, sysRoot, devRoot, "event21", "devices/virtual/input/input21",
-		capKey(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), "Ryoku Test Mouse Razer Naga V2 Pro Keyboard", true)
-	for i, phys := range []string{"usb-ryoku-naga/input0", "usb-ryoku-naga/input1"} {
+		capKey(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13), "Redku Test Mouse Razer Naga V2 Pro Keyboard", true)
+	for i, phys := range []string{"usb-redku-naga/input0", "usb-redku-naga/input1"} {
 		dir := filepath.Join(sysRoot, "devices", "virtual", "input", fmt.Sprintf("input%d", 20+i))
 		if err := os.WriteFile(filepath.Join(dir, "phys"), []byte(phys), 0o644); err != nil {
 			t.Fatal(err)
@@ -366,7 +366,7 @@ func TestClassifyMouseVirtualPairRequiresExplicitTestOptIn(t *testing.T) {
 	if got := classifyMouseDevices(sysRoot, devRoot, byIDRoot); len(got) != 0 {
 		t.Fatalf("virtual pair was visible without opt-in: %+v", got)
 	}
-	t.Setenv("RYOKU_MOUSE_TEST_VIRTUAL", "1")
+	t.Setenv("REDKU_MOUSE_TEST_VIRTUAL", "1")
 	got := classifyMouseDevices(sysRoot, devRoot, byIDRoot)
 	if len(got) != 1 || len(got[0].interfaces) != 2 || len(got[0].SideButtons) != 12 {
 		t.Fatalf("opted-in virtual Naga pair = %+v", got)

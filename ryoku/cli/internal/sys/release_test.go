@@ -35,13 +35,13 @@ func TestVoidChannelURLRoundTrips(t *testing.T) {
 		}
 	}
 	if VoidChannelURL("main") != "" || ChannelOfVoidURL("https://mirror.example/void") != "" {
-		t.Fatal("unpublished Void channels must not map to the Ryoku repository")
+		t.Fatal("unpublished Void channels must not map to the Redku repository")
 	}
 }
 
 // The testing channel is shown as "unstable" everywhere the CLI prints a channel
 // to the user; stable and frozen versions are shown as themselves. TrackName
-// maps a channel or source branch to a `ryoku track` argument that still works.
+// maps a channel or source branch to a `redku track` argument that still works.
 func TestDisplayChannelAndTrackName(t *testing.T) {
 	build := "v0.94.1-beta.20.dev.12+g1234567"
 	display := map[string]string{
@@ -84,7 +84,7 @@ func TestChannelOfServerAcceptsWhatBoxesCarry(t *testing.T) {
 		"https://repo.ryoku.dev/stable/channels/testing/builds/" + dir + "/$arch":    build,
 		"https://repo.ryoku.dev/stable/channels/testing/builds/" + dir + "/x86_64/":  build,
 		"file:///home/x/ryoku-arch/release/repo/out/$arch":                           "",
-		"https://mirror.example.org/ryoku/$arch":                                     "",
+		"https://mirror.example.org/redku/$arch":                                     "",
 		"https://repo.ryoku.dev/stable/releases/not-a-tag/$arch":                     "",
 		"https://repo.ryoku.dev/stable/channels/testing/builds/not-a-build/x86_64":   "",
 		"https://repo.ryoku.dev/stable/channels/testing/builds/" + build + "/x86_64": "",
@@ -99,7 +99,7 @@ func TestChannelOfServerAcceptsWhatBoxesCarry(t *testing.T) {
 func TestRyokuServerReadsTheStanza(t *testing.T) {
 	dir := t.TempDir()
 	conf := filepath.Join(dir, "pacman.conf")
-	os.WriteFile(conf, []byte("[options]\nHoldPkg = pacman\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[ryoku]\nSigLevel = Required\nServer = https://repo.ryoku.dev/stable/$arch\n\n[extra]\nServer = https://example/$arch\n"), 0o644)
+	os.WriteFile(conf, []byte("[options]\nHoldPkg = pacman\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[redku]\nSigLevel = Required\nServer = https://repo.ryoku.dev/stable/$arch\n\n[extra]\nServer = https://example/$arch\n"), 0o644)
 	old := PacmanConf
 	PacmanConf = conf
 	defer func() { PacmanConf = old }()
@@ -113,7 +113,7 @@ func TestRyokuServerReadsTheStanza(t *testing.T) {
 
 func TestReadReleaseParsesTheMarker(t *testing.T) {
 	dir := t.TempDir()
-	f := filepath.Join(dir, "ryoku-release")
+	f := filepath.Join(dir, "redku-release")
 	os.WriteFile(f, []byte("RELEASE=v0.55.7-beta.19\nNAME=Onogoro\nCHANNEL=stable\nVERSION=0.55.7.r3280.g097f522\nCOMMIT=097f522b5\nDATE=2026-09-03T20:00:00Z\n"), 0o644)
 	old := ReleaseFile
 	ReleaseFile = f
@@ -128,8 +128,8 @@ func TestReadReleaseParsesTheMarker(t *testing.T) {
 	}
 }
 
-// CompareReleaseTags is the ordering the doctor and `ryoku status` use to spot a
-// [ryoku] pin older than the installed release (#291), so its ordering is
+// CompareReleaseTags is the ordering the doctor and `redku status` use to spot a
+// [redku] pin older than the installed release (#291), so its ordering is
 // load-bearing: core version dominates, a final release outranks its prereleases,
 // and alpha<beta<rc then the counter.
 func TestCompareReleaseTags(t *testing.T) {
@@ -213,7 +213,7 @@ func TestCompareFrozenVersions(t *testing.T) {
 func TestSetRyokuServerRestoresExactLine(t *testing.T) {
 	dir := t.TempDir()
 	conf := filepath.Join(dir, "pacman.conf")
-	os.WriteFile(conf, []byte("[options]\n\n[ryoku]\nSigLevel = Required\nServer = "+ChannelServer("stable")+"\n"), 0o644)
+	os.WriteFile(conf, []byte("[options]\n\n[redku]\nSigLevel = Required\nServer = "+ChannelServer("stable")+"\n"), 0o644)
 	oldConf, oldSync := PacmanConf, PacmanSyncDir
 	PacmanConf, PacmanSyncDir = conf, t.TempDir()
 	defer func() { PacmanConf, PacmanSyncDir = oldConf, oldSync }()

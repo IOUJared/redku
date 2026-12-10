@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 )
 
-// perfconfig.go reads the opt-ins the Performance section in Ryoku Settings
-// writes to ~/.config/ryoku/performance.json. Several subsystems share the file
+// perfconfig.go reads the opt-ins the Performance section in Redku Settings
+// writes to ~/.config/redku/performance.json. Several subsystems share the file
 // (the palette idle-park worker, the autoprofile picker, the memory watcher), so
 // the readers live here rather than beside any one of them.
 
@@ -23,8 +23,8 @@ func parsePerfFlag(b []byte, key string) bool {
 	return v
 }
 
-// ryokuConfigDir is ~/.config/ryoku (honouring XDG_CONFIG_HOME), the dir the
-// Ryoku Settings sections write. Empty only when the home dir is unknowable.
+// ryokuConfigDir is ~/.config/redku (honouring XDG_CONFIG_HOME), the dir the
+// Redku Settings sections write. Empty only when the home dir is unknowable.
 func ryokuConfigDir() string {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if dir == "" {
@@ -34,11 +34,11 @@ func ryokuConfigDir() string {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "ryoku")
+	return filepath.Join(dir, "redku")
 }
 
-// perfPath is ~/.config/ryoku/performance.json, the file the Performance section
-// in Ryoku Settings writes. Empty only when the home dir is unknowable.
+// perfPath is ~/.config/redku/performance.json, the file the Performance section
+// in Redku Settings writes. Empty only when the home dir is unknowable.
 func perfPath() string {
 	dir := ryokuConfigDir()
 	if dir == "" {

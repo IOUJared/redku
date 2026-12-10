@@ -2,7 +2,7 @@
 # Package closure, Fedora translation, and RPM dependency checks. This test is offline.
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 PACKAGES="$ROOT/fedora/packages"
 TABLE="$PACKAGES/translations.tsv"
 RESOLVE="$ROOT/system/packages/resolve"
@@ -84,10 +84,10 @@ declare -A neutral_hard=() neutral_opt=() neutral_seen=() \
 	niri_hard=() niri_opt=() niri_seen=() \
 	hypr_hard=() hypr_opt=() hypr_seen=() \
 	wayf_hard=() wayf_opt=() wayf_seen=()
-walk_closure ryoku-desktop neutral_hard neutral_opt neutral_seen
-walk_closure ryoku-desktop-niri niri_hard niri_opt niri_seen
-walk_closure ryoku-desktop-hyprland hypr_hard hypr_opt hypr_seen
-walk_closure ryoku-desktop-wayfire wayf_hard wayf_opt wayf_seen
+walk_closure redku-desktop neutral_hard neutral_opt neutral_seen
+walk_closure redku-desktop-niri niri_hard niri_opt niri_seen
+walk_closure redku-desktop-hyprland hypr_hard hypr_opt hypr_seen
+walk_closure redku-desktop-wayfire wayf_hard wayf_opt wayf_seen
 
 declare -A closure=() expected_lanes=()
 lane_order=(desktop dev system extra optional hyprland wayfire hardware:amd hardware:intel hardware:nvidia hardware:vm)
@@ -133,11 +133,11 @@ for pkg in "${!neutral_opt[@]}" "${!niri_opt[@]}" "${!hypr_opt[@]}" "${!wayf_opt
 	[[ -n ${expected_lanes[$pkg]:-} ]] || add_lane "$pkg" optional
 done
 add_lane bash desktop
-add_lane ryoku-keyring desktop
-add_lane ryoku-palette-bridge desktop
+add_lane redku-keyring desktop
+add_lane redku-palette-bridge desktop
 add_lane udev desktop
 for pkg in dualsensectl dbus hidapi libusb; do add_lane "$pkg" optional; done
-# ryoku-gpu-lib32 installs the 32-bit GPU baseline on demand for games.
+# redku-gpu-lib32 installs the 32-bit GPU baseline on demand for games.
 for pkg in lib32-mesa lib32-vulkan-icd-loader lib32-vulkan-nouveau; do add_lane "$pkg" optional; done
 # The radio player remains in Arch's base set so ISO pacstrap installs it, but
 # Fedora owns it through RPM weak dependencies and the default-on radio
@@ -275,7 +275,7 @@ for spec_pkg in "${!spec_names[@]}"; do
 		spec_field "${spec_paths[$spec_pkg]}" Suggests
 	})
 	while IFS= read -r dep; do [[ -n $dep ]] && provided[$dep]=1; done < <(spec_field "${spec_paths[$spec_pkg]}" Provides)
-	if [[ $spec_pkg == ryoku-desktop-* ]]; then
+	if [[ $spec_pkg == redku-desktop-* ]]; then
 		for dep in "${!hard[@]}"; do
 			! build_locked "$dep" \
 				|| fail "$spec_pkg hard-requires $dep, which is locked to one compositor build; make it Recommends"
@@ -333,7 +333,7 @@ both=$(check_resolve_output --lane desktop --lane dev)
 union=$(printf '%s\n%s\n' "$desktop" "$dev" | awk 'NF' | LC_ALL=C sort -u)
 [[ $both == "$union" ]] || fail "repeated --lane arguments do not resolve their union"
 grep -qxF fish <<< "$desktop" || fail "desktop lane did not translate fish"
-grep -qxF ryoku <<< "$desktop" || fail "desktop lane omitted the Ryoku CLI"
+grep -qxF redku <<< "$desktop" || fail "desktop lane omitted the Redku CLI"
 grep -qxF gpk <<< "$desktop" || fail "desktop lane omitted the packaged gpk frontend"
 grep -qxF snapper <<< "$desktop" || fail "desktop lane omitted snapper"
 
@@ -349,21 +349,21 @@ if "$RESOLVE" --table "$fixture/bad.tsv" >"$fixture/out" 2>"$fixture/err"; then
 fi
 grep -q 'line 2' "$fixture/err" || fail "malformed-table error did not name the bad line"
 
-# The installer pins the key it fetches; the ryoku-keyring RPM must ship that key.
-key="$ROOT/keys/ryoku-release-key.pub.asc"
-grep -qF 'keys/ryoku-release-key.pub.asc' "$SPECS/ryoku-keyring.spec" \
-	|| fail "ryoku-keyring does not ship $key"
-pinned=$(sed -n 's/^[[:space:]]*fedoraKeyFingerprint[[:space:]]*=[[:space:]]*"\([0-9A-F]*\)"$/\1/p' "$ROOT/ryoku-shell-installer/engine.go")
+# The installer pins the key it fetches; the redku-keyring RPM must ship that key.
+key="$ROOT/keys/redku-release-key.pub.asc"
+grep -qF 'keys/redku-release-key.pub.asc' "$SPECS/redku-keyring.spec" \
+	|| fail "redku-keyring does not ship $key"
+pinned=$(sed -n 's/^[[:space:]]*fedoraKeyFingerprint[[:space:]]*=[[:space:]]*"\([0-9A-F]*\)"$/\1/p' "$ROOT/redku-shell-installer/engine.go")
 [[ -n $pinned ]] || fail "installer key fingerprint not found"
 shipped=$(GNUPGHOME="$fixture" gpg --batch --with-colons --show-keys "$key" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')
-[[ $shipped == "$pinned" ]] || fail "ryoku-keyring key fingerprint '$shipped' does not match the installer's $pinned"
+[[ $shipped == "$pinned" ]] || fail "redku-keyring key fingerprint '$shipped' does not match the installer's $pinned"
 doctor_pinned=$(sed -n 's/^const ryokuReleaseKeyFingerprint = "\([0-9a-f]*\)"$/\1/p' "$ROOT/ryoku/cli/internal/doctor/reconcile_fedora_keyring.go")
-[[ ${doctor_pinned^^} == "$pinned" ]] || fail "ryoku doctor checks for key '$doctor_pinned', not the installer's $pinned"
-# ryoku doctor deletes each revoked fingerprint from the rpm keyring.
+[[ ${doctor_pinned^^} == "$pinned" ]] || fail "redku doctor checks for key '$doctor_pinned', not the installer's $pinned"
+# redku doctor deletes each revoked fingerprint from the rpm keyring.
 while IFS= read -r revoked || [[ -n $revoked ]]; do
 	[[ -z $revoked || $revoked == '#'* ]] && continue
-	[[ $revoked =~ ^[0-9A-Fa-f]{40}$ ]] || fail "ryoku-revoked entry is not a full fingerprint: $revoked"
-	[[ ${revoked^^} != "$pinned" ]] || fail "ryoku-revoked lists the current release key $pinned"
-done < "$ROOT/release/packages/ryoku-keyring/ryoku-revoked"
+	[[ $revoked =~ ^[0-9A-Fa-f]{40}$ ]] || fail "redku-revoked entry is not a full fingerprint: $revoked"
+	[[ ${revoked^^} != "$pinned" ]] || fail "redku-revoked lists the current release key $pinned"
+done < "$ROOT/release/packages/redku-keyring/redku-revoked"
 
 echo "fedora-packages: package closure, translations, and RPM dependencies are complete"

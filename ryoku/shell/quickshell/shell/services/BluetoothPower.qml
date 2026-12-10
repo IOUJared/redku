@@ -30,7 +30,7 @@ Singleton {
     readonly property bool scanning: root.adapter !== null && root.adapter.discovering
 
     function setEnabled(on: bool): void {
-        Quickshell.execDetached(["ryoku-bluetooth-power", on ? "on" : "off"]);
+        Quickshell.execDetached(["redku-bluetooth-power", on ? "on" : "off"]);
     }
 
     function toggle(): void {

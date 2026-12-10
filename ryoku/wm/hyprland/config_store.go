@@ -290,7 +290,7 @@ type BordersPlusPlus struct {
 	Size            int    `json:"size"`
 }
 
-// Hyprgrass drives windows from touchscreen and touchpad gestures; the Ryoku
+// Hyprgrass drives windows from touchscreen and touchpad gestures; the Redku
 // look wires the three edge swipes the shell cannot reach on a tablet.
 type Hyprgrass struct {
 	Enabled        bool    `json:"enabled"`
@@ -308,7 +308,7 @@ type Hyprscrolling struct {
 	FollowFocus bool    `json:"followFocus"`
 }
 
-// Keysounds is Ryoku's own plugin.
+// Keysounds is Redku's own plugin.
 type Keysounds struct {
 	Enabled bool    `json:"enabled"`
 	Profile string  `json:"profile"`
@@ -562,7 +562,7 @@ func configHome() string {
 	return base
 }
 
-func ryokuConfigDir() string { return filepath.Join(configHome(), "ryoku") }
+func ryokuConfigDir() string { return filepath.Join(configHome(), "redku") }
 
 // desktopStorePath is the neutral settings store the Hub writes and the provider
 // reads.

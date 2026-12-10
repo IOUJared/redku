@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "The one language table. Everything that needs to know which languages Ryoku",
+    "The one language table. Everything that needs to know which languages Redku",
     "speaks reads this file: sync.py (what to generate), the Hub's Global page",
     "(the picker), I18n.qml (name -> file code, text direction), the Go runtime",
     "(ryoku/i18n/langs.go embeds it) and i18n.sh (the installer). Add a language",

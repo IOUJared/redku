@@ -8,12 +8,12 @@ import Ryoku.Ui.Singletons
 // adds the reduced-motion gate every sibling surface carries (launcher,
 // overview). reduceMotion / lowPowerMode collapse every duration to an instant
 // cut so a weak GPU stops repainting through transitions. Read from
-// performance.json, the same file Ryoku Settings and the shell singletons use.
+// performance.json, the same file Redku Settings and the shell singletons use.
 Singleton {
     readonly property bool reduce: perf.lowPowerMode || perf.reduceMotion
 
     FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/performance.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/performance.json"
         watchChanges: true
         printErrors: false
         onFileChanged: reload()

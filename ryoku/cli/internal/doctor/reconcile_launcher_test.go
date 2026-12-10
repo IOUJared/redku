@@ -102,7 +102,7 @@ func TestReconcileLauncherLocalFrostCheckOnly(t *testing.T) {
 	if string(after) != string(before) {
 		t.Fatalf("check-only changed launcher.json:\nbefore %s\nafter  %s", before, after)
 	}
-	if _, err := os.Stat(filepath.Join(stateRoot, "ryoku", "migrations", "launcher-local-frost-default")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(stateRoot, "redku", "migrations", "launcher-local-frost-default")); !os.IsNotExist(err) {
 		t.Fatalf("check-only wrote the migration marker: %v", err)
 	}
 }
@@ -123,7 +123,7 @@ func TestReconcileLauncherLocalFrostMigratesOnce(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("launcher.json mode = %o, want original 600", info.Mode().Perm())
 	}
-	marker := filepath.Join(stateRoot, "ryoku", "migrations", "launcher-local-frost-default")
+	marker := filepath.Join(stateRoot, "redku", "migrations", "launcher-local-frost-default")
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("migration marker was not written: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestReconcileLauncherLocalFrostPreservesConfigSymlink(t *testing.T) {
 	if err := os.WriteFile(target, []byte(`{"bgBlur":12,"radius":18}`), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(configRoot, "ryoku", "launcher.json")
+	path := filepath.Join(configRoot, "redku", "launcher.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestReconcileLauncherLocalFrostMarksNonLegacyStates(t *testing.T) {
 			if res.status != tc.wantStatus {
 				t.Fatalf("status = %s (%s), want %s", res.status.label(), res.detail, tc.wantStatus.label())
 			}
-			marker := filepath.Join(stateRoot, "ryoku", "migrations", "launcher-local-frost-default")
+			marker := filepath.Join(stateRoot, "redku", "migrations", "launcher-local-frost-default")
 			_, err := os.Stat(marker)
 			if tc.checkOnly {
 				if !os.IsNotExist(err) {
@@ -218,7 +218,7 @@ func TestReconcileLauncherLocalFrostInvalidConfigDoesNotMark(t *testing.T) {
 			if res.status != recWarn {
 				t.Fatalf("invalid config = %s (%s), want warn", res.status.label(), res.detail)
 			}
-			if _, err := os.Stat(filepath.Join(stateRoot, "ryoku", "migrations", "launcher-local-frost-default")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(stateRoot, "redku", "migrations", "launcher-local-frost-default")); !os.IsNotExist(err) {
 				t.Fatalf("invalid config wrote marker: %v", err)
 			}
 			got, err := os.ReadFile(path)
@@ -243,7 +243,7 @@ func launcherMigrationRoots(t *testing.T) (string, string) {
 
 func writeLauncherConfig(t *testing.T, configRoot, raw string, mode os.FileMode) string {
 	t.Helper()
-	path := filepath.Join(configRoot, "ryoku", "launcher.json")
+	path := filepath.Join(configRoot, "redku", "launcher.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

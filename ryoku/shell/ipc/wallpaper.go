@@ -12,7 +12,7 @@ import (
 
 // wallpaper.go owns the still wallpaper: hyprpaper paints it, and the daemon
 // records which file is current so the palette pipeline and every reader of
-// $XDG_STATE_HOME/ryoku-wallpaper agree on what is on screen. The in-shell
+// $XDG_STATE_HOME/redku-wallpaper agree on what is on screen. The in-shell
 // wallpaper renderer and the ryogami daemon are gone; this verb is the only
 // writer, and the frame-bar image picker and SUPER+W call it.
 
@@ -32,7 +32,7 @@ func writeWallState(path string) error {
 		return err
 	}
 	out := wallState()
-	tmp, err := os.CreateTemp(dir, "ryoku-wallpaper-*")
+	tmp, err := os.CreateTemp(dir, "redku-wallpaper-*")
 	if err != nil {
 		return err
 	}

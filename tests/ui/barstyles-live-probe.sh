@@ -11,7 +11,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-state="$work/state/ryoku/store"
+state="$work/state/redku/store"
 views="$state/barstyle-views/obi"
 mkdir -p "$state" "$views"
 cp "$here/barstyles-live-probe.qml" "$work/probe.qml"

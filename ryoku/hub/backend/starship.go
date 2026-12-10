@@ -37,7 +37,7 @@ func starshipConfigHome() string {
 }
 
 func starshipLayoutsDir() string {
-	if dir := os.Getenv("RYOKU_STARSHIP_LAYOUTS"); dir != "" {
+	if dir := os.Getenv("REDKU_STARSHIP_LAYOUTS"); dir != "" {
 		return dir
 	}
 	return filepath.Join(starshipConfigHome(), "starship", "layouts")
@@ -45,9 +45,9 @@ func starshipLayoutsDir() string {
 
 func starshipConfigPath() string { return filepath.Join(starshipConfigHome(), "starship.toml") }
 func starshipPalettePath() string {
-	return filepath.Join(starshipConfigHome(), "starship", "ryoku-colors.toml")
+	return filepath.Join(starshipConfigHome(), "starship", "redku-colors.toml")
 }
-func starshipStatePath() string { return filepath.Join(starshipConfigHome(), "ryoku", "starship.json") }
+func starshipStatePath() string { return filepath.Join(starshipConfigHome(), "redku", "starship.json") }
 
 func readStarshipState() starshipState {
 	state := starshipState{Layout: defaultStarshipLayout, Palette: defaultStarshipPalette}

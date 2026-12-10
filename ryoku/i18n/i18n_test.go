@@ -10,7 +10,7 @@ import (
 func TestUseTranslatesAndFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "pl.json"), `{"Power limit":"Limit mocy"}`)
-	t.Setenv("RYOKU_I18N_DIR", dir)
+	t.Setenv("REDKU_I18N_DIR", dir)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	if got := Use("pl"); got != "pl" {
@@ -28,11 +28,11 @@ func TestUseTranslatesAndFallsBack(t *testing.T) {
 func TestOverlayWins(t *testing.T) {
 	shipped, cfg := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(shipped, "pl.json"), `{"Bar":"Pasek"}`)
-	if err := os.MkdirAll(filepath.Join(cfg, "ryoku", "i18n"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(cfg, "redku", "i18n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(cfg, "ryoku", "i18n", "pl.json"), `{"Bar":"Belka"}`)
-	t.Setenv("RYOKU_I18N_DIR", shipped)
+	write(t, filepath.Join(cfg, "redku", "i18n", "pl.json"), `{"Bar":"Belka"}`)
+	t.Setenv("REDKU_I18N_DIR", shipped)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 
 	Use("pl")
@@ -46,7 +46,7 @@ func TestOverlayWins(t *testing.T) {
 func TestTfUsesTranslatedOrder(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "pl.json"), `{"formatting %s as %s":"%[2]s na %[1]s"}`)
-	t.Setenv("RYOKU_I18N_DIR", dir)
+	t.Setenv("REDKU_I18N_DIR", dir)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	Use("pl")
@@ -55,16 +55,16 @@ func TestTfUsesTranslatedOrder(t *testing.T) {
 	}
 }
 
-// Resolution order: an explicit code, then RYOKU_LANG, then shell.json, then
+// Resolution order: an explicit code, then REDKU_LANG, then shell.json, then
 // the POSIX locale, and a regional tag with no catalog falls back to its base.
 func TestResolve(t *testing.T) {
 	cfg := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(cfg, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(cfg, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(cfg, "ryoku", "shell.json"), `{"language":"Polski"}`)
+	write(t, filepath.Join(cfg, "redku", "shell.json"), `{"language":"Polski"}`)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("RYOKU_LANG", "")
+	t.Setenv("REDKU_LANG", "")
 	t.Setenv("LC_ALL", "")
 	t.Setenv("LC_MESSAGES", "")
 	t.Setenv("LANG", "de_AT.UTF-8")
@@ -75,7 +75,7 @@ func TestResolve(t *testing.T) {
 	if got := Resolve("auto"); got != "pl" {
 		t.Errorf("auto -> %q, want pl from shell.json", got)
 	}
-	write(t, filepath.Join(cfg, "ryoku", "shell.json"), `{"language":"Auto"}`)
+	write(t, filepath.Join(cfg, "redku", "shell.json"), `{"language":"Auto"}`)
 	if got := Resolve(""); got != "de" {
 		t.Errorf("locale de_AT -> %q, want the de catalog", got)
 	}

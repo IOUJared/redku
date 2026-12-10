@@ -4,13 +4,13 @@
 # + AUTOMOC + qmltyperegistrar register the QML_ELEMENT types, and qt_add_shaders
 # bakes the metaball shaders into the Blobs module as :/shaders/*.qsb.
 #
-# They produce dynamically loadable modules under <build>/qml/Ryoku/{Blobs,Spatial3D}
+# They produce dynamically loadable modules under <build>/qml/Redku/{Blobs,Spatial3D}
 # that Quickshell picks up from QML2_IMPORT_PATH. build.sh wraps the configure/build
 # and copies both modules onto a QML import path; they ship prebuilt (the target
 # has no build toolchain).
 cmake_minimum_required(VERSION 3.28)
 
-project(ryoku-blobs LANGUAGES CXX)
+project(redku-blobs LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,7 +21,7 @@ find_package(Threads REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.5)
 
-qt_add_qml_module(ryoku-blobs
+qt_add_qml_module(redku-blobs
     URI Ryoku.Blobs
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/Ryoku/Blobs"
@@ -45,19 +45,19 @@ qt_add_qml_module(ryoku-blobs
 
 # QQuickItems use scene-graph materials, CameraFeed uses Multimedia, and
 # SystemMonitor keeps blocking kernel/driver reads on a worker thread.
-target_link_libraries(ryoku-blobs PRIVATE Qt6::Quick Qt6::Multimedia Threads::Threads)
+target_link_libraries(redku-blobs PRIVATE Qt6::Quick Qt6::Multimedia Threads::Threads)
 
 # Ship both the dynamic plugin and its backing library in the module directory,
 # and give the plugin an $ORIGIN rpath so it resolves the backing from its own
 # folder. The module is then relocatable: copy the directory onto any QML import
 # path and it loads, with no shared lib to find elsewhere.
-set_target_properties(ryoku-blobs ryoku-blobsplugin PROPERTIES
+set_target_properties(redku-blobs redku-blobsplugin PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/Ryoku/Blobs")
-set_target_properties(ryoku-blobsplugin PROPERTIES
+set_target_properties(redku-blobsplugin PROPERTIES
     INSTALL_RPATH "$ORIGIN"
     BUILD_WITH_INSTALL_RPATH ON)
 
-qt_add_qml_module(ryoku-spatial3d
+qt_add_qml_module(redku-spatial3d
     URI Ryoku.Spatial3D
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/Ryoku/Spatial3D"
@@ -67,15 +67,15 @@ qt_add_qml_module(ryoku-spatial3d
         depthmeshgeometry.cpp depthmeshgeometry.hpp
 )
 
-target_link_libraries(ryoku-spatial3d PRIVATE Qt6::Concurrent Qt6::Quick Qt6::Quick3D)
+target_link_libraries(redku-spatial3d PRIVATE Qt6::Concurrent Qt6::Quick Qt6::Quick3D)
 
-set_target_properties(ryoku-spatial3d ryoku-spatial3dplugin PROPERTIES
+set_target_properties(redku-spatial3d redku-spatial3dplugin PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/Ryoku/Spatial3D")
-set_target_properties(ryoku-spatial3dplugin PROPERTIES
+set_target_properties(redku-spatial3dplugin PROPERTIES
     INSTALL_RPATH "$ORIGIN"
     BUILD_WITH_INSTALL_RPATH ON)
 
-qt_add_shaders(ryoku-blobs "blob_shaders"
+qt_add_shaders(redku-blobs "blob_shaders"
     BATCHABLE
     GLSL "300es,330"
     PREFIX "/"

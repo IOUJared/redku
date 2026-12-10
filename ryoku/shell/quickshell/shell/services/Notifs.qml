@@ -118,7 +118,7 @@ Singleton {
         if (hints["suppress-sound"] === true)
             return;
         const critical = n.urgency === NotificationUrgency.Critical;
-        Quickshell.execDetached(["ryoku-shell", "sound", critical ? "notification-critical" : "notification"]);
+        Quickshell.execDetached(["redku-shell", "sound", critical ? "notification-critical" : "notification"]);
     }
 
     function addPopup(n) {

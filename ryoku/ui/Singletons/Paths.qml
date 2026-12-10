@@ -4,15 +4,15 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Where Ryoku keeps things, resolved once for every surface that needs to know.
+// Where Redku keeps things, resolved once for every surface that needs to know.
 //
 // The recordings directory used to be worked out in three places that disagreed:
-// ryoku-cmd-record resolved it properly, the pill's deck hardcoded
+// redku-cmd-record resolved it properly, the pill's deck hardcoded
 // $HOME/Videos/Recordings, and the Hub's Recording page said so in prose. Set a
 // custom XDG_VIDEOS_DIR and the writer and the list parted company.
 //
-// Resolution order, matching ryoku-cmd-record's recordings_dir():
-// the RYOKU_SHELL_RECORDINGS_DIR env override, then the Hub's own setting in
+// Resolution order, matching redku-cmd-record's recordings_dir():
+// the REDKU_SHELL_RECORDINGS_DIR env override, then the Hub's own setting in
 // recording.json, then ${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings.
 Singleton {
     id: paths
@@ -35,7 +35,7 @@ Singleton {
 
     // The one directory every recording lands in and every list reads.
     readonly property string recordingsDir: {
-        const env = Quickshell.env("RYOKU_SHELL_RECORDINGS_DIR");
+        const env = Quickshell.env("REDKU_SHELL_RECORDINGS_DIR");
         if (env && env.length > 0)
             return env;
         if (paths.configuredDir.length > 0)
@@ -60,7 +60,7 @@ Singleton {
 
     FileView {
         id: cfgFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (paths.home + "/.config")) + "/ryoku/recording.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (paths.home + "/.config")) + "/redku/recording.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

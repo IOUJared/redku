@@ -10,7 +10,7 @@
 // workspaces that make it this user's (Identity), how its widgets are arranged
 // (Layout), and what each widget is and does (Widgets). A second, parted group
 // holds Community: every installed bar
-// plugin that is not Ryoku's own, so a widget someone else wrote is never mixed
+// plugin that is not Redku's own, so a widget someone else wrote is never mixed
 // in with the shipped set. Desktop widgets, mid-work switches and the session
 // already have a home elsewhere.
 var ROUTES = [
@@ -19,7 +19,7 @@ var ROUTES = [
       keywords: "position top bottom form full fit notch islands surface border corners frost shadow depth tooltip gap gaps accent colour scale size motion animation auto hide picker pickers tanzaku hearthstone carousel" },
     { id: "identity", label: "Identity", gloss: "\u5370", file: "IdentityRoute", section: "bar",
       desc: "The launcher mark and the workspaces.",
-      keywords: "identity logo mark wordmark word glyph icon kanji launcher brand ryoku arch hyprland workspaces spaces count marker style numbers kanji rings preview" },
+      keywords: "identity logo mark wordmark word glyph icon kanji launcher brand redku arch hyprland workspaces spaces count marker style numbers kanji rings preview" },
     { id: "layout",  label: "Layout",  gloss: "\u914d\u7f6e", file: "LayoutRoute", section: "bar",
       desc: "Where each widget sits on the bar.",
       keywords: "arrange order move reorder left center centre right lane add widget plugin unlock drag reset layout hide show" },
@@ -27,7 +27,7 @@ var ROUTES = [
       desc: "Show, size, colour and tune each widget.",
       keywords: "widget show hide on off density icon compact colour fill volume boost clock weather plugin settings" },
     { id: "community", label: "Community", gloss: "\u6709\u5fd7", file: "CommunityRoute", section: "community",
-      desc: "Bar widgets installed from outside Ryoku.",
+      desc: "Bar widgets installed from outside Redku.",
       keywords: "community plugin plugins installed third party git add remove widget" }
 ];
 

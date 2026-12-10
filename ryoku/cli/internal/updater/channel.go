@@ -14,18 +14,18 @@ import (
 	"time"
 )
 
-// Update channel = a git branch (main for everyone) a Ryoku checkout tracks.
-// `ryoku status` reports how far the deployed commit (the running system) is
-// behind origin/<channel>; `ryoku update` pulls the channel in and redeploys.
+// Update channel = a git branch (main for everyone) a Redku checkout tracks.
+// `redku status` reports how far the deployed commit (the running system) is
+// behind origin/<channel>; `redku update` pulls the channel in and redeploys.
 // A packaged install has no checkout, so these report "no channel" and the
-// caller falls back to the pacman view of the [ryoku] repo.
+// caller falls back to the pacman view of the [redku] repo.
 
 // ryokuChannel: the channel update tracks. A packaged box's channel is
-// authoritative -- the [ryoku] Server it points at (stable, testing, or a
-// pinned release) -- and wins over a RYOKU_CHANNEL a source box left in
+// authoritative -- the [redku] Server it points at (stable, testing, or a
+// pinned release) -- and wins over a REDKU_CHANNEL a source box left in
 // environment.d before it was migrated onto packages, so a migrated box
 // reports testing, not the stale unstable-dev. A source checkout follows the
-// branch `ryoku track --source` persisted to environment.d, which wins over the
+// branch `redku track --source` persisted to environment.d, which wins over the
 // stale login env; a box that never tracked follows main.
 func ryokuChannel() string {
 	if sys.ResolveRepo() == "" {
@@ -36,7 +36,7 @@ func ryokuChannel() string {
 	if c := sys.TrackedChannel(); c != "" {
 		return c
 	}
-	if c := strings.TrimSpace(os.Getenv("RYOKU_CHANNEL")); c != "" {
+	if c := strings.TrimSpace(os.Getenv("REDKU_CHANNEL")); c != "" {
 		return c
 	}
 	return "main"
@@ -46,7 +46,7 @@ func ryokuChannel() string {
 // measured from that, not from whatever branch happens to be checked out, so
 // a commit pushed upstream shows as an update until the machine redeploys onto it.
 func deployedFile() string {
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "deployed")
+	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "deployed")
 }
 
 // deployedBase returns the recorded deployed commit if it still resolves in
@@ -112,7 +112,7 @@ func channelStatus() (statusReport, bool) {
 func channelUpdate() error {
 	repo := sys.ResolveRepo()
 	if repo == "" {
-		return fmt.Errorf(i18n.T("no Ryoku checkout to update"))
+		return fmt.Errorf(i18n.T("no Redku checkout to update"))
 	}
 	ch := ryokuChannel()
 

@@ -255,9 +255,9 @@ func TestDNFBlockedTargetsKeepsRequiredRPMs(t *testing.T) {
 			name:      "surviving provider satisfies shared capability",
 			targets:   []string{"out-core"},
 			native:    map[string][]string{"out-core": {"out-rpm"}},
-			provides:  map[string][]string{"out-rpm": {"ryoku-desktop-compositor"}},
-			requires:  map[string][]string{"ryoku-desktop-compositor": {"ryoku-desktop"}},
-			providers: map[string][]string{"ryoku-desktop-compositor": {"out-rpm", "in-rpm"}},
+			provides:  map[string][]string{"out-rpm": {"redku-desktop-compositor"}},
+			requires:  map[string][]string{"redku-desktop-compositor": {"redku-desktop"}},
+			providers: map[string][]string{"redku-desktop-compositor": {"out-rpm", "in-rpm"}},
 			want:      nil,
 		},
 	}
@@ -323,9 +323,9 @@ func TestVerifyRemovalSkipsEmptySet(t *testing.T) {
 // switch loses its keep-or-remove choice. This is the seam the mocked tests
 // cannot catch, so it is pinned on the real transcript shape.
 func TestParseRemovalPlanReadsStdoutRefusals(t *testing.T) {
-	targets := []string{"ryoku-desktop-hyprland", "hyprland"}
-	stdout := ":: removing hyprland breaks dependency 'hyprland' required by ryoku-desktop-hyprland\n" +
-		":: removing ryoku-desktop-hyprland breaks dependency 'ryoku-desktop-compositor' required by ryoku-desktop\n"
+	targets := []string{"redku-desktop-hyprland", "hyprland"}
+	stdout := ":: removing hyprland breaks dependency 'hyprland' required by redku-desktop-hyprland\n" +
+		":: removing redku-desktop-hyprland breaks dependency 'redku-desktop-compositor' required by redku-desktop\n"
 	_, blocked := parseRemovalPlan(stdout, "", targets)
 	if len(blocked) != 2 {
 		t.Fatalf("blocked = %v, want both targets", blocked)

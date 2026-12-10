@@ -1,5 +1,5 @@
 // The Hub's Machine page flips the hardware GPU MUX through
-// `ryoku-gpu-mux set <mode>`, which writes a root-owned firmware knob. The
+// `redku-gpu-mux set <mode>`, which writes a root-owned firmware knob. The
 // switch itself is already the user's deliberate act (a click on a named
 // control, and the knob only takes effect after a reboot the user confirms),
 // so a passwordless grant keeps the GUI path from needing a terminal; the
@@ -9,7 +9,7 @@
 // arbitrary reaches the firmware file.
 polkit.addRule(function (action, subject) {
     if (action.id === "org.freedesktop.policykit.exec" &&
-        action.lookup("program") === "/usr/bin/ryoku-gpu-mux" &&
+        action.lookup("program") === "/usr/bin/redku-gpu-mux" &&
         subject.local && subject.active && subject.isInGroup("wheel")) {
         return polkit.Result.YES;
     }

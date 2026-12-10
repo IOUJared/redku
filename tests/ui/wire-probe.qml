@@ -6,7 +6,7 @@ import Quickshell.Io
 // writing frame-bar and preserved-sidebar fields into a disposable copy.
 ShellRoot {
     id: root
-    property string cfgDir: Quickshell.env("RYOKU_TEST_CFG")
+    property string cfgDir: Quickshell.env("REDKU_TEST_CFG")
     property bool loaded: false
     property var draft: ({})
 

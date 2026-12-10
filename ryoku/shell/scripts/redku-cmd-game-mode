@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# 力 game mode = one reversible toggle. competitive-play tune on start, back
+# to normal on stop. the compositor via the seam (no root). the system knobs
+# that need root go through redku-game-tune and the wifi radio through
+# redku-wifi-powersave, both pre-authorised by polkit so the toggle stays one
+# click. dnd is the shell's job (Flags.dnd) and bridges in here, same as
+# redku-cmd-caffeine.
+#
+#   status   exit 0 = on
+#   start    apply, persist (idempotent, safe to re-run)
+#   stop     restore, clear
+#   toggle
+#
+# The request is stored before the compositor is stripped, so config reloads
+# and login keep it stripped until stop clears the request before restoring.
+#
+# AC only, on purpose. every lever here trades power and heat for latency, and
+# on battery that is a bad deal the user cannot see: deep idle states off and a
+# performance governor drain a pack fast and push a thermally-governed chip
+# straight to its ceiling. so `start` refuses while discharging and says why,
+# rather than quietly delivering a worse machine. an unreadable or absent mains
+# reads as AC, matching redku-idle, so an odd machine is permitted rather than
+# locked out.
+set -u
+
+state_dir="${REDKU_STATE_PATH:-${XDG_STATE_HOME:-$HOME/.local/state}/redku}"
+state_file="${REDKU_GAMEMODE_STATE_FILE:-$state_dir/game-mode.enabled}"
+profile_file="${REDKU_GAMEMODE_PROFILE_FILE:-$state_dir/game-mode.profile}"
+
+# Helpers are resolved once, through an explicit seam. `command -v` alone would
+# find a deployed copy in /usr/bin even when a caller means "pretend this is
+# absent", which is exactly the case a test needs to cover.
+wifi_helper="${REDKU_WIFI_POWERSAVE_BIN-$(command -v redku-wifi-powersave || true)}"
+tune_helper="${REDKU_GAME_TUNE_BIN-$(command -v redku-game-tune || true)}"
+idle_helper="${REDKU_IDLE_BIN-$(command -v redku-idle || true)}"
+shell_helper="${REDKU_SHELL_BIN-$(command -v redku-shell || true)}"
+
+# The provider owns the live decoration strip, while its config reads the
+# persisted request on every reload. Other compositors keep their own look.
+redku_bin="${REDKU_BIN-$(command -v redku || true)}"
+stripped=0
+
+wm_can() {  # capability -> 0 when the live compositor honours it
+  [[ -n $redku_bin && -x $redku_bin ]] || return 1
+  case ",$("$redku_bin" wm status 2>/dev/null | sed -n 's/^Capabilities: //p' | tr -d '[:space:]')," in
+    *",$1,"*) return 0 ;;
+  esac
+  return 1
+}
+
+is_on() { [[ -f $state_file ]]; }
+
+notify() {
+  command -v notify-send >/dev/null 2>&1 && notify-send -a Redku "$1" "$2" || true
+}
+
+# ── power source ──────────────────────────────────────────────────────────────
+# Delegated to redku-idle, which already owns this question for the AC/battery
+# gated idle timeouts. No helper = treat as AC, same permissive default.
+on_battery() {
+  [[ -n $idle_helper && -x $idle_helper ]] || return 1
+  "$idle_helper" on-battery >/dev/null 2>&1
+}
+
+# ── compositor ────────────────────────────────────────────────────────────────
+# On compositors with live config evaluation, the provider strips decoration.
+# A failed strip is an error, not a successful Game Mode activation.
+deco_strip() {
+  wm_can liveConfigEval || return 0
+  local error
+  if ! error=$("$redku_bin" wm act decoration.gameMode on 2>&1); then
+    printf 'Game Mode: compositor strip failed: %s\n' "$error" >&2
+    notify "力 Game Mode" "Could not turn off compositor effects: $error"
+    return 1
+  fi
+  stripped=1
+}
+
+deco_restore() {
+  wm_can configReload || return 0
+  "$redku_bin" wm act decoration.gameMode off >&2
+}
+# The active provider owns the governor, EPP and platform_profile as a set, so
+# asking it for `performance` is the whole CPU story and needs no root. Route
+# both reads and writes through redku-shell so game mode follows the same
+# provider-neutral D-Bus path as the desktop controls.
+#
+# The prior profile is written down before switching so `stop` can put back what
+# the user actually had, not a guess at "balanced".
+power_profile_state() {
+  [[ -n $shell_helper && -x $shell_helper ]] || return 1
+  "$shell_helper" powerprofiles state 2>/dev/null | jq -e .
+}
+
+power_profile_set() {
+  [[ -n $shell_helper && -x $shell_helper ]] || return 1
+  "$shell_helper" powerprofiles set "$1" >/dev/null 2>&1
+}
+
+profile_fast() {
+  local state prior
+  state="$(power_profile_state)" || return 0
+  prior="$(jq -er '.active_profile | select(type == "string" and length > 0)' <<<"$state")" || return 0
+  printf '%s\n' "$prior" >"$profile_file" 2>/dev/null || true
+  power_profile_set performance || true
+}
+
+profile_restore() {
+  local prior
+  prior="$(cat "$profile_file" 2>/dev/null)" || return 0
+  rm -f "$profile_file" 2>/dev/null || true
+  [[ -n $prior ]] || return 0
+  power_profile_set "$prior" || true
+}
+
+# ── system knobs (root, via polkit) ───────────────────────────────────────────
+# Deep idle states, the NMI watchdog, split/bus-lock mitigation and three VM
+# knobs. The helper saves every prior value and restores it exactly; see
+# system/hardware/power/redku-game-tune for why each one is there and why the
+# firmware-governed knobs are not.
+tune() {  # apply | restore
+  [[ -n $tune_helper && -x $tune_helper ]] || return 0
+  "$tune_helper" "$1" >/dev/null 2>&1 || true
+}
+
+# ── wifi (latency only, never a cap) ──────────────────────────────────────────
+# 802.11 power-save off = radio stays fully awake. kills the periodic
+# micro-sleeps that spike latency on an idle link. does NOT shape, cap, or
+# drop the link, so throughput is untouched. the privileged helper does it
+# via iw with no reconnect and saves + restores the prior state. no wifi or
+# no helper = no-op.
+has_wifi() {
+  local w
+  for w in "${REDKU_NET_SYSFS:-/sys/class/net}"/*/wireless; do [[ -e $w ]] && return 0; done
+  return 1
+}
+
+wifi_set() {  # off | on
+  [[ -n $wifi_helper && -x $wifi_helper ]] || return 0
+  has_wifi || return 0
+  pkexec "$wifi_helper" "$1" >/dev/null 2>&1 || true
+}
+
+start() {
+  # Refuse while discharging. Checked before anything is applied, so a refusal
+  # leaves the machine exactly as it was and the request unpersisted.
+  if on_battery; then
+    notify "力 Game Mode" "Needs AC - every lever here trades battery and heat for latency"
+    return 1
+  fi
+
+  mkdir -p "$state_dir" || return 1
+  printf 'enabled\n' >"$state_file" || return 1
+  if ! deco_strip; then
+    rm -f "$state_file"
+    deco_restore
+    return 1
+  fi
+  profile_fast
+  tune apply
+  wifi_set off
+  if (( stripped )); then
+    notify "力 Game Mode" "On - performance profile, deep idle off, compositor stripped"
+  else
+    notify "力 Game Mode" "On - performance profile, deep idle off"
+  fi
+}
+
+stop() {
+  local failed=0
+  rm -f "$state_file" || failed=1
+  deco_restore || failed=1
+  tune restore || failed=1
+  profile_restore || failed=1
+  wifi_set on || failed=1
+  if (( failed )); then
+    notify "力 Game Mode" "Could not fully restore the desktop"
+    return 1
+  fi
+  notify "力 Game Mode" "Off - desktop restored"
+}
+
+case "${1:-toggle}" in
+  status)     is_on ;;
+  on | start) start ;;
+  off | stop) stop ;;
+  toggle)     if is_on; then stop; else start; fi ;;
+  *)
+    echo "usage: redku-cmd-game-mode [status | start | stop | toggle]" >&2
+    exit 1
+    ;;
+esac

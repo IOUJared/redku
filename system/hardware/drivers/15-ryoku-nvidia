@@ -7,10 +7,10 @@ set -eu
 kernel=${2:-}
 [ -n "$kernel" ] || exit 0
 
-modprobe_conf=${RYOKU_MODPROBE_CONF:-/etc/modprobe.d/nvidia.conf}
-dracut_conf=${RYOKU_DRACUT_CONF:-/etc/dracut.conf.d/nvidia.conf}
+modprobe_conf=${REDKU_MODPROBE_CONF:-/etc/modprobe.d/nvidia.conf}
+dracut_conf=${REDKU_DRACUT_CONF:-/etc/dracut.conf.d/nvidia.conf}
 mkdir -p "$(dirname "$modprobe_conf")" "$(dirname "$dracut_conf")"
-modules_dir=${RYOKU_MODULES_DIR:-/usr/lib/modules}
+modules_dir=${REDKU_MODULES_DIR:-/usr/lib/modules}
 
 modules_ready() {
   modinfo -k "$kernel" nvidia >/dev/null 2>&1 || return 1
@@ -38,11 +38,11 @@ add_drivers+=" nvidia_uvm "
 EOF
 else
   cat >"$modprobe_conf" <<'EOF'
-# Ryoku keeps this file so it shadows the NVIDIA package default.
+# Redku keeps this file so it shadows the NVIDIA package default.
 # Nouveau remains available until DKMS produces a loadable nvidia module.
 EOF
   cat >"$dracut_conf" <<'EOF'
-# Ryoku leaves NVIDIA out of the initramfs until its kernel module exists.
+# Redku leaves NVIDIA out of the initramfs until its kernel module exists.
 EOF
-  logger -t ryoku-nvidia "nvidia module missing for $kernel after DKMS; leaving nouveau available" || true
+  logger -t redku-nvidia "nvidia module missing for $kernel after DKMS; leaving nouveau available" || true
 fi

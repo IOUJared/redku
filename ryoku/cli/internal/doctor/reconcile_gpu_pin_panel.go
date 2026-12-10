@@ -18,14 +18,14 @@ var drmRoot = "/sys/class/drm"
 
 // pinFirstDriver resolves the leftmost entry of the effective AQ_DRM_DEVICES
 // pin to its kernel driver, "" when there is no pin or it cannot be resolved.
-// The verdict comes from ryoku-gpu itself (the same tool the stale-pin
+// The verdict comes from redku-gpu itself (the same tool the stale-pin
 // reconciler trusts), so this never re-implements the pin policy. --effective
 // reads the pin the compositor would actually read, straight from the pin
 // file: the plain order is the policy's recommendation and refuses to speak
 // exactly when a stored hybrid/passthrough choice coexists with a pin: the
 // drifted and forced-pin states the #270 guard most needs to see.
 var pinFirstDriver = func() string {
-	out, err := sys.RunOut("ryoku-gpu", "order", "--effective")
+	out, err := sys.RunOut("redku-gpu", "order", "--effective")
 	if err != nil {
 		return ""
 	}
@@ -100,5 +100,5 @@ func reconcileRenderPinPanel(checkOnly bool) recResult {
 	}
 	_ = checkOnly // the GPU-pin reconciler owns repair; this check adds diagnosis
 	return noteRes(i18n.T("render pin puts NVIDIA first while the panel is driven by %s (reverse PRIME); this can leave the panel black at login or after DPMS (#270)"), panel).
-		withFix(i18n.T("if the panel stays black, `ryoku-gpu mode hybrid` renders on the panel's GPU; a hardware MUX set to discrete removes the cross-GPU path"))
+		withFix(i18n.T("if the panel stays black, `redku-gpu mode hybrid` renders on the panel's GPU; a hardware MUX set to discrete removes the cross-GPU path"))
 }

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Ryoku is a rolling Linux distribution built on Arch Linux and under active
+Redku is a rolling Linux distribution built on Arch Linux and under active
 development. Security fixes target the current development branch and the
 latest release. Always reproduce a report against an up-to-date checkout or the
 most recent ISO before filing.
@@ -32,4 +32,4 @@ Include enough detail to reproduce:
 - Once a fix is ready, we will release it and credit you if you wish.
 
 Please give us reasonable time to investigate and ship a fix before any public
-disclosure. Thank you for helping keep Ryoku users safe.
+disclosure. Thank you for helping keep Redku users safe.

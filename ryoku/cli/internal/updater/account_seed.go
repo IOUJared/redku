@@ -21,7 +21,7 @@ type AccountSeedCopy struct {
 
 type AccountSeedPlan struct {
 	Copies []AccountSeedCopy
-	// consumed by ryoku-session-intro once the shell is up
+	// consumed by redku-session-intro once the shell is up
 	QueueRice bool
 }
 
@@ -53,14 +53,14 @@ func planAccountSeed(s accountSeedState) AccountSeedPlan {
 }
 
 func accountShareRoot() string {
-	if v := filepath.Clean(os.Getenv("RYOKU_SHARE_ROOT")); filepath.IsAbs(v) {
+	if v := filepath.Clean(os.Getenv("REDKU_SHARE_ROOT")); filepath.IsAbs(v) {
 		return v
 	}
-	return "/usr/share/ryoku"
+	return "/usr/share/redku"
 }
 
 func systemRicesDir() string {
-	if v := os.Getenv("RYOKU_SYSTEM_RICES_DIR"); v != "" {
+	if v := os.Getenv("REDKU_SYSTEM_RICES_DIR"); v != "" {
 		return v
 	}
 	return filepath.Join(accountShareRoot(), "rices")
@@ -105,7 +105,7 @@ func accountSeedNow() accountSeedState {
 	s := accountSeedState{root: os.Geteuid() == 0, present: map[string]bool{}}
 	s.files = append(s.files, dirSeedFiles(
 		accountSeedSource("ryoku/assets/brand", "brand"),
-		filepath.Join(home, ".local", "share", "ryoku", "assets", "brand"))...)
+		filepath.Join(home, ".local", "share", "redku", "assets", "brand"))...)
 	s.files = append(s.files, dirSeedFiles(
 		accountSeedSource("ryoku/assets/ryodecors", "ryodecors"),
 		filepath.Join(sys.PicturesDir(), "ryodecors"))...)
@@ -115,9 +115,9 @@ func accountSeedNow() accountSeedState {
 	for _, f := range s.files {
 		s.present[f.Dst] = sys.PathPresent(f.Dst)
 	}
-	ryoku := filepath.Join(sys.ConfigHome(), "ryoku")
-	s.shellStore = sys.PathPresent(filepath.Join(ryoku, "shell.json"))
-	active, _ := os.ReadFile(filepath.Join(ryoku, "rices", ".active"))
+	redku := filepath.Join(sys.ConfigHome(), "redku")
+	s.shellStore = sys.PathPresent(filepath.Join(redku, "shell.json"))
+	active, _ := os.ReadFile(filepath.Join(redku, "rices", ".active"))
 	s.activeRice = strings.TrimSpace(string(active)) != ""
 	s.ricePending = sys.PathPresent(defaultRiceMarker())
 	s.defaultRice = sys.Exists(filepath.Join(systemRicesDir(), defaultRiceSlug, "rice.json"))
@@ -155,11 +155,11 @@ func seedAccount() {
 		return
 	}
 	if err := ApplyAccountSeed(plan); err != nil {
-		fmt.Fprintf(os.Stderr, i18n.T("could not set up this account's Ryoku files: %v\n"), err)
+		fmt.Fprintf(os.Stderr, i18n.T("could not set up this account's Redku files: %v\n"), err)
 		return
 	}
 	if len(plan.Copies) > 0 {
-		fmt.Printf(i18n.T("seeded %d Ryoku file(s) into this account (brand art, decor art, npm prefix)\n"), len(plan.Copies))
+		fmt.Printf(i18n.T("seeded %d Redku file(s) into this account (brand art, decor art, npm prefix)\n"), len(plan.Copies))
 	}
 	if plan.QueueRice {
 		fmt.Println(i18n.T("the default rice will be applied when the desktop starts"))

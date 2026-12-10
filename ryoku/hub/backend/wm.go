@@ -11,15 +11,15 @@ import (
 	wm "ryoku-wm"
 )
 
-// ryoku-hub wm is the neutral compositor-switch backend for the Hub. It answers
+// redku-hub wm is the neutral compositor-switch backend for the Hub. It answers
 // two questions and mutates nothing: which providers exist and their state
 // (list), and what a switch to one would cost (preview). The switch itself is
-// `ryoku wm use <name>`, a reversible package transaction the Hub launches, so
+// `redku wm use <name>`, a reversible package transaction the Hub launches, so
 // there is never a second package path with different rollback semantics.
 //
 //	wm list             every provider: name, package, installed, active, caps
 //	wm preview <name>   the honest switch report, degrading when the target's
-//	                    provider binary is absent the way `ryoku wm use` does
+//	                    provider binary is absent the way `redku wm use` does
 
 func runWm(args []string) error {
 	if len(args) == 0 {
@@ -38,7 +38,7 @@ func runWm(args []string) error {
 	}
 }
 
-func wmPackage(name string) string { return "ryoku-desktop-" + name }
+func wmPackage(name string) string { return "redku-desktop-" + name }
 
 func wmSelectable(packageAvailable, deployed bool) bool {
 	return packageAvailable || deployed
@@ -118,7 +118,7 @@ func wmList() error {
 // wmPreviewReport is the honest switch report the confirmation sheet renders.
 // exact is false when the target's provider binary is absent: the dry run could
 // not run, so unhonored is empty and the Hub says "install the package to see
-// the exact list", the same degradation `ryoku wm use` prints.
+// the exact list", the same degradation `redku wm use` prints.
 type wmPreviewReport struct {
 	Target    string `json:"target"`
 	Active    string `json:"active"`
@@ -198,18 +198,18 @@ func wmKnown(name string) bool {
 // package, so an unavailable target is shown honestly instead of offering a
 // switch whose transaction would fail.
 func pkgAvailable(pkg string) bool {
-	return exec.Command("ryoku-host", "pkg", "available", pkg).Run() == nil
+	return exec.Command("redku-host", "pkg", "available", pkg).Run() == nil
 }
 
 func pkgUnavailableReason(pkg string) string {
-	out, err := exec.Command("ryoku-host", "pkg", "why", pkg).Output()
+	out, err := exec.Command("redku-host", "pkg", "why", pkg).Output()
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
 }
 
-// storeKeybindCount is the neutral keybind carry-over: the count `ryoku wm use`
+// storeKeybindCount is the neutral keybind carry-over: the count `redku wm use`
 // prints, so the sheet says the same number. Zero when the store or field is
 // absent.
 func storeKeybindCount(store string) int {

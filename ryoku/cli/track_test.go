@@ -73,14 +73,14 @@ func TestCmdTrackRetiresOldNames(t *testing.T) {
 			if err == nil {
 				t.Fatalf("cmdTrack(%v) succeeded, want a retirement error", args)
 			}
-			if !strings.Contains(err.Error(), "ryoku track "+want) {
-				t.Errorf("cmdTrack(%v) error %q does not name `ryoku track %s`", args, err, want)
+			if !strings.Contains(err.Error(), "redku track "+want) {
+				t.Errorf("cmdTrack(%v) error %q does not name `redku track %s`", args, err, want)
 			}
 		}
 	}
 }
 
-// `ryoku track <channel> --source` (either order) translates the channel to its
+// `redku track <channel> --source` (either order) translates the channel to its
 // git branch (stable -> main, unstable -> unstable-dev) and hands the branch to
 // the local bin/ryoku-track.
 func TestTrackSourceMapsChannelToBranch(t *testing.T) {
@@ -102,7 +102,7 @@ func TestTrackSourceMapsChannelToBranch(t *testing.T) {
 			if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("RYOKU_REPO", repo)
+			t.Setenv("REDKU_REPO", repo)
 
 			if err := cmdTrack([]string{"--source", channel}); err != nil {
 				t.Fatalf("cmdTrack --source %s: %v", channel, err)

@@ -91,8 +91,8 @@ func TestSyncSessionShellUpdatesLaunchEnvironments(t *testing.T) {
 	syncSessionShell("/usr/bin/zsh")
 	joined := strings.Join(calls, "\n")
 	for _, want := range []string{
-		"ryoku-host svc env SHELL=/usr/bin/zsh",
-		"ryoku reload",
+		"redku-host svc env SHELL=/usr/bin/zsh",
+		"redku reload",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("session calls missing %q:\n%s", want, joined)

@@ -33,7 +33,7 @@ import (
 // back. On SUCCESS the helper itself (running privileged) has already told polkitd
 // the authorization was gained, so the agent only reports the outcome.
 //
-// SAFETY: registration is gated behind RYOKU_POLKIT_AGENT=1. Only one agent may
+// SAFETY: registration is gated behind REDKU_POLKIT_AGENT=1. Only one agent may
 // hold a session at a time, and the full PAM flow cannot be exercised without a
 // live privileged action, so the daemon does not silently take the session's
 // polkit slot. With the flag set it registers (and fails closed if another agent
@@ -165,7 +165,7 @@ type polkitAgent struct {
 }
 
 // startPolkit registers the polkit topic and control calls unconditionally, then
-// registers the D-Bus agent only when RYOKU_POLKIT_AGENT=1 (see SAFETY above).
+// registers the D-Bus agent only when REDKU_POLKIT_AGENT=1 (see SAFETY above).
 func (d *daemon) startPolkit() {
 	a := &polkitAgent{topic: d.registerTopic("polkit")}
 	d.polkit = a
@@ -186,27 +186,27 @@ func (d *daemon) startPolkit() {
 		return map[string]any{"ok": true}, nil
 	})
 
-	if os.Getenv("RYOKU_POLKIT_AGENT") != "1" {
-		log.Printf("ryoku-shell: polkit agent not registered (set RYOKU_POLKIT_AGENT=1 to enable)")
+	if os.Getenv("REDKU_POLKIT_AGENT") != "1" {
+		log.Printf("redku-shell: polkit agent not registered (set REDKU_POLKIT_AGENT=1 to enable)")
 		return
 	}
 	if _, err := os.Stat(polkitHelperPath); err != nil {
-		log.Printf("ryoku-shell: polkit agent disabled: helper %s missing: %v", polkitHelperPath, err)
+		log.Printf("redku-shell: polkit agent disabled: helper %s missing: %v", polkitHelperPath, err)
 		return
 	}
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
-		log.Printf("ryoku-shell: polkit agent disabled: %v", err)
+		log.Printf("redku-shell: polkit agent disabled: %v", err)
 		return
 	}
 	a.conn = conn
 	if err := conn.Export(a, dbus.ObjectPath(polkitAgentPath), polkitAgentIface); err != nil {
-		log.Printf("ryoku-shell: polkit agent export failed: %v", err)
+		log.Printf("redku-shell: polkit agent export failed: %v", err)
 		return
 	}
 	subject, err := polkitSessionSubject(conn)
 	if err != nil {
-		log.Printf("ryoku-shell: polkit agent disabled: no session subject: %v", err)
+		log.Printf("redku-shell: polkit agent disabled: no session subject: %v", err)
 		return
 	}
 	locale := polkitLocale()
@@ -214,7 +214,7 @@ func (d *daemon) startPolkit() {
 	// way. A fast boot can reach polkitd before logind marks this session the
 	// display one; polkitd then rejects with "the session ... differs", which
 	// fixes itself in a moment. Retry only that, off the startup path, and
-	// stop on the first hard failure so Ryoku never fights a real second agent.
+	// stop on the first hard failure so Redku never fights a real second agent.
 	go d.registerPolkitAgent(func() error {
 		return conn.Object(polkitAuthorityName, dbus.ObjectPath(polkitAuthorityPath)).Call(
 			polkitAuthorityIface+".RegisterAuthenticationAgent", 0, subject, locale, polkitAgentPath).Err
@@ -226,27 +226,27 @@ func (d *daemon) startPolkit() {
 // reach polkitd before logind has marked this session the display one, and
 // polkitd rejects with "the session ... differs"; that resolves within a
 // second or two on its own. A slot held by a real second agent is not transient
-// and stays fatal, so Ryoku never fights it. A package var so tests can bound
+// and stays fatal, so Redku never fights it. A package var so tests can bound
 // the loop without a live daemon.
 func (d *daemon) registerPolkitAgent(attempt func() error, transient func(error) bool) {
 	for range polkitRegisterRetries {
 		err := attempt()
 		if err == nil {
-			log.Printf("ryoku-shell: polkit agent registered")
+			log.Printf("redku-shell: polkit agent registered")
 			return
 		}
 		if !transient(err) {
-			log.Printf("ryoku-shell: polkit agent not registered (slot held?): %v", err)
+			log.Printf("redku-shell: polkit agent not registered (slot held?): %v", err)
 			return
 		}
-		log.Printf("ryoku-shell: polkit agent not registered yet (%v), retrying", err)
+		log.Printf("redku-shell: polkit agent not registered yet (%v), retrying", err)
 		select {
 		case <-d.quit:
 			return
 		case <-time.After(polkitRegisterBackoff):
 		}
 	}
-	log.Printf("ryoku-shell: polkit agent not registered (session never became display)")
+	log.Printf("redku-shell: polkit agent not registered (session never became display)")
 }
 
 // transientPolkitRejection reports the error polkitd returns when it cannot
@@ -293,7 +293,7 @@ func (a *polkitAgent) BeginAuthentication(actionID, message, iconName string, de
 			return dbus.NewError(polkitErrorFailed, []interface{}{polkitCancelled})
 		}
 		if err != nil {
-			log.Printf("ryoku-shell: polkit conversation: %v", err)
+			log.Printf("redku-shell: polkit conversation: %v", err)
 		}
 		if ok {
 			return nil
@@ -397,7 +397,7 @@ func (a *polkitAgent) converse(username, cookie string, p *polkitPrompt) (bool, 
 			default:
 				// Unrecognized lines are surfaced as info, matching the
 				// reference's tolerance, and logged for diagnosis.
-				log.Printf("ryoku-shell: polkit helper said %q", line)
+				log.Printf("redku-shell: polkit helper said %q", line)
 				a.setInfo(unescapeGStr(line))
 			}
 		case pw := <-respCh:

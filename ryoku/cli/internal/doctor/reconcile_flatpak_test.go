@@ -22,7 +22,7 @@ func stubFlatpak(t *testing.T, configured, reachable bool, addErr error) *int {
 	return &adds
 }
 
-// The reconciler exists because Ryoku ships the flatpak client in the offline
+// The reconciler exists because Redku ships the flatpak client in the offline
 // closure but never configured a remote, so a fresh box had a client and no
 // catalogue. The shape that matters most is the offline install: it must stay
 // quiet rather than warn about work it cannot do, and it must NOT try to add a

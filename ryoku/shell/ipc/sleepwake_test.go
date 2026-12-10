@@ -15,13 +15,13 @@ import (
 	wm "ryoku-wm"
 )
 
-// fakePowerProvider drops a `ryoku-wm-testwm` on PATH that reports the
+// fakePowerProvider drops a `redku-wm-testwm` on PATH that reports the
 // outputPower capability and appends every act invocation to a log file, so
 // the wake guard's calls are observable without a compositor.
 func fakePowerProvider(t *testing.T, logPath string) {
 	t.Helper()
 	bin := t.TempDir()
-	provider := filepath.Join(bin, "ryoku-wm-testwm")
+	provider := filepath.Join(bin, "redku-wm-testwm")
 	script := "#!/usr/bin/env bash\n" +
 		"if [[ \"$1\" == caps ]]; then printf '%s' '{\"name\":\"testwm\",\"supports\":[\"outputPower\"]}'; exit 0; fi\n" +
 		"printf '%s\\n' \"$*\" >>\"" + logPath + "\"\n" +
@@ -36,7 +36,7 @@ func fakeFlakyPowerProvider(t *testing.T, logPath string) {
 	t.Helper()
 	bin := t.TempDir()
 	countPath := filepath.Join(bin, "count")
-	provider := filepath.Join(bin, "ryoku-wm-testwm")
+	provider := filepath.Join(bin, "redku-wm-testwm")
 	script := "#!/usr/bin/env bash\n" +
 		"if [[ \"$1\" == caps ]]; then printf '%s' '{\"name\":\"testwm\",\"supports\":[\"outputPower\"]}'; exit 0; fi\n" +
 		"n=0; [[ -r \"" + countPath + "\" ]] && n=$(<\"" + countPath + "\"); n=$((n+1)); printf '%s' \"$n\" >\"" + countPath + "\"\n" +
@@ -51,7 +51,7 @@ func fakeFlakyPowerProvider(t *testing.T, logPath string) {
 func fakeInitiallyHungPowerProvider(t *testing.T, countPath string) {
 	t.Helper()
 	bin := t.TempDir()
-	provider := filepath.Join(bin, "ryoku-wm-testwm")
+	provider := filepath.Join(bin, "redku-wm-testwm")
 	script := "#!/usr/bin/env bash\n" +
 		"if [[ \"$1\" == caps ]]; then printf '%s' '{\"name\":\"testwm\",\"supports\":[\"outputPower\"]}'; exit 0; fi\n" +
 		"n=0; [[ -r \"" + countPath + "\" ]] && n=$(<\"" + countPath + "\"); n=$((n+1)); tmp=\"" + countPath + ".tmp.$$\"; printf '%s' \"$n\" >\"$tmp\"; mv -f \"$tmp\" \"" + countPath + "\"\n" +
@@ -197,7 +197,7 @@ func TestHoldAwakeStopsWithoutCapability(t *testing.T) {
 	isolateOutputState(t)
 	logPath := filepath.Join(t.TempDir(), "acts.log")
 	bin := t.TempDir()
-	provider := filepath.Join(bin, "ryoku-wm-testwm")
+	provider := filepath.Join(bin, "redku-wm-testwm")
 	script := "#!/usr/bin/env bash\n" +
 		"if [[ \"$1\" == caps ]]; then printf '%s' '{\"name\":\"testwm\",\"supports\":[]}'; exit 0; fi\n" +
 		"printf '%s\\n' \"$*\" >>\"" + logPath + "\"\n" +
@@ -1364,7 +1364,7 @@ func TestClassifySystemdUserError(t *testing.T) {
 }
 
 func TestQylockGuardTransientNameMatchesPrepareScript(t *testing.T) {
-	const unit = "ryoku-qylock-unlock-guard-session-c"
+	const unit = "redku-qylock-unlock-guard-session-c"
 	if got := qylockGuardTransientName(unit + ".service"); got != unit {
 		t.Fatalf("transient name = %q, want %q", got, unit)
 	}
@@ -1580,7 +1580,7 @@ func TestUnlockFallbackGuardReleasedOnlyByReadyOwningSession(t *testing.T) {
 	d.kickQylockGuardWatcher()
 	select {
 	case unit := <-stopped:
-		if unit != "ryoku-qylock-unlock-guard-session-b.service" {
+		if unit != "redku-qylock-unlock-guard-session-b.service" {
 			t.Fatalf("released %q, want this daemon's session guard", unit)
 		}
 	case <-time.After(time.Second):

@@ -3,7 +3,7 @@
 # Current directory
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# The stable ryoku-qylock-lock launcher holds the shared generation lock before
+# The stable redku-qylock-lock launcher holds the shared generation lock before
 # this replaceable script is selected. This wrapper then owns only its
 # session-scoped launch guard for the full compositor-lock lifetime.
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
@@ -23,7 +23,7 @@ fi
 flock -n 9 || exit 0
 proof_helper="$DIR/proof.sh"
 generation=""
-for generation_file in "$DIR/../.generation" "$DIR/../ryoku/qylock-live-generation"; do
+for generation_file in "$DIR/../.generation" "$DIR/../redku/qylock-live-generation"; do
     if [[ -r $generation_file ]]; then
         generation="$(<"$generation_file")"
         break
@@ -65,7 +65,7 @@ export QML_XHR_ALLOW_FILE_READ=1
 # whatever was imported at login; a daemon (re)started outside that import has
 # no XCURSOR_*, Qt falls back to the "default" theme, and where that resolves to
 # nothing the lock surface sets a null cursor: no visible pointer. Default to
-# the shipped Bibata set (ryoku-cursors) at the size env.lua uses. A session
+# the shipped Bibata set (redku-cursors) at the size env.lua uses. A session
 # that exported its own theme keeps it.
 export XCURSOR_THEME="${XCURSOR_THEME:-Bibata-Modern-Ice}"
 export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
@@ -131,14 +131,14 @@ echo "Theme path: $QS_THEME_PATH"
 # Some compositors draw the lock-surface pointer from a compositor-set cursor,
 # not the client's XCURSOR env, so re-assert it through the provider (a no-op
 # where the provider has no imperative cursor set).
-if [ "$XDG_SESSION_TYPE" = wayland ] && command -v ryoku >/dev/null 2>&1; then
-    ryoku wm act cursor.set "$XCURSOR_THEME" "$XCURSOR_SIZE" >/dev/null 2>&1 || true
+if [ "$XDG_SESSION_TYPE" = wayland ] && command -v redku >/dev/null 2>&1; then
+    redku wm act cursor.set "$XCURSOR_THEME" "$XCURSOR_SIZE" >/dev/null 2>&1 || true
 fi
 # Kill active lockers
 killall -9 hyprlock swaylock wlogout 2>/dev/null || true
 
 # Execute and supervise the lock screen in this long-lived wrapper. It survives
-# a ryoku-shell service restart (KillMode=process), so a later qylock crash can
+# a redku-shell service restart (KillMode=process), so a later qylock crash can
 # recover after the compositor or GPU settles. Three quick retries lead into a
 # capped backoff instead of either a hot crash loop or a permanently black lock.
 short_failures=0

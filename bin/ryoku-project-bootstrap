@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ryoku-project-bootstrap: one-time setup for the "Ryoku Roadmap" Projects v2 board.
+# redku-project-bootstrap: one-time setup for the "Redku Roadmap" Projects v2 board.
 #
 # prerequisites:
 #   - the gh CLI and jq installed locally.
@@ -13,7 +13,7 @@
 #   PROJECTS_TOKEN=ghp_xxxxxxxx bin/ryoku-project-bootstrap
 #   OWNER=ryoku-dev REPO=ryoku-arch bin/ryoku-project-bootstrap   # override defaults
 #
-# behaviour: reuses an existing "Ryoku Roadmap" board or creates one, links it to
+# behaviour: reuses an existing "Redku Roadmap" board or creates one, links it to
 # the repo, ensures the Status/Area/Type/Channel single-select fields carry the
 # exact contract options, marks the board public, then prints the gh commands that
 # publish PROJECT_NUMBER and PROJECT_URL as repo variables. safe to re-run.
@@ -21,7 +21,7 @@ set -euo pipefail
 
 OWNER="${OWNER:-ryoku-dev}"
 REPO="${REPO:-ryoku-arch}"
-TITLE="${PROJECT_TITLE:-Ryoku Roadmap}"
+TITLE="${PROJECT_TITLE:-Redku Roadmap}"
 
 # gh consults GH_TOKEN first; mirror PROJECTS_TOKEN into it so either name works.
 if [[ -z "${GH_TOKEN:-}" && -n "${PROJECTS_TOKEN:-}" ]]; then
@@ -29,7 +29,7 @@ if [[ -z "${GH_TOKEN:-}" && -n "${PROJECTS_TOKEN:-}" ]]; then
 fi
 
 die() {
-  echo "ryoku-project-bootstrap: $1" >&2
+  echo "redku-project-bootstrap: $1" >&2
   exit 1
 }
 
@@ -135,7 +135,7 @@ ensure_field() {
 ensure_field "Status" \
   "Backlog" GRAY "Todo" BLUE "In progress" YELLOW "In review" ORANGE "Done" GREEN
 ensure_field "Area" \
-  "global" GRAY "installation" BLUE "system" PURPLE "ryoku" GREEN \
+  "global" GRAY "installation" BLUE "system" PURPLE "redku" GREEN \
   "docs" YELLOW "test" ORANGE "tooling" PINK "release" RED
 ensure_field "Type" \
   "Feature" GREEN "Bug" RED "Chore" GRAY

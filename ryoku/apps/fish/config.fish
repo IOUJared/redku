@@ -1,5 +1,5 @@
 # ~/.local/bin on PATH for every shell, not only interactive: tools dropped in
-# there (claude, oh-my-posh) work, and the ryoku-fastfetch wrapper below
+# there (claude, oh-my-posh) work, and the redku-fastfetch wrapper below
 # resolves. fish_add_path is idempotent.
 if test -d $HOME/.local/bin
   fish_add_path $HOME/.local/bin
@@ -12,16 +12,16 @@ set -gx CARGO_INSTALL_ROOT $HOME/.local
 set -q EDITOR; or set -gx EDITOR nvim
 set -q VISUAL; or set -gx VISUAL nvim
 
-if not set -q RYOKU_BASE_OS; and command -q ryoku-base-os
-  set -gx RYOKU_BASE_OS (ryoku-base-os)
+if not set -q REDKU_BASE_OS; and command -q redku-base-os
+  set -gx REDKU_BASE_OS (redku-base-os)
 end
 
 if status is-interactive
   set -g fish_greeting
 
-  set -l _ryoku_palette $__fish_config_dir/conf.d/ryoku-colors.fish
-  if test -r $_ryoku_palette
-    source $_ryoku_palette
+  set -l _redku_palette $__fish_config_dir/conf.d/redku-colors.fish
+  if test -r $_redku_palette
+    source $_redku_palette
   else
     set -g fish_color_normal         F1F3E4
     set -g fish_color_command        e2342a
@@ -37,11 +37,11 @@ if status is-interactive
     set -g fish_color_escape         93D4E0
     set -g fish_color_autosuggestion 949699
   end
-  set -e _ryoku_palette
+  set -e _redku_palette
 
   # branded system readout on terminal open.
-  if command -v ryoku-fastfetch >/dev/null 2>&1
-    ryoku-fastfetch
+  if command -v redku-fastfetch >/dev/null 2>&1
+    redku-fastfetch
   end
 
   # prompt.

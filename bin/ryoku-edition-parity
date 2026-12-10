@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+root=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 
 declare -A arch_packages=()
 
@@ -47,8 +47,8 @@ for path in "${pkgbuilds[@]}"; do
 	add_pkgbuild_names "$path"
 done
 
-dependency_pkgbuilds=("$root"/release/packages/ryoku-desktop*/PKGBUILD)
-for name in ryoku-shell ryoku-hub ryoku; do
+dependency_pkgbuilds=("$root"/release/packages/redku-desktop*/PKGBUILD)
+for name in redku-shell redku-hub redku; do
 	path="$root/release/packages/$name/PKGBUILD"
 	[[ -f $path ]] && dependency_pkgbuilds+=("$path")
 done

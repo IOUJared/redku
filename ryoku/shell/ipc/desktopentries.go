@@ -28,7 +28,7 @@ func runNoDisplayEntries() int {
 	entries := noDisplayDesktopEntries(desktopEntryRoots())
 	data, err := json.Marshal(noDisplayEntryIndex{Entries: entries})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ryoku-shell: no-display-entries:", err)
+		fmt.Fprintln(os.Stderr, "redku-shell: no-display-entries:", err)
 		return 1
 	}
 	fmt.Println(string(data))

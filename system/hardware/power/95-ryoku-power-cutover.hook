@@ -3,9 +3,9 @@ Operation = Install
 Operation = Upgrade
 Operation = Remove
 Type = Path
-Target = usr/bin/ryoku-clamshell
+Target = usr/bin/redku-clamshell
 
 [Action]
-Description = Adopting Ryoku sleep and lid policy for live sessions...
+Description = Adopting Redku sleep and lid policy for live sessions...
 When = PostTransaction
-Exec = /usr/bin/ryoku-power-cutover package
+Exec = /usr/bin/redku-power-cutover package

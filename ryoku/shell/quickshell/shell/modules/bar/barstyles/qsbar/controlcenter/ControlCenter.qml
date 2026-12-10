@@ -98,7 +98,7 @@ PanelWindow {
             { id: "identity.workspaces", name: I18n.tr("Workspace marker"), route: "identity", category: I18n.tr("Identity"),
               searchTags: ["workspace", "spaces", "marker", "dots", "numbers", "kanji", "pacman", "aurora", "count"], description: I18n.tr("How many workspaces the bar shows and the marker each wears.") },
             { id: "community.installed", name: I18n.tr("Community widgets"), route: "community", category: I18n.tr("Community"),
-              searchTags: ["plugin", "plugins", "installed", "third", "party", "remove", "uninstall"], description: I18n.tr("Bar widgets installed from outside Ryoku.") },
+              searchTags: ["plugin", "plugins", "installed", "third", "party", "remove", "uninstall"], description: I18n.tr("Bar widgets installed from outside Redku.") },
             { id: "community.add", name: I18n.tr("Add from git or a folder"), route: "community", category: I18n.tr("Community"),
               searchTags: ["git", "url", "install", "add"], description: I18n.tr("Install a community bar widget.") }
         ]);
@@ -109,7 +109,7 @@ PanelWindow {
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "ryoku-control"
+    WlrLayershell.namespace: "redku-control"
     WlrLayershell.keyboardFocus: cc.root.controlVisible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     property real reveal: cc.root.controlVisible ? 1 : 0

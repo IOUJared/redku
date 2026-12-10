@@ -2,18 +2,18 @@
 # Verify the installer writes a native Qt Wayland greeter configuration.
 set -euo pipefail
 
-repo=${RYOKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
+repo=${REDKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
 setup=$repo/ryoku/lockscreen/sddm/setup
 
 fail() { printf 'sddm-wayland: %s\n' "$*" >&2; exit 1; }
 
-out=$(RYOKU_DRYRUN=1 "$setup" --dry-run)
+out=$(REDKU_DRYRUN=1 "$setup" --dry-run)
 grep -Fxq 'qt5-wayland' "$repo/system/packages/base.packages" ||
   fail "base package set omits the Qt5 Wayland plugin needed by Qt5 SDDM"
-grep -Fq "  'qt5-wayland'" "$repo/release/packages/ryoku-desktop/PKGBUILD" ||
-  fail "ryoku-desktop omits the Qt5 Wayland plugin needed by existing systems"
-grep -Fq "  'qt6-5compat'" "$repo/release/packages/ryoku-desktop/PKGBUILD" ||
-  fail "ryoku-desktop must retain Qt6 compatibility imports"
+grep -Fq "  'qt5-wayland'" "$repo/release/packages/redku-desktop/PKGBUILD" ||
+  fail "redku-desktop omits the Qt5 Wayland plugin needed by existing systems"
+grep -Fq "  'qt6-5compat'" "$repo/release/packages/redku-desktop/PKGBUILD" ||
+  fail "redku-desktop must retain Qt6 compatibility imports"
 for line in \
   '[General]' \
   'DisplayServer=wayland' \
@@ -36,7 +36,7 @@ grep -Fq 'Inherits=Bibata-Modern-Ice' "$setup" ||
 
 # --- the greeter compositor wrapper: the generated weston.ini contract. Runs
 # with stubbed modetest/weston so CI needs neither the tools nor a DRM device.
-greeter=$repo/ryoku/lockscreen/sddm/ryoku-greeter
+greeter=$repo/ryoku/lockscreen/sddm/redku-greeter
 gtmp=$(mktemp -d)
 trap 'rm -rf "$gtmp"' EXIT
 mkdir -p "$gtmp/bin"
@@ -45,7 +45,7 @@ printf '#!/bin/sh\nexit 0\n' >"$gtmp/bin/weston"
 # eDP. Mode lines follow modetest's real columns (index name refresh ...).
 cat >"$gtmp/bin/modetest" <<'STUB'
 #!/bin/sh
-[ "${RYOKU_TEST_MODETEST_FAIL:-0}" = 1 ] && exit 255
+[ "${REDKU_TEST_MODETEST_FAIL:-0}" = 1 ] && exit 255
 printf 'Connectors:\nid\tencoder\tstatus\t\tname\t\tsize (mm)\tmodes\tencoders\n'
 printf '393\t392\tconnected\tHDMI-A-1     \t610x350\t\t2\t392\n'
 printf '  modes:\n\tindex name refresh (Hz) hdisp hss hse htot vdisp vss vse vtot\n'
@@ -64,10 +64,10 @@ printf 'connected\n' >"$drm/card0-HDMI-A-1/status"
 printf 'connected\n' >"$drm/card0-eDP-1/status"
 printf 'DRIVER=amdgpu\n' >"$drm/card0/device/uevent"
 gdry() {
-  PATH="$gtmp/bin:$PATH" RYOKU_GREETER_DRYRUN=1 RYOKU_GREETER_CONF="$gtmp/none.conf" \
-    RYOKU_GREETER_DRM_ROOT="$drm" RYOKU_GREETER_NUMLOCK_FILE="$gtmp/no-numlock" \
-    RYOKU_GREETER_PRIMARY_FILE="$gtmp/no-primary" RYOKU_GREETER_KB_CONF="$gtmp/no-kb" \
-    RYOKU_GREETER_VCONSOLE="$gtmp/no-vconsole" env "$@" "$greeter" 2>/dev/null
+  PATH="$gtmp/bin:$PATH" REDKU_GREETER_DRYRUN=1 REDKU_GREETER_CONF="$gtmp/none.conf" \
+    REDKU_GREETER_DRM_ROOT="$drm" REDKU_GREETER_NUMLOCK_FILE="$gtmp/no-numlock" \
+    REDKU_GREETER_PRIMARY_FILE="$gtmp/no-primary" REDKU_GREETER_KB_CONF="$gtmp/no-kb" \
+    REDKU_GREETER_VCONSOLE="$gtmp/no-vconsole" env "$@" "$greeter" 2>/dev/null
 }
 
 # With no hand-off yet (a first login, or a PIN that must reach the field as
@@ -80,10 +80,10 @@ grep -Fq 'numlock-on=true' <<<"$gini" || fail "greeter config does not enable Nu
 # LED on garbles the login for a compact laptop and carries into the lock
 # screen (issue #321).
 printf 'off\n' >"$gtmp/numlock"
-gini=$(gdry RYOKU_GREETER_NUMLOCK_FILE="$gtmp/numlock")
+gini=$(gdry REDKU_GREETER_NUMLOCK_FILE="$gtmp/numlock")
 grep -Fq 'numlock-on=false' <<<"$gini" || fail "greeter ignored the session's numlock choice"
 printf 'on\n' >"$gtmp/numlock"
-gini=$(gdry RYOKU_GREETER_NUMLOCK_FILE="$gtmp/numlock")
+gini=$(gdry REDKU_GREETER_NUMLOCK_FILE="$gtmp/numlock")
 grep -Fq 'numlock-on=true' <<<"$gini" || fail "greeter dropped an on choice"
 # With no hand-off, the internal panel keeps the pin.
 grep -Fq 'name=HDMI-A-1' <<<"$gini" || fail "greeter config dropped the external panel"
@@ -105,19 +105,19 @@ Section "InputClass"
         Option "XkbOptions" "compose:ralt"
 EndSection
 KB
-gini=$(gdry RYOKU_GREETER_KB_CONF="$gtmp/kb")
+gini=$(gdry REDKU_GREETER_KB_CONF="$gtmp/kb")
 for line in keymap_layout=fr,us 'keymap_variant=oss,' keymap_options=compose:ralt,grp:alt_shift_toggle; do
   grep -Fxq "$line" <<<"$gini" || fail "greeter config omits $line from the X11 keyboard config"
 done
 sed -i 's/"compose:ralt"/"compose:ralt,grp:win_space_toggle"/' "$gtmp/kb"
-gini=$(gdry RYOKU_GREETER_KB_CONF="$gtmp/kb")
+gini=$(gdry REDKU_GREETER_KB_CONF="$gtmp/kb")
 grep -Fxq 'keymap_options=compose:ralt,grp:win_space_toggle' <<<"$gini" ||
   fail "greeter replaced the user's own layout switch key"
 sed -i 's/"fr,us"/"fr"/; s/"oss,"/"oss"/; s/compose:ralt,grp:win_space_toggle/compose:ralt/' "$gtmp/kb"
-gini=$(gdry RYOKU_GREETER_KB_CONF="$gtmp/kb")
+gini=$(gdry REDKU_GREETER_KB_CONF="$gtmp/kb")
 grep -Fxq 'keymap_options=compose:ralt' <<<"$gini" || fail "greeter added a switch key to a single layout"
 printf 'KEYMAP=de-latin1\n' >"$gtmp/vconsole"
-gini=$(gdry RYOKU_GREETER_VCONSOLE="$gtmp/vconsole")
+gini=$(gdry REDKU_GREETER_VCONSOLE="$gtmp/vconsole")
 grep -Fxq 'keymap_layout=de' <<<"$gini" || fail "greeter config omits the console keymap's layout"
 awk '/^\[keyboard\]/{f=1;next} /^\[/{f=0} f&&/^keymap_layout=/{ok=1} END{exit !ok}' <<<"$gini" ||
   fail "keymap_layout is not inside the [keyboard] section"
@@ -126,18 +126,18 @@ awk '/^\[keyboard\]/{f=1;next} /^\[/{f=0} f&&/^keymap_layout=/{ok=1} END{exit !o
 # internal-panel heuristic, so a docked laptop whose main is the external gets
 # its login there too.
 printf 'HDMI-A-1\n' >"$gtmp/primary"
-gini=$(gdry RYOKU_GREETER_PRIMARY_FILE="$gtmp/primary")
+gini=$(gdry REDKU_GREETER_PRIMARY_FILE="$gtmp/primary")
 pinned "$gini" HDMI-A-1 || fail "greeter ignored the session's chosen main display"
 unpinned "$gini" eDP-1 || fail "greeter pinned the internal panel over the session's choice"
 
 # A stale hand-off (that external is gone now) must degrade to the heuristic.
 printf 'DP-9\n' >"$gtmp/primary"
-gini=$(gdry RYOKU_GREETER_PRIMARY_FILE="$gtmp/primary")
+gini=$(gdry REDKU_GREETER_PRIMARY_FILE="$gtmp/primary")
 pinned "$gini" eDP-1 || fail "a stale hand-off must fall back to the internal panel"
 
 # The operator override still outranks everything.
-gini=$(gdry RYOKU_GREETER_PRIMARY_FILE="$gtmp/primary" RYOKU_GREETER_PRIMARY=eDP-1)
-pinned "$gini" eDP-1 || fail "RYOKU_GREETER_PRIMARY must outrank the session hand-off"
+gini=$(gdry REDKU_GREETER_PRIMARY_FILE="$gtmp/primary" REDKU_GREETER_PRIMARY=eDP-1)
+pinned "$gini" eDP-1 || fail "REDKU_GREETER_PRIMARY must outrank the session hand-off"
 
 # modetest opens a card by driver name, so with two cards on one driver it can
 # answer for the other one: only connectors sysfs reports connected on the
@@ -149,7 +149,7 @@ grep -Fq 'name=eDP-1' <<<"$gini" || fail "greeter dropped the panel sysfs report
 printf 'connected\n' >"$drm/card0-HDMI-A-1/status"
 
 # A card modetest cannot open leaves weston on its preferred modes.
-gini=$(gdry RYOKU_TEST_MODETEST_FAIL=1)
+gini=$(gdry REDKU_TEST_MODETEST_FAIL=1)
 grep -Fq '[output]' <<<"$gini" && fail "greeter wrote [output] blocks from a probe that failed"
 
 printf 'sddm-wayland: PASS\n'

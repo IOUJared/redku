@@ -30,7 +30,7 @@ func writeNlFakeBackend(t *testing.T, path string) {
 }
 
 // TestNightlightWatcherEndToEnd drives the real watcher: a fake backend binary,
-// a fake provider that names it in caps, a PATH-shimmed ryoku-cmd-nightlight that
+// a fake provider that names it in caps, a PATH-shimmed redku-cmd-nightlight that
 // starts/stops it and writes the marker and temp files, and the inotify loop
 // publishing to a live topic subscription. It proves a toggle intent reaches QML
 // as a pushed frame with no polling anywhere. The injected backend name is one no
@@ -45,10 +45,10 @@ func TestNightlightWatcherEndToEnd(t *testing.T) {
 	fake := filepath.Join(bin, backend)
 	writeNlFakeBackend(t, fake)
 
-	// The daemon's caps probe runs ryoku-wm-<name> caps; this fake reports the
+	// The daemon's caps probe runs redku-wm-<name> caps; this fake reports the
 	// backend name the watcher must grep for, injected through the same wmc the
 	// rest of the daemon reads.
-	provider := filepath.Join(bin, "ryoku-wm-testwm")
+	provider := filepath.Join(bin, "redku-wm-testwm")
 	providerScript := "#!/usr/bin/env bash\n" +
 		"[[ \"$1\" == caps ]] && printf '%s' " +
 		"'{\"name\":\"testwm\",\"supports\":[\"nightLight\"],\"workspaceModel\":\"dynamic\",\"nightLightProcess\":\"" + backend + "\"}'\n" +
@@ -58,9 +58,9 @@ func TestNightlightWatcherEndToEnd(t *testing.T) {
 	}
 
 	pidFile := filepath.Join(state, "fake.pid")
-	marker := filepath.Join(state, "ryoku-nightlight-enabled")
-	tempFile := filepath.Join(state, "ryoku-nightlight")
-	shim := filepath.Join(bin, "ryoku-cmd-nightlight")
+	marker := filepath.Join(state, "redku-nightlight-enabled")
+	tempFile := filepath.Join(state, "redku-nightlight")
+	shim := filepath.Join(bin, "redku-cmd-nightlight")
 	script := strings.NewReplacer(
 		"@PID@", pidFile, "@MARKER@", marker, "@TEMP@", tempFile, "@FAKE@", fake,
 	).Replace(`#!/usr/bin/env bash
@@ -170,7 +170,7 @@ func waitForFrame(t *testing.T, sub *topicSubscriber, want func(nlFrame) bool, d
 }
 
 // nlFake is the fake night-light environment: a backend binary, a provider that
-// names it in caps, and a PATH-shimmed ryoku-cmd-nightlight, all laid ahead of
+// names it in caps, and a PATH-shimmed redku-cmd-nightlight, all laid ahead of
 // the packaged binaries on PATH.
 type nlFake struct {
 	state   string
@@ -199,7 +199,7 @@ func buildNlFake(t *testing.T, backend string, capsFailFirst bool) nlFake {
 	if capsFailFirst {
 		fail = "1"
 	}
-	provider := filepath.Join(bin, "ryoku-wm-testwm")
+	provider := filepath.Join(bin, "redku-wm-testwm")
 	provScript := strings.NewReplacer(
 		"@BACKEND@", backend, "@COUNT@", filepath.Join(state, "caps-count"), "@FAIL@", fail,
 	).Replace(`#!/usr/bin/env bash
@@ -217,9 +217,9 @@ printf '%s' '{"name":"testwm","supports":["nightLight"],"nightLightProcess":"@BA
 	}
 
 	pid := filepath.Join(state, "fake.pid")
-	marker := filepath.Join(state, "ryoku-nightlight-enabled")
-	temp := filepath.Join(state, "ryoku-nightlight")
-	shim := filepath.Join(bin, "ryoku-cmd-nightlight")
+	marker := filepath.Join(state, "redku-nightlight-enabled")
+	temp := filepath.Join(state, "redku-nightlight")
+	shim := filepath.Join(bin, "redku-cmd-nightlight")
 	shimScript := strings.NewReplacer(
 		"@PID@", pid, "@MARKER@", marker, "@TEMP@", temp, "@FAKE@", fake, "@NAME@", backend,
 	).Replace(`#!/usr/bin/env bash

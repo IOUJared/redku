@@ -10,7 +10,7 @@ import (
 	i18n "ryoku-i18n"
 )
 
-var zshrcTemplatePath = "/usr/share/ryoku/zsh/zshrc"
+var zshrcTemplatePath = "/usr/share/redku/zsh/zshrc"
 
 func reconcileZshrc(checkOnly bool) recResult {
 	if filepath.Base(accountLoginShell()) != "zsh" {
@@ -27,14 +27,14 @@ func reconcileZshrc(checkOnly bool) recResult {
 	template, err := os.ReadFile(zshrcTemplatePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return warnRes(i18n.T("the packaged zsh login template is missing")).
-			withFix(i18n.T("ryoku update restores the template, then ryoku doctor seeds ~/.zshrc"))
+			withFix(i18n.T("redku update restores the template, then redku doctor seeds ~/.zshrc"))
 	}
 	if err != nil {
 		return failRes(i18n.T("could not read the packaged zsh login template: %v"), err)
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the zsh account has no .zshrc")).
-			withFix(i18n.T("ryoku doctor seeds it from the packaged Ryoku template"))
+			withFix(i18n.T("redku doctor seeds it from the packaged Redku template"))
 	}
 
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -53,5 +53,5 @@ func reconcileZshrc(checkOnly bool) recResult {
 		_ = os.Remove(path)
 		return failRes(i18n.T("could not finish the zsh login config: %v"), err)
 	}
-	return fixedRes(i18n.T("seeded the missing zsh login config from the packaged Ryoku template"))
+	return fixedRes(i18n.T("seeded the missing zsh login config from the packaged Redku template"))
 }

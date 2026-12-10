@@ -64,17 +64,17 @@ Scope {
     // The frame bar's rail-action handler. External tools (lock, screenshot,
     // colour picker) still run through their standalone scripts; the launcher is
     // an in-process surface now, so its button flips this monitor's ShellState
-    // flag instead of spawning a ryoku-shell client. Session actions
+    // flag instead of spawning a redku-shell client. Session actions
     // (logout/reboot/shutdown) raise the confirmation dialog on this monitor,
     // which runs the action only on the positive press.
     function runBarAction(id) {
         switch (id) {
-        case "lock": Quickshell.execDetached(["ryoku-shell", "lock"]); break;
+        case "lock": Quickshell.execDetached(["redku-shell", "lock"]); break;
         case "logout":
         case "reboot":
         case "shutdown": ShellState.askSessionAction(id, root.modelData ? root.modelData.name : ""); break;
-        case "screenshot": Spawn.run(["ryoku-cmd-ryoshot"]); break;
-        case "color-picker": Quickshell.execDetached(["ryoku-cmd-color-picker"]); break;
+        case "screenshot": Spawn.run(["redku-cmd-ryoshot"]); break;
+        case "color-picker": Quickshell.execDetached(["redku-cmd-color-picker"]); break;
         case "app-launcher": if (root.state) root.state.launcherOpen = !root.state.launcherOpen; break;
         default: return;
         }
@@ -332,7 +332,7 @@ Scope {
             Keys.onEscapePressed: if (frameMenus.keyboardMode === "exclusive") frameMenus.closeAll()
 
 
-            // Shared blob field for retained Ryoku-owned credential, voice,
+            // Shared blob field for retained Redku-owned credential, voice,
             // stash, capture, and rail-card popouts.
             BlobGroup {
                 id: blobGroup

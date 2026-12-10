@@ -13,7 +13,7 @@ import (
 // ---- reconciler: window-manager plugin builds -------------------------------
 //
 // A compositor plugin is ABI-locked to the exact compositor build, so a distro
-// bumping a dependency between two Ryoku releases leaves an enabled plugin no
+// bumping a dependency between two Redku releases leaves an enabled plugin no
 // longer loading and a cursor effect or title bar the user turned on silently
 // stops. The provider owns the plugin tier (list and rebuild); this converges
 // the enabled plugins whose receipts no longer match the installed headers.
@@ -112,7 +112,7 @@ func planWmPlugins(s wmPluginState, checkOnly bool, repair func([]string) (map[s
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("enabled plugin(s) built for another compositor build: %s"), list).
-			withFix(i18n.T("ryoku doctor rebuilds them through the provider"))
+			withFix(i18n.T("redku doctor rebuilds them through the provider"))
 	}
 	failed, err := repair(s.stale)
 	if err != nil {

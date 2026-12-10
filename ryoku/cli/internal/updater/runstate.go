@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// An in-flight `ryoku update` publishes its progress to a run-state file the
-// Hub's Updates page watches ($XDG_RUNTIME_DIR/ryoku-update.json). The file
+// An in-flight `redku update` publishes its progress to a run-state file the
+// Hub's Updates page watches ($XDG_RUNTIME_DIR/redku-update.json). The file
 // carries the ordered steps (with when each began and how long it took), the
 // current label, a rolling narrative, the live line the running subprocess
 // last printed, the run's own watchdog verdict, and, on failure, the error and
@@ -23,7 +23,7 @@ import (
 // never blocks the update.
 //
 // Only a run that has begun writes the file. Code that narrates outside an
-// update (`ryoku track`, tests driving the channel helpers) prints and nothing
+// update (`redku track`, tests driving the channel helpers) prints and nothing
 // more: a "running" document with no live owner is exactly what pinned the Hub
 // on a phantom run it could never leave.
 
@@ -127,7 +127,7 @@ func runtimeDir() string {
 	return "/tmp"
 }
 
-func runStatePath() string { return filepath.Join(runtimeDir(), "ryoku-update.json") }
+func runStatePath() string { return filepath.Join(runtimeDir(), "redku-update.json") }
 
 func writeState(st runState) {
 	b, err := json.Marshal(st)
@@ -158,7 +158,7 @@ func nowMs() int64 { return time.Now().UnixMilli() }
 // terminal; questions and the password come back through the run-state),
 // else "terminal".
 func updateUI() string {
-	if os.Getenv("RYOKU_UPDATE_UI") == "hub" {
+	if os.Getenv("REDKU_UPDATE_UI") == "hub" {
 		return "hub"
 	}
 	return "terminal"
@@ -584,8 +584,8 @@ func (p *publisher) resume() {
 }
 
 // answerPath is the back-channel a choice prompt is answered on: the Hub
-// writes the chosen option label here, and `ryoku update` reads it.
-func answerPath() string { return filepath.Join(runtimeDir(), "ryoku-update-answer") }
+// writes the chosen option label here, and `redku update` reads it.
+func answerPath() string { return filepath.Join(runtimeDir(), "redku-update-answer") }
 
 // publishPrompt writes a "prompt" phase the Hub renders as a question with
 // option buttons. Any prior answer is cleared first so a stale click cannot

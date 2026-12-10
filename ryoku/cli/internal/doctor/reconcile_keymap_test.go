@@ -13,7 +13,7 @@ func kmHome(t *testing.T, layout string) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	dir := filepath.Join(home, ".config", "ryoku")
+	dir := filepath.Join(home, ".config", "redku")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

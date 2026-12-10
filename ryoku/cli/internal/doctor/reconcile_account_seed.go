@@ -9,11 +9,11 @@ import (
 func accountSeedDetail(p updater.AccountSeedPlan) string {
 	switch {
 	case len(p.Copies) > 0 && p.QueueRice:
-		return i18n.Tf("%d Ryoku file(s) missing from this account (brand art, decor art, npm prefix), and the default rice was never applied", len(p.Copies))
+		return i18n.Tf("%d Redku file(s) missing from this account (brand art, decor art, npm prefix), and the default rice was never applied", len(p.Copies))
 	case p.QueueRice:
 		return i18n.T("this new account never had the default rice applied")
 	}
-	return i18n.Tf("%d Ryoku file(s) missing from this account (brand art, decor art, npm prefix)", len(p.Copies))
+	return i18n.Tf("%d Redku file(s) missing from this account (brand art, decor art, npm prefix)", len(p.Copies))
 }
 
 // an account the installer never set up (a second user, one added in the Hub)
@@ -24,13 +24,13 @@ func reconcileAccountSeed(checkOnly bool) recResult {
 		return okRes(i18n.T("this account has its brand art, decor art and npm prefix"))
 	}
 	if checkOnly {
-		return wouldRes("%s", accountSeedDetail(plan)).withFix("ryoku doctor")
+		return wouldRes("%s", accountSeedDetail(plan)).withFix("redku doctor")
 	}
 	if err := updater.ApplyAccountSeed(plan); err != nil {
-		return failRes(i18n.T("could not set up this account's Ryoku files: %v"), err).withFix("ryoku doctor")
+		return failRes(i18n.T("could not set up this account's Redku files: %v"), err).withFix("redku doctor")
 	}
 	if plan.QueueRice {
-		return fixedRes(i18n.T("seeded %d Ryoku file(s) into this account; the default rice is applied when the desktop starts"), len(plan.Copies))
+		return fixedRes(i18n.T("seeded %d Redku file(s) into this account; the default rice is applied when the desktop starts"), len(plan.Copies))
 	}
-	return fixedRes(i18n.T("seeded %d Ryoku file(s) into this account"), len(plan.Copies))
+	return fixedRes(i18n.T("seeded %d Redku file(s) into this account"), len(plan.Copies))
 }

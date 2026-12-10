@@ -18,7 +18,7 @@ import (
 // every other menu (and every other key) untouched. Surgical and idempotent: a
 // store already free of all three is left alone.
 func reconcileRetiredMenus(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet (seeded on first shell run)"))
@@ -33,9 +33,9 @@ func reconcileRetiredMenus(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("shell.json still carries retired shell menus")).
-			withFix(i18n.T("ryoku doctor strips them in place"))
+			withFix(i18n.T("redku doctor strips them in place"))
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, migrated, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}
@@ -127,7 +127,7 @@ func stripRetiredMenus(raw []byte) ([]byte, bool, error) {
 // hand-customized rail alone (add it in Bar Studio). Idempotent: once capture is
 // present the list no longer matches and it is a no-op.
 func reconcileCaptureModule(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet (seeded on first shell run)"))
@@ -142,9 +142,9 @@ func reconcileCaptureModule(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("quick-settings rail predates the Super+S capture tab")).
-			withFix(i18n.T("ryoku doctor adds it after Weather"))
+			withFix(i18n.T("redku doctor adds it after Weather"))
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, migrated, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}

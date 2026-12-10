@@ -17,8 +17,8 @@ const catalogueFixture = `[
     "desc": "The mark that opens the launcher and this panel.",
     "settings": [
       { "key": "launcherLogoMode", "type": "choice", "label": "Mark", "options": ["text", "icon"] },
-      { "key": "launcherLogoText", "type": "choice", "label": "Wordmark", "options": ["ryoku", "omarchy", "hyprland", "arch", "omacom"] },
-      { "key": "launcherLogoIcon", "type": "choice", "label": "Glyph", "options": ["ryoku", "arch", "dragon"] } ] },
+      { "key": "launcherLogoText", "type": "choice", "label": "Wordmark", "options": ["redku", "omarchy", "hyprland", "arch", "omacom"] },
+      { "key": "launcherLogoIcon", "type": "choice", "label": "Glyph", "options": ["redku", "arch", "dragon"] } ] },
   { "id": "workspaces", "gid": "G2",  "label": "Workspaces",      "gloss": "間",   "category": "Bar",
     "settings": [
       { "key": "workspaceMode",     "type": "choice", "label": "Shown",            "options": ["active", "5", "10"] },
@@ -313,7 +313,7 @@ func barTestDaemon(t *testing.T) *daemon {
 	// Isolate plugin discovery and plugins.json from the developer's real dirs.
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
-	t.Setenv("RYOKU_PLUGINS_DIR", "")
+	t.Setenv("REDKU_PLUGINS_DIR", "")
 
 	d := &daemon{}
 	d.settings = newSettingsStore(filepath.Join(root, "shell.json"))
@@ -480,10 +480,10 @@ func TestBarCatalogWithPlugin(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(manDir, "manifest.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_PLUGINS_DIR", pluginsDir)
+	t.Setenv("REDKU_PLUGINS_DIR", pluginsDir)
 
 	// Enable it on the bar through plugins.json.
-	pj := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "ryoku")
+	pj := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "redku")
 	if err := os.MkdirAll(pj, 0o755); err != nil {
 		t.Fatal(err)
 	}

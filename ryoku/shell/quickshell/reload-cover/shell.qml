@@ -9,8 +9,8 @@ ShellRoot {
     Component.onCompleted: Quickshell.watchFiles = !Quickshell.shellDir.startsWith(
         (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/quickshell/")
 
-    readonly property string token: Quickshell.env("RYOKU_RELOAD_COVER_TOKEN")
-    readonly property string mode: Quickshell.env("RYOKU_RELOAD_COVER_MODE")
+    readonly property string token: Quickshell.env("REDKU_RELOAD_COVER_TOKEN")
+    readonly property string mode: Quickshell.env("REDKU_RELOAD_COVER_MODE")
     // Login arrives behind the greeter's closed curtain. Map boot covers closed
     // too; replaying the reload close would expose the half-built desktop.
     property string phase: mode === "boot" ? "hold" : "closing"
@@ -18,7 +18,7 @@ ShellRoot {
     property bool finishQueued: false
     property int mappedCount: 0
     property var mappedOutputs: ({})
-    readonly property string brandPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/brand.json"
+    readonly property string brandPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/brand.json"
     readonly property var reloadCover: brandAdapter.reloadCover || ({ path: "", name: "", kind: "default", bytes: 0 })
 
     FileView {

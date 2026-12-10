@@ -137,7 +137,7 @@ func overrideLost(a AppOverride) []string {
 
 // A simple-tile matcher decides whether a window ever joins the tiling tree.
 // Once a view is attached, the plugin ignores ordinary untile and geometry
-// requests, so Ryoku's designed floating windows must be excluded before their
+// requests, so Redku's designed floating windows must be excluded before their
 // created rules run. Wayfire's condition language has exact and substring
 // comparisons rather than regular expressions; alternatives from the Hyprland
 // rules are consequently listed as separate rows.
@@ -200,7 +200,7 @@ var wayfireBuiltinRules = []wayfireBuiltinRule{
 	{key: "spotify_lower", condition: `app_id is "spotify"`, floating: true},
 	{key: "spotify_upper", condition: `app_id is "Spotify"`, floating: true},
 	{key: "nautilus", condition: `app_id is "org.gnome.Nautilus"`, action: largeGeometry, floating: true},
-	{key: "hub", condition: `title is "Ryoku Settings"`, action: pageFit, floating: true},
+	{key: "hub", condition: `title is "Redku Settings"`, action: pageFit, floating: true},
 	{key: "phone_tools", condition: `title contains "ryoku-phone-"`, action: phoneGeometry, floating: true},
 	{key: "update", condition: `app_id is "dev.ryoku.update"`, action: largeGeometry, floating: true},
 	{key: "ryoport_ssh", condition: `app_id is "dev.ryoku.ryoport_ssh"`, action: compactGeometry, floating: true},
@@ -211,13 +211,13 @@ var wayfireBuiltinRules = []wayfireBuiltinRule{
 	{key: "looking_glass", condition: `app_id is "looking-glass-client"`, action: largeGeometry, floating: true},
 	{key: "qemu_lower", condition: `app_id is "qemu"`, action: largeGeometry, floating: true},
 	{key: "qemu_upper", condition: `app_id is "Qemu"`, action: largeGeometry, floating: true},
-	{key: "welcome", condition: `title is "Welcome to Ryoku"`, action: largeGeometry, floating: true},
+	{key: "welcome", condition: `title is "Welcome to Redku"`, action: largeGeometry, floating: true},
 	{key: "ryotunes", condition: `app_id is "ryotunes"`, floating: true},
 	{key: "ryotunes_qml", condition: `app_id is "org.quickshell" & title is "Ryotunes"`, floating: true},
 
 	// Chromium's native-Wayland share indicator has no usable pointer geometry.
 	// Hyprland parks it on special:sharebar; Wayfire's closest equivalent is the
-	// last cell in Ryoku's 5x2 grid. It opens away from the current desktop and
+	// last cell in Redku's 5x2 grid. It opens away from the current desktop and
 	// remains reachable if Chromium ever fixes the surface.
 	{key: "chromium_sharebar", condition: `app_id is "" & title contains "is sharing"`, action: "assign_workspace 4 1", floating: true},
 }
@@ -245,7 +245,7 @@ func genBuiltinWindowRules(d *iniDoc, settingsWindow SettingsWindow) {
 			action = settingsWindowAction(settingsWindow)
 		}
 		if action != "" {
-			d.set("window-rules", "ryoku_builtin_"+r.key,
+			d.set("window-rules", "redku_builtin_"+r.key,
 				"on created if "+r.condition+" then "+action)
 		}
 	}
@@ -260,18 +260,18 @@ func genWindowRules(s wayfireStore) iniDoc {
 	var d iniDoc
 	genBuiltinWindowRules(&d, s.Wayfire.SettingsWindow)
 	if a := s.Appearance.ActiveOpacity; a >= 0 && a < 1 {
-		d.set("window-rules", "ryoku_active_opacity",
+		d.set("window-rules", "redku_active_opacity",
 			"on created if type is \"toplevel\" then set alpha "+strconv.FormatFloat(a, 'f', -1, 64))
 	}
 	for i, r := range s.WindowRules {
 		if rule, ok := wayfireRule(r); ok {
-			d.set("window-rules", fmt.Sprintf("ryoku_rule_%d", i), rule)
+			d.set("window-rules", fmt.Sprintf("redku_rule_%d", i), rule)
 		}
 	}
 	for i, a := range s.AppOverrides {
 		if a.Opacity >= 0 && a.Opacity <= 1 {
 			if rule, ok := wayfireOverride(a); ok {
-				d.set("window-rules", fmt.Sprintf("ryoku_override_%d", i), rule)
+				d.set("window-rules", fmt.Sprintf("redku_override_%d", i), rule)
 			}
 		}
 	}

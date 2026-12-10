@@ -133,6 +133,6 @@ Singleton {
     // turn it back on while BlueZ is negotiating the link.
     function linkCommand(mac) {
         BluetoothDiscovery.stopAll(Bluetooth.defaultAdapter);
-        return ["ryoku-bluetooth-link", String(mac || "")];
+        return ["redku-bluetooth-link", String(mac || "")];
     }
 }

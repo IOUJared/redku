@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ryoku i18n sync: keep the per-language catalogs current from English.
+"""Redku i18n sync: keep the per-language catalogs current from English.
 
 A developer only ever writes English, wrapped at the point it is displayed:
 `I18n.tr("...")` in QML, a Hub schema label/desc/group, `i18n.T("...")` in Go,
@@ -27,13 +27,13 @@ A developer only ever writes English, wrapped at the point it is displayed:
   cost     price the next full pass: source tokens, output tokens and dollars
            per language for the configured model. --model/--force to compare.
   llm      generate a full language into the layered config dir
-           (~/.config/ryoku/i18n/<lang>.json), for a higher-quality pass or a
-           language Ryoku doesn't ship. Uses the same prompt + glossary.
-  ensure   create ~/.config/ryoku/i18n-llm.json from a template if absent, so
+           (~/.config/redku/i18n/<lang>.json), for a higher-quality pass or a
+           language Redku doesn't ship. Uses the same prompt + glossary.
+  ensure   create ~/.config/redku/i18n-llm.json from a template if absent, so
            the user has a key file to fill in.
 
-The LLM is configured either by ~/.config/ryoku/i18n-llm.json or by environment
-(RYOKU_I18N_PROVIDER / _KEY / _MODEL / _URL), env winning, so CI can drive it
+The LLM is configured either by ~/.config/redku/i18n-llm.json or by environment
+(REDKU_I18N_PROVIDER / _KEY / _MODEL / _URL), env winning, so CI can drive it
 from a repository secret with no committed key. OpenRouter is the recommended
 backend (OpenAI-compatible, one key, cheap models); Anthropic and OpenAI work
 too. Placeholders (%1, %2, ...) are shielded so they survive translation, and
@@ -91,10 +91,10 @@ QML_ROOT = os.path.join(REPO, "ryoku")
 SHIMA_ROOT = os.path.join(QML_ROOT, "shell", "quickshell", "inir")
 SCHEMA_DIR = os.path.join(REPO, "ryoku", "hub", "quickshell", "schema")
 GO_ROOTS = [os.path.join(REPO, p) for p in
-            ("installation/tui", "ryoku-shell-installer", "ryoku/cli",
+            ("installation/tui", "redku-shell-installer", "ryoku/cli",
              "ryoku/shell/ipc", "ryoku/hub/backend")]
 SH_ROOTS = [os.path.join(REPO, p) for p in
-            ("installation/backend", "ryoku-shell-installer")]
+            ("installation/backend", "redku-shell-installer")]
 
 # QML/JS: the shared I18n lookup, Shima's Translation bridge and Qt's qsTr
 # marker. Quickshell has no qsTr loader, but matching it still keeps a stray
@@ -156,7 +156,7 @@ QML_MODEL_FIELD = re.compile(
 
 
 def _shebang(path):
-    """A shell script with no extension (ryoku-install and install.sh's kin)."""
+    """A shell script with no extension (redku-install and install.sh's kin)."""
     try:
         with open(path, "rb") as fh:
             head = fh.read(64)
@@ -171,7 +171,7 @@ def _shebang(path):
 VERBATIM = {"GB", "MB", "KB", "TB", "KiB", "MiB", "GiB", "Hz", "kHz", "MHz",
             "GHz", "ms", "px", "dpi", "fps", "W", "mW", "V", "mV", "C", "F",
             "RX", "TX", "IP", "OS", "WM", "FG", "WE", "CPU", "GPU", "RAM",
-            "Ryoku", "\u00b0C", "\u00b0F", "CR", "CW", "P1", "P2"}
+            "Redku", "\u00b0C", "\u00b0F", "CR", "CW", "P1", "P2"}
 
 
 def _copy(s):
@@ -362,13 +362,13 @@ def shield(s):
 
     def take(m):
         toks.append(m.group(0))
-        return f"__RYOKU_PH_{len(toks) - 1}__"
+        return f"__REDKU_PH_{len(toks) - 1}__"
     return PLACEHOLDER.sub(take, s), toks
 
 
 def unshield(s, toks):
     for i, token in enumerate(toks):
-        s = s.replace(f"__RYOKU_PH_{i}__", token)
+        s = s.replace(f"__REDKU_PH_{i}__", token)
     return s
 
 
@@ -403,10 +403,10 @@ def google_translate(text, tl, tries=4):
 # One throttle for every request to the keyless endpoint, whatever thread makes
 # it. The block that matters is per IP per window, so what keeps a full catalog
 # run alive is a steady rate, not a worker count: threads only cover latency.
-# RYOKU_I18N_RATE tunes it (requests per second).
+# REDKU_I18N_RATE tunes it (requests per second).
 _pace_lock = threading.Lock()
 _pace_last = [0.0]
-_PACE_MIN = 1.0 / float(os.environ.get("RYOKU_I18N_RATE") or 2.0)
+_PACE_MIN = 1.0 / float(os.environ.get("REDKU_I18N_RATE") or 2.0)
 
 
 def _pace():
@@ -520,12 +520,12 @@ def google_translate_all(texts, tl, workers=4):
 
 
 # ── glossary: the domain knowledge Google cannot have and an LLM can ──────────
-# Ryoku is a Linux/Wayland desktop shell, so its words carry software senses, not
+# Redku is a Linux/Wayland desktop shell, so its words carry software senses, not
 # everyday ones. KEEP stays verbatim in every language; SENSE disambiguates the
 # words a generic translator gets wrong ("Shell" -> command-line shell, never a
 # seashell). Both are injected into the LLM prompt.
 KEEP = [
-    "Ryoku", "Wi-Fi", "Bluetooth", "GPU", "CPU", "RAM", "VPN", "SSID", "DNS",
+    "Redku", "Wi-Fi", "Bluetooth", "GPU", "CPU", "RAM", "VPN", "SSID", "DNS",
     "IP", "MAC", "USB", "HDMI", "RGB", "PID", "OSD", "QR", "PipeWire",
     "PulseAudio", "Wayland", "Hyprland", "Niri", "Sway", "systemd",
     "opencode", "codex", "Whisper", "gpu-screen-recorder",
@@ -562,7 +562,7 @@ SENSE = {
 def build_prompt(lang_name, chunk):
     senses = "".join(f'    - "{t}": {d}\n' for t, d in SENSE.items())
     return (
-        f"You translate UI strings for Ryoku, a Linux/Wayland desktop shell "
+        f"You translate UI strings for Redku, a Linux/Wayland desktop shell "
         f"(status bars, launcher, control center, notifications, settings). "
         f"Translate from English into {lang_name}.\n"
         "Rules:\n"
@@ -588,8 +588,8 @@ def _cfg_home():
     return os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
 
 
-LLM_CFG = os.path.join(_cfg_home(), "ryoku", "i18n-llm.json")
-GEN_DIR = os.path.join(_cfg_home(), "ryoku", "i18n")
+LLM_CFG = os.path.join(_cfg_home(), "redku", "i18n-llm.json")
+GEN_DIR = os.path.join(_cfg_home(), "redku", "i18n")
 
 LLM_CFG_TEMPLATE = {
     "_help": ("Paste your API key into \"key\". The default is OpenRouter "
@@ -597,7 +597,7 @@ LLM_CFG_TEMPLATE = {
               "https://openrouter.ai/keys and pick a model at "
               "https://openrouter.ai/models . For vanilla OpenAI set provider "
               "\"openai\" and url \"\"; for Anthropic set provider \"anthropic\". "
-              "Any field can also be set via env: RYOKU_I18N_PROVIDER / _KEY / "
+              "Any field can also be set via env: REDKU_I18N_PROVIDER / _KEY / "
               "_MODEL / _URL (env wins, used by CI)."),
     "provider": "openai",
     "url": "https://openrouter.ai/api/v1/chat/completions",
@@ -611,8 +611,8 @@ def load_llm_cfg():
     secret with nothing committed."""
     cfg = load_json(LLM_CFG)
     env = os.environ
-    for field, var in (("provider", "RYOKU_I18N_PROVIDER"), ("key", "RYOKU_I18N_KEY"),
-                       ("model", "RYOKU_I18N_MODEL"), ("url", "RYOKU_I18N_URL")):
+    for field, var in (("provider", "REDKU_I18N_PROVIDER"), ("key", "REDKU_I18N_KEY"),
+                       ("model", "REDKU_I18N_MODEL"), ("url", "REDKU_I18N_URL")):
         val = env.get(var)
         if val:
             cfg[field] = val
@@ -655,7 +655,7 @@ def llm_call(cfg, prompt):
         body = {"model": model, "max_tokens": 8192,
                 "messages": [{"role": "user", "content": prompt}]}
         headers = {"Authorization": "Bearer " + key, "content-type": "application/json",
-                   "X-Title": "Ryoku i18n",
+                   "X-Title": "Redku i18n",
                    "HTTP-Referer": "https://github.com/noctalia-dev"}
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
     try:
@@ -724,8 +724,8 @@ def llm_translate(cfg, lang, keys, batch=40):
                 print(f"  ! llm failed ({lang}) on {chunk!r}: {str(e)[:80]}", file=sys.stderr, flush=True)
 
     # one batch at a time took days for a full catalog; a paid endpoint takes
-    # several in flight, RYOKU_I18N_WORKERS tunes how many
-    workers = max(1, int(os.environ.get("RYOKU_I18N_WORKERS") or 8))
+    # several in flight, REDKU_I18N_WORKERS tunes how many
+    workers = max(1, int(os.environ.get("REDKU_I18N_WORKERS") or 8))
     chunks = [keys[i:i + batch] for i in range(0, len(keys), batch)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(run, c, 0) for c in chunks]
@@ -772,7 +772,7 @@ def cmd_sync(argv):
     if engine == "llm":
         cfg = load_llm_cfg()
         if not cfg.get("key"):
-            print("sync --engine llm: no API key. Set RYOKU_I18N_KEY (CI) or edit "
+            print("sync --engine llm: no API key. Set REDKU_I18N_KEY (CI) or edit "
                   f"{LLM_CFG} (run `ensure` to create it).", file=sys.stderr)
             return 1
 
@@ -868,12 +868,12 @@ def cmd_check(argv):
 
 
 def cmd_llm(langs):
-    """Full LLM generation into the layered config overlay (~/.config/ryoku/i18n)."""
+    """Full LLM generation into the layered config overlay (~/.config/redku/i18n)."""
     seed_llm_cfg()
     cfg = load_llm_cfg()
     if not cfg.get("key"):
         print(f"llm: no API key set. Edit {LLM_CFG} and paste your key into the "
-              "\"key\" field (or set RYOKU_I18N_KEY), then try again.", file=sys.stderr)
+              "\"key\" field (or set REDKU_I18N_KEY), then try again.", file=sys.stderr)
         return 1
     en = load_json(os.path.join(TRANS, "en.json"))
     if not en:

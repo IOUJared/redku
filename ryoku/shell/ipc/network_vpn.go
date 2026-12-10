@@ -319,7 +319,7 @@ func wgExportDir() string {
 	if base == "" {
 		return ""
 	}
-	return filepath.Join(base, "ryoku-wireguard")
+	return filepath.Join(base, "redku-wireguard")
 }
 
 // wgExport writes the tunnel as a .conf (mode 0600) and returns its path.

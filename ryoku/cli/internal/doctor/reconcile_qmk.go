@@ -19,7 +19,7 @@ const qmkPackage = "qmk-hid"
 
 var (
 	readQMKStatus        = probeQMKStatus
-	qmkHardwareSupported = func() bool { return exec.Command("ryoku-hw-qmk").Run() == nil }
+	qmkHardwareSupported = func() bool { return exec.Command("redku-hw-qmk").Run() == nil }
 	qmkBinaryInstalled   = func() bool { _, err := exec.LookPath("qmk_hid"); return err == nil }
 	qmkProviderAvailable = func() bool {
 		app := host.Default()
@@ -71,7 +71,7 @@ func reconcileQMK(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("QMK/VIA keyboard lighting provider is missing")).
-			withFix(i18n.T("ryoku doctor installs qmk-hid so the keyboard follows the theme"))
+			withFix(i18n.T("redku doctor installs qmk-hid so the keyboard follows the theme"))
 	}
 	if err := installQMK(); err != nil {
 		return failRes(i18n.T("could not install the QMK lighting provider: %v"), err).

@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	fedoraPackageTable = "/usr/share/ryoku/packages/fedora.tsv"
+	fedoraPackageTable = "/usr/share/redku/packages/fedora.tsv"
 	dnfNameQueryFormat = "%{name}\n"
 	dnfRepoQueryFormat = "%{name}\t%{epoch}:%{version}-%{release}\n"
 )
@@ -38,7 +38,7 @@ func selectDNFCommand(lookPath func(string) bool) string {
 // `dnf clean all`; remove the whole per-URL cache when the base URL changes.
 func (a *App) clearDNFRepoCache() error {
 	dirs := []string{"/var/cache/libdnf5", "/var/cache/dnf"}
-	if override := strings.TrimSpace(a.getenv("RYOKU_DNF_CACHE_DIR")); override != "" {
+	if override := strings.TrimSpace(a.getenv("REDKU_DNF_CACHE_DIR")); override != "" {
 		dirs = []string{override}
 	}
 	for _, dir := range dirs {
@@ -62,10 +62,10 @@ func (a *App) clearDNFRepoCache() error {
 }
 
 func (a *App) fedoraTablePath() string {
-	if path := a.getenv("RYOKU_HOST_PKG_TABLE"); path != "" {
+	if path := a.getenv("REDKU_HOST_PKG_TABLE"); path != "" {
 		return path
 	}
-	if a.cfg.PackageTable != "" && a.cfg.PackageTable != "/usr/share/ryoku/packages/void.tsv" {
+	if a.cfg.PackageTable != "" && a.cfg.PackageTable != "/usr/share/redku/packages/void.tsv" {
 		return a.cfg.PackageTable
 	}
 	return fedoraPackageTable

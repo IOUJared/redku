@@ -35,7 +35,7 @@ Singleton {
     }
 
     Process {
-        command: ["ryoku-host", "capabilities"]
+        command: ["redku-host", "capabilities"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {

@@ -54,12 +54,12 @@ var (
 		if err == nil && init == host.Systemd {
 			return "sudo systemctl start asusd.service"
 		}
-		return "sudo ryoku-host svc --system start asusd"
+		return "sudo redku-host svc --system start asusd"
 	}
 )
 
 func probeAsusAuraStatus() asusAuraStatus {
-	st := asusAuraStatus{supported: exec.Command("ryoku-hw-asus-aura").Run() == nil}
+	st := asusAuraStatus{supported: exec.Command("redku-hw-asus-aura").Run() == nil}
 	if !st.supported {
 		return st
 	}
@@ -88,7 +88,7 @@ func reconcileAsusAura(checkOnly bool) recResult {
 		}
 		if checkOnly {
 			return wouldRes(i18n.T("ASUS Aura keyboard provider is missing")).
-				withFix(i18n.T("ryoku doctor installs asusctl and starts asusd"))
+				withFix(i18n.T("redku doctor installs asusctl and starts asusd"))
 		}
 		if err := installAsusAura(); err != nil {
 			return failRes(i18n.T("could not install the ASUS Aura provider: %v"), err).
@@ -101,7 +101,7 @@ func reconcileAsusAura(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("asusd is installed but not running, so the Aura keyboard is absent from Ryogami lighting settings")).
-			withFix(i18n.T("ryoku doctor starts asusd"))
+			withFix(i18n.T("redku doctor starts asusd"))
 	}
 	if err := startAsusAura(); err != nil {
 		return failRes(i18n.T("could not start the ASUS Aura provider: %v"), err).

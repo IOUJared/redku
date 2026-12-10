@@ -1,0 +1,413 @@
+#!/usr/bin/env bash
+#
+# redku-gpu-detect: DRM GPU detection helpers, sourced by redku-gpu.
+#
+# Functions only; sourced and driven by redku-gpu. Split out so the detector
+# can run against a fake /sys tree (the tests) without dragging in the config
+# writers.
+#
+# What detection covers:
+#   gpu_records   one strength-sorted TSV row per real DRM GPU
+#   classify      label a GPU egpu | discrete | integrated, assign a weight
+#   analyze       roll gpu_records into ordered slot/class arrays + counts
+#   is_desktop    desktop vs laptop (delegates to redku-hw-laptop)
+#
+# Optional host tools: lspci (model names), nvidia-smi (NVIDIA VRAM size).
+# Both only sharpen the display; ranking works without them since NVIDIA is
+# always discrete and the discrete bias dominates reported VRAM.
+
+# Override seams: every device path can be redirected so the detector runs
+# against a fake DRM tree (used by the tests).
+DRM_ROOT="${REDKU_GPU_DRM_ROOT:-/sys/class/drm}"
+DRI_DIR="${REDKU_GPU_DRI_DIR:-/dev/dri}"
+SYMLINK_PREFIX="redku-gpu-"
+
+# Fallback VRAM threshold for a discrete card to outrank an integrated one,
+# used only when the UMA tell below isn't available.
+DISCRETE_VRAM_MIN=$((2 * 1024 * 1024 * 1024))
+# An AMD/Intel APU carves its VRAM out of system RAM, so the whole carveout
+# is CPU-visible (vis_vram == vram) and capped by the BIOS. A fully-visible
+# carveout at or below this counts as integrated even when it tops
+# DISCRETE_VRAM_MIN, so a 4 GiB UMA Radeon 780M never outranks a real dGPU
+# (real dGPUs report 8 GiB+).
+APU_UMA_CEIL=$((8 * 1024 * 1024 * 1024))
+# Bias so any discrete GPU outranks any integrated one regardless of reported
+# VRAM (an NVIDIA card with no sysfs VRAM file still beats a 4 GiB UMA APU),
+# and an eGPU outranks an internal discrete one (it was hot-plugged on
+# purpose for power).
+DISCRETE_BIAS=$((1 << 60))
+EGPU_BIAS=$((1 << 61))
+
+gpu_field() {
+  # Read KEY=value from a card's device uevent (carries DRIVER and PCI_SLOT_NAME).
+  sed -n "s/^$2=//p" "$1/device/uevent" 2>/dev/null | head -n1 || true
+}
+
+hw_probe_ok() {
+  # Only probe real host tools (lspci, nvidia-smi) against the real DRM tree;
+  # tests redirect DRM_ROOT to a fake tree and must stay hermetic.
+  [[ $DRM_ROOT == "/sys/class/drm" ]]
+}
+
+# Hard cap (seconds) for an optional host probe. A wedged or runtime-suspended
+# GPU can make nvidia-smi block for a long time or forever; without a cap that
+# stalls the whole detector and the Hub GPU page that waits on it. The probes run
+# in parallel (one window for every GPU), so this can be generous; raise it for a
+# slow cold GPU, lower it to fail faster.
+HW_PROBE_TIMEOUT="${REDKU_GPU_PROBE_TIMEOUT:-8}"
+
+hw_run() {
+  # Run an optional host tool (nvidia-smi, lspci) under a hard timeout so a hung
+  # probe can never stall detection; fall back to a direct run only where the
+  # timeout binary is missing. Exit status is the tool's (124 on timeout) and
+  # callers already treat any failure as "no data".
+  if command -v timeout >/dev/null 2>&1; then
+    timeout -k 1 "$HW_PROBE_TIMEOUT" "$@"
+  else
+    "$@"
+  fi
+}
+
+# Filled once per gpu_records run by hw_probe_gather: the whole nvidia-smi VRAM
+# table and the whole lspci device list. The per-GPU lookups below read these
+# instead of spawning a probe per card.
+_nvidia_smi_csv=""
+_lspci_list=""
+
+hw_probe_gather() {
+  # Run the slow host probes once, concurrently, under the shared timeout, and
+  # cache their full output. nvidia-smi already reports every GPU in one call and
+  # lspci every device, so a single parallel pass covers any GPU count and costs
+  # one timeout window, not one per card.
+  _nvidia_smi_csv=""
+  _lspci_list=""
+  hw_probe_ok || return 0
+  local dir nf lf
+  dir="$(mktemp -d 2>/dev/null)" || return 0
+  nf="$dir/nvidia"; lf="$dir/lspci"
+  : >"$nf"; : >"$lf"
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    hw_run nvidia-smi --query-gpu=pci.bus_id,memory.total --format=csv,noheader,nounits >"$nf" 2>/dev/null &
+  fi
+  if command -v lspci >/dev/null 2>&1; then
+    hw_run lspci -D >"$lf" 2>/dev/null &
+  fi
+  wait
+  _nvidia_smi_csv="$(cat "$nf" 2>/dev/null || true)"
+  _lspci_list="$(cat "$lf" 2>/dev/null || true)"
+  rm -rf "$dir"
+}
+
+gpu_uint() {
+  # Read a non-negative integer sysfs field for a card, defaulting to 0.
+  local v
+  v="$(cat "$1/device/$2" 2>/dev/null || printf '0')"
+  [[ $v =~ ^[0-9]+$ ]] && printf '%s' "$v" || printf '0'
+}
+
+gpu_removable() {
+  # "removable" marks a hot-pluggable (Thunderbolt/USB4) GPU, i.e. an eGPU.
+  cat "$1/device/removable" 2>/dev/null || true
+}
+
+nvidia_vram_bytes() {
+  # NVIDIA exposes no mem_info_vram_total (that's an amdgpu node), so sysfs
+  # reports 0. Recover the size from the cached nvidia-smi table, keyed by PCI
+  # slot. Empty when nvidia-smi was absent or did not answer in time.
+  local bdf="${1#*:}" mib
+  mib="$(printf '%s\n' "$_nvidia_smi_csv" \
+    | awk -F', *' -v s="$bdf" 'index(tolower($1), tolower(s)) {print $2; exit}')"
+  [[ $mib =~ ^[0-9]+$ ]] && printf '%s' "$((mib * 1024 * 1024))" || printf '0'
+}
+
+gpu_model() {
+  # Human label from the cached lspci -D list (domain-qualified BDF, matching our
+  # slot). Empty when lspci was absent or did not answer.
+  printf '%s\n' "$_lspci_list" \
+    | awk -v s="$1" '$1 == s { print; exit }' \
+    | sed -E 's/^[0-9a-fA-F:.]+ [^:]+: //; s/ \(rev [0-9a-fA-F]+\)$//'
+}
+
+slot_token() {
+  # PCI slot 0000:03:00.0 -> colon/dot-free 0000-03-00-0 for symlink names.
+  printf '%s' "${1//[:.]/-}"
+}
+
+symlink_path() {
+  printf '%s/%s%s' "$DRI_DIR" "$SYMLINK_PREFIX" "$(slot_token "$1")"
+}
+
+gpu_has_render_node() {
+  # KMS-only devices can expose cardN and connectors but cannot render frames.
+  compgen -G "$1/device/drm/renderD[0-9]*" >/dev/null
+}
+
+classify() {
+  # Sets _class (egpu|discrete|integrated) and _weight (sortable strength).
+  # Args: driver vram vis_vram removable
+  local driver="$1" vram="$2" vis_vram="${3:-0}" removable="${4:-}"
+  if [[ $removable == "removable" ]]; then
+    _class="egpu"   # hot-pluggable external GPU: attached on purpose for power
+  else
+    case "$driver" in
+      nvidia | nouveau)
+        _class="discrete"   # no in-scope NVIDIA integrated GPUs
+        ;;
+      *)
+        # An APU's whole VRAM is a CPU-visible UMA carveout (vis == total) and stays
+        # under APU_UMA_CEIL; a discrete card has dedicated VRAM (vis < total) or far
+        # more of it. Fall back to the VRAM threshold when the tell is absent.
+        if (( vis_vram > 0 )) && (( vis_vram == vram )) && (( vram <= APU_UMA_CEIL )); then
+          _class="integrated"
+        elif (( vram >= DISCRETE_VRAM_MIN )); then
+          _class="discrete"
+        else
+          _class="integrated"
+        fi
+        ;;
+    esac
+  fi
+  case "$_class" in
+    egpu)     _weight=$((EGPU_BIAS + vram)) ;;
+    discrete) _weight=$((DISCRETE_BIAS + vram)) ;;
+    *)        _weight=$vram ;;
+  esac
+}
+
+gpu_records() {
+  # One TSV row per real DRM GPU, strongest first:
+  #   weight <tab> class <tab> slot <tab> card <tab> driver <tab> vram <tab> connected <tab> model
+  local path base slot driver vram vis removable connected conn st model
+  hw_probe_gather                            # one parallel pass: nvidia-smi + lspci, cached
+  for path in "$DRM_ROOT"/card[0-9]*; do
+    [[ -d $path ]] || continue
+    base="$(basename "$path")"
+    [[ $base == *-* ]] && continue          # skip cardN-CONNECTOR subdevices
+    [[ -e $path/device ]] || continue
+    gpu_has_render_node "$path" || continue
+    slot="$(gpu_field "$path" PCI_SLOT_NAME)"
+    [[ -n $slot ]] || continue
+    driver="$(gpu_field "$path" DRIVER)"
+    [[ -n $driver ]] || driver="unknown"
+    vram="$(gpu_uint "$path" mem_info_vram_total)"
+    vis="$(gpu_uint "$path" mem_info_vis_vram_total)"
+    # NVIDIA exposes no amdgpu VRAM node; recover the real size for the table.
+    if (( vram == 0 )) && [[ $driver == nvidia || $driver == nouveau ]]; then
+      vram="$(nvidia_vram_bytes "$slot")"
+    fi
+    removable="$(gpu_removable "$path")"
+    connected=0
+    for conn in "$DRM_ROOT/$base"-*; do
+      [[ -r $conn/status ]] || continue
+      st="$(cat "$conn/status" 2>/dev/null || true)"
+      if [[ $st == "connected" ]]; then
+        connected=1
+        break
+      fi
+    done
+    model="$(gpu_model "$slot")"
+    classify "$driver" "$vram" "$vis" "$removable"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "$_weight" "$_class" "$slot" "$base" "$driver" "$vram" "$connected" "$model"
+  done | sort -t$'\t' -k1,1nr -k3,3
+}
+
+json_escape() {
+  # Escape a string for a JSON double-quoted value (backslash then quote).
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '%s' "$s"
+}
+
+gpu_records_json() {
+  # gpu_records as a JSON array, strongest first. Same fields as the table;
+  # the Hub capability engine reads the rest of the virt picture (IOMMU
+  # groups, isolation) from sysfs directly, keyed by slot.
+  local class slot card driver vram connected model first=1
+  printf '['
+  while IFS=$'\t' read -r _ class slot card driver vram connected model; do
+    [[ -n $slot ]] || continue
+    (( first )) || printf ','
+    first=0
+    printf '{"slot":"%s","class":"%s","card":"%s","driver":"%s","vram":%s,"connected":%s,"model":"%s"}' \
+      "$(json_escape "$slot")" "$class" "$(json_escape "$card")" "$(json_escape "$driver")" \
+      "${vram:-0}" "${connected:-0}" "$(json_escape "$model")"
+  done < <(gpu_records)
+  printf ']\n'
+}
+
+analyze() {
+  # Populate _slots / _classes (strongest first) and counts from gpu_records.
+  local class slot
+  _slots=()
+  _classes=()
+  _ngpu=0
+  _ndiscrete=0
+  _nintegrated=0
+  while IFS=$'\t' read -r _ class slot _; do
+    [[ -n $slot ]] || continue
+    _slots+=("$slot")
+    _classes+=("$class")
+    _ngpu=$((_ngpu + 1))
+    if [[ $class == "discrete" || $class == "egpu" ]]; then
+      _ndiscrete=$((_ndiscrete + 1))
+    else
+      _nintegrated=$((_nintegrated + 1))
+    fi
+  done < <(gpu_records)
+}
+
+is_laptop() {
+  # Prefer the shared hardware helper when installed; keep the inline path
+  # for tests and partial checkouts that only have the GPU detector.
+  if command -v redku-hw-laptop >/dev/null 2>&1; then
+    redku-hw-laptop is-laptop && return 0
+    return 1
+  fi
+
+  local detect_dir
+  detect_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  if [[ -x $detect_dir/../power/redku-hw-laptop ]]; then
+    "$detect_dir/../power/redku-hw-laptop" is-laptop && return 0
+    return 1
+  fi
+
+  case "${REDKU_ASSUME_LAPTOP:-}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  local chassis_file="${REDKU_CHASSIS_TYPE_FILE:-/sys/class/dmi/id/chassis_type}"
+  if [[ -r $chassis_file ]]; then
+    case "$(<"$chassis_file")" in
+      8 | 9 | 10 | 11 | 14 | 30 | 31 | 32) return 0 ;;
+      3 | 4 | 5 | 6 | 7 | 13 | 23 | 24 | 25) return 1 ;;
+    esac
+  fi
+  local ps_dir="${REDKU_POWER_SUPPLY_DIR:-/sys/class/power_supply}"
+  local ps
+  for ps in "$ps_dir"/BAT*; do
+    [[ -e $ps ]] || continue
+    [[ -r $ps/type ]] || continue
+    [[ $(<"$ps/type") == "Battery" ]] && return 0
+  done
+  if grep -qsi 'Lid Switch' /sys/class/input/event*/device/name 2>/dev/null; then
+    return 0
+  fi
+  [[ -d /proc/acpi/button/lid ]] && compgen -G '/proc/acpi/button/lid/*' >/dev/null && return 0
+  return 1
+}
+
+is_desktop() {
+  # Chassis tell, kept for reporting. The render-pin policy no longer gates on
+  # it: GPU work belongs on the strongest GPU on laptops too (see beneficial()).
+  # REDKU_GPU_FORCE=1 treats a laptop as a desktop; REDKU_GPU_ASSUME_DESKTOP
+  # overrides the chassis probe for tests.
+  case "${REDKU_GPU_ASSUME_DESKTOP:-}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  [[ ${REDKU_GPU_FORCE:-0} == "1" ]] && return 0
+  ! is_laptop
+}
+
+# shellcheck disable=SC2120 # redku-gpu passes the pin file; callers here use the default
+gpu_mode_choice() {
+  # The graphics mode the user last chose, stamped into the pin file itself by
+  # `redku-gpu mode` as `-- redku-gpu-mode: <m>`, so there is no second state
+  # to keep in sync. Empty when nobody ever chose: the default policy decides.
+  local dest="${1:-${GPU_CONF_DEFAULT:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/gpu.lua}}"
+  [[ -r $dest ]] || return 0
+  sed -n 's/^-- redku-gpu-mode: //p' "$dest" | head -n1
+}
+
+internal_panel_slot() {
+  local card base conn slot
+  for card in "$DRM_ROOT"/card[0-9]*; do
+    [[ -d $card ]] || continue
+    base="$(basename "$card")"
+    [[ $base == *-* ]] && continue
+    for conn in "$DRM_ROOT/$base"-eDP-* "$DRM_ROOT/$base"-LVDS-* "$DRM_ROOT/$base"-DSI-*; do
+      [[ -r $conn/status ]] || continue
+      [[ "$(<"$conn/status")" == "connected" ]] || continue
+      slot="$(gpu_field "$card" PCI_SLOT_NAME)"
+      [[ -n $slot ]] || continue
+      printf '%s' "$slot"
+      return 0
+    done
+  done
+  return 1
+}
+
+reverse_prime_panel_risk() {
+  (( _ngpu >= 2 )) || return 1
+  is_laptop || return 1
+  local panel
+  panel="$(internal_panel_slot)" || return 1
+  [[ $panel != "${_slots[0]}" ]]
+}
+
+slot_card() {
+  local want="$1" path base
+  for path in "$DRM_ROOT"/card[0-9]*; do
+    [[ -d $path ]] || continue
+    base="$(basename "$path")"
+    [[ $base == *-* ]] && continue
+    if [[ "$(gpu_field "$path" PCI_SLOT_NAME)" == "$want" ]]; then
+      printf '%s' "$base"
+      return 0
+    fi
+  done
+  return 1
+}
+
+slot_has_external_port() {
+  local card conn
+  card="$(slot_card "$1")" || return 1
+  for conn in "$DRM_ROOT/$card"-*; do
+    [[ -r $conn/status ]] || continue
+    case "${conn##*/}" in
+      *-eDP-* | *-LVDS-* | *-DSI-*) continue ;;
+    esac
+    return 0
+  done
+  return 1
+}
+
+slot_drives_screen() {
+  local card conn
+  card="$(slot_card "$1")" || return 1
+  for conn in "$DRM_ROOT/$card"-*; do
+    [[ -r $conn/status ]] || continue
+    [[ "$(<"$conn/status")" == "connected" ]] && return 0
+  done
+  return 1
+}
+
+# The panel stays on the iGPU, but a dGPU port can carry the desktop: a pin
+# there only holds while a monitor is plugged into that GPU at login.
+external_route() {
+  reverse_prime_panel_risk || return 1
+  slot_has_external_port "${_slots[0]}"
+}
+
+beneficial() {
+  # Aquamarine can lose an internal panel after cross-GPU commits.
+  (( _ngpu >= 2 )) || return 1
+  [[ ${REDKU_GPU_FORCE:-0} == "1" ]] && return 0
+  local mode="${REDKU_GPU_MODE_SET:-$(gpu_mode_choice)}"
+  case "$mode" in
+    hybrid | passthrough) return 1 ;;
+  esac
+  [[ ${_classes[0]} == "egpu" || ${_classes[0]} == "discrete" ]] || return 1
+  reverse_prime_panel_risk || return 0
+  [[ $mode == "performance" ]] && external_route
+}
+
+card_node_for_slot() {
+  # Resolve a PCI slot to its current /dev/dri/cardN node (fallback when the
+  # boot-stable symlinks aren't installed yet).
+  local base
+  base="$(slot_card "$1")" || return 1
+  printf '%s/%s' "$DRI_DIR" "$base"
+}

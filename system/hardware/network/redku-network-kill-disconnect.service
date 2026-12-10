@@ -1,0 +1,12 @@
+[Unit]
+Description=Redku network kill-switch NetworkManager disconnect
+After=NetworkManager.service redku-network-kill-guard.service
+Requires=redku-network-kill-guard.service
+ConditionPathExists=/var/lib/redku/network-kill-switch.enabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nmcli networking off
+
+[Install]
+WantedBy=multi-user.target NetworkManager.service

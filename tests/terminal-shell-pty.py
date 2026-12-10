@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-REPO = Path(os.environ.get("RYOKU_PATH", Path(__file__).resolve().parents[1]))
+REPO = Path(os.environ.get("REDKU_PATH", Path(__file__).resolve().parents[1]))
 
 
 def write_stub(path: Path, body: str = "exit 0\n") -> None:
@@ -38,18 +38,18 @@ def exercise(shell: str) -> None:
         cfg = home / ".config"
         target = cfg / shell
         target.mkdir(parents=True)
-        shutil.copy(REPO / f"ryoku/apps/{shell}/ryoku.{ 'bash' if shell == 'bash' else 'zsh'}", target)
-        (cfg / "ryoku-terminal").mkdir(parents=True)
-        shutil.copy(REPO / "ryoku/apps/terminal-shell/env.sh", cfg / "ryoku-terminal/env.sh")
+        shutil.copy(REPO / f"ryoku/apps/{shell}/redku.{ 'bash' if shell == 'bash' else 'zsh'}", target)
+        (cfg / "redku-terminal").mkdir(parents=True)
+        shutil.copy(REPO / "ryoku/apps/terminal-shell/env.sh", cfg / "redku-terminal/env.sh")
         if shell == "bash":
             (target / "user.bash").write_text("PS1='PTY> '\n")
         else:
             (target / "user.zsh").write_text("PROMPT='PTY> '\n")
-            (target / ".zshrc").write_text(f"source '{target / 'ryoku.zsh'}'\n")
+            (target / ".zshrc").write_text(f"source '{target / 'redku.zsh'}'\n")
 
         bindir = home / "bin"
         bindir.mkdir()
-        for name in ("ryoku-fastfetch", "starship", "zoxide", "mise", "fd", "eza"):
+        for name in ("redku-fastfetch", "starship", "zoxide", "mise", "fd", "eza"):
             body = "printf ':\\n'\n" if name in ("starship", "zoxide", "mise", "fzf") else "exit 0\n"
             write_stub(bindir / name, body)
 
@@ -60,7 +60,7 @@ def exercise(shell: str) -> None:
             "PATH": f"{bindir}:/usr/bin",
             "TERM": "xterm-256color",
         })
-        argv = ["bash", "--noprofile", "--rcfile", str(target / "ryoku.bash"), "-i"] if shell == "bash" else ["zsh", "-di"]
+        argv = ["bash", "--noprofile", "--rcfile", str(target / "redku.bash"), "-i"] if shell == "bash" else ["zsh", "-di"]
         pid, fd = pty.fork()
         if shell == "zsh":
             env["ZDOTDIR"] = str(target)

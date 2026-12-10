@@ -88,7 +88,7 @@ Column {
         if (!root.canManage || actionProc.running)
             return;
         root.actionError = "";
-        actionProc.command = ["pkexec", "ryoku-host", "users"].concat(args);
+        actionProc.command = ["pkexec", "redku-host", "users"].concat(args);
         actionProc.pendingSecret = password === undefined ? "" : String(password);
         actionProc.hasSecret = password !== undefined;
         actionProc.stdinEnabled = actionProc.hasSecret;
@@ -189,7 +189,7 @@ Column {
 
     Process {
         id: listProc
-        command: ["ryoku-host", "users", "list"]
+        command: ["redku-host", "users", "list"]
         environment: Spawn.env
         stdout: StdioCollector { id: listOut }
         stderr: StdioCollector { }
@@ -218,7 +218,7 @@ Column {
 
     Process {
         id: capsProc
-        command: ["ryoku-host", "users", "caps"]
+        command: ["redku-host", "users", "caps"]
         environment: Spawn.env
         stdout: StdioCollector { id: capsOut }
         stderr: StdioCollector { }
@@ -254,7 +254,7 @@ Column {
             if (hasSecret) {
                 write(pendingSecret + "\n");
                 pendingSecret = "";
-                // an open pipe left ryoku-host waiting for end of input forever
+                // an open pipe left redku-host waiting for end of input forever
                 stdinEnabled = false;
             }
         }

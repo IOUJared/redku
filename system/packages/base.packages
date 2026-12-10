@@ -1,5 +1,5 @@
-# Ryoku base package set. One package per line; '#' and blank lines are ignored.
-# The installer (installation/backend/ryoku-install) pacstraps this whole set.
+# Redku base package set. One package per line; '#' and blank lines are ignored.
+# The installer (installation/backend/redku-install) pacstraps this whole set.
 # Per-profile GPU drivers and CPU microcode come from hardware.packages.
 
 # Core system
@@ -7,7 +7,7 @@ base
 base-devel
 # rust: the depth cutout worker and several AUR dependencies are Rust
 # programs, so the toolchain is part of the base set (not the optional dev
-# toolchains in dev.packages), and every Ryoku machine can always build them.
+# toolchains in dev.packages), and every Redku machine can always build them.
 rust
 linux
 linux-firmware
@@ -26,7 +26,7 @@ cryptsetup
 dosfstools
 efibootmgr
 limine
-# limine-entry-tool stack ([ryoku]): the hook regenerates the menu, detects other
+# limine-entry-tool stack ([redku]): the hook regenerates the menu, detects other
 # OSes (FIND_BOOTLOADERS), builds the UKI tree; sync adds the Snapshots submenu.
 limine-mkinitcpio-hook
 limine-snapper-sync
@@ -42,11 +42,11 @@ iwd
 # wpa_supplicant: the alternate NetworkManager Wi-Fi backend. iwd stays the
 # default, but its WPA3-SAE support is incomplete (WPA3 / mixed networks like
 # Android phone hotspots fail to associate); Settings -> Connections can flip
-# the backend to this one via ryoku-wifi-backend.
+# the backend to this one via redku-wifi-backend.
 wpa_supplicant
 # wireless-regdb: regulatory database; without it the WiFi domain caps at world-00 (low TX power)
 wireless-regdb
-# iw: ryoku-wifi-powersave (Game Mode) disables 802.11 power-save for low latency
+# iw: redku-wifi-powersave (Game Mode) disables 802.11 power-save for low latency
 iw
 # nftables: fail-closed firewall backing the Connections kill switch. The helper
 # drops all non-loopback IPv4/IPv6 traffic before it asks NetworkManager to
@@ -67,7 +67,7 @@ pipewire-pulse
 wireplumber
 # pipewire-audio pulls the Bluetooth A2DP codec libraries (LDAC, AAC, aptX via
 # libfreeaptx, LC3) as hard deps. Without it a fresh install has only the SBC
-# fallback, so headsets sound muffled and 51-ryoku-bluetooth.conf's codec list
+# fallback, so headsets sound muffled and 51-redku-bluetooth.conf's codec list
 # has nothing to select. (libopenaptx was dropped from the repos; libfreeaptx
 # is its successor and rides in here.)
 pipewire-audio
@@ -78,7 +78,7 @@ pipewire-audio
 alsa-utils
 # rtkit: RealtimeKit grants PipeWire/WirePlumber realtime scheduling priority.
 # base set so the installer's rtkit-daemon.service enable succeeds even offline
-# (it otherwise arrives only with the ryoku-desktop umbrella).
+# (it otherwise arrives only with the redku-desktop umbrella).
 rtkit
 
 # Graphics base (vendor drivers added per profile)
@@ -107,12 +107,12 @@ gnome-themes-extra
 # -symbolic, so the launcher's all-apps grid resolves every entry's logo.
 papirus-icon-theme
 
-# Cursor theme from the official repo (the rest of the Ryoku cursor set is AUR,
+# Cursor theme from the official repo (the rest of the Redku cursor set is AUR,
 # see aur.packages). vimix is a modern flat XCursor theme.
 vimix-cursors
 
 # Flatpak: the stash file drop installs .flatpak bundles, and it is the portable
-# app channel alongside the [ryoku] and Arch repos.
+# app channel alongside the [redku] and Arch repos.
 flatpak
 
 # Login + lockscreen (SDDM greeter + qylock clockwork)
@@ -163,13 +163,13 @@ kitty
 mpv
 mpv-mpris
 nautilus
-# nautilus-python: runs the Ryoku stash actions in the file-manager right-click menu
+# nautilus-python: runs the Redku stash actions in the file-manager right-click menu
 nautilus-python
 
-# Virtual machines (Ryoku Settings > GPU > Machine): a windowed VM runs in QEMU
+# Virtual machines (Redku Settings > GPU > Machine): a windowed VM runs in QEMU
 # on the host GPU. edk2-ovmf is the UEFI firmware and virglrenderer the host-GL
 # acceleration; the optional GPU-passthrough stack (Looking Glass) installs on
-# demand from Ryoku Settings.
+# demand from Redku Settings.
 qemu-desktop
 edk2-ovmf
 virglrenderer
@@ -178,7 +178,7 @@ virglrenderer
 # downloads through a local cobalt instance (cobalt ships only as a Docker
 # image). The service is deliberately NOT enabled here: a box that never opens
 # that switch should not pay for a running dockerd, a docker0 bridge and its
-# iptables rules. `ryoku-docker provision`, which the setup wizard drives,
+# iptables rules. `redku-docker provision`, which the setup wizard drives,
 # enables it on first use. No docker-compose: the cobalt lifecycle is a single
 # `docker run` (ryoku/hyprland/scripts/stash-cobalt-server.sh).
 docker
@@ -200,9 +200,9 @@ mangohud
 # (Turtle Beach included, matched by vendor + interface signature since 6.4, so
 # no per-brand driver exists to add). The gap the kernel leaves is Bluetooth:
 # xpad does not speak it, so a wireless Xbox pad needs xpadneo, and these pads
-# also need L2CAP ERTM off to pair at all (99-ryoku-controller.conf).
+# also need L2CAP ERTM off to pair at all (99-redku-controller.conf).
 #
-# xpadneo ships from [ryoku] rather than the AUR so `ryoku update` can install
+# xpadneo ships from [redku] rather than the AUR so `redku update` can install
 # and update it; see release/packages/xpadneo-dkms.
 #
 # game-devices-udev is the other half, and it is not a driver: the kernel binds
@@ -239,7 +239,7 @@ fd
 fish
 fzf
 zsh
-ryoku-oh-my-zsh
+redku-oh-my-zsh
 zsh-autosuggestions
 zsh-history-substring-search
 zsh-syntax-highlighting
@@ -254,7 +254,7 @@ ripgrep
 starship
 zoxide
 
-# Ryoku shell (quickshell desktop), its runtime helpers, and the yazi file manager
+# Redku shell (quickshell desktop), its runtime helpers, and the yazi file manager
 quickshell
 cava
 hyprpicker
@@ -298,9 +298,9 @@ tesseract
 tesseract-data-eng
 zbar
 
-# Screen recorder (ryoku-cmd-record / ryoku-shell record): gpu-screen-recorder
+# Screen recorder (redku-cmd-record / redku-shell record): gpu-screen-recorder
 # captures and encodes on the GPU on both Hyprland and niri. Also a hard depend
-# of ryoku-desktop, so the ISO carries it either way.
+# of redku-desktop, so the ISO carries it either way.
 gpu-screen-recorder
 
 # Voice dictation (pill Super+`, Voxtype from voxtype-bin): wtype types the
@@ -317,23 +317,23 @@ ttf-firacode-nerd
 ttf-hack-nerd
 ttf-material-symbols-variable
 # otf-space-grotesk: the Space Grotesk UI sans the shell/Hub render for the brand
-# type stack. Ships from [ryoku] (release/packages/otf-space-grotesk), built from
+# type stack. Ships from [redku] (release/packages/otf-space-grotesk), built from
 # the upstream prebuilt OTF release, so it is pacstrapped on every install and
-# kept current by `ryoku update`. Its AUR pkgbase builds with fontforge and could
+# kept current by `redku update`. Its AUR pkgbase builds with fontforge and could
 # not bake headless in the ISO CI, so it lives here as a reliable repo package.
 otf-space-grotesk
 # ttf-maple-mono-nf: Maple Mono (Nerd Font) monospace face offered for the
-# terminal and code. Ships from [ryoku] (release/packages/ttf-maple-mono-nf) as
+# terminal and code. Ships from [redku] (release/packages/ttf-maple-mono-nf) as
 # the upstream prebuilt NF release, so it pacstraps on install and updates with
-# `ryoku update`; same reliable model as otf-space-grotesk.
+# `redku update`; same reliable model as otf-space-grotesk.
 ttf-maple-mono-nf
 
 # ttf-rubik-vf + ttf-readex-pro: the numerals face (Rubik) and the title face
 # (Readex Pro) the iRiS frame hardcodes in QML (IrisStyle.fontNumbers /
-# fontTitle). They ship from [ryoku] (release/packages/ttf-rubik-vf,
+# fontTitle). They ship from [redku] (release/packages/ttf-rubik-vf,
 # release/packages/ttf-readex-pro) as prebuilt TTFs from pinned upstream
 # commits, so they pacstrap on install and reach existing boxes through the
-# `ryoku update` Base lane. Without them the frame silently falls back to Noto
+# `redku update` Base lane. Without them the frame silently falls back to Noto
 # Sans: different metrics, and tight card rows clip their unit glyphs.
 ttf-rubik-vf
 ttf-readex-pro

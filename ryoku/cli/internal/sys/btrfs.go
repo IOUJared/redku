@@ -28,7 +28,7 @@ func FstabBtrfsRoot(fstab string) ([]string, string) {
 
 // MountBtrfsTop mounts the top level of the btrfs on dev, where the
 // subvolumes of a flat layout sit side by side, and returns the mountpoint and
-// the unmount. Each call gets its own directory under /run/ryoku, so one
+// the unmount. Each call gets its own directory under /run/redku, so one
 // caller's unmount never pulls the tree out from under another. A root caller
 // runs the commands itself, anyone else through sudo.
 func MountBtrfsTop(dev string) (string, func(), error) {
@@ -39,10 +39,10 @@ func MountBtrfsTop(dev string) (string, func(), error) {
 			return RunOut("sudo", append([]string{name}, args...)...)
 		}
 	}
-	if err := run("mkdir", "-p", "/run/ryoku"); err != nil {
+	if err := run("mkdir", "-p", "/run/redku"); err != nil {
 		return "", nil, err
 	}
-	out, err := runOut("mktemp", "-d", "-p", "/run/ryoku", "btrfs-top.XXXXXX")
+	out, err := runOut("mktemp", "-d", "-p", "/run/redku", "btrfs-top.XXXXXX")
 	dir := strings.TrimSpace(out)
 	if err != nil || dir == "" {
 		return "", nil, fmt.Errorf(i18n.T("making a mountpoint for the btrfs top level: %v"), err)

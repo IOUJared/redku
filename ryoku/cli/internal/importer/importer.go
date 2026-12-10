@@ -1,8 +1,8 @@
-// Package importer is the `ryoku import` front door. It carries no migration
-// logic of its own: the engine lives in ryoku-hub, and this is the headless
+// Package importer is the `redku import` front door. It carries no migration
+// logic of its own: the engine lives in redku-hub, and this is the headless
 // orchestrator that scans a dropped config, auto-resolves every keybind clash
 // by a single policy (--keep), applies, and prints the result. The Hub is the
-// interactive twin; both drive the same ryoku-hub verbs so the logic exists
+// interactive twin; both drive the same redku-hub verbs so the logic exists
 // once.
 package importer
 
@@ -19,18 +19,18 @@ import (
 )
 
 func usageText() string {
-	return i18n.T("Usage: ryoku import <path> [flags]\n\n  <path>              a config folder, a dropped ~/.config, or a dotfiles tree\n  --url <git-url>     clone a dotfiles repo instead of reading a local path\n  --keep mine|ryoku   how to settle every keybind clash (default: mine)\n  --undo [<ts>]       roll back the last import, or the one stamped <ts>\n\nHeadless: scan, resolve all conflicts to one side, apply, print the change set.\nThe Hub's Import page is the interactive path for reviewing clash by clash.\n")
+	return i18n.T("Usage: redku import <path> [flags]\n\n  <path>              a config folder, a dropped ~/.config, or a dotfiles tree\n  --url <git-url>     clone a dotfiles repo instead of reading a local path\n  --keep mine|redku   how to settle every keybind clash (default: mine)\n  --undo [<ts>]       roll back the last import, or the one stamped <ts>\n\nHeadless: scan, resolve all conflicts to one side, apply, print the change set.\nThe Hub's Import page is the interactive path for reviewing clash by clash.\n")
 }
 
-// hubBin is the engine binary. It ships beside ryoku, so a bare name resolves
+// hubBin is the engine binary. It ships beside redku, so a bare name resolves
 // on PATH; exec.Command does the lookup.
-const hubBin = "ryoku-hub"
+const hubBin = "redku-hub"
 
 // runHub is the seam over execing the engine. stdin, when non-nil, is fed on
 // the child's standard input (apply reads its decisions there); stdout is
 // captured and returned; stderr streams straight through so a git clone's
 // progress and any engine error reach the user live. Tests replace this to
-// exercise the orchestration without ryoku-hub present.
+// exercise the orchestration without redku-hub present.
 var runHub = func(stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.Command(hubBin, args...)
 	if stdin != nil {
@@ -40,7 +40,7 @@ var runHub = func(stdin []byte, args ...string) ([]byte, error) {
 	cmd.Stdout = &out
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("ryoku-hub %s: %w", strings.Join(args, " "), err)
+		return nil, fmt.Errorf("redku-hub %s: %w", strings.Join(args, " "), err)
 	}
 	return out.Bytes(), nil
 }
@@ -65,7 +65,7 @@ type scanConflict struct {
 
 // decisions is the Decisions contract: which apps to include and how each
 // conflict (by norm) is settled. The CLI only ever picks a whole side, so the
-// conflict value is always a plain "mine"/"ryoku" string, never a remap object.
+// conflict value is always a plain "mine"/"redku" string, never a remap object.
 type decisions struct {
 	Source    string               `json:"source"`
 	Apps      map[string]appChoice `json:"apps"`
@@ -92,7 +92,7 @@ type undoResult struct {
 
 // buildDecisions turns a scan into the apply payload: import every detected app
 // and settle every conflict to keep. It is pure so the resolution policy is
-// testable without the engine. "ryoku" is the engine's default for any norm it
+// testable without the engine. "redku" is the engine's default for any norm it
 // is not told about, but the CLI still names every norm so the applied choice
 // is explicit and auditable in the payload.
 func buildDecisions(scan scanResult, keep string) decisions {
@@ -135,7 +135,7 @@ func parseArgs(args []string) (options, error) {
 		case "--keep":
 			i++
 			if i >= len(args) {
-				return opts, errors.New(i18n.T("--keep needs mine or ryoku"))
+				return opts, errors.New(i18n.T("--keep needs mine or redku"))
 			}
 			opts.keep = args[i]
 		case "--undo":
@@ -149,8 +149,8 @@ func parseArgs(args []string) (options, error) {
 			positional = append(positional, args[i])
 		}
 	}
-	if opts.keep != "mine" && opts.keep != "ryoku" {
-		return opts, fmt.Errorf(i18n.T("--keep must be mine or ryoku, got %q"), opts.keep)
+	if opts.keep != "mine" && opts.keep != "redku" {
+		return opts, fmt.Errorf(i18n.T("--keep must be mine or redku, got %q"), opts.keep)
 	}
 	if opts.undo {
 		if len(positional) > 0 {
@@ -162,7 +162,7 @@ func parseArgs(args []string) (options, error) {
 	return opts, nil
 }
 
-// Run is the `ryoku import` entry point.
+// Run is the `redku import` entry point.
 func Run(args []string) error {
 	opts, err := parseArgs(args)
 	if err != nil {
@@ -239,7 +239,7 @@ func printApply(res applyResult, apps int) {
 	fmt.Printf(i18n.T("  unbinds added: %d\n"), res.Unbinds)
 	fmt.Printf(i18n.T("  files written: %s\n"), strings.Join(res.FilesWritten, ", "))
 	fmt.Printf(i18n.T("  backup: %s\n"), res.BackupDir)
-	fmt.Printf(i18n.T("\nUndo with: ryoku import --undo %s\n"), res.TS)
+	fmt.Printf(i18n.T("\nUndo with: redku import --undo %s\n"), res.TS)
 }
 
 func count(n int, noun string) string {

@@ -148,10 +148,10 @@ func moveNestedSnapshots() error {
 func snapshotsMoveFailed(err error) recResult {
 	if errors.Is(err, errSnapshotsInUse) {
 		return warnRes(i18n.T("/.snapshots sits inside the root subvolume and already holds snapshots, so they cannot be booted or restored")).
-			withFix(i18n.T("delete them (sudo snapper -c root list, then sudo snapper -c root delete <first>-<last>), then run ryoku doctor to move /.snapshots"))
+			withFix(i18n.T("delete them (sudo snapper -c root list, then sudo snapper -c root delete <first>-<last>), then run redku doctor to move /.snapshots"))
 	}
 	return failRes(i18n.T("moving /.snapshots to its own subvolume: %v"), err).
-		withFix(i18n.T("give /.snapshots its own top-level btrfs subvolume in /etc/fstab, then re-run ryoku doctor"))
+		withFix(i18n.T("give /.snapshots its own top-level btrfs subvolume in /etc/fstab, then re-run redku doctor"))
 }
 
 // isMountPoint reports whether something is mounted exactly at path.

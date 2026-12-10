@@ -9,7 +9,7 @@ Nothing was pushed. Nothing was deleted. This file is untracked; delete it when 
 > (`ipc/ryogami.go`, ryogami `depth set`/`depth clear`). The conflict hazard
 > below is resolved. Deployed and smoke-tested on this machine. Still unpushed.
 
-This folder (`ryoku-unstable`) is a worktree on local `unstable-dev` (c646128d9),
+This folder (`redku-unstable`) is a worktree on local `unstable-dev` (c646128d9),
 the common ancestor of the two big feature tips. It replaces the deleted
 `ryoku-arch-unstable` worktree, whose branch and 28 unpushed commits were intact.
 
@@ -26,9 +26,9 @@ before the pull (see "main worktree WIP" below).
 | `feat/depth` | 54 | Depth wallpaper line: cutout engine (rembg/GPU), compose mode, banner/grand/column/outline clock faces, per-widget colour/fonts/sliders, doctor delivery. Tip e43157b58. |
 | `feat/ryogami` | 48 | Ryogami Rust wallpaper daemon: forked from skwd-daemon, in-process EGL renderer, 16-kind transition engine, pub/sub IPC, drops the Go/C backend, ports depth cutout worker to Rust. Tip d067af33a. |
 | `unstable-dev` | 28 | Reload cover feature (custom media, lifecycle, FIFO guards), Oh My Zsh delivery, dual-boot dedicated ESP fallback, visualizer placement. Fully contained in BOTH branches above; nothing here is only on this branch. |
-| `cachyos` | 9 | Imported from `/home/nero/Work/ryoku-cachy` (its remote pointed at the deleted unstable folder). CachyOS offline ISO line: offline repo trust, initramfs once + zstd:1, nvidia variants, opt-in CachyOS Layer bundle. Tip 3cbb58077. |
-| `live-materialize` | 1 | 4430ebb38 "[ryoku] skip directory symlinks during materialize". |
-| `wip/main-worktree-2026-08-31` | snapshot | The 180-file uncommitted changeset that sat in the main worktree (weather panel + calendar popup, dock removal, importer/lighting removal, ryoku-leds, translations). Also kept as `stash@{0}`. |
+| `cachyos` | 9 | Imported from `/home/nero/Work/redku-cachy` (its remote pointed at the deleted unstable folder). CachyOS offline ISO line: offline repo trust, initramfs once + zstd:1, nvidia variants, opt-in CachyOS Layer bundle. Tip 3cbb58077. |
+| `live-materialize` | 1 | 4430ebb38 "[redku] skip directory symlinks during materialize". |
+| `wip/main-worktree-2026-08-31` | snapshot | The 180-file uncommitted changeset that sat in the main worktree (weather panel + calendar popup, dock removal, importer/lighting removal, redku-leds, translations). Also kept as `stash@{0}`. |
 
 Branch overlap: `feat/depth` and `feat/ryogami` share 9 depth commits beyond
 `unstable-dev` (merge-base 295adf8bc); beyond that, depth has 17 unique commits
@@ -76,6 +76,6 @@ No merge was attempted.
 
 - `ryoku-arch-depth`: clean worktree, branch fully on origin. Safe to remove via `git worktree remove` after review.
 - `ryoku-arch-ryogami`: clean worktree; `feat/ryogami` is safe in the shared repo. Safe to remove after review.
-- `ryoku-cachy`: standalone clone, now fully duplicated into the shared repo (branch `cachyos`, remote `cachy`). Safe to remove after review.
+- `redku-cachy`: standalone clone, now fully duplicated into the shared repo (branch `cachyos`, remote `cachy`). Safe to remove after review.
 - `ryoku-arch-rework`: NOT a git repo, only plans/research/handoff notes. Keep or archive by hand; git cannot protect it.
-- `ryoku-ud-wt`, `ryoku-main-wt`: broken worktrees of a deleted parent repo (2 months old, `.git` file points nowhere). Their files may hold old uncommitted edits that exist nowhere else. Inspect by hand before deleting.
+- `redku-ud-wt`, `redku-main-wt`: broken worktrees of a deleted parent repo (2 months old, `.git` file points nowhere). Their files may hold old uncommitted edits that exist nowhere else. Inspect by hand before deleting.

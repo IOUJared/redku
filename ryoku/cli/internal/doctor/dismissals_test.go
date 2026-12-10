@@ -31,8 +31,8 @@ func dismissalTestHome(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local/state"))
-	t.Setenv("RYOKU_REPO", "")
-	t.Setenv("RYOKU_CHANNEL", "")
+	t.Setenv("REDKU_REPO", "")
+	t.Setenv("REDKU_CHANNEL", "")
 	oldChecks, oldUID := doctorReconcilers, doctorEffectiveUID
 	t.Cleanup(func() { doctorReconcilers, doctorEffectiveUID = oldChecks, oldUID })
 	doctorEffectiveUID = func() int { return 1000 }
@@ -56,7 +56,7 @@ func TestDoctorDismissalLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("fake HOME ryoku doctor %s:\n%s", strings.Join(args, " "), out)
+		t.Logf("fake HOME redku doctor %s:\n%s", strings.Join(args, " "), out)
 		return out
 	}
 	status := func() string {

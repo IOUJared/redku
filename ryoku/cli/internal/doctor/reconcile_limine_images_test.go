@@ -15,18 +15,18 @@ import (
 // kernel this session booted is the next-best statement. No brand is preferred,
 // so a plain install that added a second kernel keeps its menu order.
 func TestPickKernelPath(t *testing.T) {
-	both := []string{"Ryoku Linux/linux", "Ryoku Linux/linux-cachyos"}
+	both := []string{"Redku Linux/linux", "Redku Linux/linux-cachyos"}
 	for _, c := range []struct {
 		name   string
 		paths  []string
 		prefer []string
 		want   string
 	}{
-		{"recorded kernel wins", both, []string{"linux-cachyos", "linux"}, "Ryoku Linux/linux-cachyos"},
-		{"recorded stock kernel is honoured even beside a cachyos entry", both, []string{"linux"}, "Ryoku Linux/linux"},
-		{"running kernel when nothing is recorded", both, []string{"", "linux-cachyos"}, "Ryoku Linux/linux-cachyos"},
-		{"box says nothing: menu order, no brand preference", both, nil, "Ryoku Linux/linux"},
-		{"a preferred kernel with no entry falls through", both, []string{"linux-lts"}, "Ryoku Linux/linux"},
+		{"recorded kernel wins", both, []string{"linux-cachyos", "linux"}, "Redku Linux/linux-cachyos"},
+		{"recorded stock kernel is honoured even beside a cachyos entry", both, []string{"linux"}, "Redku Linux/linux"},
+		{"running kernel when nothing is recorded", both, []string{"", "linux-cachyos"}, "Redku Linux/linux-cachyos"},
+		{"box says nothing: menu order, no brand preference", both, nil, "Redku Linux/linux"},
+		{"a preferred kernel with no entry falls through", both, []string{"linux-lts"}, "Redku Linux/linux"},
 		{"no kernel entries at all", nil, []string{"linux"}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -36,11 +36,11 @@ func TestPickKernelPath(t *testing.T) {
 		})
 	}
 
-	conf := "/Ryoku Linux\n  //linux\n  //linux-cachyos\n     //Snapshots\n"
-	if got := limineFirstKernelPath(conf); got != "Ryoku Linux/linux" {
+	conf := "/Redku Linux\n  //linux\n  //linux-cachyos\n     //Snapshots\n"
+	if got := limineFirstKernelPath(conf); got != "Redku Linux/linux" {
 		t.Errorf("first kernel path = %q, want the stock linux kernel", got)
 	}
-	if got := limineDefaultKernelPath("/Ryoku Linux\n    protocol: linux\n"); got != "" {
+	if got := limineDefaultKernelPath("/Redku Linux\n    protocol: linux\n"); got != "" {
 		t.Errorf("flat menu should have no kernel path, got %q", got)
 	}
 }
@@ -49,26 +49,26 @@ func TestPickKernelPath(t *testing.T) {
 // numeric index that loops on the collapsed layout, or none at all) and never
 // reset a deliberate one; remember_last_entry is seeded only when missing.
 func TestLimineEnsureAutobootPreservesUserChoices(t *testing.T) {
-	conf := "timeout: 3\ndefault_entry: Ryoku Linux/linux\nremember_last_entry: no\n\n/Ryoku Linux\n  //linux\n  //linux-cachyos\n"
+	conf := "timeout: 3\ndefault_entry: Redku Linux/linux\nremember_last_entry: no\n\n/Redku Linux\n  //linux\n  //linux-cachyos\n"
 	got, changed := limineEnsureAutoboot(conf)
 	if changed {
 		t.Errorf("a valid user default_entry + remember must be left untouched:\n%s", got)
 	}
-	if !strings.Contains(got, "default_entry: Ryoku Linux/linux") {
+	if !strings.Contains(got, "default_entry: Redku Linux/linux") {
 		t.Errorf("user default_entry was reset:\n%s", got)
 	}
 	if !strings.Contains(got, "remember_last_entry: no") {
 		t.Errorf("user remember_last_entry was reset:\n%s", got)
 	}
 
-	num := "timeout: 3\ndefault_entry: 2\n\n/Ryoku Linux\n  //linux\n  //linux-cachyos\n"
+	num := "timeout: 3\ndefault_entry: 2\n\n/Redku Linux\n  //linux\n  //linux-cachyos\n"
 	fixed, ch := limineEnsureAutoboot(num)
 	if !ch {
 		t.Fatal("a numeric default on the nested layout loops and must be repointed")
 	}
 	// Which kernel it lands on comes from the box (TestPickKernelPath covers
 	// that); here it only has to stop being an index that loops.
-	if !strings.Contains(fixed, "default_entry: Ryoku Linux/linux") {
+	if !strings.Contains(fixed, "default_entry: Redku Linux/linux") {
 		t.Errorf("numeric default not repointed at a kernel entry:\n%s", fixed)
 	}
 	if !strings.Contains(fixed, "remember_last_entry: yes") {
@@ -81,26 +81,26 @@ func TestLimineEnsureAutobootPreservesUserChoices(t *testing.T) {
 
 // The reset-on-update bug: the reconcilers rewrote /boot/limine.conf and clobbered
 // the user's edits. A merge must keep every value the box already carries -- the
-// timeout, colours, wallpaper, default_entry, remember flag -- and only Ryoku's
+// timeout, colours, wallpaper, default_entry, remember flag -- and only Redku's
 // boot identity and the snapshot-safety flag stay forced.
 func TestMergeLimineConfPreservesUserEdits(t *testing.T) {
 	base := "timeout: 20\n" +
-		"default_entry: Ryoku/linux-cachyos\n" +
+		"default_entry: Redku/linux-cachyos\n" +
 		"remember_last_entry: no\n" +
 		"interface_branding_color: 00FF00\n" +
 		"term_background: 123456\n" +
 		"wallpaper: boot():/my-wall.png\n" +
 		"\n" +
-		"/+Ryoku\n  //linux\n  //linux-cachyos\n"
+		"/+Redku\n  //linux\n  //linux-cachyos\n"
 	got := mergeLimineConf(base, "")
 	for _, want := range []string{
 		"timeout: 20",
-		"default_entry: Ryoku/linux-cachyos",
+		"default_entry: Redku/linux-cachyos",
 		"remember_last_entry: no",
 		"interface_branding_color: 00FF00",
 		"term_background: 123456",
 		"wallpaper: boot():/my-wall.png",
-		"interface_branding: Ryoku Bootloader",
+		"interface_branding: Redku Bootloader",
 		"hash_mismatch_panic: no",
 	} {
 		if !strings.Contains(got, want) {
@@ -174,7 +174,7 @@ func TestGatherLimineBootKernels(t *testing.T) {
 		"linux":         {version: "7.2-arch", vmlinuz: now.Add(-time.Hour)},
 		"linux-cachyos": {version: "7.2-cachy", vmlinuz: now},
 	}
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 7.2-arch\n" +
 		"  protocol: efi\n" +
@@ -228,7 +228,7 @@ func TestVoidKernelEntriesUseSeriesAndDracutImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	installed := map[string]installedKernel{"linux6.12": {version: "6.12.58_1"}}
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux6.12\n" +
 		"  comment: Kernel version: 6.12.58_1\n" +
 		"  protocol: linux\n" +
@@ -248,21 +248,21 @@ ENABLE_UKI=yes
 MAX_SNAPSHOT_ENTRIES=10
 SNAPSHOT_FORMAT_CHOICE=5
 `
-	got := limineSnapshotDefaults(source, "Ryoku Linux")
-	want := "TARGET_OS_NAME=\"Ryoku Linux\"\nESP_PATH=\"/boot\"\nMAX_SNAPSHOT_ENTRIES=10\nSNAPSHOT_FORMAT_CHOICE=5\n"
+	got := limineSnapshotDefaults(source, "Redku Linux")
+	want := "TARGET_OS_NAME=\"Redku Linux\"\nESP_PATH=\"/boot\"\nMAX_SNAPSHOT_ENTRIES=10\nSNAPSHOT_FORMAT_CHOICE=5\n"
 	if got != want {
 		t.Fatalf("snapshot defaults = %q, want %q", got, want)
 	}
 	if strings.Contains(got, "ENABLE_UKI") {
 		t.Fatal("Void snapshot defaults retained an Arch UKI key")
 	}
-	if got := setLimineOSName("ESP_PATH=\"/boot\"\n", "Ryoku Linux"); !strings.Contains(got, `TARGET_OS_NAME="Ryoku Linux"`) {
+	if got := setLimineOSName("ESP_PATH=\"/boot\"\n", "Redku Linux"); !strings.Contains(got, `TARGET_OS_NAME="Redku Linux"`) {
 		t.Fatalf("missing TARGET_OS_NAME was not inserted: %q", got)
 	}
 }
 
 func TestVoidLimineSpecificChecksExplainDracutLayout(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	oldManager := doctorPackageManager
 	doctorPackageManager = func() (host.PackageManager, error) { return host.XBPS, nil }
 	t.Cleanup(func() { doctorPackageManager = oldManager })
@@ -283,19 +283,19 @@ func TestLimineToolingRequiresRyokuManagerBinary(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	if limineManagedBoot() {
-		t.Fatal("Limine package alone was treated as a Ryoku-managed boot")
+		t.Fatal("Limine package alone was treated as a Redku-managed boot")
 	}
 	tool := filepath.Join(bin, "limine-entry-tool")
 	if err := os.WriteFile(tool, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if !limineManagedBoot() {
-		t.Fatal("Ryoku Limine manager binary was not recognized")
+		t.Fatal("Redku Limine manager binary was not recognized")
 	}
 }
 
 func TestLimineToolingUsesVoidKernelHookOnXBPS(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	oldManager := doctorPackageManager
 	oldInstalled := doctorPackageInstalled
 	doctorPackageManager = func() (host.PackageManager, error) { return host.XBPS, nil }
@@ -312,7 +312,7 @@ func TestLimineToolingUsesVoidKernelHookOnXBPS(t *testing.T) {
 func TestLimineToolingIsNotManagedOnNonPacmanHost(t *testing.T) {
 	stubPacmanHost(t, false)
 	if limineManagedBoot() {
-		t.Fatal("non-pacman host was treated as Ryoku-managed Limine")
+		t.Fatal("non-pacman host was treated as Redku-managed Limine")
 	}
 }
 
@@ -368,7 +368,7 @@ func TestGatherLimineBootKernelsInaccessibleImageNotStale(t *testing.T) {
 		"linux-lts":     {version: "6.6"},
 	}
 
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 7.2-arch\n" +
 		"  protocol: efi\n" +
@@ -446,7 +446,7 @@ func TestReconcileLimineKernelImagesInaccessiblePreventsRebuild(t *testing.T) {
 	}
 
 	confPath := filepath.Join(dir, "limine.conf")
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 7.2-arch\n" +
 		"  protocol: efi\n" +
@@ -462,7 +462,7 @@ func TestReconcileLimineKernelImagesInaccessiblePreventsRebuild(t *testing.T) {
 
 	// In apply mode (checkOnly = false). Must NOT rebuild or prune on uncertain state.
 	// A denied read is a note, not a warning: /boot is root-only on a normal box,
-	// so every unprivileged `ryoku update` would otherwise end on a finding the
+	// so every unprivileged `redku update` would otherwise end on a finding the
 	// user can do nothing about.
 	res := reconcileLimineKernelImages(false)
 	if res.status != recNote {
@@ -471,8 +471,8 @@ func TestReconcileLimineKernelImagesInaccessiblePreventsRebuild(t *testing.T) {
 	if !strings.Contains(res.detail, "cannot inspect kernel boot images on /boot") || !strings.Contains(res.detail, "linux") {
 		t.Errorf("unexpected detail: %s", res.detail)
 	}
-	if res.remedy != "sudo ryoku doctor --check" {
-		t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", res.remedy)
+	if res.remedy != "sudo redku doctor --check" {
+		t.Errorf("expected remedy 'sudo redku doctor --check', got %q", res.remedy)
 	}
 	if rebuildCalled {
 		t.Error("rebuildInitramfs was called despite inaccessible image")
@@ -599,7 +599,7 @@ func TestInstalledKernelVersionsUnavailableModulesDir(t *testing.T) {
 	limineModulesDir = filepath.Join(dir, "nonexistent-modules")
 
 	confPath := filepath.Join(dir, "limine.conf")
-	if err := os.WriteFile(confPath, []byte("/Ryoku Linux\n  //linux\n"), 0o644); err != nil {
+	if err := os.WriteFile(confPath, []byte("/Redku Linux\n  //linux\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	limineESPConf = confPath
@@ -618,8 +618,8 @@ func TestInstalledKernelVersionsUnavailableModulesDir(t *testing.T) {
 	if !strings.Contains(res.detail, "cannot inspect installed kernel metadata") {
 		t.Errorf("unexpected detail: %s", res.detail)
 	}
-	if res.remedy != "sudo ryoku doctor --check" {
-		t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", res.remedy)
+	if res.remedy != "sudo redku doctor --check" {
+		t.Errorf("expected remedy 'sudo redku doctor --check', got %q", res.remedy)
 	}
 }
 
@@ -651,7 +651,7 @@ func TestReconcileLimineKernelImagesIncompleteDiscoveryPreventsPruneAndRebuild(t
 	}
 
 	confPath := filepath.Join(dir, "limine.conf")
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 7.2-arch\n" +
 		"  protocol: efi\n" +
@@ -724,7 +724,7 @@ func TestIncompleteKernelMetadataBlocksOnlyMatchingEntry(t *testing.T) {
 	}
 
 	confPath := filepath.Join(dir, "limine.conf")
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 7.2-arch\n" +
 		"  protocol: efi\n" +
@@ -783,7 +783,7 @@ func TestReconcileLimineKernelImagesMixedIncompleteAndRemovedKernels(t *testing.
 	}
 
 	confPath := filepath.Join(dir, "limine.conf")
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 7.2-arch\n" +
 		"  protocol: efi\n" +
@@ -862,7 +862,7 @@ func TestReconcileLimineKernelImagesCompleteDiscoveryPrunesStrayAndRebuilds(t *t
 	}
 
 	confPath := filepath.Join(dir, "limine.conf")
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 7.2-arch\n" +
 		"  protocol: efi\n" +
@@ -1034,7 +1034,7 @@ func TestReconcileLimineKernelImagesMixedRealAndBrokenSymlink(t *testing.T) {
 	}
 
 	confPath := filepath.Join(dir, "limine.conf")
-	conf := "/Ryoku Linux\n" +
+	conf := "/Redku Linux\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 6.12.1-arch1-1\n" +
 		"  protocol: efi\n" +
@@ -1087,7 +1087,7 @@ func TestReconcileLimineKernelImagesMixedRealAndBrokenSymlink(t *testing.T) {
 // quiet: a /boot that denies the read is a note, but an image that cannot be
 // stat'd for any other reason is still a finding the user should see.
 func TestReconcileLimineKernelImagesWarnsOnNonPermissionStatFailure(t *testing.T) {
-	// Without this the reconciler returns early on any host whose boot Ryoku's
+	// Without this the reconciler returns early on any host whose boot Redku's
 	// Limine tooling does not manage, so the test would pass on a Limine box and
 	// fail on the runner.
 	stubLimineBootGates(t)
@@ -1105,7 +1105,7 @@ func TestReconcileLimineKernelImagesWarnsOnNonPermissionStatFailure(t *testing.T
 
 	dir := t.TempDir()
 	confPath := filepath.Join(dir, "limine.conf")
-	conf := "/+Ryoku\n" +
+	conf := "/+Redku\n" +
 		"  //linux\n" +
 		"  comment: Kernel version: 7.2-arch\n" +
 		"  protocol: efi\n" +

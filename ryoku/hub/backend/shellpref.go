@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const bashLoader = `[ -r "$HOME/.config/bash/ryoku.bash" ] && . "$HOME/.config/bash/ryoku.bash"`
+const bashLoader = `[ -r "$HOME/.config/bash/redku.bash" ] && . "$HOME/.config/bash/redku.bash"`
 
 //go:embed zshrc
 var zshLoaderTemplate string
@@ -112,7 +112,7 @@ func ensureLoaderLast(path, line string) (bool, error) {
 	if string(next) == string(old) {
 		return false, nil
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, next, mode); err != nil {
 		return false, err
 	}
@@ -133,7 +133,7 @@ func shellKey(path string) string {
 }
 
 func zshPromptPath(home string) string {
-	return filepath.Join(home, ".config", "zsh", "ryoku-prompt")
+	return filepath.Join(home, ".config", "zsh", "redku-prompt")
 }
 
 func zshPrompt(home string) (string, error) {
@@ -159,7 +159,7 @@ func setZshPrompt(home, prompt string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, []byte(prompt+"\n"), 0o644); err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func runShellPref(args []string) error {
 		syncSessionShell(path)
 		return nil
 	case "loaders":
-		// The installer's login-shell step: wire the Ryoku rc loader without the
+		// The installer's login-shell step: wire the Redku rc loader without the
 		// escalation and live-session sync that the Hub picker does, since the
 		// installer runs from a terminal before any session exists.
 		if len(args) != 2 {
@@ -264,12 +264,12 @@ var runSessionCommand = func(name string, args ...string) error {
 
 func syncSessionShell(path string) {
 	_ = os.Setenv("SHELL", path)
-	_ = runSessionCommand("ryoku-host", "svc", "env", "SHELL="+path)
+	_ = runSessionCommand("redku-host", "svc", "env", "SHELL="+path)
 	// SHELL is a persisted setting: the provider emits it into the compositor's
 	// env config and a reload makes newly spawned processes read it.
 	persistShellEnv(path)
 	_ = applyDesktop()
-	_ = runSessionCommand("ryoku", "reload")
+	_ = runSessionCommand("redku", "reload")
 }
 
 // persistShellEnv upserts SHELL into desktop.env under the store lock.

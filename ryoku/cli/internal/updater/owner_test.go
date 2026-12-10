@@ -9,7 +9,7 @@ import (
 )
 
 // ownerFixture stands up a temp XDG_CONFIG_HOME, XDG_STATE_HOME and
-// RYOKU_CONFIG_BASE with a small Ryoku tree, an overlay fork, a store, and a
+// REDKU_CONFIG_BASE with a small Redku tree, an overlay fork, a store, and a
 // user file, so classify() can be exercised against every branch. Paths that a
 // compositor owns are asked of the seam rather than hardcoded, so the fixture
 // tracks the real provider layout.
@@ -17,7 +17,7 @@ type ownerFixture struct {
 	cfg      string
 	editsDir string
 
-	provShipped   string // a shipped Ryoku file under the provider's tree
+	provShipped   string // a shipped Redku file under the provider's tree
 	provUserFile  string // the provider's hand-edit include (also a seed)
 	provSeed      string // a per-machine seed under the provider's tree
 	provGenerated string // a provider-authored (generated) file
@@ -31,19 +31,19 @@ func setupOwner(t *testing.T) ownerFixture {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 
 	p := wm.Providers()[0]
 	dir := wm.ConfigDir(p)
 	f := ownerFixture{
 		cfg:          cfg,
-		editsDir:     filepath.Join(cfg, "ryoku", "user_edits"),
+		editsDir:     filepath.Join(cfg, "redku", "user_edits"),
 		provShipped:  dir + "/extra.conf",
 		provUserFile: wm.ConfigFiles(p)[0],
 		provSeed:     wm.ConfigSeeds(p)[0],
 	}
 	for _, g := range wm.GeneratedConfig(p) {
-		if !strings.HasPrefix(g, "ryoku/user_edits/") { // skip the overlay copies
+		if !strings.HasPrefix(g, "redku/user_edits/") { // skip the overlay copies
 			f.provGenerated = g
 			break
 		}
@@ -62,7 +62,7 @@ func setupOwner(t *testing.T) ownerFixture {
 
 	// Live tree: a store, a fork of kitty.conf (so it reads as forked), and a
 	// plain user file the package never ships.
-	writeFile(t, filepath.Join(cfg, "ryoku/shell.json"), "{}\n")
+	writeFile(t, filepath.Join(cfg, "redku/shell.json"), "{}\n")
 	writeFile(t, filepath.Join(f.editsDir, "kitty/kitty.conf"), "mine\n")
 	writeFile(t, filepath.Join(cfg, "randomapp/conf.ini"), "mine\n")
 	return f
@@ -82,30 +82,30 @@ func TestOwnerClassify(t *testing.T) {
 		wantEdit  string // "" means expect an empty edit; "\x00" means don't check
 	}{
 		// overlay wins even though the same rel is a shipped, forked file.
-		{"overlay", abs("ryoku/user_edits/kitty/kitty.conf"), "overlay", abs("ryoku/user_edits/kitty/kitty.conf")},
+		{"overlay", abs("redku/user_edits/kitty/kitty.conf"), "overlay", abs("redku/user_edits/kitty/kitty.conf")},
 		{"overlay dir itself", f.editsDir, "overlay", f.editsDir},
 
-		// forked beats ryoku: a shipped file the user copied into the overlay.
+		// forked beats redku: a shipped file the user copied into the overlay.
 		{"forked shipped file", abs("kitty/kitty.conf"), "forked", fork("kitty/kitty.conf")},
 
 		// generated: authored by the provider, changed through the Hub.
 		{"generated", abs(f.provGenerated), "generated", ""},
 
-		// store: a Ryoku tool's JSON under ~/.config/ryoku.
-		{"store", abs("ryoku/shell.json"), "store", ""},
+		// store: a Redku tool's JSON under ~/.config/redku.
+		{"store", abs("redku/shell.json"), "store", ""},
 
-		// seed beats both ryoku and user-override: a shipped file seeded once.
+		// seed beats both redku and user-override: a shipped file seeded once.
 		{"seed hand-edit include", abs(f.provUserFile), "seed", abs(f.provUserFile)},
 		{"seed per-machine", abs(f.provSeed), "seed", abs(f.provSeed)},
 
 		// user-override: a dedicated user file, never shipped.
 		{"user-override", abs("kitty/user.conf"), "user-override", abs("kitty/user.conf")},
 
-		// ryoku, with the edit pointed at the right place per tree.
-		{"ryoku quickshell empty edit", abs("quickshell/shell/shell.qml"), "ryoku", ""},
-		{"ryoku kitty -> user.conf", abs("kitty/theme.conf"), "ryoku", abs("kitty/user.conf")},
-		{"ryoku provider -> user include", abs(f.provShipped), "ryoku", abs(f.provUserFile)},
-		{"ryoku plain tree -> overlay fork", abs("foo/bar.conf"), "ryoku", fork("foo/bar.conf")},
+		// redku, with the edit pointed at the right place per tree.
+		{"redku quickshell empty edit", abs("quickshell/shell/shell.qml"), "redku", ""},
+		{"redku kitty -> user.conf", abs("kitty/theme.conf"), "redku", abs("kitty/user.conf")},
+		{"redku provider -> user include", abs(f.provShipped), "redku", abs(f.provUserFile)},
+		{"redku plain tree -> overlay fork", abs("foo/bar.conf"), "redku", fork("foo/bar.conf")},
 
 		// user: under ~/.config, never shipped.
 		{"user", abs("randomapp/conf.ini"), "user", abs("randomapp/conf.ini")},
@@ -132,15 +132,15 @@ func TestOwnerClassify(t *testing.T) {
 }
 
 // A plain shipped tree with no override file forks through the overlay, while a
-// shipped file that gains a fork flips from ryoku to forked: the two states of
-// the same path prove forked wins over ryoku.
+// shipped file that gains a fork flips from redku to forked: the two states of
+// the same path prove forked wins over redku.
 func TestOwnerForkFlipsClass(t *testing.T) {
 	f := setupOwner(t)
 	e := newOwnerEnv()
 
-	// theme.conf is shipped with no fork -> ryoku.
-	if got := e.classify(filepath.Join(f.cfg, "kitty/theme.conf")); got.Class != "ryoku" {
-		t.Fatalf("unforked shipped file class = %q, want ryoku", got.Class)
+	// theme.conf is shipped with no fork -> redku.
+	if got := e.classify(filepath.Join(f.cfg, "kitty/theme.conf")); got.Class != "redku" {
+		t.Fatalf("unforked shipped file class = %q, want redku", got.Class)
 	}
 	// dropping a fork of it makes the same path read as forked.
 	writeFile(t, filepath.Join(f.editsDir, "kitty/theme.conf"), "mine\n")
@@ -155,15 +155,15 @@ func TestOwnerForkFlipsClass(t *testing.T) {
 }
 
 // With no shipped baseline on disk (a dev box) the quickshell tree is still
-// Ryoku-owned, because materialize converges it wholesale, while an ordinary
+// Redku-owned, because materialize converges it wholesale, while an ordinary
 // unshipped path degrades to a plain user file.
 func TestOwnerNoBaseline(t *testing.T) {
 	f := setupOwner(t)
-	t.Setenv("RYOKU_CONFIG_BASE", filepath.Join(t.TempDir(), "absent"))
+	t.Setenv("REDKU_CONFIG_BASE", filepath.Join(t.TempDir(), "absent"))
 	e := newOwnerEnv()
 
-	if got := e.classify(filepath.Join(f.cfg, "quickshell/shell/shell.qml")); got.Class != "ryoku" {
-		t.Fatalf("quickshell class without baseline = %q, want ryoku", got.Class)
+	if got := e.classify(filepath.Join(f.cfg, "quickshell/shell/shell.qml")); got.Class != "redku" {
+		t.Fatalf("quickshell class without baseline = %q, want redku", got.Class)
 	}
 	if got := e.classify(filepath.Join(f.cfg, "kitty/theme.conf")); got.Class != "user" {
 		t.Fatalf("unshipped file without baseline = %q, want user", got.Class)

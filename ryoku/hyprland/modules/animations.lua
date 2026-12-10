@@ -1,5 +1,5 @@
 -- Animation preset loader. The active preset name (plain text in
--- ~/.config/ryoku/anim-preset, written by the Hub; default "ryoku") selects one
+-- ~/.config/redku/anim-preset, written by the Hub; default "redku") selects one
 -- self-contained set under modules/animations/. Eye-candy presets ported from
 -- dusklinux/dusky. Hub per-leaf tweaks still override on top via settings.lua.
 hl.config({ animations = { enabled = true } })
@@ -13,14 +13,14 @@ local function cfg(sub)
 end
 
 local function readName()
-    local f = io.open(cfg("/ryoku/anim-preset"), "r")
+    local f = io.open(cfg("/redku/anim-preset"), "r")
     if not f then
-        return "ryoku"
+        return "redku"
     end
     local n = (f:read("l") or ""):gsub("%s+", "")
     f:close()
     if n == "" or not n:match("^[%w_]+$") then
-        return "ryoku"
+        return "redku"
     end
     return n
 end
@@ -37,16 +37,16 @@ end
 
 local name = readName()
 if not shipped(name) then
-    name = "ryoku"
+    name = "redku"
 end
 
--- Ryoku's base animation curves. The Hub's generated settings.lua (loaded after
+-- Redku's base animation curves. The Hub's generated settings.lua (loaded after
 -- this, in hyprland.lua) can reference any of these for its per-leaf and window
--- motion, on ANY preset -- but they used to be defined only by the `ryoku`
+-- motion, on ANY preset -- but they used to be defined only by the `redku`
 -- preset, so a window-style tweak or a curve pick on any other preset hit an
 -- undefined bezier and threw Hyprland's config-error overlay ("no bezier
 -- ryokuBloom / ryokuSettle"). Define them here, before the preset loads, so
--- those references always resolve whatever preset is active. The preset (ryoku
+-- those references always resolve whatever preset is active. The preset (redku
 -- redefines these to the same points; others may set their own) or a user's
 -- custom curve in settings.lua both load later, so last still wins.
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })

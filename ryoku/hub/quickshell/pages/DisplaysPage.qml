@@ -67,7 +67,7 @@ Item {
     readonly property var sel: (pg.selected >= 0 && pg.selected < pg.draft.length) ? pg.draft[pg.selected] : null
 
     // ── per-monitor interface (shell) scale ──────────────────────────────
-    // Distinct from the compositor SCALE control below: this is the Ryoku shell
+    // Distinct from the compositor SCALE control below: this is the Redku shell
     // chrome's own logical scale on a monitor (shell.json displays.ui_scale,
     // keyed by output name), so one screen's bar, menus and this Hub can shrink
     // or grow without touching the crisp compositor scale apps render at. A shell
@@ -276,7 +276,7 @@ Item {
     // ── data load: the seam's output list + saved profiles ──────────────────
     Process {
         id: listProc
-        command: ["ryoku-hub", "outputs"]
+        command: ["redku-hub", "outputs"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -314,7 +314,7 @@ Item {
 
     Process {
         id: profilesProc
-        command: ["ryoku-hub", "outputs", "profiles"]
+        command: ["redku-hub", "outputs", "profiles"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -329,7 +329,7 @@ Item {
 
     Process {
         id: presetsProc
-        command: ["ryoku-hub", "outputs", "presets"]
+        command: ["redku-hub", "outputs", "presets"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -394,14 +394,14 @@ Item {
     function savePreset(name) {
         if (name.trim() === "" || !pg.sel)
             return;
-        presetProc.command = ["ryoku-hub", "outputs", "preset-save", name.trim(),
+        presetProc.command = ["redku-hub", "outputs", "preset-save", name.trim(),
             pg.sel.mode, "" + pg.sel.scale];
         presetProc.running = true;
         presetNameField.text = "";
         presetRefresh.start();
     }
     function deletePreset(name) {
-        presetProc.command = ["ryoku-hub", "outputs", "preset-rm", name];
+        presetProc.command = ["redku-hub", "outputs", "preset-rm", name];
         presetProc.running = true;
         presetRefresh.start();
     }
@@ -755,7 +755,7 @@ Item {
     function apply() {
         var prev = pg.committed;
         var next = JSON.stringify(pg.specsAll());
-        applyProc.command = ["ryoku-hub", "outputs", "apply", next];
+        applyProc.command = ["redku-hub", "outputs", "apply", next];
         applyProc.running = true;
         pg.committed = next;
         pg.tick++;
@@ -797,7 +797,7 @@ Item {
         pg.revertSecs = 0;
         if (pg.revertBaseline === "")
             return;
-        applyProc.command = ["ryoku-hub", "outputs", "apply", pg.revertBaseline];
+        applyProc.command = ["redku-hub", "outputs", "apply", pg.revertBaseline];
         applyProc.running = true;
         pg.committed = pg.revertBaseline;
         pg.revertBaseline = "";
@@ -808,7 +808,7 @@ Item {
     function saveProfile(name) {
         if (name.trim() === "")
             return;
-        profileProc.command = ["ryoku-hub", "outputs", "save", name.trim(), JSON.stringify(pg.specsAll())];
+        profileProc.command = ["redku-hub", "outputs", "save", name.trim(), JSON.stringify(pg.specsAll())];
         profileProc.running = true;
         pg.committed = JSON.stringify(pg.specsAll());
         pg.tick++;
@@ -816,12 +816,12 @@ Item {
         profileRefresh.start();
     }
     function loadProfile(name) {
-        profileProc.command = ["ryoku-hub", "outputs", "load", name];
+        profileProc.command = ["redku-hub", "outputs", "load", name];
         profileProc.running = true;
         listRefresh.start();
     }
     function deleteProfile(name) {
-        profileProc.command = ["ryoku-hub", "outputs", "rm", name];
+        profileProc.command = ["redku-hub", "outputs", "rm", name];
         profileProc.running = true;
         profileRefresh.start();
     }
@@ -1084,7 +1084,7 @@ Item {
                     visible: pg.listFailed
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: I18n.tr("The display backend looks out of date. Run 'ryoku deploy' (or update the desktop) and retry.")
+                    text: I18n.tr("The display backend looks out of date. Run 'redku deploy' (or update the desktop) and retry.")
                     color: Tokens.inkMuted; font.family: Tokens.ui; font.pixelSize: Tokens.fSmall
                 }
                 Btn {
@@ -1209,7 +1209,7 @@ Item {
                         anchors.left: parent.left; anchors.right: parent.right
                         divider: true
                         // The SCALE above is the compositor (hardware) scale apps
-                        // render at; this is the Ryoku shell's own interface scale
+                        // render at; this is the Redku shell's own interface scale
                         // on this monitor, shrinking or growing its chrome without
                         // touching that crisp compositor scale. Live shell setting.
                         label: I18n.tr("INTERFACE SCALE")
@@ -1227,7 +1227,7 @@ Item {
                         anchors.left: parent.left; anchors.right: parent.right
                         divider: true
                         label: I18n.tr("SHOW BAR")
-                        desc: I18n.tr("Show the active Ryoku bar style on this display.")
+                        desc: I18n.tr("Show the active Redku bar style on this display.")
                         source: "shell.json"
                         controlWidth: 54
                         Sw {
@@ -1416,7 +1416,7 @@ Item {
                         x: Tokens.s4
                         spacing: Tokens.s2
 
-                        // dynamic data from `ryoku-hub outputs profiles`.
+                        // dynamic data from `redku-hub outputs profiles`.
                         Repeater {
                             model: pg.profiles
 

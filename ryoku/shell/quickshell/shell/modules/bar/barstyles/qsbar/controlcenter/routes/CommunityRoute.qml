@@ -6,15 +6,15 @@ import "../../modules"
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
 
-// Community route (有志): every bar plugin installed from outside Ryoku, kept
+// Community route (有志): every bar plugin installed from outside Redku, kept
 // apart from the shipped set so a widget someone else wrote is never mixed in
-// with the built-ins, under a plain warning that Ryoku does not review it. The
+// with the built-ins, under a plain warning that Redku does not review it. The
 // same CcWidgetList sheet as Widgets, so a community widget is shown, tuned and
 // coloured exactly like a built-in; each row also names its author and can
 // EXPORT it (a shareable folder) or REMOVE it. Those run the plugin CLI here,
 // with the result printed in a console strip, so a bad URL or a missing preview
 // is never silent. Below the sheet sits the way in: a git URL or a local folder
-// handed to `ryoku plugin add --bar`.
+// handed to `redku plugin add --bar`.
 Item {
     id: page
     property var root: null
@@ -38,7 +38,7 @@ Item {
 
     // ── the plugin CLI, run here so its result is visible ──
     // One job at a time; the console strip shows what is running, then the
-    // command's last lines. `ryoku plugin add` clones/copies, validates and
+    // command's last lines. `redku plugin add` clones/copies, validates and
     // installs without running anything from the plugin; --bar places it on the
     // bar, which re-derives on the plugins.json change.
     property string jobLabel: ""
@@ -81,12 +81,12 @@ Item {
         if (u === "") return
         // a folder typed the shell way: no shell runs here, so expand it
         if (u.indexOf("~/") === 0) u = Quickshell.env("HOME") + u.substring(1)
-        page.run(I18n.tr("Adding %1").arg(u), ["ryoku", "plugin", "add", u, "--bar", "--yes"])
+        page.run(I18n.tr("Adding %1").arg(u), ["redku", "plugin", "add", u, "--bar", "--yes"])
         gitField.text = ""
     }
-    function exportPlugin(id) { page.run(I18n.tr("Exporting %1").arg(id), ["ryoku", "plugin", "export", id]) }
+    function exportPlugin(id) { page.run(I18n.tr("Exporting %1").arg(id), ["redku", "plugin", "export", id]) }
     function removePlugin(id) {
-        page.run(I18n.tr("Removing %1").arg(id), ["ryoku", "plugin", "remove", id])
+        page.run(I18n.tr("Removing %1").arg(id), ["redku", "plugin", "remove", id])
         if (page.selId === id) page.selId = ""
     }
 
@@ -135,7 +135,7 @@ Item {
                             id: warnText
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - Tokens.fRow - parent.spacing
-                            text: I18n.tr("Community plugin. Ryoku does not review or maintain it: it runs inside your shell with your permissions, so inspect its code before you trust it.")
+                            text: I18n.tr("Community plugin. Redku does not review or maintain it: it runs inside your shell with your permissions, so inspect its code before you trust it.")
                             color: Tokens.inkDim
                             font.family: Tokens.ui
                             font.pixelSize: Tokens.fSmall
@@ -295,7 +295,7 @@ Item {
                                 id: gitField
                                 width: parent.width - addBtn.width - parent.spacing
                                 tabular: true
-                                placeholder: I18n.tr("https://github.com/someone/ryoku-widget  or  ~/my-widget")
+                                placeholder: I18n.tr("https://github.com/someone/redku-widget  or  ~/my-widget")
                                 onCommitted: (v) => page.addFrom(v)
                             }
                             Btn {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# hermetic test for ryoku-bt-audio: the per-device Bluetooth codec memory.
+# hermetic test for redku-bt-audio: the per-device Bluetooth codec memory.
 #
-# The codec order in 51-ryoku-bluetooth.conf is global (bluez5.codecs is a
+# The codec order in 51-redku-bluetooth.conf is global (bluez5.codecs is a
 # MONITOR property), and WirePlumber persists the bluetooth PROFILE but not the
 # codec. So a user who prefers AAC on one device has to re-pick it on every
 # reconnect. This helper is the memory that closes that gap, and these are the
@@ -13,14 +13,14 @@
 #     renegotiates the A2DP link and audibly drops audio
 #   - apply only touches devices that have a remembered choice
 #
-# Both seams point at fixtures: RYOKU_BT_PACTL (a fake pactl that records what it
-# was asked to do) and RYOKU_BT_CONFIG (the memory, inside the tmp dir, so the
-# real ~/.config/ryoku/bluetooth.json is never read or written; asserted at the
+# Both seams point at fixtures: REDKU_BT_PACTL (a fake pactl that records what it
+# was asked to do) and REDKU_BT_CONFIG (the memory, inside the tmp dir, so the
+# real ~/.config/redku/bluetooth.json is never read or written; asserted at the
 # end). No PipeWire, no Bluetooth device, no root.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-helper="$here/../system/hardware/audio/ryoku-bt-audio"
+helper="$here/../system/hardware/audio/redku-bt-audio"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -28,7 +28,7 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo 'SKIP: jq is unavailable'; exit 0; }
 
 # prove we never touch the user's real memory file
-real="${XDG_CONFIG_HOME:-$HOME/.config}/ryoku/bluetooth.json"
+real="${XDG_CONFIG_HOME:-$HOME/.config}/redku/bluetooth.json"
 real_state="absent"; [[ -e $real ]] && real_state="$(cksum <"$real")"
 
 ADDR="AC:80:0A:11:22:33"
@@ -80,7 +80,7 @@ chmod +x "$tmp/pactl"
 printf '[{"name":"sbc","description":"SBC"},{"name":"sbc_xq","description":"SBC-XQ"},{"name":"aac","description":"AAC"}]' >"$tmp/OFFERED"
 printf 'aac' >"$tmp/ACTIVE"
 
-export RYOKU_BT_PACTL="$tmp/pactl" RYOKU_BT_CONFIG="$tmp/bluetooth.json"
+export REDKU_BT_PACTL="$tmp/pactl" REDKU_BT_CONFIG="$tmp/bluetooth.json"
 calls() { cat "$tmp/calls" 2>/dev/null || true; }
 reset_calls() { : >"$tmp/calls"; }
 
@@ -100,14 +100,14 @@ reset_calls
 rc=0; "$helper" set "$ADDR" ldac >/dev/null 2>&1 || rc=$?
 [[ $rc -eq 2 ]] || fail "setting an unoffered codec should exit 2, got $rc"
 grep -q switch-codec <<<"$(calls)" && fail "an unoffered codec must not reach switch-codec"
-[[ -e $RYOKU_BT_CONFIG ]] && fail "an unoffered codec must not be remembered"
+[[ -e $REDKU_BT_CONFIG ]] && fail "an unoffered codec must not be remembered"
 
 # ---- setting an offered codec -----------------------------------------------
 reset_calls
 "$helper" set "$ADDR" sbc_xq >/dev/null 2>&1 || fail "setting an offered codec should succeed"
 grep -q 'switch-codec' <<<"$(calls)" || fail "set should switch the codec, calls: $(calls)"
-[[ "$(jq -r --arg a "$UND" '.[$a].codec' "$RYOKU_BT_CONFIG")" == sbc_xq ]] \
-  || fail "set should remember the codec, got: $(cat "$RYOKU_BT_CONFIG")"
+[[ "$(jq -r --arg a "$UND" '.[$a].codec' "$REDKU_BT_CONFIG")" == sbc_xq ]] \
+  || fail "set should remember the codec, got: $(cat "$REDKU_BT_CONFIG")"
 
 # ---- a no-op stays a no-op (the switch drops audio) ------------------------
 reset_calls
@@ -124,8 +124,8 @@ grep -q 'switch-codec' <<<"$(calls)" || fail "apply should restore the remembere
 
 # ---- apply ignores devices with no remembered choice ------------------------
 "$helper" forget "$ADDR" >/dev/null 2>&1 || fail "forget should succeed"
-[[ "$(jq -r --arg a "$UND" '.[$a] // "gone"' "$RYOKU_BT_CONFIG")" == gone ]] \
-  || fail "forget should drop the entry, got: $(cat "$RYOKU_BT_CONFIG")"
+[[ "$(jq -r --arg a "$UND" '.[$a] // "gone"' "$REDKU_BT_CONFIG")" == gone ]] \
+  || fail "forget should drop the entry, got: $(cat "$REDKU_BT_CONFIG")"
 printf 'aac' >"$tmp/ACTIVE"
 reset_calls
 "$helper" apply >/dev/null 2>&1
@@ -154,7 +154,7 @@ Event 'change' on sink #12
 Event 'new' on card #44
 EV
 : >"$tmp/passes"
-RYOKU_BT_WATCH_LOCK="$tmp/watch.lock" timeout 20 "$helper" watch >/dev/null 2>&1 \
+REDKU_BT_WATCH_LOCK="$tmp/watch.lock" timeout 20 "$helper" watch >/dev/null 2>&1 \
   || fail "watch should exit cleanly when the subscription ends"
 passes="$(wc -l <"$tmp/passes")"
 [[ $passes -eq 3 ]] || fail "watch should run 3 passes (startup + one per burst), got $passes"
@@ -165,22 +165,22 @@ passes="$(wc -l <"$tmp/passes")"
 # written and the answer that comes back, not that some command ran.
 cat >"$tmp/wpctl" <<'EOF'
 #!/usr/bin/env bash
-[[ -e ${RYOKU_TEST_DIR:?}/WP_DOWN ]] && exit 1
+[[ -e ${REDKU_TEST_DIR:?}/WP_DOWN ]] && exit 1
 [[ ${1:-} == settings ]] || exit 2
 shift
 save=0
 [[ ${1:-} == --save ]] && { save=1; shift; }
 key=$1
 if [[ $# -ge 2 ]]; then
-  printf '%s %s %s\n' "$save" "$key" "$2" >>"$RYOKU_TEST_DIR/wpctl.calls"
-  printf '%s' "$2" >"$RYOKU_TEST_DIR/MIC"
+  printf '%s %s %s\n' "$save" "$key" "$2" >>"$REDKU_TEST_DIR/wpctl.calls"
+  printf '%s' "$2" >"$REDKU_TEST_DIR/MIC"
   exit 0
 fi
 [[ $key == bluetooth.autoswitch-to-headset-profile ]] || { echo "Setting '$key' not found"; exit 0; }
-echo "Value: $(cat "$RYOKU_TEST_DIR/MIC")"
+echo "Value: $(cat "$REDKU_TEST_DIR/MIC")"
 EOF
 chmod +x "$tmp/wpctl"
-export RYOKU_TEST_DIR="$tmp" RYOKU_BT_WPCTL="$tmp/wpctl"
+export REDKU_TEST_DIR="$tmp" REDKU_BT_WPCTL="$tmp/wpctl"
 printf 'true' >"$tmp/MIC"
 
 [[ "$("$helper" mic)" == on ]] || fail "mic should report the shipped default as on"

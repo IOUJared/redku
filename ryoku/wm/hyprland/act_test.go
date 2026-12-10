@@ -210,8 +210,8 @@ func TestActRejectsMissingArgs(t *testing.T) {
 func TestActSummonRaisesByTitle(t *testing.T) {
 	const clients = `[
 		{"address":"0xaaa","title":"Other","initialTitle":"Other"},
-		{"address":"0xbbb","title":"Ryoku Hub","initialTitle":"org.quickshell"},
-		{"address":"0xccc","title":"stale","initialTitle":"Ryoku Hub"}
+		{"address":"0xbbb","title":"Redku Hub","initialTitle":"org.quickshell"},
+		{"address":"0xccc","title":"stale","initialTitle":"Redku Hub"}
 	]`
 	const active = `{"id":5}`
 
@@ -229,7 +229,7 @@ func TestActSummonRaisesByTitle(t *testing.T) {
 	})
 	defer restore()
 
-	if err := runAct([]string{"window.summon", "Ryoku Hub"}); err != nil {
+	if err := runAct([]string{"window.summon", "Redku Hub"}); err != nil {
 		t.Fatalf("summon: %v", err)
 	}
 	want := [][]string{
@@ -266,13 +266,13 @@ func TestActRejectsUnknownAction(t *testing.T) {
 
 // The touchpad lock flips every pad through hl.device eval and keeps the intent
 // in a flag file, because Hyprland re-enables every pad on a reload and exposes
-// no per-device readback. Ported from ryoku-cmd-touchpad; the eval string and
+// no per-device readback. Ported from redku-cmd-touchpad; the eval string and
 // the flag file are the contract, so both are pinned.
 func TestActTouchpadFlipsPadsAndTracksState(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	flag := filepath.Join(state, "ryoku", "touchpad.disabled")
+	flag := filepath.Join(state, "redku", "touchpad.disabled")
 
 	prevNotify := touchpadNotify
 	touchpadNotify = func(string, string) {}
@@ -349,12 +349,12 @@ func TestActTouchpadFlipsPadsAndTracksState(t *testing.T) {
 func TestActFocusFollowsMouseReportsConfiguredMode(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	ryoku := filepath.Join(cfg, "ryoku")
-	if err := os.MkdirAll(ryoku, 0o755); err != nil {
+	redku := filepath.Join(cfg, "redku")
+	if err := os.MkdirAll(redku, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	store := `{"desktop":{"input":{"followMouse":2}}}`
-	if err := os.WriteFile(filepath.Join(ryoku, "desktop.json"), []byte(store), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(redku, "desktop.json"), []byte(store), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -390,7 +390,7 @@ func TestActFocusFollowsMouseReportsConfiguredMode(t *testing.T) {
 
 	// No store at all: the shipped default (1) is reported, never empty, so
 	// the caller always has a mode to put back.
-	if err := os.Remove(filepath.Join(ryoku, "desktop.json")); err != nil {
+	if err := os.Remove(filepath.Join(redku, "desktop.json")); err != nil {
 		t.Fatal(err)
 	}
 	buf.Reset()
@@ -453,13 +453,13 @@ func TestActCursorVisibilityReportsAndRestoresState(t *testing.T) {
 	}
 }
 
-// output.cycle steps the arrangement through ryoku-monitor, so the pin is that
-// it execs `ryoku-monitor toggle`.
+// output.cycle steps the arrangement through redku-monitor, so the pin is that
+// it execs `redku-monitor toggle`.
 func TestActOutputCycleRunsMonitorToggle(t *testing.T) {
 	dir := t.TempDir()
 	argfile := filepath.Join(dir, "args")
 	script := "#!/bin/sh\nprintf '%s' \"$*\" > " + argfile + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "ryoku-monitor"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "redku-monitor"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	restore := stubCtl(t, func(...string) ([]byte, error) { return nil, nil })
@@ -470,10 +470,10 @@ func TestActOutputCycleRunsMonitorToggle(t *testing.T) {
 	}
 	got, err := os.ReadFile(argfile)
 	if err != nil {
-		t.Fatalf("ryoku-monitor was not run: %v", err)
+		t.Fatalf("redku-monitor was not run: %v", err)
 	}
 	if strings.TrimSpace(string(got)) != "toggle" {
-		t.Errorf("ryoku-monitor args = %q, want toggle", got)
+		t.Errorf("redku-monitor args = %q, want toggle", got)
 	}
 }
 
@@ -580,7 +580,7 @@ func TestNightlightTempClamps(t *testing.T) {
 func TestCursorReassertUsesResolvedStoreTheme(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	store := filepath.Join(dir, "ryoku", "desktop.json")
+	store := filepath.Join(dir, "redku", "desktop.json")
 	if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
 		t.Fatal(err)
 	}

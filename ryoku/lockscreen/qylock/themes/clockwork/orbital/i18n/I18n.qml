@@ -14,7 +14,7 @@ import QtQuick
 QtObject {
     id: i18n
 
-    property string catalogDir: "/usr/share/ryoku/i18n"
+    property string catalogDir: "/usr/share/redku/i18n"
 
     function _read(path) {
         var xhr = new XMLHttpRequest();

@@ -16,7 +16,7 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// A Hub-driven update runs with no terminal window. `ryoku update --gui`
+// A Hub-driven update runs with no terminal window. `redku update --gui`
 // returns at once, leaving a detached host that gives the real run a pseudo
 // terminal: sudo keys its cached credential to a terminal, so one password,
 // typed into the Hub, covers every escalation the run makes (the snapshot,
@@ -24,11 +24,11 @@ import (
 // that password come back through the run-state (runstate.go); the password
 // itself travels over a FIFO, never through a file or an argv.
 
-// guiUpdate is `ryoku update --gui [--system]`: start the run in the
+// guiUpdate is `redku update --gui [--system]`: start the run in the
 // background and return.
 func guiUpdate(args []string) error {
 	if lockHeld() {
-		return fmt.Errorf(i18n.T("another ryoku update is already running; wait for it to finish"))
+		return fmt.Errorf(i18n.T("another redku update is already running; wait for it to finish"))
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -41,7 +41,7 @@ func guiUpdate(args []string) error {
 	defer null.Close()
 	cmd := exec.Command(self, append([]string{"update", "--gui-host"}, args...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, null, null
-	cmd.Env = append(os.Environ(), "RYOKU_UPDATE_UI=hub")
+	cmd.Env = append(os.Environ(), "REDKU_UPDATE_UI=hub")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf(i18n.T("could not start the update: %w"), err)
@@ -49,7 +49,7 @@ func guiUpdate(args []string) error {
 	return cmd.Process.Release()
 }
 
-// lockHeld reports whether a `ryoku update` holds the run lock right now.
+// lockHeld reports whether a `redku update` holds the run lock right now.
 func lockHeld() bool {
 	f, busy := acquireUpdateLock()
 	if f != nil {
@@ -142,7 +142,7 @@ func authorizeGUI() error {
 		return nil
 	}
 	title := i18n.T("Authorize the update")
-	detail := i18n.T("Ryoku needs your password to take a snapshot and install packages.")
+	detail := i18n.T("Redku needs your password to take a snapshot and install packages.")
 	refused := ""
 	for try := range 3 {
 		// a fresh id per attempt, so the Hub can tell a second refusal from the first
@@ -161,7 +161,7 @@ func authorizeGUI() error {
 	return fmt.Errorf(i18n.T("the password was not accepted three times"))
 }
 
-func secretPath() string { return filepath.Join(runtimeDir(), "ryoku-update-secret") }
+func secretPath() string { return filepath.Join(runtimeDir(), "redku-update-secret") }
 
 // askSecret publishes a secret prompt and waits for the Hub to answer over the
 // FIFO. An empty answer is a cancel; so is the timeout.
@@ -198,7 +198,7 @@ func askSecret(spec *promptSpec, timeout time.Duration) (string, bool) {
 	}
 }
 
-// deliverSecret is `ryoku update --auth [--cancel]`: hand the password the Hub
+// deliverSecret is `redku update --auth [--cancel]`: hand the password the Hub
 // read (one line on stdin) to the run waiting for it. It refuses anything at
 // the FIFO path that is not a FIFO this user owns.
 func deliverSecret(cancel bool) error {
@@ -230,7 +230,7 @@ func reopenHub() {
 	if updateUI() != "hub" {
 		return
 	}
-	cmd := exec.Command(pkgBin("ryoku-shell"), "hub", "open", "updates")
+	cmd := exec.Command(pkgBin("redku-shell"), "hub", "open", "updates")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if cmd.Start() == nil {
 		_ = cmd.Process.Release()

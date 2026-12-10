@@ -11,12 +11,12 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// reconcileObsidianSnippet links the Ryoku palette snippet into every Obsidian
+// reconcileObsidianSnippet links the Redku palette snippet into every Obsidian
 // vault and enables it, so notes track the wallpaper scheme the way the rest of
 // the app suite does. matugen renders the snippet to one file
 // (~/.config/matugen/generated/obsidian.css); Obsidian only loads snippets that
 // live under <vault>/.obsidian/snippets, so each vault gets a symlink to that one
-// file plus "ryoku" in its enabled list. A dangling link until matugen first
+// file plus "redku" in its enabled list. A dangling link until matugen first
 // renders is harmless. No-op when Obsidian is absent; idempotent, and it never
 // drops a user's other snippets.
 func reconcileObsidianSnippet(checkOnly bool) recResult {
@@ -36,7 +36,7 @@ func reconcileObsidianSnippet(checkOnly bool) recResult {
 			continue // stale entry: the vault was moved or deleted.
 		}
 		dot := filepath.Join(vault, ".obsidian")
-		link := filepath.Join(dot, "snippets", "ryoku.css")
+		link := filepath.Join(dot, "snippets", "redku.css")
 
 		if !symlinkPointsAt(link, generated) {
 			if checkOnly {
@@ -111,7 +111,7 @@ func symlinkPointsAt(path, target string) bool {
 	return err == nil && dst == target
 }
 
-// enableObsidianSnippet adds "ryoku" to a vault's enabledCssSnippets, creating
+// enableObsidianSnippet adds "redku" to a vault's enabledCssSnippets, creating
 // appearance.json when absent and preserving every other snippet and setting.
 // It reports whether a change was needed; the change is written only when apply
 // is true, so the check-only pass can report without touching the file. An
@@ -125,7 +125,7 @@ func enableObsidianSnippet(path string, apply bool) (bool, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return false, err
 		}
-		return true, os.WriteFile(path, []byte(`{"enabledCssSnippets":["ryoku"]}`+"\n"), 0o644)
+		return true, os.WriteFile(path, []byte(`{"enabledCssSnippets":["redku"]}`+"\n"), 0o644)
 	}
 	if err != nil {
 		return false, err
@@ -136,14 +136,14 @@ func enableObsidianSnippet(path string, apply bool) (bool, error) {
 	}
 	list, _ := doc["enabledCssSnippets"].([]any)
 	for _, s := range list {
-		if v, ok := s.(string); ok && v == "ryoku" {
+		if v, ok := s.(string); ok && v == "redku" {
 			return false, nil
 		}
 	}
 	if !apply {
 		return true, nil
 	}
-	doc["enabledCssSnippets"] = append(list, "ryoku")
+	doc["enabledCssSnippets"] = append(list, "redku")
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return false, err

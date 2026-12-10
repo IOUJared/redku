@@ -29,22 +29,22 @@ declare -A adapter_allowlist=(
 )
 
 answers=(
-  RYOKU_DISK_STRATEGY=whole
-  RYOKU_PROFILE=vm
-  RYOKU_COMPOSITOR=niri
-  RYOKU_COMPOSITOR_CONFIG_DIR=niri
-  RYOKU_BROWSER=firefox
-  RYOKU_LOGIN_SHELL=fish
-  RYOKU_KEYMAP=de
-  RYOKU_XKB_LAYOUT=de
-  RYOKU_XKB_VARIANT=
-  RYOKU_LOCALE=en_US.UTF-8
-  RYOKU_TIMEZONE=auto
-  RYOKU_ONLINE=1
-  RYOKU_FIRMWARE_MODE=uefi
-  RYOKU_ESP_MODE=shared
-  RYOKU_SUBVOL_SNAPSHOTS=1
-  RYOKU_EXTRA_USERS_FILE="$extra_users"
+  REDKU_DISK_STRATEGY=whole
+  REDKU_PROFILE=vm
+  REDKU_COMPOSITOR=niri
+  REDKU_COMPOSITOR_CONFIG_DIR=niri
+  REDKU_BROWSER=firefox
+  REDKU_LOGIN_SHELL=fish
+  REDKU_KEYMAP=de
+  REDKU_XKB_LAYOUT=de
+  REDKU_XKB_VARIANT=
+  REDKU_LOCALE=en_US.UTF-8
+  REDKU_TIMEZONE=auto
+  REDKU_ONLINE=1
+  REDKU_FIRMWARE_MODE=uefi
+  REDKU_ESP_MODE=shared
+  REDKU_SUBVOL_SNAPSHOTS=1
+  REDKU_EXTRA_USERS_FILE="$extra_users"
 )
 
 for edition in arch void; do
@@ -78,25 +78,25 @@ write_contract() {
   local runner=${adapter_allowlist[$edition:target-runner]}
   local user_line groups normalized_groups materialize_count
 
-  materialize_count=$(grep -cF "DRYRUN: $runner /mnt runuser -u ryoku -- env HOME=/home/ryoku ryoku materialize" "$out" || true)
+  materialize_count=$(grep -cF "DRYRUN: $runner /mnt runuser -u redku -- env HOME=/home/ryoku redku materialize" "$out" || true)
   [[ $materialize_count == 1 ]] || fail "$edition planned $materialize_count materialize calls"
   require_fixed "$edition" 'desktop.input.kbLayout=de kbVariant=' 'the neutral keymap seed'
-  require_fixed "$edition" 'DRYRUN: write /mnt/home/ryoku/.local/state/ryoku/default-rice-pending:' 'the default-rice marker'
-  grep -A1 -F 'DRYRUN: write /mnt/home/ryoku/.local/state/ryoku/default-rice-pending:' "$out" \
+  require_fixed "$edition" 'DRYRUN: write /mnt/home/ryoku/.local/state/redku/default-rice-pending:' 'the default-rice marker'
+  grep -A1 -F 'DRYRUN: write /mnt/home/ryoku/.local/state/redku/default-rice-pending:' "$out" \
     | grep -qF '        | default' || fail "$edition default-rice marker did not select default"
   require_fixed "$edition" "$INSTALL_DRYRUN_ROOT/ryoku/assets/wallpapers /mnt/home/ryoku/Pictures/Wallpapers" 'the seeded wallpaper set'
   require_fixed "$edition" 'deploying qylock bundle + SDDM clockwork theme' 'qylock and SDDM theme selection'
-  require_fixed "$edition" 'RYOKU_QYLOCK_BUNDLE=/usr/share/ryoku/qylock RYOKU_QYLOCK_MODE=live SUDO_USER=ryoku' 'the qylock installer environment'
+  require_fixed "$edition" 'REDKU_QYLOCK_BUNDLE=/usr/share/redku/qylock REDKU_QYLOCK_MODE=live SUDO_USER=redku' 'the qylock installer environment'
   grep -qF 'welcome-seen' "$out" && fail "$edition pre-marked the welcome tour as seen"
   grep -qF 'keys-hint-seen' "$out" && fail "$edition pre-marked the intro hint as seen"
   require_fixed "$edition" 'DRYRUN: curl -fsSL https://ipinfo.io/timezone' 'online auto-timezone geolocation'
   require_fixed "$edition" 'timezone: <auto-timezone>' 'the resolved auto timezone'
   require_fixed "$edition" '/usr/share/zoneinfo/<auto-timezone> /mnt/etc/localtime' 'the timezone link'
 
-  user_line=$(grep -m1 -E 'DRYRUN: .* useradd -M -U -d /home/ryoku -s /usr/bin/fish -G [^ ]+ ryoku$' "$out") \
+  user_line=$(grep -m1 -E 'DRYRUN: .* useradd -M -U -d /home/ryoku -s /usr/bin/fish -G [^ ]+ redku$' "$out") \
     || fail "$edition omitted the primary-user creation plan"
   groups=${user_line#* -G }
-  groups=${groups%% ryoku}
+  groups=${groups%% redku}
   normalized_groups=$(normalize_groups "$edition" "$groups")
   require_fixed "$edition" 'DRYRUN: btrfs quota enable /mnt/home' 'Btrfs home quotas'
   require_fixed "$edition" 'DRYRUN: btrfs subvolume create /mnt/home/alice' 'the standard account home subvolume'
@@ -119,7 +119,7 @@ write_contract() {
   esac
 
   {
-    printf 'materialize\tuser=ryoku home=/home/ryoku\n'
+    printf 'materialize\tuser=redku home=/home/ryoku\n'
     printf 'keymap\tlayout=de variant=\n'
     printf 'default-rice-pending\tdefault\n'
     printf 'wallpapers\tshipped-set -> /home/ryoku/Pictures/Wallpapers\n'
@@ -146,14 +146,14 @@ run_offline_timezone() {
   (
     # shellcheck source=installation/backend/lib/common.sh
     source "$INSTALL_DRYRUN_ROOT/installation/backend/lib/common.sh"
-    RYOKU_DRYRUN=1
-    RYOKU_ONLINE=0
-    RYOKU_TIMEZONE=auto
+    REDKU_DRYRUN=1
+    REDKU_ONLINE=0
+    REDKU_TIMEZONE=auto
     case $edition in
       arch)
         # shellcheck source=installation/backend/lib/chroot.sh
         source "$INSTALL_DRYRUN_ROOT/installation/backend/lib/chroot.sh"
-        ryoku_cfg_timezone
+        redku_cfg_timezone
         ;;
       void)
         # shellcheck source=void/iso/backend/lib/configure.sh
@@ -179,10 +179,10 @@ timezone_check=$(
   (
     # shellcheck source=installation/backend/lib/common.sh
     source "$INSTALL_DRYRUN_ROOT/installation/backend/lib/common.sh"
-    ryoku_validate_timezone UTC-3
-    printf 'normalized=%s\n' "$RYOKU_VALIDATED_TIMEZONE"
-    ryoku_validate_timezone America/Sao_Paulo
-    printf 'region=%s\n' "$RYOKU_VALIDATED_TIMEZONE"
+    redku_validate_timezone UTC-3
+    printf 'normalized=%s\n' "$REDKU_VALIDATED_TIMEZONE"
+    redku_validate_timezone America/Sao_Paulo
+    printf 'region=%s\n' "$REDKU_VALIDATED_TIMEZONE"
   )
 )
 grep -qF 'UTC-3 maps to Etc/GMT+3 because Etc/GMT signs are reversed' <<<"$timezone_check" \
@@ -196,7 +196,7 @@ if invalid_timezone=$(
   (
     # shellcheck source=installation/backend/lib/common.sh
     source "$INSTALL_DRYRUN_ROOT/installation/backend/lib/common.sh"
-    ryoku_validate_timezone UTC-15
+    redku_validate_timezone UTC-15
   ) 2>&1
 ); then
   fail "an unknown timezone was accepted"
@@ -206,18 +206,18 @@ grep -qF "unknown timezone 'UTC-15'" <<<"$invalid_timezone" \
 
 for edition in arch void; do
   if install_dryrun_run "$edition" "$tmp/$edition-invalid-timezone.out" \
-    "${answers[@]}" RYOKU_TIMEZONE=UTC-15; then
+    "${answers[@]}" REDKU_TIMEZONE=UTC-15; then
     fail "$edition accepted an unknown timezone"
   fi
   grep -qF "unknown timezone 'UTC-15'" "$tmp/$edition-invalid-timezone.out" \
     || fail "$edition did not show the timezone error"
-  ! grep -qF '@@RYOKU_STEP partition' "$tmp/$edition-invalid-timezone.out" \
+  ! grep -qF '@@REDKU_STEP partition' "$tmp/$edition-invalid-timezone.out" \
     || fail "$edition touched the disk before rejecting the timezone"
 done
 
 for edition in arch void; do
   install_dryrun_run "$edition" "$tmp/$edition-offset-timezone.out" \
-    "${answers[@]}" RYOKU_TIMEZONE=UTC-3
+    "${answers[@]}" REDKU_TIMEZONE=UTC-3
   grep -qF 'UTC-3 maps to Etc/GMT+3 because Etc/GMT signs are reversed' \
     "$tmp/$edition-offset-timezone.out" \
     || fail "$edition did not explain the fixed-offset mapping"

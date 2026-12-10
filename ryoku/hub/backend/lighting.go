@@ -1,6 +1,6 @@
 package main
 
-// `ryoku-hub lighting ...`, the control plane for RGB devices: the wallpaper
+// `redku-hub lighting ...`, the control plane for RGB devices: the wallpaper
 // picker's Lighting settings drive it through the Ryogami daemon, the shell
 // calls `accent` on a palette change, and every compositor's autostart calls
 // `apply` once a session.
@@ -9,7 +9,7 @@ package main
 // and native providers write firmware-backed laptop lighting directly. Off means
 // no detection and no writes; a device is written only once adopted; the mode it
 // was found on is recorded so handing it back restores it; and its own memory is
-// written only on request. Settings live in ~/.config/ryoku/lighting.json, which
+// written only on request. Settings live in ~/.config/redku/lighting.json, which
 // no update or shell restart touches.
 
 import (
@@ -28,8 +28,8 @@ import (
 )
 
 const (
-	lightingUnit = "ryoku-openrgb"
-	// a device with no accent of its own falls back to the Ryoku signature.
+	lightingUnit = "redku-openrgb"
+	// a device with no accent of its own falls back to the Redku signature.
 	lightingFallback = "#F25623"
 	// a palette this dark reads as "off" on a keyboard, so the accent is lifted
 	// until its brightest channel clears this.
@@ -51,7 +51,7 @@ const (
 	lightingAll = lightingOpenRGB | lightingAura | lightingQMK
 )
 
-// ── state: ~/.config/ryoku/lighting.json ────────────────────────────────────
+// ── state: ~/.config/redku/lighting.json ────────────────────────────────────
 
 // lightingSettings = what the user chose for one device. Percentages are stored
 // device-independently and scaled into whatever range the mode advertises; -1
@@ -60,8 +60,8 @@ const (
 type lightingSettings struct {
 	Name    string `json:"name"`
 	Managed bool   `json:"managed"`
-	// exactly one of these drives the device: Effect is one Ryoku paints (and
-	// needs Ryoku running), Mode is one of the device's own (which keeps running
+	// exactly one of these drives the device: Effect is one Redku paints (and
+	// needs Redku running), Mode is one of the device's own (which keeps running
 	// without it). Picking one clears the other.
 	Mode       string            `json:"mode"`
 	Effect     string            `json:"effect,omitempty"`
@@ -84,7 +84,7 @@ func lightingPath() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	return filepath.Join(base, "ryoku", "lighting.json")
+	return filepath.Join(base, "redku", "lighting.json")
 }
 
 // loadLighting: a missing or unreadable file is the off state, never an error.
@@ -217,7 +217,7 @@ type lightZone struct {
 	LEDs int    `json:"leds"`
 }
 
-// lightFx = one effect Ryoku paints, listed only for devices that can be
+// lightFx = one effect Redku paints, listed only for devices that can be
 // painted at all.
 type lightFx struct {
 	ID    string `json:"id"`
@@ -494,7 +494,7 @@ func mergeViews(live []orgbDevice, st lightingState) []lightDevice {
 		for _, z := range d.Zones {
 			v.Zones = append(v.Zones, lightZone{Name: z.Name, LEDs: int(z.LEDs)})
 		}
-		// Ryoku's own effects, but only where the device can be painted at all.
+		// Redku's own effects, but only where the device can be painted at all.
 		if canPaint(d) {
 			for _, e := range fxEffects {
 				v.Effects = append(v.Effects, lightFx{ID: e.ID, Label: e.Label, Speed: e.Speed})
@@ -552,8 +552,8 @@ func sortDevices(ds []lightDevice) {
 }
 
 // lightingEnable flips the master switch. Turning it off hands every adopted
-// device back to the mode it was on before Ryoku touched it and stops the
-// server Ryoku started, so "off" means the desktop is not in the loop at all.
+// device back to the mode it was on before Redku touched it and stops the
+// server Redku started, so "off" means the desktop is not in the loop at all.
 // The per-device choices are kept, so turning it back on restores the look.
 func lightingEnable(on bool) error {
 	st := loadLighting()
@@ -611,8 +611,8 @@ func lightingSet(key, patch string) error {
 	if p.Managed != nil {
 		s.Managed = *p.Managed
 	}
-	// a device runs one thing at a time: picking its own effect drops Ryoku's,
-	// and picking Ryoku's leaves the device mode as what to fall back to.
+	// a device runs one thing at a time: picking its own effect drops Redku's,
+	// and picking Redku's leaves the device mode as what to fall back to.
 	if p.Mode != nil {
 		s.Mode = *p.Mode
 		s.Effect = ""
@@ -648,7 +648,7 @@ func lightingSet(key, patch string) error {
 	if err := saveLighting(st); err != nil {
 		return err
 	}
-	// a Ryoku-painted effect needs the painter running; it exits by itself once
+	// a Redku-painted effect needs the painter running; it exits by itself once
 	// no device wants one, so this is the only place that has to ask.
 	ensureAnimator(st)
 	// one connection: apply, then answer from the device list already in hand.
@@ -922,7 +922,7 @@ func lightingSaveToDevice(key string) error {
 	st := loadLighting()
 	s := st.Devices[key]
 	if s == nil || !s.Managed {
-		return printJSON(failed(lightingStateReport(), fmt.Errorf("%s is not under Ryoku control", key)))
+		return printJSON(failed(lightingStateReport(), fmt.Errorf("%s is not under Redku control", key)))
 	}
 	rep := lightingStateReport()
 	err := access(true, false, providersForKey(key), func(o *orgbConn, live []orgbDevice) error {
@@ -959,7 +959,7 @@ func failed(rep lightReport, cause error) lightReport {
 	return rep
 }
 
-// lightingRelease hands one device back: the mode it was on before Ryoku ever
+// lightingRelease hands one device back: the mode it was on before Redku ever
 // wrote to it, then out of the managed set. Its settings stay on disk, so
 // adopting it again restores the look the user built.
 func lightingRelease(key string) error {
@@ -1096,7 +1096,7 @@ func applyOne(o *orgbConn, live []orgbDevice, key string, s *lightingSettings, a
 	}
 	if d.Provider == auraProvider {
 		if s.Effect != "" {
-			return fmt.Errorf("%s offers its firmware effects, not Ryoku per-key effects", d.Name)
+			return fmt.Errorf("%s offers its firmware effects, not Redku per-key effects", d.Name)
 		}
 		_, mode, ok := resolveMode(d, s.Mode)
 		if !ok {
@@ -1106,7 +1106,7 @@ func applyOne(o *orgbConn, live []orgbDevice, key string, s *lightingSettings, a
 	}
 	if d.Provider == qmkProvider {
 		if s.Effect != "" {
-			return fmt.Errorf("%s offers its firmware effects, not Ryoku per-key effects", d.Name)
+			return fmt.Errorf("%s offers its firmware effects, not Redku per-key effects", d.Name)
 		}
 		_, mode, ok := resolveMode(d, s.Mode)
 		if !ok {
@@ -1117,13 +1117,13 @@ func applyOne(o *orgbConn, live []orgbDevice, key string, s *lightingSettings, a
 	if o == nil {
 		return fmt.Errorf("OpenRGB is not running")
 	}
-	// a Ryoku effect: sit the device in its per-LED mode and paint. An animated
+	// a Redku effect: sit the device in its per-LED mode and paint. An animated
 	// one is then drawn frame by frame by the painter; a still one is this one
 	// write, so a fixed colour needs no process behind it.
 	if s.Effect != "" {
 		idx, m, ok := paintMode(d)
 		if !ok {
-			return fmt.Errorf("%s cannot be painted by Ryoku; pick one of its own effects", d.Name)
+			return fmt.Errorf("%s cannot be painted by Redku; pick one of its own effects", d.Name)
 		}
 		if m.has(modeHasBrightness) {
 			m.Bri = m.BriMax // the effect scales the colour itself
@@ -1343,7 +1343,7 @@ func palettePath() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".cache")
 	}
-	return filepath.Join(base, "ryoku", "hypr-colors.lua")
+	return filepath.Join(base, "redku", "hypr-colors.lua")
 }
 
 // accentColor: the desktop's current accent, lifted to something a keyboard can
@@ -1429,7 +1429,7 @@ func punchColor(hex string) string {
 // ── the OpenRGB server ──────────────────────────────────────────────────────
 
 // serverUp: is an SDK server listening now? A user running the OpenRGB GUI has
-// one, and Ryoku uses it rather than starting a second.
+// one, and Redku uses it rather than starting a second.
 func serverUp() bool {
 	c, err := net.DialTimeout("tcp", orgbAddr, 400*time.Millisecond)
 	if err != nil {
@@ -1439,9 +1439,9 @@ func serverUp() bool {
 	return true
 }
 
-// connectServer: use the running server, or start Ryoku's own as a transient
+// connectServer: use the running server, or start Redku's own as a transient
 // host job so it is supervised, logged, and stoppable by name. The second
-// return says Ryoku started it, which matters: OpenRGB accepts connections
+// return says Redku started it, which matters: OpenRGB accepts connections
 // before it has finished finding devices, so a cold start needs a moment more
 // before the empty device list can be believed.
 var openrgbDial = orgbDial
@@ -1468,8 +1468,8 @@ func connectServer() (*orgbConn, bool, error) {
 // startServer runs OpenRGB headless, bound to loopback: no window, no tray, and
 // nothing reachable from the network.
 func startServer() error {
-	out, err := exec.Command("ryoku-host", "transient", "start", lightingUnit,
-		"--prop", "Description=OpenRGB SDK server for Ryoku lighting",
+	out, err := exec.Command("redku-host", "transient", "start", lightingUnit,
+		"--prop", "Description=OpenRGB SDK server for Redku lighting",
 		"--env", "QT_QPA_PLATFORM=offscreen", "--",
 		"openrgb", "--server", "--server-host", "127.0.0.1").CombinedOutput()
 	if err != nil {
@@ -1478,10 +1478,10 @@ func startServer() error {
 	return nil
 }
 
-// stopServer stops only the unit Ryoku starts. A server the user runs themselves
-// is theirs; Ryoku never takes it down.
+// stopServer stops only the unit Redku starts. A server the user runs themselves
+// is theirs; Redku never takes it down.
 func stopServer() {
-	_ = exec.Command("ryoku-host", "transient", "stop", lightingUnit).Run()
+	_ = exec.Command("redku-host", "transient", "stop", lightingUnit).Run()
 }
 
 var lightingAccess = access
@@ -1563,7 +1563,7 @@ func lightingLock(wait bool) (func(), error) {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "ryoku-lighting.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, "redku-lighting.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return func() {}, err
 	}

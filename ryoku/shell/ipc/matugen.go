@@ -28,7 +28,7 @@ import (
 // app suite. Match wallpaper off, or a fixed named theme active, leaves the
 // pipeline idle so it never fights the static palette the theme daemon owns.
 //
-// One knob store, one renderer: ~/.config/ryoku/matugen.json holds mode,
+// One knob store, one renderer: ~/.config/redku/matugen.json holds mode,
 // contrast, prefer, the per-app roster and the app-suite toggle. The
 // Hub appearance page writes that file; the daemon reads it and watches it, so a
 // knob save retints exactly as a wallpaper change does. There is no second knob
@@ -52,7 +52,7 @@ import (
 // plane owns colors.json and matugen fans it out.
 
 // matugenKnobs are the scheme controls, read from the one knob store
-// (~/.config/ryoku/matugen.json). The token values are matugen's own CLI
+// (~/.config/redku/matugen.json). The token values are matugen's own CLI
 // vocabulary, so the constructed argv passes them straight through.
 type matugenKnobs struct {
 	Mode             string          // "dark" | "light" | "smart"
@@ -73,7 +73,7 @@ var matugenPrefers = map[string]bool{
 	"less-saturation": true, "value": true, "closest-to-fallback": true,
 }
 
-// The default scheme Ryoku generates with. A variant picker (matugen.json
+// The default scheme Redku generates with. A variant picker (matugen.json
 // schemeType) lets a user pick another; tonal-spot stays the default because the
 // desaturating variants (monochrome, neutral) pull the colour out of a wallpaper.
 // The Hub labels those as desaturating instead of hiding the choice.
@@ -101,7 +101,7 @@ func defaultMatugenKnobs() matugenKnobs {
 }
 
 // readMatugenKnobs reads the scheme controls from the one knob store
-// (~/.config/ryoku/matugen.json), falling back to the shipped defaults for any
+// (~/.config/redku/matugen.json), falling back to the shipped defaults for any
 // that are absent so a partial file still produces a valid run.
 func readMatugenKnobs() matugenKnobs {
 	k := defaultMatugenKnobs()
@@ -468,7 +468,7 @@ func gtkThemeSetting() string {
 
 // resolveGtkTheme turns the gtkTheme knob and the resolved light/dark mode into
 // the gsettings gtk-theme name the daemon sets, or "" for "system" -- where the
-// user owns gtk-theme and Ryoku never writes it. The variant must match the mode
+// user owns gtk-theme and Redku never writes it. The variant must match the mode
 // so a light/dark flip lands on the right stylesheet (adw-gtk3 vs adw-gtk3-dark),
 // since the base carries the accent-derived rules the palette rides on.
 func resolveGtkTheme(mode string) string {
@@ -489,7 +489,7 @@ func resolveGtkTheme(mode string) string {
 	}
 }
 
-// gnomeAccentOn reports whether Ryoku tracks the palette onto GNOME's named
+// gnomeAccentOn reports whether Redku tracks the palette onto GNOME's named
 // accent (contract C3, default true). Off leaves org.gnome.desktop.interface
 // accent-color untouched so a user's own choice stands.
 func gnomeAccentOn() bool {
@@ -558,7 +558,7 @@ func matugenFollows() bool {
 // palette changes always ends on the newest one.
 func refreshFolderIcons() {
 	go func() {
-		if err := runCommand("ryoku-cmd-folders"); err != nil {
+		if err := runCommand("redku-cmd-folders"); err != nil {
 			fmt.Fprintf(os.Stderr, "matugen: folder icons: %v\n", err)
 		}
 	}()
@@ -596,7 +596,7 @@ func (d *daemon) matugenApply(img string) error {
 	// reads the colors.json just written; a no-op unless the Material cursor is
 	// selected, and its own lock makes the post_hook's later run idempotent.
 	go func() {
-		if runCommand("ryoku-cursor-material-recolor") != nil {
+		if runCommand("redku-cursor-material-recolor") != nil {
 			return
 		}
 		// Recolored cursor images stay cached in the running compositor's
@@ -1167,7 +1167,7 @@ func expandMatugenHome(toml string) string {
 func matugenRenderTemplates(shell, dark, light map[string]string, mode string, k matugenKnobs) bool {
 	dir := matugenTemplateDir()
 	matugenEnsureDirs()
-	carrierPath := filepath.Join(matugenCacheHome(), "ryoku", "matugen-carrier.json")
+	carrierPath := filepath.Join(matugenCacheHome(), "redku", "matugen-carrier.json")
 	if err := writeJSONFile(carrierPath, matugenCarrier(shell, dark, light, mode)); err != nil {
 		fmt.Fprintf(os.Stderr, "matugen carrier: %v\n", err)
 		return false
@@ -1214,7 +1214,7 @@ func matugenRenderTemplates(shell, dark, light map[string]string, mode string, k
 // Obsidian never learns the target changed. A symlink recreated atomically
 // (temp name then rename) fires IN_MOVED_* inside the vault, which the watcher
 // does see, and leaves a symlink so the doctor's snippet check stays satisfied.
-// Only a vault whose ryoku.css is already a symlink is touched; a regular file
+// Only a vault whose redku.css is already a symlink is touched; a regular file
 // there is the user's own and left alone. Best-effort throughout: a missing
 // registry or a link that will not recreate is skipped, never surfaced, so a
 // palette apply never fails on Obsidian's account.
@@ -1237,12 +1237,12 @@ func nudgeObsidian() {
 		if vault == "" {
 			continue
 		}
-		link := filepath.Join(vault, ".obsidian", "snippets", "ryoku.css")
+		link := filepath.Join(vault, ".obsidian", "snippets", "redku.css")
 		fi, err := os.Lstat(link)
 		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
 			continue // no link yet (doctor not run) or a user's own file
 		}
-		tmp := link + ".ryoku-tmp"
+		tmp := link + ".redku-tmp"
 		_ = os.Remove(tmp)
 		if os.Symlink(generated, tmp) != nil {
 			continue
@@ -1261,7 +1261,7 @@ func matugenRenderFiltered(config, carrier string, enabled func(group string) bo
 	if err != nil {
 		return false
 	}
-	active := filepath.Join(matugenCacheHome(), "ryoku", "active-"+filepath.Base(config))
+	active := filepath.Join(matugenCacheHome(), "redku", "active-"+filepath.Base(config))
 	if err := os.WriteFile(active, []byte(expandMatugenHome(filterMatugenConfig(string(b), enabled))), 0o644); err != nil {
 		return false
 	}
@@ -1317,7 +1317,7 @@ func matugenReload(mode string, emitter kdePaletteSignalEmitter) {
 	applyGnomeAccent()
 	applyKdeColors(emitter)
 
-	// gtkTheme "system" (name == "") means the user owns gtk-theme, so Ryoku
+	// gtkTheme "system" (name == "") means the user owns gtk-theme, so Redku
 	// leaves it entirely alone. Otherwise land the variant for this mode.
 	if name := resolveGtkTheme(mode); name != "" {
 		matugenNudgeGtk(name)
@@ -1391,7 +1391,7 @@ func matugenNudgeGtk(want string) {
 // applyGnomeAccent tracks the palette's primary onto GNOME's nine named accents
 // (org.gnome.desktop.interface accent-color), so Flatpaks and apps that read the
 // setting rather than our CSS follow the wallpaper. The primary comes from the
-// palette the pipeline just authored (~/.cache/ryoku/colors.json, the one file
+// palette the pipeline just authored (~/.cache/redku/colors.json, the one file
 // every colours reader shares); an unreadable palette or a non-hex primary skips
 // the write rather than guessing. Gated off (gnomeAccent false) leaves the
 // user's own accent alone.
@@ -1423,7 +1423,7 @@ func kdeglobalsPath() string {
 
 // matugenKdeColorsPath is the rendered colour groups waiting to be merged.
 func matugenKdeColorsPath() string {
-	return filepath.Join(matugenCacheHome(), "ryoku", "kdeglobals-colors.conf")
+	return filepath.Join(matugenCacheHome(), "redku", "kdeglobals-colors.conf")
 }
 
 // kdeOwnedGroup reports whether a kdeglobals group is one the palette replaces.
@@ -1476,7 +1476,7 @@ func applyKdeColors(emitter kdePaletteSignalEmitter) {
 		if group.name == "General" {
 			rows := group.rows[:0]
 			for _, row := range group.rows {
-				if row[0] == "ColorScheme" && row[1] == "Ryoku" {
+				if row[0] == "ColorScheme" && row[1] == "Redku" {
 					continue
 				}
 				rows = append(rows, row)
@@ -1858,16 +1858,16 @@ func matugenKnobsPath() string {
 }
 
 // matugenColorsPath is the shell palette every Quickshell singleton watches. It
-// lives under the ryoku cache dir; a single reader convention serves the matugen
+// lives under the redku cache dir; a single reader convention serves the matugen
 // palette source the shell singletons watch.
 func matugenColorsPath() string {
-	return filepath.Join(matugenCacheHome(), "ryoku", "colors.json")
+	return filepath.Join(matugenCacheHome(), "redku", "colors.json")
 }
 
 // matugenTonesPath is the tonal-ramp file beside it, for the surfaces that must
 // choose a tone rather than consume one. Absent under a fixed named theme.
 func matugenTonesPath() string {
-	return filepath.Join(matugenCacheHome(), "ryoku", "tones.json")
+	return filepath.Join(matugenCacheHome(), "redku", "tones.json")
 }
 
 // matugenEnsureDirs pre-creates the template output directories so matugen's own
@@ -1878,7 +1878,7 @@ func matugenEnsureDirs() {
 	data := matugenDataHome()
 	home := os.Getenv("HOME")
 	for _, d := range []string{
-		filepath.Join(cache, "ryoku"),
+		filepath.Join(cache, "redku"),
 		filepath.Join(cache, "matugen"),
 		filepath.Join(cfg, "kitty"),
 		filepath.Join(cfg, "btop", "themes"),

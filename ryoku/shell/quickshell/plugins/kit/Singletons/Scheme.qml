@@ -4,9 +4,9 @@ import Quickshell
 import Quickshell.Io
 
 // Thin reader of the daemon palette for the plugin kit. The theme daemon is the
-// sole author of colour in Ryoku: a fixed named theme publishes its palette into
+// sole author of colour in Redku: a fixed named theme publishes its palette into
 // shell.json's themePalette key, and follow-the-wallpaper mode writes the live
-// palette to ~/.cache/ryoku/colors.json. This resolves each role the pill's
+// palette to ~/.cache/redku/colors.json. This resolves each role the pill's
 // way -- a named scheme wins, then the live wallpaper palette, then the compiled
 // default -- so a plugin's card, ink and accent retint on ANY scheme change
 // (static named theme or wallpaper-follow) with no colour math of its own.
@@ -100,7 +100,7 @@ Singleton {
 
     FileView {
         id: wallFile
-        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/ryoku/colors.json"
+        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/redku/colors.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -108,7 +108,7 @@ Singleton {
         onLoaded: root.refreshWall()
     }
     FileView {
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/dev/null") + "/ryoku-wall-preview.json"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/dev/null") + "/redku-wall-preview.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -120,7 +120,7 @@ Singleton {
     }
     FileView {
         id: shellFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/shell.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -129,7 +129,7 @@ Singleton {
     }
     FileView {
         id: themeFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/theme.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/theme.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

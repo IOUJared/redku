@@ -31,7 +31,7 @@ mkfifo "$work/in"
 # verdict writes have somewhere to land. RDWR open does not block on a FIFO.
 exec 9<>"$work/in"
 
-RYOKU_LS_ACCEPT_TIMEOUT=2 STASH_DIR="$work/stash" \
+REDKU_LS_ACCEPT_TIMEOUT=2 STASH_DIR="$work/stash" \
   bash "$SCRIPT" receive "Test RX" <"$work/in" >"$work/out" 2>/dev/null &
 rxpid=$!
 

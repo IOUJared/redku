@@ -71,7 +71,7 @@ Item {
     // The one recordings directory every writer and list agree on (Paths resolves
     // the env override, the Hub's setting, then the XDG Videos default).
     readonly property string recordingsDir: Paths.recordingsDir
-    readonly property string thumbDir: Quickshell.env("HOME") + "/.cache/ryoku-capture-thumbs"
+    readonly property string thumbDir: Quickshell.env("HOME") + "/.cache/redku-capture-thumbs"
     property var clipDur: ({})                // recording path -> "M:SS"
     property var clipPoster: ({})             // recording path -> poster jpg path
     // FolderListModel's own Time sort proved unreliable here (it fell back to
@@ -734,7 +734,7 @@ Item {
                 }
             }
             HoverHandler { id: moreHov; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: Quickshell.execDetached(["ryoku-shell", "hub", "open", "recording"]) }
+            TapHandler { onTapped: Quickshell.execDetached(["redku-shell", "hub", "open", "recording"]) }
         }
 
         // RECENT - screenshots and recordings in separate labelled groups; a click

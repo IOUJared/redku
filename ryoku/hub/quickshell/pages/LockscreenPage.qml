@@ -38,7 +38,7 @@ Item {
 
     // The stable launcher enters the generation lease before selecting the
     // replaceable lock client, then forwards the named preview skin.
-    readonly property string lockLauncher: "ryoku-qylock-lock"
+    readonly property string lockLauncher: "redku-qylock-lock"
     // the rail's search box drives this; skins filter live against it.
     readonly property string query: (pg.hub && pg.hub.query) ? ("" + pg.hub.query) : ""
 
@@ -56,10 +56,10 @@ Item {
     readonly property string pCheck: "M4.5 12.5l5 5L19.5 7"
     readonly property string pX: "M6 6l12 12 M18 6L6 18"
 
-    // ── sign-in keyring state (`ryoku keyring status --json`) ───────────────
+    // ── sign-in keyring state (`redku keyring status --json`) ───────────────
     // A separate concern from the skin gallery: how the GNOME keyring unlocks at
     // sign-in. Read live so the section reflects PAM/keyring reality, applied
-    // through `ryoku keyring set` (which pops polkit for the root PAM half, the
+    // through `redku keyring set` (which pops polkit for the root PAM half, the
     // same UX as applying a skin reskins the greeter).
     property string kmode: ""
     property bool kdaemon: false
@@ -145,7 +145,7 @@ Item {
         else if (target === "sddm") pg.fsddmPending = true;
         else pg.fpolkitPending = true;
         pamApplyProc.target = target;
-        pamApplyProc.command = ["ryoku-host", "auth", "fingerprint", "set", target, on ? "on" : "off"];
+        pamApplyProc.command = ["redku-host", "auth", "fingerprint", "set", target, on ? "on" : "off"];
         pamApplyProc.running = true;
     }
 
@@ -291,7 +291,7 @@ Item {
             return;
         pg.kstdin = "";
         pg.kpending = mode;
-        ksetProc.command = ["ryoku", "keyring", "set", mode];
+        ksetProc.command = ["redku", "keyring", "set", mode];
         ksetProc.running = true;
     }
     function kconvert(pw) {
@@ -300,7 +300,7 @@ Item {
         pg.kerror = "";
         pg.kstdin = pw + "\n";
         pg.kpending = pg.kconvertFor;
-        ksetProc.command = ["ryoku", "keyring", "set", pg.kconvertFor, "--convert", "--password-stdin"];
+        ksetProc.command = ["redku", "keyring", "set", pg.kconvertFor, "--convert", "--password-stdin"];
         ksetProc.running = true;
     }
     function kreset() {
@@ -309,7 +309,7 @@ Item {
         pg.kerror = "";
         pg.kstdin = "";
         pg.kpending = pg.kconvertFor;
-        ksetProc.command = ["ryoku", "keyring", "set", pg.kconvertFor, "--reset"];
+        ksetProc.command = ["redku", "keyring", "set", pg.kconvertFor, "--reset"];
         ksetProc.running = true;
     }
 
@@ -323,7 +323,7 @@ Item {
             return;
         pg.skError = I18n.tr("Finish security-key setup in the terminal window, then return here.");
         pg.skEnrollPolls = 0;
-        Spawn.runApp(["sh", "-c", "exec \"${TERMINAL:-kitty}\" --class=dev.ryoku.passkey -e sh -c 'ryoku security-key enroll; printf \"\\n── press enter to close ──\\n\"; read _'"], { label: "terminal" });
+        Spawn.runApp(["sh", "-c", "exec \"${TERMINAL:-kitty}\" --class=dev.ryoku.passkey -e sh -c 'redku security-key enroll; printf \"\\n── press enter to close ──\\n\"; read _'"], { label: "terminal" });
         skEnrollRefresh.restart();
     }
     function skremove(id) {
@@ -332,7 +332,7 @@ Item {
         pg.skError = "";
         pg.skPending = "remove";
         pg.skPendingTarget = id;
-        skActionProc.command = ["ryoku", "security-key", "remove", id];
+        skActionProc.command = ["redku", "security-key", "remove", id];
         skActionProc.running = true;
     }
     function sktoggle(target, on) {
@@ -341,7 +341,7 @@ Item {
         pg.skError = "";
         pg.skPending = "toggle";
         pg.skPendingTarget = target;
-        skActionProc.command = ["ryoku", "security-key", "set", target, on ? "on" : "off"];
+        skActionProc.command = ["redku", "security-key", "set", target, on ? "on" : "off"];
         skActionProc.running = true;
     }
     function sksetMode(mode) {
@@ -350,7 +350,7 @@ Item {
         pg.skError = "";
         pg.skPending = "mode";
         pg.skPendingTarget = mode;
-        skActionProc.command = ["ryoku", "security-key", "set", "mode", mode];
+        skActionProc.command = ["redku", "security-key", "set", "mode", mode];
         skActionProc.running = true;
     }
     function sksetFlag(name, on) {
@@ -359,7 +359,7 @@ Item {
         pg.skError = "";
         pg.skPending = "flag";
         pg.skPendingTarget = name;
-        skActionProc.command = ["ryoku", "security-key", "set", name, on ? "on" : "off"];
+        skActionProc.command = ["redku", "security-key", "set", name, on ? "on" : "off"];
         skActionProc.running = true;
     }
 
@@ -551,7 +551,7 @@ Item {
     function reload() {
         pg.loading = pg.skins.length === 0;
         pg.loadFailed = false;
-        listProc.command = ["ryoku-hub", "lock", "list"];
+        listProc.command = ["redku-hub", "lock", "list"];
         listProc.running = true;
     }
     function select(skin) {
@@ -559,7 +559,7 @@ Item {
             return;
         pg.error = "";
         pg.pendingSlug = skin.slug;
-        actProc.command = ["ryoku-hub", "lock", "set", skin.slug];
+        actProc.command = ["redku-hub", "lock", "set", skin.slug];
         actProc.running = true;
     }
     function preview(slug) {
@@ -600,13 +600,13 @@ Item {
     }
     readonly property var grouped: pg.buildColumns(pg.shown, pg.cols)
 
-    // ── installed themes from Ryoku Hub ─────────────────────────────────────
+    // ── installed themes from Redku Hub ─────────────────────────────────────
     Process {
         id: listProc
-        command: ["ryoku-hub", "lock", "list"]
+        command: ["redku-hub", "lock", "list"]
         stdout: StdioCollector { id: listOut }
         stderr: StdioCollector { id: listErr }
-        // A non-zero exit (ryoku-hub missing from the Hub's PATH, a crash), a
+        // A non-zero exit (redku-hub missing from the Hub's PATH, a crash), a
         // backend that reports a read error, or unparsable output is a listing
         // FAILURE, kept distinct from a valid empty list so the page never says
         // "nothing installed" when it simply couldn't ask. StdioCollector waits
@@ -669,7 +669,7 @@ Item {
     // ── sign-in keyring backend ─────────────────────────────────────────────
     Process {
         id: kstatusProc
-        command: ["ryoku", "keyring", "status", "--json"]
+        command: ["redku", "keyring", "status", "--json"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -721,7 +721,7 @@ Item {
     // ── security key backend (pam_u2f / pamu2fcfg) ─────────────────────────
     Process {
         id: skStatusProc
-        command: ["ryoku", "security-key", "status", "--json"]
+        command: ["redku", "security-key", "status", "--json"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -956,7 +956,7 @@ Item {
     // ── fingerprint authentication integration through the host seam ─────────
     Process {
         id: pamStatusProc
-        command: ["ryoku-host", "auth", "fingerprint", "status"]
+        command: ["redku-host", "auth", "fingerprint", "status"]
         stdout: StdioCollector { id: pamStatusOut }
         onExited: (code) => {
             try {
@@ -1339,7 +1339,7 @@ Item {
                         }
                     }
 
-                    // Privileged PAM changes go through ryoku-host.
+                    // Privileged PAM changes go through redku-host.
                     Column {
                         visible: !pg.fpamLoading
                         width: parent.width

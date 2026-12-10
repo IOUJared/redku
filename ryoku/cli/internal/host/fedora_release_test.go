@@ -98,17 +98,17 @@ func TestFedoraReleaseStatus(t *testing.T) {
 			if err := os.WriteFile(osRelease, []byte("ID=fedora\nVERSION_ID="+tc.version+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			repoConfig := filepath.Join(t.TempDir(), "ryoku.repo")
+			repoConfig := filepath.Join(t.TempDir(), "redku.repo")
 			if tc.writeRepo {
-				body := "[ryoku]\nbaseurl=" + server.URL + tc.repoBasePath + "\n"
+				body := "[redku]\nbaseurl=" + server.URL + tc.repoBasePath + "\n"
 				if err := os.WriteFile(repoConfig, []byte(body), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
-			t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
-			t.Setenv("RYOKU_OS_RELEASE", osRelease)
-			t.Setenv("RYOKU_DNF_REPO_CONFIG", repoConfig)
-			t.Setenv("RYOKU_RELEASE_BASE", server.URL+"/fedora/$releasever")
+			t.Setenv("REDKU_HOST_PKGMGR", "dnf")
+			t.Setenv("REDKU_OS_RELEASE", osRelease)
+			t.Setenv("REDKU_DNF_REPO_CONFIG", repoConfig)
+			t.Setenv("REDKU_RELEASE_BASE", server.URL+"/fedora/$releasever")
 			app := New(Config{
 				HTTPClient:        server.Client(),
 				FedoraReleasesURL: server.URL + "/fedora/releases",
@@ -145,20 +145,20 @@ func TestFedoraReleaseStatusRejectsMalformedConfiguredRepo(t *testing.T) {
 	if err := os.WriteFile(osRelease, []byte("VERSION_ID=44\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	repoConfig := filepath.Join(t.TempDir(), "ryoku.repo")
-	if err := os.WriteFile(repoConfig, []byte("[ryoku]\nenabled=1\n"), 0o644); err != nil {
+	repoConfig := filepath.Join(t.TempDir(), "redku.repo")
+	if err := os.WriteFile(repoConfig, []byte("[redku]\nenabled=1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
-	t.Setenv("RYOKU_OS_RELEASE", osRelease)
-	t.Setenv("RYOKU_DNF_REPO_CONFIG", repoConfig)
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL+"/fedora/$releasever")
+	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
+	t.Setenv("REDKU_OS_RELEASE", osRelease)
+	t.Setenv("REDKU_DNF_REPO_CONFIG", repoConfig)
+	t.Setenv("REDKU_RELEASE_BASE", server.URL+"/fedora/$releasever")
 
 	status, err := New(Config{
 		HTTPClient:        server.Client(),
 		FedoraReleasesURL: server.URL + "/fedora/releases",
 	}).FedoraReleaseStatus()
-	if err == nil || !strings.Contains(err.Error(), "no [ryoku] baseurl") {
+	if err == nil || !strings.Contains(err.Error(), "no [redku] baseurl") {
 		t.Fatalf("error = %v", err)
 	}
 	if status.RepositoryChecked || requests != 0 {
@@ -180,10 +180,10 @@ func TestFedoraReleaseStatusKeepsRepositoryResultWhenReleaseListFails(t *testing
 	if err := os.WriteFile(osRelease, []byte("VERSION_ID=45\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
-	t.Setenv("RYOKU_OS_RELEASE", osRelease)
-	t.Setenv("RYOKU_DNF_REPO_CONFIG", filepath.Join(t.TempDir(), "missing.repo"))
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL+"/fedora/$releasever")
+	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
+	t.Setenv("REDKU_OS_RELEASE", osRelease)
+	t.Setenv("REDKU_DNF_REPO_CONFIG", filepath.Join(t.TempDir(), "missing.repo"))
+	t.Setenv("REDKU_RELEASE_BASE", server.URL+"/fedora/$releasever")
 	app := New(Config{
 		HTTPClient:        server.Client(),
 		FedoraReleasesURL: server.URL + "/fedora/releases",
@@ -228,14 +228,14 @@ func TestFedoraReleaseStatusKnowsWhetherStableHasShipped(t *testing.T) {
 			if err := os.WriteFile(osRelease, []byte("VERSION_ID=44\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			repoConfig := filepath.Join(t.TempDir(), "ryoku.repo")
-			if err := os.WriteFile(repoConfig, []byte("[ryoku]\nbaseurl="+server.URL+tc.basePath+"\n"), 0o644); err != nil {
+			repoConfig := filepath.Join(t.TempDir(), "redku.repo")
+			if err := os.WriteFile(repoConfig, []byte("[redku]\nbaseurl="+server.URL+tc.basePath+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
-			t.Setenv("RYOKU_OS_RELEASE", osRelease)
-			t.Setenv("RYOKU_DNF_REPO_CONFIG", repoConfig)
-			t.Setenv("RYOKU_RELEASE_BASE", server.URL+"/fedora/$releasever")
+			t.Setenv("REDKU_HOST_PKGMGR", "dnf")
+			t.Setenv("REDKU_OS_RELEASE", osRelease)
+			t.Setenv("REDKU_DNF_REPO_CONFIG", repoConfig)
+			t.Setenv("REDKU_RELEASE_BASE", server.URL+"/fedora/$releasever")
 
 			status, err := New(Config{
 				HTTPClient:        server.Client(),

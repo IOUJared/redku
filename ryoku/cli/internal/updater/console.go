@@ -18,11 +18,11 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// The update console is the one thing `ryoku update` prints. Everything the
+// The update console is the one thing `redku update` prints. Everything the
 // run's helpers and children write goes to the raw log (capture.go); the
 // terminal gets a header, one settled line per step with what it found, a live
 // line for the step in flight, a progress bar, and a closing card that says
-// how it went and where the full log is. `ryoku update -v` skips all of it and
+// how it went and where the full log is. `redku update -v` skips all of it and
 // streams the raw output instead.
 //
 // Three modes: live (a terminal: animated, redrawn in place), plain (stdout is
@@ -201,7 +201,7 @@ func (c *console) red(s string) string   { return c.rgb(224, 108, 117, s) }
 func (c *console) dim(s string) string   { return c.sgr("2", s) }
 func (c *console) bold(s string) string  { return c.sgr("1", s) }
 
-// ramp colours s cell by cell along Ryoku's vermilion-to-amber ramp.
+// ramp colours s cell by cell along Redku's vermilion-to-amber ramp.
 func (c *console) ramp(s string, from, span int) string {
 	if !c.color {
 		return s
@@ -534,7 +534,7 @@ func (c *console) begin(steps []runStep, resumed bool, started time.Time) {
 	case conLive, conVerbose:
 		c.header()
 	case conPlain:
-		fmt.Fprintf(c.w, "Ryoku update · %s\n", c.channel)
+		fmt.Fprintf(c.w, "Redku update · %s\n", c.channel)
 	}
 }
 
@@ -884,7 +884,7 @@ func (c *console) note(kind noteKind, text string) {
 	c.notes = append(c.notes, conNote{kind, text})
 }
 
-// loose prints narration made outside an update run (`ryoku track`).
+// loose prints narration made outside an update run (`redku track`).
 func (c *console) loose(line string) {
 	if c == nil || c.mode == conVerbose {
 		fmt.Println(sys.Brand("▸") + " " + line)
@@ -1049,7 +1049,7 @@ func (c *console) finish() {
 	in := c.inner()
 	fmt.Fprintln(c.w)
 	fmt.Fprintln(c.w, "  "+c.dim(strings.Repeat("─", in)))
-	l, r, gap := span(i18n.T("Ryoku is up to date"), total, in-4)
+	l, r, gap := span(i18n.T("Redku is up to date"), total, in-4)
 	fmt.Fprintln(c.w, "  "+c.green("✓")+"  "+c.bold(l)+pad(gap)+c.dim(r))
 	if what != "" {
 		fmt.Fprintln(c.w, "     "+c.brand(clip(what, in-5)))
@@ -1119,7 +1119,7 @@ func (c *console) fail(err error, snap string) {
 	fmt.Fprintln(c.w)
 	fmt.Fprintln(c.w, "     "+c.dim(i18n.T("log")+"   ")+tildePath(updateLogPath()))
 	if snap != "" {
-		fmt.Fprintln(c.w, "     "+c.dim(i18n.T("undo")+"  ")+c.brand("ryoku rollback "+snap))
+		fmt.Fprintln(c.w, "     "+c.dim(i18n.T("undo")+"  ")+c.brand("redku rollback "+snap))
 	}
 	fmt.Fprintln(c.w)
 }

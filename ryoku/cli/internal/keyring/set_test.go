@@ -38,13 +38,13 @@ func sandbox(t *testing.T, pamBody string) string {
 	confRoot := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("RYOKU_SDDM_CONF_ROOT", confRoot)
+	t.Setenv("REDKU_SDDM_CONF_ROOT", confRoot)
 	os.MkdirAll(filepath.Join(data, "keyrings"), 0o700)
 	pam := filepath.Join(t.TempDir(), "sddm")
 	if err := os.WriteFile(pam, []byte(pamBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_PAM_FILE", pam)
+	t.Setenv("REDKU_PAM_FILE", pam)
 	return pam
 }
 
@@ -165,7 +165,7 @@ func TestSetUnlockOnLoginPointsDefaultAndWires(t *testing.T) {
 	if defaultKeyringName() != "login" {
 		t.Fatal("unlock-on-login must repoint the default at login")
 	}
-	bak, _ := os.ReadFile(filepath.Join(keyringsDir(), "default.ryoku-bak"))
+	bak, _ := os.ReadFile(filepath.Join(keyringsDir(), "default.redku-bak"))
 	if strings.TrimSpace(string(bak)) != "Default_Keyring" {
 		t.Fatalf("previous pointer must be backed up, got %q", bak)
 	}

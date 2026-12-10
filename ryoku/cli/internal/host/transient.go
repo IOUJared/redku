@@ -85,7 +85,7 @@ func (a *App) Transient(args []string) int {
 	}
 }
 
-func (a *App) transientDir() string         { return filepath.Join(a.runtimeDir(), "ryoku", "transient") }
+func (a *App) transientDir() string         { return filepath.Join(a.runtimeDir(), "redku", "transient") }
 func (a *App) pidPath(name string) string   { return filepath.Join(a.transientDir(), name+".pid") }
 func (a *App) scopePath(name string) string { return filepath.Join(a.transientDir(), name+".scope") }
 func (a *App) runsvPath(name string) string { return filepath.Join(a.transientDir(), name+".runsv") }

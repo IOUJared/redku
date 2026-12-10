@@ -30,7 +30,7 @@ func useGreeterThemeInstaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_GREETER_THEME_INSTALLER", path)
+	t.Setenv("REDKU_GREETER_THEME_INSTALLER", path)
 }
 
 func findSkin(skins []LockSkin, slug string) *LockSkin {
@@ -131,7 +131,7 @@ func TestInstallGreeter(t *testing.T) {
 	src := t.TempDir()
 	mkSkin(t, src, "material-you", false)
 	themes := t.TempDir()
-	conf := filepath.Join(t.TempDir(), "sddm.conf.d", "99-ryoku.conf")
+	conf := filepath.Join(t.TempDir(), "sddm.conf.d", "99-redku.conf")
 
 	if err := installGreeter(src, themes, conf, "material-you", false); err != nil {
 		t.Fatalf("install greeter: %v", err)
@@ -209,7 +209,7 @@ func TestInstallGreeterMakesThemeWorldReadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	themes := t.TempDir()
-	conf := filepath.Join(t.TempDir(), "sddm.conf.d", "99-ryoku.conf")
+	conf := filepath.Join(t.TempDir(), "sddm.conf.d", "99-redku.conf")
 
 	if err := installGreeter(src, themes, conf, "video/tape", false); err != nil {
 		t.Fatalf("install greeter: %v", err)
@@ -392,7 +392,7 @@ func TestReceiptLockSlug(t *testing.T) {
 	}{
 		{"tape", "qylock/themes/clockwork-tape", "Main.qml", "clockwork-tape"},
 		{"wrapped", "qylock/themes/wrapped", "content/Main.qml", "wrapped/content"},
-		{"foreign", "ryoku/rices/foo", "Main.qml", ""},
+		{"foreign", "redku/rices/foo", "Main.qml", ""},
 	}
 	for _, c := range cases {
 		writeLockReceipt(t, receipts, c.id, c.destination, c.mainDest)

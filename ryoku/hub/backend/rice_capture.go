@@ -13,7 +13,7 @@ func runRiceCapture(args []string) error {
 	for _, arg := range args {
 		switch arg {
 		case "--help", "-h":
-			fmt.Println("usage: ryoku-hub rice capture [--force] <name> [all|layer ...]")
+			fmt.Println("usage: redku-hub rice capture [--force] <name> [all|layer ...]")
 			fmt.Println("Save the current desktop look. Use --force to replace a saved rice.")
 			return nil
 		case "--force":

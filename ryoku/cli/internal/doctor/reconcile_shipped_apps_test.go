@@ -34,7 +34,7 @@ func TestPlanShippedApps(t *testing.T) {
 }
 
 func TestReconcileShippedAppsLeavesRemovedAppsRemoved(t *testing.T) {
-	// everything present except the two the user deleted after Ryoku installed them
+	// everything present except the two the user deleted after Redku installed them
 	present := map[string]bool{}
 	for _, a := range shippedApps() {
 		present[a.pkg] = true

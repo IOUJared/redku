@@ -29,10 +29,10 @@ func gitT(t *testing.T, dir string, args ...string) string {
 func TestReconcileUpdateChannelNoCheckout(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
-	t.Setenv("RYOKU_CHANNEL", "")
+	t.Setenv("REDKU_CHANNEL", "")
 	if r := reconcileUpdateChannel(false); r.status != recOK {
 		t.Fatalf("packaged box: got %s (%s), want ok", r.status.label(), r.detail)
 	}
@@ -40,7 +40,7 @@ func TestReconcileUpdateChannelNoCheckout(t *testing.T) {
 
 // The core heal: a checkout left on the wrong branch (tracked unstable-dev, but
 // sitting on main after a track toggle) is put back on the tracked branch, so
-// `ryoku update` stops measuring against the wrong channel.
+// `redku update` stops measuring against the wrong channel.
 func TestReconcileUpdateChannelSwitchesToTrackedBranch(t *testing.T) {
 	root := t.TempDir()
 	origin := filepath.Join(root, "origin.git")
@@ -73,10 +73,10 @@ func TestReconcileUpdateChannelSwitchesToTrackedBranch(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(cfg, "environment.d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg, "environment.d", "ryoku.conf"), []byte("RYOKU_CHANNEL=unstable-dev\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg, "environment.d", "redku.conf"), []byte("REDKU_CHANNEL=unstable-dev\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_REPO", work)
+	t.Setenv("REDKU_REPO", work)
 
 	if r := reconcileUpdateChannel(false); r.status != recFixed {
 		t.Fatalf("got %s (%s), want fixed", r.status.label(), r.detail)
@@ -109,12 +109,12 @@ func mkRyokuArch(t *testing.T, root, dst string) {
 // A symlinked state dir (the retired dev-switch layout) becomes a real
 // directory, migrating whatever the target held.
 func TestReconcileRepoPointerDesymlinks(t *testing.T) {
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	root := t.TempDir()
 	t.Setenv("HOME", filepath.Join(root, "home")) // no ~/ryoku-arch: isolate the de-symlink
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 	state := sys.StateDir()
-	target := filepath.Join(root, "devswitch", "state", "ryoku")
+	target := filepath.Join(root, "devswitch", "state", "redku")
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestReconcileRepoPointerDesymlinks(t *testing.T) {
 
 // A stale pointer beside a healthy ~/ryoku-arch checkout is repointed.
 func TestReconcileRepoPointerRepoints(t *testing.T) {
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	if err := os.MkdirAll(home, 0o755); err != nil {
@@ -158,7 +158,7 @@ func TestReconcileRepoPointerRepoints(t *testing.T) {
 	}
 	track := filepath.Join(home, "ryoku-arch")
 	mkRyokuArch(t, root, track)
-	// the box still opts into source tracking (a recorded RYOKU_CHANNEL), so a
+	// the box still opts into source tracking (a recorded REDKU_CHANNEL), so a
 	// lost pointer self-heals to the clone.
 	writeTrackedChannel(t, home, "unstable-dev")
 	if r := reconcileRepoPointer(true); r.status != recWouldFix {
@@ -176,7 +176,7 @@ func TestReconcileRepoPointerRepoints(t *testing.T) {
 // ~/ryoku-arch clone on disk deliberately; the pointer reconciler must not
 // re-adopt it, or the doctor would undo the migration.
 func TestReconcileRepoPointerLeavesMigratedClone(t *testing.T) {
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	if err := os.MkdirAll(home, 0o755); err != nil {
@@ -207,14 +207,14 @@ func writeTrackedChannel(t *testing.T, home, ch string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ryoku.conf"), []byte("RYOKU_CHANNEL="+ch+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "redku.conf"), []byte("REDKU_CHANNEL="+ch+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // A real state dir whose pointer is a healthy ryoku-arch checkout is left alone.
 func TestReconcileRepoPointerHealthy(t *testing.T) {
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	if err := os.MkdirAll(home, 0o755); err != nil {

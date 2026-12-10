@@ -16,7 +16,7 @@ import (
 // The lock screen runs its own PAM conversations as the user, from files it
 // owns, so the key half lives under the user's config instead of /etc/pam.d.
 // The lock arms a key conversation only while this file exists.
-const lockPAMService = "ryoku-lock-key"
+const lockPAMService = "redku-lock-key"
 
 func lockPAMPath() string {
 	return filepath.Join(actorConfigHome(), "qylock", "pam", lockPAMService)
@@ -141,14 +141,14 @@ func validateLockPAM() error {
 		return err
 	}
 	if !bytes.Equal(raw, []byte(lockPAMText())) {
-		return fmt.Errorf("%s does not contain Ryoku's lock PAM policy", path)
+		return fmt.Errorf("%s does not contain Redku's lock PAM policy", path)
 	}
 	return nil
 }
 
 func runCheckLock(args []string) error {
 	if len(args) != 0 {
-		return fmt.Errorf("usage: ryoku security-key check-lock")
+		return fmt.Errorf("usage: redku security-key check-lock")
 	}
 	return validateLockPAM()
 }
@@ -179,7 +179,7 @@ func lockAsksPIN(p policy, creds []string) bool {
 
 func lockPAMText() string {
 	return "#%PAM-1.0\n" +
-		"# Written by `ryoku security-key set lock on`; regenerated when the policy changes.\n" +
+		"# Written by `redku security-key set lock on`; regenerated when the policy changes.\n" +
 		pamLine() + "\n" +
 		"auth        required    pam_deny.so\n" +
 		"account     required    pam_unix.so\n" +

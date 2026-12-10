@@ -20,7 +20,7 @@ Rectangle {
     property real arrival: 0
     readonly property int lastStep: steps.length - 1
     readonly property string socketPath:
-        (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+        (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
     readonly property var steps: [
         { label: I18n.tr("Hello"), next: I18n.tr("Show me around") },
         { label: I18n.tr("Your bar"), next: I18n.tr("Make it mine") },
@@ -48,7 +48,7 @@ Rectangle {
     function runCommand(argv) {
         if (!argv || argv.length === 0)
             return
-        if (["ryoku-app"].includes(argv[0]))
+        if (["redku-app"].includes(argv[0]))
             Spawn.runApp(argv, { label: argv[0] })
         else
             Spawn.run(argv)
@@ -145,7 +145,7 @@ Rectangle {
                 spacing: 1
 
                 Text {
-                    text: I18n.tr("RYOKU")
+                    text: I18n.tr("REDKU")
                     color: Tokens.ink
                     font.family: Tokens.ui
                     font.pixelSize: Tokens.fSmall

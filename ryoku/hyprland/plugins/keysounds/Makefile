@@ -1,7 +1,7 @@
 # keysounds: build the plugin against the installed Hyprland headers and, for a
 # local build, lay the shipped sample profiles into sounds/. `make keysounds.so`
 # is what hyprpm.toml runs on a packaged box, where the profiles are already
-# installed under /usr/share/ryoku/keysounds.
+# installed under /usr/share/redku/keysounds.
 #
 # The profiles (real switch recordings from the MIT-licensed Mechvibes
 # repository) and the importer that cuts them live in the sibling
@@ -18,12 +18,12 @@ CXXFLAGS ?= -O2
 CXXFLAGS += -shared -fPIC -std=c++2b -Wall
 
 # The packs come from the vendored bundle beside the profiles package (see
-# release/packages/ryoku-keysounds-profiles/payload.sh for why).
-MECHVIBES_BUNDLE = $(CURDIR)/../../../../release/packages/ryoku-keysounds-profiles/mechvibes.bundle
+# release/packages/redku-keysounds-profiles/payload.sh for why).
+MECHVIBES_BUNDLE = $(CURDIR)/../../../../release/packages/redku-keysounds-profiles/mechvibes.bundle
 MECHVIBES_COMMIT = 8d18b40792c7ce859a898ce0e840a0c01112888c
-MECHVIBES ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/ryoku/mechvibes
+MECHVIBES ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/redku/mechvibes
 PROFILES ?= $(CURDIR)/../../../keysounds/profiles.txt
-IMPORTER ?= $(shell command -v ryoku-keysounds-import 2>/dev/null || echo $(CURDIR)/../../../keysounds/ryoku-keysounds-import)
+IMPORTER ?= $(shell command -v redku-keysounds-import 2>/dev/null || echo $(CURDIR)/../../../keysounds/redku-keysounds-import)
 
 all: keysounds.so sounds
 

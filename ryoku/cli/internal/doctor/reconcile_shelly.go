@@ -36,7 +36,7 @@ func reconcileShellyFlatpak(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("install Shelly's Flatpak backend so its Flatpak pages work")).
-			withFix(i18n.T("ryoku doctor installs shelly-flatpak-backend"))
+			withFix(i18n.T("redku doctor installs shelly-flatpak-backend"))
 	}
 	if code := shellyBackendInstall(); code != host.ExitOK {
 		return failRes(i18n.T("could not install Shelly's Flatpak backend (exit %d)"), code).

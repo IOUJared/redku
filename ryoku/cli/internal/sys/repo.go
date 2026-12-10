@@ -9,7 +9,7 @@ import (
 )
 
 // repoPathFile records where the live-mirror checkout sits. The deployed
-// `ryoku` binary lives on PATH with no path back to the repo, so the dev
+// `redku` binary lives on PATH with no path back to the repo, so the dev
 // deploy (ryoku/shell/deploy.sh) writes the checkout root here.
 func repoPathFile() string { return filepath.Join(StateDir(), "repo") }
 
@@ -21,12 +21,12 @@ func recordedRepo() string {
 	return strings.TrimSpace(string(b))
 }
 
-// ResolveRepo returns the Ryoku checkout root to track, or "" when there is
-// none (a packaged install). RYOKU_REPO wins (so `ryoku deploy` and tests can
+// ResolveRepo returns the Redku checkout root to track, or "" when there is
+// none (a packaged install). REDKU_REPO wins (so `redku deploy` and tests can
 // point it explicitly); else the path the last deploy recorded. Anything that
 // is not a git work tree is ignored.
 func ResolveRepo() string {
-	for _, p := range []string{strings.TrimSpace(os.Getenv("RYOKU_REPO")), recordedRepo()} {
+	for _, p := range []string{strings.TrimSpace(os.Getenv("REDKU_REPO")), recordedRepo()} {
 		if p == "" {
 			continue
 		}
@@ -36,7 +36,7 @@ func ResolveRepo() string {
 	}
 	// Fallback to the ~/ryoku-arch clone for a lost or broken recorded pointer,
 	// but only when the box still opts into source tracking (a recorded
-	// RYOKU_CHANNEL): a box migrated onto packages leaves the clone on disk
+	// REDKU_CHANNEL): a box migrated onto packages leaves the clone on disk
 	// deliberately and must never have it resurrected as the update source.
 	if TrackedChannel() == "" {
 		return ""
@@ -50,31 +50,31 @@ func ResolveRepo() string {
 	return ""
 }
 
-// TrackedChannel is the update channel `ryoku track` recorded in
-// ~/.config/environment.d/ryoku.conf (a RYOKU_CHANNEL=<branch> line), or "" when
+// TrackedChannel is the update channel `redku track` recorded in
+// ~/.config/environment.d/redku.conf (a REDKU_CHANNEL=<branch> line), or "" when
 // absent. environment.d is read into the session only at the next login, so the
-// live RYOKU_CHANNEL is unset on a just-switched box; reading the file keeps the
+// live REDKU_CHANNEL is unset on a just-switched box; reading the file keeps the
 // CLI on the tracked channel without waiting for a relogin.
 func TrackedChannel() string {
-	b, err := os.ReadFile(filepath.Join(ConfigHome(), "environment.d", "ryoku.conf"))
+	b, err := os.ReadFile(filepath.Join(ConfigHome(), "environment.d", "redku.conf"))
 	if err != nil {
 		return ""
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "RYOKU_CHANNEL=") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "RYOKU_CHANNEL="))
+		if strings.HasPrefix(line, "REDKU_CHANNEL=") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "REDKU_CHANNEL="))
 		}
 	}
 	return ""
 }
 
 // SourceTracked reports whether this box takes its updates from a source
-// checkout rather than packages: an explicit RYOKU_REPO, a recorded repo
-// pointer (deploy.sh), or a tracked RYOKU_CHANNEL in environment.d
-// (bin/ryoku-track). `ryoku track <channel>` migrates such a box onto packages.
+// checkout rather than packages: an explicit REDKU_REPO, a recorded repo
+// pointer (deploy.sh), or a tracked REDKU_CHANNEL in environment.d
+// (bin/ryoku-track). `redku track <channel>` migrates such a box onto packages.
 func SourceTracked() bool {
-	if strings.TrimSpace(os.Getenv("RYOKU_REPO")) != "" {
+	if strings.TrimSpace(os.Getenv("REDKU_REPO")) != "" {
 		return true
 	}
 	if recordedRepo() != "" {
@@ -84,7 +84,7 @@ func SourceTracked() bool {
 }
 
 // RetireSourceTracking stops a box taking its updates from a source checkout:
-// it drops the recorded repo pointer and the RYOKU_CHANNEL line from both
+// it drops the recorded repo pointer and the REDKU_CHANNEL line from both
 // environment.d and the compositor's user config. The ~/ryoku-arch clone is left on disk (the
 // user's data); ResolveRepo's fallback is gated on the tracked channel this
 // clears, so the clone is not re-adopted. Clearing the running session env is
@@ -93,7 +93,7 @@ func RetireSourceTracking() error {
 	if err := os.Remove(repoPathFile()); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := dropEnvChannel(filepath.Join(ConfigHome(), "environment.d", "ryoku.conf")); err != nil {
+	if err := dropEnvChannel(filepath.Join(ConfigHome(), "environment.d", "redku.conf")); err != nil {
 		return err
 	}
 	dir := wm.ConfigDir(wm.Detect().Name)
@@ -103,7 +103,7 @@ func RetireSourceTracking() error {
 	return dropLuaChannel(filepath.Join(ConfigHome(), dir, "user.lua"))
 }
 
-// dropEnvChannel removes the RYOKU_CHANNEL= line from an environment.d file,
+// dropEnvChannel removes the REDKU_CHANNEL= line from an environment.d file,
 // deleting the file when that leaves it empty (bin/ryoku-track writes nothing
 // else into it). Absent file: nothing to do.
 func dropEnvChannel(path string) error {
@@ -116,7 +116,7 @@ func dropEnvChannel(path string) error {
 	}
 	var kept []string
 	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "RYOKU_CHANNEL=") {
+		if strings.HasPrefix(strings.TrimSpace(line), "REDKU_CHANNEL=") {
 			continue
 		}
 		kept = append(kept, line)
@@ -127,7 +127,7 @@ func dropEnvChannel(path string) error {
 	return os.WriteFile(path, []byte(strings.Join(kept, "\n")), 0o644)
 }
 
-// dropLuaChannel removes the hl.env("RYOKU_CHANNEL", ...) line bin/ryoku-track
+// dropLuaChannel removes the hl.env("REDKU_CHANNEL", ...) line bin/ryoku-track
 // appends to the compositor's user config, leaving the rest of the user's file intact.
 func dropLuaChannel(path string) error {
 	b, err := os.ReadFile(path)
@@ -139,7 +139,7 @@ func dropLuaChannel(path string) error {
 	}
 	var kept []string
 	for _, line := range strings.Split(string(b), "\n") {
-		if strings.Contains(line, `hl.env("RYOKU_CHANNEL"`) {
+		if strings.Contains(line, `hl.env("REDKU_CHANNEL"`) {
 			continue
 		}
 		kept = append(kept, line)

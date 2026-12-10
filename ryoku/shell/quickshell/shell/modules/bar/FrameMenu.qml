@@ -13,7 +13,7 @@ import shell.services
 //
 // Openness is owned by FrameMenuManager (menuOpen), never a private boolean, so
 // a busy anchor's content is replaced by flipping which record is active. The
-// Ryoku-owned surfaces (power/voice/keyring/system) are NOT menus; they are
+// Redku-owned surfaces (power/voice/keyring/system) are NOT menus; they are
 // hosted by FrameSurface (still a Popout blob this pass), delegated below.
 Item {
     id: root
@@ -33,7 +33,7 @@ Item {
     property real triggerAlong: -1
     property real s: 1
     property bool active: true
-    // Forwarded to FrameSurface for the Ryoku-own surface popouts.
+    // Forwarded to FrameSurface for the Redku-own surface popouts.
     property var group: null
     property real frameThickness: 0
     property real radius: 8
@@ -229,7 +229,7 @@ Item {
         }
     }
 
-    // ---- Ryoku-own surface path: still a Popout blob this pass (FrameSurface).
+    // ---- Redku-own surface path: still a Popout blob this pass (FrameSurface).
     Loader {
         id: surfaceHost
         anchors.fill: parent

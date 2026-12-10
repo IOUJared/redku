@@ -36,7 +36,7 @@ func TestMonitorOutputsDisabledState(t *testing.T) {
 
 func TestMonitorOutputsUseConfiguredVRR(t *testing.T) {
 	applied := filepath.Join(t.TempDir(), "monitors-applied.json")
-	t.Setenv("RYOKU_MONITORS_APPLIED", applied)
+	t.Setenv("REDKU_MONITORS_APPLIED", applied)
 	if err := os.WriteFile(applied, []byte(`{"monitors":[
 		{"output":"DP-1","vrr":1},
 		{"output":"DP-2","vrr":0}

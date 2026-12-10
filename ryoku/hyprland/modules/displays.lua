@@ -5,7 +5,7 @@
 -- the stills and re-reads outputs on its own, so no repaint nudge is sent from
 -- here.
 local function rescale()
-    hl.exec_cmd("command -v ryoku-monitor >/dev/null 2>&1 && ryoku-monitor autoscale")
+    hl.exec_cmd("command -v redku-monitor >/dev/null 2>&1 && redku-monitor autoscale")
 end
 hl.on("monitor.added", rescale)
 hl.on("monitor.removed", rescale)

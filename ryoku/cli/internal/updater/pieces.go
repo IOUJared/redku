@@ -35,12 +35,12 @@ type pieceView struct {
 }
 
 var pieceLabels = map[string]string{
-	"shell":        i18n.T("ryoku-shell, the desktop daemon"),
+	"shell":        i18n.T("redku-shell, the desktop daemon"),
 	"wm":           i18n.T("compositor providers"),
-	"hub":          i18n.T("ryoku-hub, the settings backend"),
-	"cli":          i18n.T("the ryoku command"),
+	"hub":          i18n.T("redku-hub, the settings backend"),
+	"cli":          i18n.T("the redku command"),
 	"blobs":        i18n.T("Ryoku.Blobs, the frame renderer"),
-	"picker":       i18n.T("Ryoku.Ryogami, the wallpaper picker"),
+	"picker":       i18n.T("Redku.Ryogami, the wallpaper picker"),
 	"hypr-plugins": i18n.T("Hyprland compositor plugins"),
 	"modules":      i18n.T("shell and Hub modules"),
 	"config":       i18n.T("configuration files"),

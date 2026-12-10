@@ -37,7 +37,7 @@ func recordReplaces(t *testing.T, ev *events) {
 func fakeDaemon(t *testing.T, reply string, ev ...*events) <-chan string {
 	t.Helper()
 	dir := t.TempDir()
-	ln, err := net.Listen("unix", filepath.Join(dir, "ryoku-shell.sock"))
+	ln, err := net.Listen("unix", filepath.Join(dir, "redku-shell.sock"))
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}

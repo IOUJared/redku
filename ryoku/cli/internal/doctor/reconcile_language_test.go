@@ -27,7 +27,7 @@ func TestReconcileShellLanguage(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("XDG_CONFIG_HOME", home)
-			dir := filepath.Join(home, "ryoku")
+			dir := filepath.Join(home, "redku")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}

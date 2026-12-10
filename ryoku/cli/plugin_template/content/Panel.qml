@@ -1,5 +1,5 @@
 import QtQuick
-import Ryoku.PluginKit.Singletons
+import Redku.PluginKit.Singletons
 
 // content/Panel.qml is the bar panel: when this plugin is on the bar and the
 // manifest declares entryPoints.panel, the host renders this file under the

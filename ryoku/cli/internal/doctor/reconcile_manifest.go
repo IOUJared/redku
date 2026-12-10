@@ -36,14 +36,14 @@ import (
 //   - The provisioned apps are reconcileShippedApps' deliver-once lane; this
 //     reconciler moves base/dev/first-party/AUR and never double-installs them.
 //   - The user's own additions (explicit, named by no lane) are left alone and
-//     shown by `ryoku verify` so two machines can be compared.
+//     shown by `redku verify` so two machines can be compared.
 //
 // It is best-effort and never fails an update over a package: a box with no
 // mirror, or no network, reports what did not land and moves on.
 
 var (
 	installManifestPkgs = func(pkgs []string) {
-		_ = sys.Sudo(append([]string{"ryoku-host", "pkg", "install"}, pkgs...)...)
+		_ = sys.Sudo(append([]string{"redku-host", "pkg", "install"}, pkgs...)...)
 	}
 	// Running an AUR helper through sudo hides its package-install prompt.
 	installManifestAUR = func(pkgs []string) {
@@ -106,7 +106,7 @@ func reconcileManifest(checkOnly bool) recResult {
 		result := okRes("%s", planSummary(manager, &plan))
 		if applied == nil || len(plan.Install)+len(plan.AUR) > 0 {
 			result = wouldRes("%s", planSummary(manager, &plan)).
-				withFix(i18n.T("run `ryoku doctor` (or `ryoku update`) to apply"))
+				withFix(i18n.T("run `redku doctor` (or `redku update`) to apply"))
 		}
 		return withUnavailablePackages(withProvidedManifestPackages(result, provided), unavailable)
 	}
@@ -199,7 +199,7 @@ func withProvidedManifestPackages(result recResult, packages []string) recResult
 	return result
 }
 
-// planSummary renders a check-only plan as one line, so `ryoku doctor --check`
+// planSummary renders a check-only plan as one line, so `redku doctor --check`
 // says what a real run would do without doing it.
 func planSummary(manager host.PackageManager, p *updater.Plan) string {
 	var parts []string
@@ -228,7 +228,7 @@ func planSummary(manager host.PackageManager, p *updater.Plan) string {
 	return strings.Join(parts, "; ")
 }
 
-// manifestVerify is `ryoku verify`'s core: the box-vs-manifest diff, reported
+// manifestVerify is `redku verify`'s core: the box-vs-manifest diff, reported
 // not applied. It lives here so the CLI command and the reconciler read the
 // same three-way rule.
 func manifestVerify() (updater.VerifyReport, *ryokumanifest.Manifest, error) {
@@ -257,7 +257,7 @@ func manifestVerify() (updater.VerifyReport, *ryokumanifest.Manifest, error) {
 	return r, &served, nil
 }
 
-// Verify answers `ryoku verify`: is this box the machine the channel's release
+// Verify answers `redku verify`: is this box the machine the channel's release
 // describes? It reports the box-vs-manifest diff -- what the release never
 // delivered, what the user removed, what the user added -- and changes nothing,
 // so two machines can be compared line by line. --json emits the same report
@@ -269,7 +269,7 @@ func Verify(args []string) error {
 		case "--json":
 			asJSON = true
 		case "-h", "--help":
-			fmt.Println(i18n.T("Usage: ryoku verify [--json]\n\n  Report whether this box matches the release its channel serves."))
+			fmt.Println(i18n.T("Usage: redku verify [--json]\n\n  Report whether this box matches the release its channel serves."))
 			return nil
 		default:
 			return fmt.Errorf(i18n.T("unknown argument: %s (try --help)"), a)
@@ -310,13 +310,13 @@ func Verify(args []string) error {
 	switch {
 	case r.NotSaved:
 		fmt.Printf("  %s %s\n", sys.Amber("›"), i18n.T("never reconciled against a manifest"))
-		fmt.Println("      " + sys.Brand("↳ "+i18n.T("run `ryoku update` once to record the baseline")))
+		fmt.Println("      " + sys.Brand("↳ "+i18n.T("run `redku update` once to record the baseline")))
 	case !drift && len(r.UserGone) == 0 && len(r.Extra) == 0:
 		fmt.Println("  " + sys.Green("✓") + " " + i18n.T("this box is the machine the release describes"))
 	case !drift:
 		fmt.Println("  " + sys.Green("✓") + " " + i18n.T("nothing the release wants is missing"))
 	default:
-		fmt.Println("      " + sys.Brand("↳ "+i18n.T("run `ryoku update` to deliver what is missing")))
+		fmt.Println("      " + sys.Brand("↳ "+i18n.T("run `redku update` to deliver what is missing")))
 	}
 	return nil
 }

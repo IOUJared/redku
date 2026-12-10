@@ -8,7 +8,7 @@ import "Singletons"
 import "../../services/lib/screens.js" as Screens
 
 /**
- * Ryoku workspace overview: a full-screen expo, migrated to a per-monitor module
+ * Redku workspace overview: a full-screen expo, migrated to a per-monitor module
  * entry the single resident shell instantiates once per screen. The compositor
  * blurs the desktop behind the "overview" layer (a compositor rule keyed on the
  * layer namespace), so only the workspace cells and their live

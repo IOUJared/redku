@@ -11,10 +11,10 @@ func TestNetworkReadCommandsForwardToHelpers(t *testing.T) {
 			t.Fatalf("Network(%v) exit = %d", args, code)
 		}
 	}
-	if got := argv(runner.commands[0]); got != "ryoku-network-kill status" {
+	if got := argv(runner.commands[0]); got != "redku-network-kill status" {
 		t.Fatalf("kill status = %q", got)
 	}
-	if got := argv(runner.commands[1]); got != "ryoku-wifi-backend get" {
+	if got := argv(runner.commands[1]); got != "redku-wifi-backend get" {
 		t.Fatalf("wifi get = %q", got)
 	}
 }
@@ -28,10 +28,10 @@ func TestNetworkWritesUsePackagedPolkitHelpers(t *testing.T) {
 			t.Fatalf("Network(%v) exit = %d", args, code)
 		}
 	}
-	if got := argv(runner.commands[0]); got != "pkexec /usr/bin/ryoku-network-kill on" {
+	if got := argv(runner.commands[0]); got != "pkexec /usr/bin/redku-network-kill on" {
 		t.Fatalf("kill set = %q", got)
 	}
-	if got := argv(runner.commands[1]); got != "pkexec ryoku-wifi-backend wpa_supplicant" {
+	if got := argv(runner.commands[1]); got != "pkexec redku-wifi-backend wpa_supplicant" {
 		t.Fatalf("wifi set = %q", got)
 	}
 }
@@ -43,7 +43,7 @@ func TestNetworkRootWritesForwardToHelpers(t *testing.T) {
 	if code := app.Network([]string{"wifi-backend", "set", "iwd"}); code != ExitOK {
 		t.Fatal(code)
 	}
-	if got := argv(runner.commands[0]); got != "ryoku-wifi-backend iwd" {
+	if got := argv(runner.commands[0]); got != "redku-wifi-backend iwd" {
 		t.Fatalf("wifi set = %q", got)
 	}
 }

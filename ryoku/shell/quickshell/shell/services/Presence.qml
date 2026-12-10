@@ -14,7 +14,7 @@ Singleton {
     property bool locked: false
     property bool displaysOff: false
     readonly property bool dark: root.locked || root.displaysOff
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     function clear() {
         root.locked = false;

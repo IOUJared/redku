@@ -45,7 +45,7 @@ func TestNvidiaGuardHookOK(t *testing.T) {
 		{"canonical hook the reconciler writes", nvidiaGuardHook, true},
 		{"canonical hook with a trailing newline", nvidiaGuardHook + "\n", true},
 		{"pre-fix hook: blind rebuild, no kernel trigger", "[Trigger]\nType=Package\nTarget=nvidia-utils\n[Action]\nExec=/bin/sh -c 'mkinitcpio -P'\n", false},
-		{"missing hook (readFileSafe error string)", "(open /etc/pacman.d/hooks/ryoku-nvidia.hook: no such file or directory)", false},
+		{"missing hook (readFileSafe error string)", "(open /etc/pacman.d/hooks/redku-nvidia.hook: no such file or directory)", false},
 	}
 	for _, c := range cases {
 		if got := nvidiaGuardHookOK(c.got); got != c.want {
@@ -55,7 +55,7 @@ func TestNvidiaGuardHookOK(t *testing.T) {
 }
 
 func TestReconcileKeplerNvidia(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	oldPCI := nvidiaPCIOutput
 	oldInstalled := nvidia580Installed
 	oldRemoveDriver := removeKepler580
@@ -123,7 +123,7 @@ func TestKepler580RemovalArgs(t *testing.T) {
 }
 
 func TestKeplerRemovalFailureUsesScopedRemedy(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	oldPCI := nvidiaPCIOutput
 	oldInstalled := nvidia580Installed
 	oldRemoveDriver := removeKepler580
@@ -191,7 +191,7 @@ func TestNvidiaSleepVerdictUsesCatalogKey(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
-	t.Setenv("RYOKU_I18N_DIR", root)
+	t.Setenv("REDKU_I18N_DIR", root)
 	if err := os.WriteFile(filepath.Join(root, "tr.json"), []byte(`{"the NVIDIA sleep units are enabled":"NVIDIA uyku birimleri etkin"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}

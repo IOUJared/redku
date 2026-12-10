@@ -23,7 +23,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	}
 
 	// landed on disk as real TOML.
-	b, err := os.ReadFile(filepath.Join(dir, "ryoku", "hub.toml"))
+	b, err := os.ReadFile(filepath.Join(dir, "redku", "hub.toml"))
 	if err != nil {
 		t.Fatalf("config not written: %v", err)
 	}
@@ -73,10 +73,10 @@ func TestUpdateSystem(t *testing.T) {
 
 func TestUpdateNotifications(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if v, ok := configGet("update_notifications"); !ok || v != "ryoku" {
-		t.Fatalf("default notification choice = %q ok=%v, want ryoku", v, ok)
+	if v, ok := configGet("update_notifications"); !ok || v != "redku" {
+		t.Fatalf("default notification choice = %q ok=%v, want redku", v, ok)
 	}
-	for _, choice := range []string{"system", "both", "ryoku"} {
+	for _, choice := range []string{"system", "both", "redku"} {
 		if err := configSet("update_notifications", choice); err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestUpdateNotifications(t *testing.T) {
 	if err := configSet("update_notifications", "all"); err == nil {
 		t.Fatal("invalid notification choice accepted")
 	}
-	if v, _ := configGet("update_notifications"); v != "ryoku" {
+	if v, _ := configGet("update_notifications"); v != "redku" {
 		t.Fatalf("invalid choice changed saved preference to %q", v)
 	}
 }
@@ -123,7 +123,7 @@ func TestLegacyBarAndFrameSectionsMigrateToBarStudio(t *testing.T) {
 		t.Run(legacy, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("XDG_CONFIG_HOME", dir)
-			path := filepath.Join(dir, "ryoku", "hub.toml")
+			path := filepath.Join(dir, "redku", "hub.toml")
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}

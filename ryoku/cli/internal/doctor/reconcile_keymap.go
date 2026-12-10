@@ -24,7 +24,7 @@ import (
 // possibly comma-separated desktop.input.kbLayout ("fr,us" -> "fr"), the one a
 // login screen and a boot prompt need since neither can switch.
 func configuredKbLayout() string {
-	raw := readFileSafe(filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json"))
+	raw := readFileSafe(filepath.Join(sys.ConfigHome(), "redku", "desktop.json"))
 	layout, ok := hyprGetKbLayout(raw)
 	if !ok {
 		return ""
@@ -51,14 +51,14 @@ func reconcileKeymap(checkOnly bool) recResult {
 		case consoleDrifted && stale:
 			return wouldRes(i18n.T("console keymap is %q but the session uses %q, and %s predates %s so the disk passphrase prompt is older still"),
 				km, layout, filepath.Base(imgPath), keyboard.VconsolePath).
-				withFix("ryoku keyboard apply")
+				withFix("redku keyboard apply")
 		case consoleDrifted:
 			return wouldRes(i18n.T("console keymap is %q but the session uses %q, so the login screen and TTYs disagree with the desktop"), km, layout).
-				withFix("ryoku keyboard apply")
+				withFix("redku keyboard apply")
 		default:
 			return wouldRes(i18n.T("%s predates %s, so the disk passphrase prompt still uses the keymap baked in when it was built"),
 				filepath.Base(imgPath), keyboard.VconsolePath).
-				withFix("ryoku keyboard apply")
+				withFix("redku keyboard apply")
 		}
 	}
 
@@ -74,12 +74,12 @@ func reconcileKeymap(checkOnly bool) recResult {
 		}
 		if err := keyboard.ApplySystem(l); err != nil {
 			return warnRes(i18n.T("console keymap is %q but the session uses %q"), km, layout).
-				withFix("ryoku keyboard apply")
+				withFix("redku keyboard apply")
 		}
 	}
 	if err := keyboard.RebuildBootImage(); err != nil {
 		return warnRes(i18n.T("set the console and greeter to %q, but could not rebuild the boot image so the passphrase prompt still lags: %v"), layout, err).
-			withFix("ryoku keyboard apply")
+			withFix("redku keyboard apply")
 	}
 	return fixedRes(i18n.T("set the boot prompt, greeter, console, and desktop to %q"), layout)
 }
@@ -87,9 +87,9 @@ func reconcileKeymap(checkOnly bool) recResult {
 // ---- reconciler: adopt the keyboard the installer was told about --------------
 
 // keyboardSeedMarker records that the one-time adoption has run, so a later
-// deliberate pick in Ryoku Settings is never quietly undone on the next doctor.
+// deliberate pick in Redku Settings is never quietly undone on the next doctor.
 func keyboardSeedMarker() string {
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "migrations", "keyboard-layout-seed")
+	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "migrations", "keyboard-layout-seed")
 }
 
 // hyprGetKbLayout pulls desktop.input.kbLayout out of the neutral store.
@@ -147,7 +147,7 @@ func reconcileKeyboardSeed(checkOnly bool) recResult {
 		_ = os.MkdirAll(filepath.Dir(marker), 0o755)
 		_ = os.WriteFile(marker, []byte("done\n"), 0o644)
 	}
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	if !sys.Exists(store) {
 		mark()
 		return okRes(i18n.T("no saved desktop input to seed a layout into"))
@@ -167,16 +167,16 @@ func reconcileKeyboardSeed(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("%s says this is a %q keyboard but the desktop is still on us"), got.Source, got.Layout).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	fixed, err := hyprSetKbLayout(raw, got.Layout)
 	if err != nil {
 		return failRes(i18n.T("could not update desktop settings: %v"), err)
 	}
 	if err := writeStore(store, []byte(fixed)); err != nil {
-		return failRes(i18n.T("could not save the detected layout: %v"), err).withFix("ryoku doctor")
+		return failRes(i18n.T("could not save the detected layout: %v"), err).withFix("redku doctor")
 	}
 	_, _ = wm.Open().Apply(store)
 	mark()
-	return fixedRes(i18n.T("adopted the %q keyboard layout from %s; run `ryoku keyboard apply` to put it on the login screen and boot prompt too"), got.Layout, got.Source)
+	return fixedRes(i18n.T("adopted the %q keyboard layout from %s; run `redku keyboard apply` to put it on the login screen and boot prompt too"), got.Layout, got.Source)
 }

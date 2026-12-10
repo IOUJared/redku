@@ -22,7 +22,7 @@ var phoneBasePackages = []string{
 
 const (
 	phoneModulesLoad = "v4l2loopback\n"
-	phoneModprobe    = "options v4l2loopback devices=1 video_nr=10 card_label=\"Ryoku Phone\" exclusive_caps=1\n"
+	phoneModprobe    = "options v4l2loopback devices=1 video_nr=10 card_label=\"Redku Phone\" exclusive_caps=1\n"
 )
 
 func (a *App) phoneLegacyConfigPaths() []string {
@@ -437,8 +437,8 @@ func (a *App) readPhoneState() ([]string, error) {
 
 func (a *App) phoneCoprPaths() []string {
 	return []string{
-		filepath.Join(a.cfg.PhoneCoprDir, "ryoku-copr-boobaa-scrcpy.repo"),
-		filepath.Join(a.cfg.PhoneCoprDir, "ryoku-copr-kuya-carlo-v4l2loopback.repo"),
+		filepath.Join(a.cfg.PhoneCoprDir, "redku-copr-boobaa-scrcpy.repo"),
+		filepath.Join(a.cfg.PhoneCoprDir, "redku-copr-kuya-carlo-v4l2loopback.repo"),
 	}
 }
 
@@ -448,8 +448,8 @@ func (a *App) writePhoneCoprFiles() error {
 		{"kuya-carlo", "v4l2loopback", "v4l2loopback v4l2loopback-dkms"},
 	}
 	for _, repo := range repos {
-		path := filepath.Join(a.cfg.PhoneCoprDir, "ryoku-copr-"+repo.owner+"-"+repo.project+".repo")
-		body := fmt.Sprintf("[ryoku-copr-%s-%s]\nname=Ryoku dependency: %s/%s\nbaseurl=https://download.copr.fedorainfracloud.org/results/%s/%s/fedora-$releasever-$basearch/\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=0\ngpgkey=https://download.copr.fedorainfracloud.org/results/%s/%s/pubkey.gpg\nincludepkgs=%s\nskip_if_unavailable=1\n", repo.owner, repo.project, repo.owner, repo.project, repo.owner, repo.project, repo.owner, repo.project, repo.packages)
+		path := filepath.Join(a.cfg.PhoneCoprDir, "redku-copr-"+repo.owner+"-"+repo.project+".repo")
+		body := fmt.Sprintf("[redku-copr-%s-%s]\nname=Redku dependency: %s/%s\nbaseurl=https://download.copr.fedorainfracloud.org/results/%s/%s/fedora-$releasever-$basearch/\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=0\ngpgkey=https://download.copr.fedorainfracloud.org/results/%s/%s/pubkey.gpg\nincludepkgs=%s\nskip_if_unavailable=1\n", repo.owner, repo.project, repo.owner, repo.project, repo.owner, repo.project, repo.owner, repo.project, repo.packages)
 		if err := writePhoneFile(path, body); err != nil {
 			return err
 		}

@@ -12,7 +12,7 @@ import (
 // The niri binds block. niri has no unbind directive and rejects a duplicate
 // chord inside one block, so rebinds.kdl cannot subtract from a seeded block the
 // way the Hyprland split does: it must be the sole, total source of binds. This
-// file translates the shipped Ryoku bind catalogue (ryoku/wm/binds.go) into
+// file translates the shipped Redku bind catalogue (ryoku/wm/binds.go) into
 // niri's own action vocabulary and folds the store's rebinds, unbinds and custom
 // binds into it, resolving every chord collision to exactly one winner (custom
 // over rebound default over static default) so the emitted config never carries
@@ -47,7 +47,7 @@ func spawnSh(cmd string) string { return "spawn-sh " + kdlStr(cmd) }
 
 // defaultBinds maps each catalogue id to niri's expression of it. Compositor
 // behaviours become niri actions; app and shell launches spawn the same commands
-// (shell surfaces go through ryoku-shell, whose openSurface bus is compositor
+// (shell surfaces go through redku-shell, whose openSurface bus is compositor
 // agnostic); niri's own overview takes the workspace overview. Behaviours niri
 // cannot perform (pin, the scratchpad, mouse-button drag, desktop blocks) carry
 // a reason so the legend reports them instead of hiding them. An id absent here
@@ -134,49 +134,49 @@ func shippedBinds() map[string]niriBind {
 		"display.moveWorkspace.right": {action: "move-workspace-to-monitor-right"},
 		"display.moveWorkspace.up":    {action: "move-workspace-to-monitor-up"},
 		"display.moveWorkspace.down":  {action: "move-workspace-to-monitor-down"},
-		"display.cycle":               {action: spawnArgs("ryoku-wm-niri", "act", "output.cycle")},
+		"display.cycle":               {action: spawnArgs("redku-wm-niri", "act", "output.cycle")},
 
 		// Apps
-		"app.terminal": {action: spawnArgs("ryoku-app", "terminal")},
-		"app.files":    {action: spawnArgs("ryoku-app", "files")},
-		"app.browser":  {action: spawnArgs("ryoku-app", "browser")},
-		"app.editor":   {action: spawnArgs("ryoku-app", "editor")},
-		"app.notes":    {action: spawnArgs("ryoku-app", "notes")},
+		"app.terminal": {action: spawnArgs("redku-app", "terminal")},
+		"app.files":    {action: spawnArgs("redku-app", "files")},
+		"app.browser":  {action: spawnArgs("redku-app", "browser")},
+		"app.editor":   {action: spawnArgs("redku-app", "editor")},
+		"app.notes":    {action: spawnArgs("redku-app", "notes")},
 		"app.yazi":     {action: spawnArgs("kitty", "-e", "yazi")},
 		"app.ryotunes": {action: spawnArgs("ryotunes")},
 
 		// Shell
-		"shell.launcher":          {action: spawnArgs("ryoku-shell", "launcher")},
-		"shell.cheatsheet":        {action: spawnArgs("ryoku-shell", "cheatsheet")},
-		"shell.lock":              {action: spawnArgs("ryoku-shell", "lock")},
-		"shell.quicksettings":     {action: spawnArgs("ryoku-shell", "quicksettings"), ignoreInhibitor: true},
-		"shell.wallpaper":         {action: spawnArgs("ryoku-shell", "wallpaper")},
-		"shell.clipboard":         {action: spawnArgs("ryoku-shell", "clipboard")},
-		"shell.voice":             {action: spawnArgs("ryoku-shell", "voice"), noRepeat: true},
-		"shell.settings":          {action: spawnArgs("ryoku-shell", "settings")},
-		"shell.screenshot":        {action: spawnSh(wm.QmlEnv + " ryoku-cmd-ryoshot")},
-		"shell.screenshotPrint":   {action: spawnSh(wm.QmlEnv + " ryoku-cmd-ryoshot")},
-		"shell.screenshotMonitor": {action: spawnSh(wm.QmlEnv + " RYOSHOT_MODE=monitor ryoku-cmd-ryoshot")},
+		"shell.launcher":          {action: spawnArgs("redku-shell", "launcher")},
+		"shell.cheatsheet":        {action: spawnArgs("redku-shell", "cheatsheet")},
+		"shell.lock":              {action: spawnArgs("redku-shell", "lock")},
+		"shell.quicksettings":     {action: spawnArgs("redku-shell", "quicksettings"), ignoreInhibitor: true},
+		"shell.wallpaper":         {action: spawnArgs("redku-shell", "wallpaper")},
+		"shell.clipboard":         {action: spawnArgs("redku-shell", "clipboard")},
+		"shell.voice":             {action: spawnArgs("redku-shell", "voice"), noRepeat: true},
+		"shell.settings":          {action: spawnArgs("redku-shell", "settings")},
+		"shell.screenshot":        {action: spawnSh(wm.QmlEnv + " redku-cmd-ryoshot")},
+		"shell.screenshotPrint":   {action: spawnSh(wm.QmlEnv + " redku-cmd-ryoshot")},
+		"shell.screenshotMonitor": {action: spawnSh(wm.QmlEnv + " RYOSHOT_MODE=monitor redku-cmd-ryoshot")},
 		"shell.colorPicker":       {action: spawnArgs("hyprpicker", "-a")},
-		"shell.restartAudio":      {action: spawnArgs("ryoku-restart-audio")},
+		"shell.restartAudio":      {action: spawnArgs("redku-restart-audio")},
 		"shell.inhibitShortcuts":  {action: "toggle-keyboard-shortcuts-inhibit", ignoreInhibitor: true},
 
 		// Media. Locked in the catalogue, so genBinds emits allow-when-locked.
-		"media.volumeUp":   {action: spawnArgs("ryoku-volume", "up")},
-		"media.volumeDown": {action: spawnArgs("ryoku-volume", "down")},
+		"media.volumeUp":   {action: spawnArgs("redku-volume", "up")},
+		"media.volumeDown": {action: spawnArgs("redku-volume", "down")},
 		"media.mute":       {action: spawnArgs("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"), noRepeat: true},
 		"media.micMute":    {action: spawnArgs("wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"), noRepeat: true},
-		"media.play":       {action: spawnArgs("ryoku-media", "play-pause"), noRepeat: true},
-		"media.pause":      {action: spawnArgs("ryoku-media", "pause"), noRepeat: true},
+		"media.play":       {action: spawnArgs("redku-media", "play-pause"), noRepeat: true},
+		"media.pause":      {action: spawnArgs("redku-media", "pause"), noRepeat: true},
 		"media.next":       {action: spawnArgs("playerctl", "next")},
 		"media.prev":       {action: spawnArgs("playerctl", "previous")},
 
 		// Hardware
-		"hardware.brightnessUp":   {action: spawnArgs("ryoku-cmd-brightness", "+5")},
-		"hardware.brightnessDown": {action: spawnArgs("ryoku-cmd-brightness", "-5")},
-		"hardware.touchpadToggle": {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "toggle")},
-		"hardware.touchpadOn":     {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "on")},
-		"hardware.touchpadOff":    {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "off")},
+		"hardware.brightnessUp":   {action: spawnArgs("redku-cmd-brightness", "+5")},
+		"hardware.brightnessDown": {action: spawnArgs("redku-cmd-brightness", "-5")},
+		"hardware.touchpadToggle": {action: spawnArgs("redku-wm-niri", "act", "input.touchpad", "toggle")},
+		"hardware.touchpadOn":     {action: spawnArgs("redku-wm-niri", "act", "input.touchpad", "on")},
+		"hardware.touchpadOff":    {action: spawnArgs("redku-wm-niri", "act", "input.touchpad", "off")},
 
 		// Mouse
 		"mouse.move":   {reason: "niri moves windows with Mod and drag natively."},
@@ -419,7 +419,7 @@ func bindRows(s niriStore) []wm.BindRow {
 	}
 
 	// niri exclusives would follow here, titled with the compositor's name. Every
-	// niri behaviour Ryoku binds now carries a catalogue id, so there are none;
+	// niri behaviour Redku binds now carries a catalogue id, so there are none;
 	// the section stays a home for a future niri-only bind.
 
 	// Custom binds from desktop.keybinds, in store order. A degenerate bind with

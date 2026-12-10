@@ -48,7 +48,7 @@ Item {
         if (root._bridge || !Wm.caps.workspaceSlideStyle)
             return;
         if (!root._component)
-            root._component = Qt.createComponent("Ryoku.Wm.Hyprland", "WorkspaceSlideBridge");
+            root._component = Qt.createComponent("Redku.Wm.Hyprland", "WorkspaceSlideBridge");
         const c = root._component;
         if (c.status === Component.Loading) {
             c.statusChanged.connect(root._build);

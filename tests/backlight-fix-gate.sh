@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression tests for ryoku-hw-backlight-fix's gates.
+# Regression tests for redku-hw-backlight-fix's gates.
 #   #54: the AMD-only acpi_backlight=native quirk must not fire on Intel+NVIDIA
 #        laptops, where nvidia_wmi_ec_backlight also registers with no AMD GPU.
 #   #729: native is restricted to the one confirmed board, and an existing
@@ -7,7 +7,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-helper="$here/system/hardware/display/ryoku-hw-backlight-fix"
+helper="$here/system/hardware/display/redku-hw-backlight-fix"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
@@ -31,9 +31,9 @@ setup() {
 run_fix() { # $1 = board name to fake in DMI; $2 = dry-run setting (default 1)
   local board="$1" dryrun="${2:-1}"
   mkdir -p "$tmp/dmi"; printf '%s\n' "$board" >"$tmp/dmi/product_name"
-  PATH="$tmp/bin:$PATH" RYOKU_DRYRUN="$dryrun" RYOKU_DRM_PATH="$tmp/drm" \
-    RYOKU_BACKLIGHT_PATH="$tmp/bl" RYOKU_DROPIN="$tmp/dropin.conf" \
-    RYOKU_DMI_PATH="$tmp/dmi" "$helper" 2>&1
+  PATH="$tmp/bin:$PATH" REDKU_DRYRUN="$dryrun" REDKU_DRM_PATH="$tmp/drm" \
+    REDKU_BACKLIGHT_PATH="$tmp/bl" REDKU_DROPIN="$tmp/dropin.conf" \
+    REDKU_DMI_PATH="$tmp/dmi" "$helper" 2>&1
 }
 
 # 1. Intel+NVIDIA, nvidia_wmi_ec present, no amdgpu_bl: must NOT fire (#54).

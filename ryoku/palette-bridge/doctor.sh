@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 set -uo pipefail
 
-palette=${RYOKU_PALETTE:-"${XDG_CACHE_HOME:-$HOME/.cache}/ryoku/colors.json"}
-base_url=${RYOKU_PALETTE_BRIDGE_URL:-http://127.0.0.1:47616}
+palette=${REDKU_PALETTE:-"${XDG_CACHE_HOME:-$HOME/.cache}/redku/colors.json"}
+base_url=${REDKU_PALETTE_BRIDGE_URL:-http://127.0.0.1:47616}
 failed=0
 
 ok() {
@@ -15,7 +15,7 @@ fail() {
   failed=1
 }
 
-for command_name in curl ryoku-host; do
+for command_name in curl redku-host; do
   if ! command -v "$command_name" >/dev/null; then
     fail "required command is missing: $command_name"
   fi
@@ -44,9 +44,9 @@ else
   printf 'WARN jq is missing; palette validation skipped\n'
 fi
 
-if ryoku-host svc --user is-active ryoku-palette-bridge.service; then
+if redku-host svc --user is-active redku-palette-bridge.service; then
   ok "canonical service is active"
-elif ryoku-host svc --user is-active ryoku-spicetify-palette.service; then
+elif redku-host svc --user is-active redku-spicetify-palette.service; then
   printf 'WARN legacy service is active; rerun install.sh to migrate it\n'
 else
   fail "palette bridge service is inactive"
@@ -72,6 +72,6 @@ else
 fi
 
 if ((failed == 0)); then
-  printf 'Ryoku Palette Bridge is healthy.\n'
+  printf 'Redku Palette Bridge is healthy.\n'
 fi
 exit "$failed"

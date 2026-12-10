@@ -1,5 +1,5 @@
 # Per-profile hardware packages (official Arch repos), grouped into sections.
-# The installer selects sections by RYOKU_PROFILE:
+# The installer selects sections by REDKU_PROFILE:
 #   amd         -> [amd]
 #   intel       -> [intel]
 #   vm          -> [vm]

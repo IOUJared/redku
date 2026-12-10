@@ -3,7 +3,7 @@
 # --repo adds one live XBPS repository pass in a disposable container.
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 PACKAGES="$ROOT/void/packages"
 TABLE="$PACKAGES/translations.tsv"
 RESOLVE="$ROOT/system/packages/resolve"
@@ -90,10 +90,10 @@ declare -A neutral_hard=() neutral_opt=() neutral_seen=() \
 	niri_hard=() niri_opt=() niri_seen=() \
 	hypr_hard=() hypr_opt=() hypr_seen=() \
 	wayf_hard=() wayf_opt=() wayf_seen=()
-walk_closure ryoku-desktop neutral_hard neutral_opt neutral_seen
-walk_closure ryoku-desktop-niri niri_hard niri_opt niri_seen
-walk_closure ryoku-desktop-hyprland hypr_hard hypr_opt hypr_seen
-walk_closure ryoku-desktop-wayfire wayf_hard wayf_opt wayf_seen
+walk_closure redku-desktop neutral_hard neutral_opt neutral_seen
+walk_closure redku-desktop-niri niri_hard niri_opt niri_seen
+walk_closure redku-desktop-hyprland hypr_hard hypr_opt hypr_seen
+walk_closure redku-desktop-wayfire wayf_hard wayf_opt wayf_seen
 
 declare -A closure=() expected_lanes=()
 lane_order=(desktop dev system extra optional hyprland wayfire hardware:amd hardware:intel hardware:nvidia hardware:vm)
@@ -159,8 +159,8 @@ for pkg in "${!neutral_opt[@]}" "${!niri_opt[@]}" "${!hypr_opt[@]}" "${!wayf_opt
 	[[ -n ${expected_lanes[$pkg]:-} ]] || add_lane "$pkg" optional
 done
 add_lane bash desktop
-add_lane ryoku-keyring desktop
-add_lane ryoku-palette-bridge desktop
+add_lane redku-keyring desktop
+add_lane redku-palette-bridge desktop
 add_lane udev desktop
 for pkg in dualsensectl dbus hidapi libusb; do add_lane "$pkg" optional; done
 # The radio player remains in Arch's base set so ISO pacstrap installs it, but
@@ -209,21 +209,21 @@ NR == 1 {
 	if ($2 == "@repo" || $2 == "-") {
 		if ($4 == "") bad("special mapping requires notes")
 		if ($4 ~ /^repo=/) bad("special mapping cannot declare a repository")
-		if ($2 == "@repo" && $4 != "Ryoku-owned package built from the checkout.")
+		if ($2 == "@repo" && $4 != "Redku-owned package built from the checkout.")
 			bad("@repo mapping has the wrong ownership note")
 	} else {
-		if ($4 != "" && $4 !~ /^repo=(ryoku|multilib|nonfree|multilib-nonfree)$/)
+		if ($4 != "" && $4 !~ /^repo=(redku|multilib|nonfree|multilib-nonfree)$/)
 			bad("invalid repository declaration " $4)
 		count = split($2, names, /[[:space:]]+/)
 		for (i = 1; i <= count; i++) if (!package_name(names[i])) bad("invalid Void package " names[i])
 	}
 	if ($1 == "snapper" && ($2 != "snapper" || $4 != ""))
 		bad("snapper must map to the Void package")
-	if ($1 == "limine-snapper-sync" && ($2 != "limine-snapper-sync" || $4 != "repo=ryoku"))
-		bad("limine-snapper-sync must map to the Ryoku repository")
-	if ($1 == "snap-pac" && ($2 != "-" || $4 != "XBPS has no transaction hooks; ryoku update creates snapshots itself."))
+	if ($1 == "limine-snapper-sync" && ($2 != "limine-snapper-sync" || $4 != "repo=redku"))
+		bad("limine-snapper-sync must map to the Redku repository")
+	if ($1 == "snap-pac" && ($2 != "-" || $4 != "XBPS has no transaction hooks; redku update creates snapshots itself."))
 		bad("snap-pac must explain the XBPS snapshot boundary")
-	if ($1 == "limine-mkinitcpio-hook" && ($2 != "-" || $4 != "Void uses dracut; Ryoku'\''s kernel hook writes Limine entries."))
+	if ($1 == "limine-mkinitcpio-hook" && ($2 != "-" || $4 != "Void uses dracut; Redku'\''s kernel hook writes Limine entries."))
 		bad("limine-mkinitcpio-hook must explain the dracut path")
 }
 END { exit failed ? 1 : 0 }
@@ -236,7 +236,7 @@ while IFS=$'\t' read -r arch void row_lanes notes; do
 	row_void[$arch]=$void
 	if [[ $void == @repo ]]; then
 		template_refs[$arch]=1
-	elif [[ $notes == repo=ryoku ]]; then
+	elif [[ $notes == repo=redku ]]; then
 		for pkg in $void; do template_refs[$pkg]=1; done
 	fi
 	[[ -n ${closure[$arch]:-} ]] || fail "translation lies outside the Arch closure: $arch"
@@ -250,7 +250,7 @@ done
 
 for pkg in "${!template_refs[@]}"; do
 	[[ -f $SRCPKGS/$pkg/template ]] \
-		|| fail "Ryoku repository mapping has no template: $pkg"
+		|| fail "Redku repository mapping has no template: $pkg"
 done
 
 template_count=0
@@ -263,8 +263,8 @@ for template in "$SRCPKGS"/*/template; do
 		|| fail "could not read template: $template"
 	[[ $template_pkg == "$dir_pkg" ]] \
 		|| fail "template directory $dir_pkg declares pkgname=$template_pkg"
-	[[ $template_pkg == ryoku-keyring || -n ${template_refs[$template_pkg]:-} ]] \
-		|| fail "template is not referenced by @repo or repo=ryoku: $template_pkg"
+	[[ $template_pkg == redku-keyring || -n ${template_refs[$template_pkg]:-} ]] \
+		|| fail "template is not referenced by @repo or repo=redku: $template_pkg"
 
 	pkgbuild=${pkgbuilds[$template_pkg]:-}
 	[[ -n $pkgbuild ]] || continue
@@ -293,11 +293,11 @@ for template in "$SRCPKGS"/*/template; do
 		for expected_dep in $expected_list; do
 			# A compositor variant is pulled by the base through its virtual;
 			# xbps-src cannot build the reverse edge, so the variant omits it.
-			if [[ $expected_dep == ryoku-desktop && $template_provides == *ryoku-desktop-compositor-* ]]; then
+			if [[ $expected_dep == redku-desktop && $template_provides == *redku-desktop-compositor-* ]]; then
 				continue
 			fi
 			# Void installs the snapshot stack from the system lane.
-			if [[ $template_pkg == ryoku && $expected_dep == snapper ]]; then
+			if [[ $template_pkg == redku && $expected_dep == snapper ]]; then
 				continue
 			fi
 			# Desktop notifications are optional; the service is headless.
@@ -335,8 +335,8 @@ both=$(check_resolve_output --lane desktop --lane dev)
 union=$(printf '%s\n%s\n' "$desktop" "$dev" | awk 'NF' | LC_ALL=C sort -u)
 [[ $both == "$union" ]] || fail "repeated --lane arguments do not resolve their union"
 grep -qxF fish-shell <<< "$desktop" || fail "desktop lane did not translate fish"
-grep -qxF ryoku <<< "$desktop" || fail "desktop lane omitted an @repo package"
-grep -qxF prowl <<< "$desktop" || fail "desktop lane omitted a repo=ryoku package"
+grep -qxF redku <<< "$desktop" || fail "desktop lane omitted an @repo package"
+grep -qxF prowl <<< "$desktop" || fail "desktop lane omitted a repo=redku package"
 grep -qxF gpk <<< "$desktop" || fail "desktop lane omitted the packaged gpk frontend"
 grep -qxF snapper <<< "$desktop" || fail "desktop lane omitted snapper"
 
@@ -412,7 +412,7 @@ if [[ $MODE == --repo ]]; then
 	repo_rows=$(
 		{
 			awk -F '\t' '
-				NR == 1 || /^#/ || $2 == "-" || $2 == "@repo" || $4 == "repo=ryoku" { next }
+				NR == 1 || /^#/ || $2 == "-" || $2 == "@repo" || $4 == "repo=redku" { next }
 				{
 					repository = "main"
 					if ($4 ~ /^repo=/) repository = substr($4, 6)
@@ -450,11 +450,11 @@ if [[ $MODE == --repo ]]; then
 			fi
 		done
 
-		: > /tmp/ryoku-repository-errors
+		: > /tmp/redku-repository-errors
 		for enabler in void-repo-multilib void-repo-nonfree void-repo-multilib-nonfree; do
 			if ! grep -qxF "$enabler" /tmp/repo-main; then
 				printf "void-packages: repository enabler is not in main: %s\n" "$enabler" >&2
-				printf "%s\n" "$enabler" >> /tmp/ryoku-repository-errors
+				printf "%s\n" "$enabler" >> /tmp/redku-repository-errors
 			fi
 		done
 
@@ -470,12 +470,12 @@ if [[ $MODE == --repo ]]; then
 			done
 			if [ -z "$actual" ]; then
 				printf "void-packages: not in Void repositories: %s\n" "$pkg" >&2
-				printf "%s\n" "$pkg" >> /tmp/ryoku-repository-errors
+				printf "%s\n" "$pkg" >> /tmp/redku-repository-errors
 				continue
 			fi
 			if [ "$actual" != "$declared" ]; then
 				printf "void-packages: %s declares %s, found in %s\n" "$pkg" "$declared" "$actual" >&2
-				printf "%s\n" "$pkg" >> /tmp/ryoku-repository-errors
+				printf "%s\n" "$pkg" >> /tmp/redku-repository-errors
 				continue
 			fi
 			case $actual in
@@ -486,10 +486,10 @@ if [[ $MODE == --repo ]]; then
 			esac
 			if [ -n "$enabler" ] && ! printf "%s\n" "$RESOLVED" | grep -qxF "$enabler"; then
 				printf "void-packages: %s needs missing resolver output %s\n" "$pkg" "$enabler" >&2
-				printf "%s\n" "$pkg" >> /tmp/ryoku-repository-errors
+				printf "%s\n" "$pkg" >> /tmp/redku-repository-errors
 			fi
 		done
-		[ ! -s /tmp/ryoku-repository-errors ]
+		[ ! -s /tmp/redku-repository-errors ]
 	' || fail "Void repository declarations or resolver enablers are wrong"
 fi
 

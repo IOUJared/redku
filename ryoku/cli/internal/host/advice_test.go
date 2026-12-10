@@ -3,7 +3,7 @@ package host
 import "testing"
 
 func TestInstallAdvicePacman(t *testing.T) {
-	app, _, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	if got := app.InstallAdvice("alpha", "beta"); got != "sudo pacman -S alpha beta" {
 		t.Fatalf("advice = %q", got)
 	}
@@ -11,7 +11,7 @@ func TestInstallAdvicePacman(t *testing.T) {
 
 func TestInstallAdviceXBPS(t *testing.T) {
 	table := packageFixture(t)
-	app, _, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": table})
+	app, _, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": table})
 	if got := app.InstallAdvice("combo", "identity"); got != "sudo xbps-install -S void-a void-b identity" {
 		t.Fatalf("advice = %q", got)
 	}

@@ -11,7 +11,7 @@ import (
 func fedoraPackageFixture(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "fedora.tsv")
-	body := "arch\tfedora\tlanes\tnotes\nfd\tfd-find\tdesktop\t\ngithub-cli\tgh\tdesktop\t\npower-profiles-daemon\tppd-service\tdesktop\tProvided by power-profiles-daemon or tuned-ppd.\nmatugen\tryoku-extras\tdesktop\tBundled by the Ryoku extras RPM.\nmissing\t-\tdesktop\tNot in Fedora.\n"
+	body := "arch\tfedora\tlanes\tnotes\nfd\tfd-find\tdesktop\t\ngithub-cli\tgh\tdesktop\t\npower-profiles-daemon\tppd-service\tdesktop\tProvided by power-profiles-daemon or tuned-ppd.\nmatugen\tredku-extras\tdesktop\tBundled by the Redku extras RPM.\nmissing\t-\tdesktop\tNot in Fedora.\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestDNFPackageCommandsForDNF5AndDNF4(t *testing.T) {
 				}
 				return Result{}
 			}}
-			app, _, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf", "RYOKU_HOST_PKG_TABLE": table})
+			app, _, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf", "REDKU_HOST_PKG_TABLE": table})
 
 			if got := app.InstallAdvice("fd", "github-cli"); got != tc.installAdvice {
 				t.Fatalf("InstallAdvice = %q, want %q", got, tc.installAdvice)
@@ -131,7 +131,7 @@ func TestDNFPackageCommandsForDNF5AndDNF4(t *testing.T) {
 			if len(runner.commands) != 0 {
 				t.Fatalf("unavailable mapped AUR install ran commands: %v", runner.commands)
 			}
-			if got := stderr.String(); got != "ryoku-host: missing is unavailable: Not in Fedora.\n" {
+			if got := stderr.String(); got != "redku-host: missing is unavailable: Not in Fedora.\n" {
 				t.Fatalf("unavailable mapped AUR reason = %q", got)
 			}
 		})
@@ -149,13 +149,13 @@ func TestDNFAvailabilityUsesBoundProviderFilter(t *testing.T) {
 			name:    "dnf5",
 			paths:   map[string]bool{"dnf5": true},
 			real:    "dnf5 repoquery -y --available --whatprovides=filesystem --qf %{name}\n",
-			missing: "dnf5 repoquery -y --available --whatprovides=ryoku-definitely-missing --qf %{name}\n",
+			missing: "dnf5 repoquery -y --available --whatprovides=redku-definitely-missing --qf %{name}\n",
 		},
 		{
 			name:    "dnf4",
 			paths:   map[string]bool{"dnf": true},
 			real:    "dnf repoquery -y --whatprovides=filesystem --qf %{name}\n",
-			missing: "dnf repoquery -y --whatprovides=ryoku-definitely-missing --qf %{name}\n",
+			missing: "dnf repoquery -y --whatprovides=redku-definitely-missing --qf %{name}\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -165,12 +165,12 @@ func TestDNFAvailabilityUsesBoundProviderFilter(t *testing.T) {
 				}
 				return Result{}
 			}}
-			app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+			app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 
 			if !app.dnfPackageAvailable("filesystem") {
 				t.Fatal("filesystem reported unavailable")
 			}
-			if app.dnfPackageAvailable("ryoku-definitely-missing") {
+			if app.dnfPackageAvailable("redku-definitely-missing") {
 				t.Fatal("missing package reported available")
 			}
 
@@ -214,7 +214,7 @@ func TestDNFCapabilityChecksUseProviders(t *testing.T) {
 					return Result{}
 				}
 			}}
-			app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf", "RYOKU_HOST_PKG_TABLE": table})
+			app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf", "REDKU_HOST_PKG_TABLE": table})
 
 			if code := app.Package([]string{"installed", "power-profiles-daemon"}); code != ExitOK {
 				t.Fatalf("installed exit = %d", code)
@@ -255,7 +255,7 @@ func TestDNFCapabilityChecksUseProviders(t *testing.T) {
 
 func TestDNFPackageWhyAndTableFallback(t *testing.T) {
 	table := fedoraPackageFixture(t)
-	app, stdout, stderr := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "dnf", "RYOKU_HOST_PKG_TABLE": table})
+	app, stdout, stderr := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "dnf", "REDKU_HOST_PKG_TABLE": table})
 	if code := app.Package([]string{"why", "missing"}); code != ExitOK {
 		t.Fatalf("why exit = %d", code)
 	}
@@ -271,7 +271,7 @@ func TestDNFPackageWhyAndTableFallback(t *testing.T) {
 	}
 
 	missing := filepath.Join(t.TempDir(), "missing.tsv")
-	app, stdout, stderr = testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "dnf", "RYOKU_HOST_PKG_TABLE": missing})
+	app, stdout, stderr = testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "dnf", "REDKU_HOST_PKG_TABLE": missing})
 	if code := app.Package([]string{"local", "unlisted"}); code != ExitOK {
 		t.Fatalf("identity fallback exit = %d", code)
 	}
@@ -283,7 +283,7 @@ func TestDNFPackageWhyAndTableFallback(t *testing.T) {
 	if err := os.WriteFile(malformed, []byte("arch\tfedora\tlanes\tnotes\nbroken\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app, _, stderr = testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "dnf", "RYOKU_HOST_PKG_TABLE": malformed})
+	app, _, stderr = testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "dnf", "REDKU_HOST_PKG_TABLE": malformed})
 	if code := app.Package([]string{"local", "broken"}); code != ExitFailure {
 		t.Fatalf("malformed table exit = %d", code)
 	}
@@ -310,7 +310,7 @@ func TestDNFOrphansForDNF5AndDNF4(t *testing.T) {
 				}
 				return Result{Output: output}
 			}}
-			app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+			app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 			got, err := app.Orphans()
 			if err != nil {
 				t.Fatal(err)
@@ -339,7 +339,7 @@ func TestDNFForeignCountHandlesDNF5AndDNF4Rows(t *testing.T) {
 			runner := &fakeRunner{paths: tc.paths, answer: func(command Command) Result {
 				return Result{Output: tc.output}
 			}}
-			app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+			app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 			if code := app.Package([]string{"count", "--foreign"}); code != ExitOK {
 				t.Fatalf("count exit = %d", code)
 			}
@@ -361,7 +361,7 @@ func TestDNF4OrphansFallbackParsesAutoremovePlan(t *testing.T) {
 		}
 		return Result{Code: 1, Output: listing}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 	got, err := app.Orphans()
 	if err != nil {
 		t.Fatal(err)

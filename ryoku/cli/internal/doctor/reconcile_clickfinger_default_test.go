@@ -14,7 +14,7 @@ func TestReconcileClickfingerFreshDefault(t *testing.T) {
 	if res.status != recOK {
 		t.Fatalf("fresh config = %s (%s), want ok", res.status.label(), res.detail)
 	}
-	if _, err := os.Stat(filepath.Join(configRoot, "ryoku", "desktop.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(configRoot, "redku", "desktop.json")); !os.IsNotExist(err) {
 		t.Fatalf("fresh config should use the shipped true default without a stored override: %v", err)
 	}
 	assertClickfingerMarker(t, stateRoot)
@@ -49,7 +49,7 @@ func TestReconcileClickfingerStoredFalseMigrates(t *testing.T) {
 func TestReconcileClickfingerMarkedFalseStaysFalse(t *testing.T) {
 	configRoot, stateRoot := clickfingerMigrationRoots(t)
 	path := writeClickfingerStore(t, configRoot, false)
-	marker := filepath.Join(stateRoot, "ryoku", "migrations", clickfingerDefaultMigration)
+	marker := filepath.Join(stateRoot, "redku", "migrations", clickfingerDefaultMigration)
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestReconcileClickfingerCheckOnlyWritesNothing(t *testing.T) {
 	if string(after) != string(before) {
 		t.Fatalf("check-only changed desktop.json:\nbefore %s\nafter  %s", before, after)
 	}
-	marker := filepath.Join(stateRoot, "ryoku", "migrations", clickfingerDefaultMigration)
+	marker := filepath.Join(stateRoot, "redku", "migrations", clickfingerDefaultMigration)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("check-only wrote the migration marker: %v", err)
 	}
@@ -122,7 +122,7 @@ func clickfingerMigrationRoots(t *testing.T) (string, string) {
 
 func writeClickfingerStore(t *testing.T, configRoot string, value bool) string {
 	t.Helper()
-	dir := filepath.Join(configRoot, "ryoku")
+	dir := filepath.Join(configRoot, "redku")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func assertStoredClickfinger(t *testing.T, path string, want bool) {
 
 func assertClickfingerMarker(t *testing.T, stateRoot string) {
 	t.Helper()
-	marker := filepath.Join(stateRoot, "ryoku", "migrations", clickfingerDefaultMigration)
+	marker := filepath.Join(stateRoot, "redku", "migrations", clickfingerDefaultMigration)
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("clickfinger migration marker was not written: %v", err)
 	}

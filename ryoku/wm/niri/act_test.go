@@ -87,8 +87,8 @@ func TestActEmitsNiriRequests(t *testing.T) {
 // one MoveWindowToWorkspace request.
 func TestActSummonMovesNewestTitleMatch(t *testing.T) {
 	const windows = `{"Windows":[
-		{"id":11,"title":"Ryoku Hub","app_id":"org.quickshell","focus_timestamp":{"secs":100,"nanos":0}},
-		{"id":22,"title":"Ryoku Hub","app_id":"org.quickshell","focus_timestamp":{"secs":200,"nanos":0}},
+		{"id":11,"title":"Redku Hub","app_id":"org.quickshell","focus_timestamp":{"secs":100,"nanos":0}},
+		{"id":22,"title":"Redku Hub","app_id":"org.quickshell","focus_timestamp":{"secs":200,"nanos":0}},
 		{"id":33,"title":"Other","app_id":"org.quickshell","focus_timestamp":{"secs":300,"nanos":0}}
 	]}`
 	const workspaces = `{"Workspaces":[
@@ -116,7 +116,7 @@ func TestActSummonMovesNewestTitleMatch(t *testing.T) {
 	})
 	defer restore()
 
-	if err := runAct([]string{"window.summon", "Ryoku Hub"}); err != nil {
+	if err := runAct([]string{"window.summon", "Redku Hub"}); err != nil {
 		t.Fatalf("summon: %v", err)
 	}
 	want := `{"Action":{"MoveWindowToWorkspace":{"focus":true,"reference":{"Id":3},"window_id":22}}}`
@@ -431,12 +431,12 @@ func TestActBorderPaletteNoOpWhenFixed(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	ryoku := filepath.Join(cfg, "ryoku")
-	if err := os.MkdirAll(ryoku, 0o755); err != nil {
+	redku := filepath.Join(cfg, "redku")
+	if err := os.MkdirAll(redku, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	store := `{"desktop":{"appearance":{"borderFollowsPalette":false}}}`
-	if err := os.WriteFile(filepath.Join(ryoku, "desktop.json"), []byte(store), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(redku, "desktop.json"), []byte(store), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	restore := stubRequest(t, func(any) (json.RawMessage, error) { return nil, nil })

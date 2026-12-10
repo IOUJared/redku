@@ -15,11 +15,11 @@ import (
 // unprivileged before a cached-credential sudo, so a machine that granted
 // ALLOW_USERS never needs sudo at all.
 func TestSnapshotCountDistinguishesUnavailableFromEmpty(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	header := "number,type,date,description,cleanup\n"
 	base := "0,single,,current,\n" // dropped by parseSnapshotRows
-	two := "12,pre,2026-08-20 14:03:11,ryoku-update,number\n" +
-		"13,post,2026-08-20 14:05:22,ryoku-update,number\n"
+	two := "12,pre,2026-08-20 14:03:11,redku-update,number\n" +
+		"13,post,2026-08-20 14:05:22,redku-update,number\n"
 
 	cases := []struct {
 		name               string
@@ -54,10 +54,10 @@ func TestSnapshotCountDistinguishesUnavailableFromEmpty(t *testing.T) {
 }
 
 func TestSnapshotCountXBPSUsesSnapper(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	bin := t.TempDir()
 	writeExec(t, filepath.Join(bin, "snapper"),
-		"#!/bin/sh\nprintf '%s' 'number,type,date,description,cleanup\n0,single,,current,\n12,pre,2026-10-10 02:53:22,ryoku-update,number\n13,post,2026-10-10 02:54:22,ryoku-update,number\n'\n")
+		"#!/bin/sh\nprintf '%s' 'number,type,date,description,cleanup\n0,single,,current,\n12,pre,2026-10-10 02:53:22,redku-update,number\n13,post,2026-10-10 02:54:22,redku-update,number\n'\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	if n, known := snapshotCount(); n != 2 || !known {
@@ -75,12 +75,12 @@ func writeExec(t *testing.T, path, body string) {
 func TestParseSnapshotRows(t *testing.T) {
 	out := "number,type,date,description,cleanup\n" +
 		"0,single,,current,\n" + // base row, dropped
-		"12,pre,2026-08-20 14:03:11,ryoku-update (from a1b2c3d),number\n" +
-		"13,post,2026-08-20 14:05:22,ryoku-update,number\n"
+		"12,pre,2026-08-20 14:03:11,redku-update (from a1b2c3d),number\n" +
+		"13,post,2026-08-20 14:05:22,redku-update,number\n"
 	got := parseSnapshotRows(out)
 	want := []snapshotRow{
-		{number: "12", kind: "pre", date: "2026-08-20 14:03:11", description: "ryoku-update (from a1b2c3d)", cleanup: "number"},
-		{number: "13", kind: "post", date: "2026-08-20 14:05:22", description: "ryoku-update", cleanup: "number"},
+		{number: "12", kind: "pre", date: "2026-08-20 14:03:11", description: "redku-update (from a1b2c3d)", cleanup: "number"},
+		{number: "13", kind: "post", date: "2026-08-20 14:05:22", description: "redku-update", cleanup: "number"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseSnapshotRows =\n%#v\nwant\n%#v", got, want)

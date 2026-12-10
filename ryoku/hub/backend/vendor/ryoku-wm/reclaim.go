@@ -207,7 +207,7 @@ var (
 
 func hostPackageManager() string {
 	hostPackageManagerOnce.Do(func() {
-		out, err := exec.Command("ryoku-host", "pkgmgr").Output()
+		out, err := exec.Command("redku-host", "pkgmgr").Output()
 		if err == nil {
 			hostPackageManagerName = strings.TrimSpace(string(out))
 		}
@@ -223,7 +223,7 @@ func removalPlannerName() string {
 }
 
 func hostPackageInstalled(name string) bool {
-	return exec.Command("ryoku-host", "pkg", "installed", name).Run() == nil
+	return exec.Command("redku-host", "pkg", "installed", name).Run() == nil
 }
 
 func hostRemovalOnce(targets []string) (set, blocked []string, err error) {
@@ -263,9 +263,9 @@ func dnfRemovalOnce(targets []string) (set, blocked []string, err error) {
 	nativeByTarget := make(map[string][]string, len(targets))
 	seen := make(map[string]bool)
 	for _, target := range targets {
-		out, err := exec.Command("ryoku-host", "pkg", "local", target).CombinedOutput()
+		out, err := exec.Command("redku-host", "pkg", "local", target).CombinedOutput()
 		if err != nil {
-			return nil, nil, fmt.Errorf("ryoku-host pkg local %s: %w: %s", target, err, strings.TrimSpace(string(out)))
+			return nil, nil, fmt.Errorf("redku-host pkg local %s: %w: %s", target, err, strings.TrimSpace(string(out)))
 		}
 		for _, name := range strings.Fields(string(out)) {
 			if exec.Command("rpm", "-q", name).Run() != nil {
@@ -403,9 +403,9 @@ func xbpsRemovalOnce(targets []string) (set, blocked []string, err error) {
 	nativeByTarget := make(map[string][]string, len(targets))
 	seen := make(map[string]bool)
 	for _, target := range targets {
-		out, err := exec.Command("ryoku-host", "pkg", "local", target).CombinedOutput()
+		out, err := exec.Command("redku-host", "pkg", "local", target).CombinedOutput()
 		if err != nil {
-			return nil, nil, fmt.Errorf("ryoku-host pkg local %s: %w: %s", target, err, strings.TrimSpace(string(out)))
+			return nil, nil, fmt.Errorf("redku-host pkg local %s: %w: %s", target, err, strings.TrimSpace(string(out)))
 		}
 		for _, name := range strings.Fields(string(out)) {
 			if exec.Command("xbps-query", name).Run() != nil {
@@ -492,11 +492,11 @@ func xbpsInstalledSizes(names []string) (int64, error) {
 }
 
 // compositorVirtual is the package every compositor variant provides and the
-// ryoku-desktop umbrella depends on. A switch installs the incoming variant
+// redku-desktop umbrella depends on. A switch installs the incoming variant
 // before removing the outgoing one, so the plan is measured with this virtual
 // assumed present: without that, pacman refuses to drop the outgoing variant
 // (the umbrella still needs the virtual) and every satellite it owns with it.
-const compositorVirtual = "ryoku-desktop-compositor"
+const compositorVirtual = "redku-desktop-compositor"
 
 // breaksDep matches pacman's "cannot remove, a survivor needs it" line, whose
 // first name is the target that has to stay: "removing X breaks dependency ...".

@@ -26,7 +26,7 @@ func TestReconcileRyowallsRemoval(t *testing.T) {
 		seedFile(t, p)
 	}
 	// another Quickshell app's config the sweep must never touch.
-	otherApp := filepath.Join(home, ".config", "quickshell", "ryoku-shell", "shell.qml")
+	otherApp := filepath.Join(home, ".config", "quickshell", "redku-shell", "shell.qml")
 	seedFile(t, otherApp)
 
 	r := reconcileRyowallsRemoval(false)

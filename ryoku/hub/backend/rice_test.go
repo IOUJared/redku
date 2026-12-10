@@ -74,7 +74,7 @@ func TestShellCaptureOmitsPersonalAndOverlaysWhole(t *testing.T) {
 func TestSaveLoadListRice(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", t.TempDir())
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", t.TempDir())
 
 	r := Rice{
 		Schema: riceSchema, Slug: "demo", Name: "Demo", CreatedWith: "0.6.8",
@@ -115,7 +115,7 @@ func TestSystemRicesListWithUserOverride(t *testing.T) {
 	config := t.TempDir()
 	system := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", config)
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", system)
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", system)
 
 	writeRiceManifest(t, filepath.Join(system, "default"), Rice{
 		Schema: riceSchema, Slug: "default", Name: "Packaged", Look: map[string]map[string]any{},
@@ -146,7 +146,7 @@ func TestApplyingSystemRiceCopiesItToUserStore(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", system)
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", system)
 
 	r := Rice{
 		Schema: riceSchema, Slug: "default", Name: "Default",
@@ -195,7 +195,7 @@ func TestRiceInputLayerPreservesInstallerKeyboard(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", t.TempDir())
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", t.TempDir())
 	writeDesktopStore(t, `{"input":{"kbLayout":"gb","kbVariant":"intl","kbOptions":"caps:escape","naturalScroll":false}}`)
 	r := Rice{
 		Schema: riceSchema, Slug: "portable", Name: "Portable",
@@ -287,8 +287,8 @@ func TestCaptureRiceFallsBackToOptimizedWallpaper(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("XDG_STATE_HOME", state)
 	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", t.TempDir())
-	for _, dir := range []string{filepath.Join(config, "ryoku"), state, filepath.Join(cache, "ryogami"), filepath.Join(root, "walls")} {
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", t.TempDir())
+	for _, dir := range []string{filepath.Join(config, "redku"), state, filepath.Join(cache, "ryogami"), filepath.Join(root, "walls")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +299,7 @@ func TestCaptureRiceFallsBackToOptimizedWallpaper(t *testing.T) {
 	if err := os.WriteFile(optimized, []byte("WEBP"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(state, "ryoku-wallpaper"), []byte(missing+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(state, "redku-wallpaper"), []byte(missing+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(cache, "ryogami", "outputs.json"),
@@ -333,7 +333,7 @@ func TestCaptureRiceFallsBackToOptimizedWallpaper(t *testing.T) {
 func TestRiceCapture(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	write := func(p, body string) {
@@ -396,7 +396,7 @@ func TestRiceApplyMergesAndRestoreReverts(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -439,8 +439,8 @@ func TestRiceApplyMergesAndRestoreReverts(t *testing.T) {
 	if loadThemeState().FollowWallpaper {
 		t.Fatal("a fixed rice must turn off followWallpaper")
 	}
-	if !isFile(filepath.Join(dir, "cache", "ryoku", "colors.json")) {
-		t.Fatal("fixed palette not written to the ryoku cache")
+	if !isFile(filepath.Join(dir, "cache", "redku", "colors.json")) {
+		t.Fatal("fixed palette not written to the redku cache")
 	}
 	reloaded := false
 	for _, c := range calls {
@@ -474,7 +474,7 @@ func TestThemeAppsRoundTrip(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	origRun, origReload := riceRun, riceReload
@@ -535,7 +535,7 @@ func TestRiceTouchesAndExport(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 
 	r := Rice{
-		Schema: riceSchema, Slug: "demo", Name: "Demo", Author: "Ryoku Team",
+		Schema: riceSchema, Slug: "demo", Name: "Demo", Author: "Redku Team",
 		CreatedWith: "0.6.8",
 		Color:       RiceColor{Mode: "fixed", Palette: "palette.json"},
 		Assets:      RiceAssets{Wallpaper: "wall.png"},
@@ -571,7 +571,7 @@ func TestRiceTouchesAndExport(t *testing.T) {
 		t.Fatalf("launcher.json should be present but not provided: %+v", l)
 	}
 	if find("colors.json") == nil {
-		t.Fatal("fixed rice should touch the ryoku palette cache")
+		t.Fatal("fixed rice should touch the redku palette cache")
 	}
 	if find("Desktop wallpaper") == nil {
 		t.Fatal("bundled wallpaper not reported")
@@ -595,7 +595,7 @@ func TestRiceTouchesAndExport(t *testing.T) {
 func TestCaptureAllLayersAndTouches(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeDesktopStore(t, `{"appearance":{"rounding":0},"keybinds":[{"keys":"SUPER + T","action":"exec","value":"kitty"}],"windowRules":[{"class":"Spotify","action":"float"}],"input":[]}`)
@@ -637,7 +637,7 @@ func TestSquareShellAndKeybindRoundTrip(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	origRun, origReload := riceRun, riceReload
@@ -698,8 +698,8 @@ func TestCaptureNewStoresDecorsAndLiveWall(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("HOME", dir)
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", t.TempDir())
-	for _, d := range []string{filepath.Join(dir, "ryoku"), filepath.Join(dir, "state"), filepath.Join(dir, "pics")} {
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", t.TempDir())
+	for _, d := range []string{filepath.Join(dir, "redku"), filepath.Join(dir, "state"), filepath.Join(dir, "pics")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -723,7 +723,7 @@ func TestCaptureNewStoresDecorsAndLiveWall(t *testing.T) {
 	w(visualizerStorePath(), `{"bars":116,"style":"bars"}`)
 	w(decorStorePath(), `{"input.touchpad":{"shot":6,"zoom":1,"src":"file://`+decorPic+`"},"input.map":{"shot":10,"src":""}}`)
 	w(brandStorePath(), `{"name":"Berserk","markText":"力","markImage":"`+mark+`"}`)
-	w(filepath.Join(dir, "state", "ryoku-wallpaper"), clip+"\n")
+	w(filepath.Join(dir, "state", "redku-wallpaper"), clip+"\n")
 
 	r, err := captureRice("Wave", []string{"all"})
 	if err != nil {
@@ -784,7 +784,7 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var calls []string
@@ -836,7 +836,7 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 	}
 	dec := readJSONMap(decorStorePath())["input.touchpad"].(map[string]any)
 	src, _ := dec["src"].(string)
-	if !strings.HasPrefix(src, "file://"+filepath.Join(dir, "ryoku", "rice-assets", "wave")) {
+	if !strings.HasPrefix(src, "file://"+filepath.Join(dir, "redku", "rice-assets", "wave")) {
 		t.Fatalf("decor src not rehydrated under rice-assets: %q", src)
 	}
 	if !isFile(strings.TrimPrefix(src, "file://")) {
@@ -847,7 +847,7 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 		t.Fatalf("brand layer not applied: %v", br)
 	}
 	mi, _ := br["markImage"].(string)
-	if !strings.HasPrefix(mi, filepath.Join(dir, "ryoku", "rice-assets", "wave")) || !isFile(mi) {
+	if !strings.HasPrefix(mi, filepath.Join(dir, "redku", "rice-assets", "wave")) || !isFile(mi) {
 		t.Fatalf("brand mark not rehydrated: %q", mi)
 	}
 	wantWall := filepath.Join(dir, "Pictures", "livewalls", "wave.mp4")
@@ -855,7 +855,7 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 		t.Fatalf("video wall not routed to livewalls; calls=%v", calls)
 	}
 	for _, c := range calls {
-		if strings.HasPrefix(c, "ryoku-shell wallpaper set") {
+		if strings.HasPrefix(c, "redku-shell wallpaper set") {
 			t.Fatalf("a video wall must stay in the pool, not be painted as a still: %v", calls)
 		}
 	}
@@ -883,7 +883,7 @@ func TestSetWallVideoAndImport(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	w := func(p, body string) {
@@ -988,7 +988,7 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	emblem := filepath.Join(dir, "logo.png")
 	w(emblem, "PNG")
 	w(fastfetchConfigPath(), `{"logo":{"type":"kitty-direct","source":"`+emblem+`"},"display":{"key":{"width":9}}}`)
-	w(filepath.Join(dir, "cache", "ryoku", "colors.json"), `{"background":"#101010"}`)
+	w(filepath.Join(dir, "cache", "redku", "colors.json"), `{"background":"#101010"}`)
 
 	r, err := captureRice("Identity", []string{"all"})
 	if err != nil {
@@ -1050,7 +1050,7 @@ func TestCaptureBundlesReloadCover(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cover := filepath.Join(dir, "cover.gif")
@@ -1097,7 +1097,7 @@ func TestRehydrateReloadCoverAsset(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	riceDir := filepath.Join(dir, "rice")
@@ -1120,7 +1120,7 @@ func TestRehydrateReloadCoverAsset(t *testing.T) {
 		t.Fatalf("reloadCover dropped for a valid rice:// asset: %v", bm)
 	}
 	got, _ := rc["path"].(string)
-	wantPrefix := filepath.Join(dir, "ryoku", "rice-assets", "cov")
+	wantPrefix := filepath.Join(dir, "redku", "rice-assets", "cov")
 	if !strings.HasPrefix(got, wantPrefix) || !isFile(got) {
 		t.Fatalf("reloadCover not rehydrated under rice-assets: %q", got)
 	}
@@ -1133,7 +1133,7 @@ func TestRehydrateReloadCoverAsset(t *testing.T) {
 	}
 
 	// foreign absolute path that does not resolve on this box: dropped.
-	bm = map[string]any{"reloadCover": map[string]any{"path": "/home/someone-else/.local/share/ryoku/reload-cover/x.gif", "kind": "animated"}}
+	bm = map[string]any{"reloadCover": map[string]any{"path": "/home/someone-else/.local/share/redku/reload-cover/x.gif", "kind": "animated"}}
 	rehydrateBrandAssets(riceDir, "cov", bm)
 	if _, ok := bm["reloadCover"]; ok {
 		t.Fatalf("dangling absolute cover not dropped: %v", bm)
@@ -1157,7 +1157,7 @@ func TestRiceCaptureCarriesEveryVisualStore(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	write := func(p, body string) {
@@ -1311,8 +1311,8 @@ func TestRiceCaptureCarriesTheDesktopAsShown(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("HOME", dir)
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", t.TempDir())
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	store := `{"clockEnabled":true,"clockX":10,"weatherEnabled":false,"weatherX":5,
@@ -1358,7 +1358,7 @@ func TestRiceApplyLeavesExactlyItsWidgets(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	origRun, origReload := riceRun, riceReload
@@ -1413,7 +1413,7 @@ func TestApplyRefreshesOnlyUntouchedPackagedCopies(t *testing.T) {
 	dir := t.TempDir()
 	system := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", system)
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", system)
 	sum := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 	write := func(p, body string) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

@@ -1,26 +1,26 @@
-// ryoku = the user-facing CLI for the distro. one front door to updates,
+// redku = the user-facing CLI for the distro. one front door to updates,
 // rollback, and the shell. It is a thin dispatcher: each command is owned by
 // an internal package, orchestrating pacman / yay / snapper / materialize
 // rather than reimplementing them.
 //
-//	ryoku update            snapshot -> the Ryoku packages (or the channel) -> deploy -> reload
-//	ryoku update --system   the same, plus the distribution's own upgrade (pacman -Syu, AUR, Flatpak)
-//	ryoku update --wait     wait for a channel build or source check to finish
-//	ryoku update --force    update despite an in-progress build or source check
-//	ryoku update -v         the same, streaming the raw output instead of the curated console
-//	ryoku update --gui      the same, in the background, driven from Ryoku Hub
-//	ryoku rollback          list releases + snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore
-//	ryoku snapshots         list snapper snapshots
-//	ryoku boot-menu         Fedora's GRUB snapshot menu: sync; restore (from a look boot); restored
-//	ryoku status            version, commits behind the channel, snapshot count
-//	ryoku materialize       lay the base configs into ~/.config (override-safe)
-//	ryoku reset [path]      drop a user_edits override, back to the Ryoku default
-//	ryoku reload            restart the shell + reload Hyprland
-//	ryoku deploy            DEV ONLY: build + materialize from a checkout
-//	ryoku recovery          last resort: reset to main + redeploy (overwrites configs)
-//	ryoku doctor            run convergent reconcilers (also runs inside update)
-//	ryoku verify            report box-vs-release-package-set drift (read-only)
-//	ryoku debug             print a shareable diagnostic bundle for bug reports
+//	redku update            snapshot -> the Redku packages (or the channel) -> deploy -> reload
+//	redku update --system   the same, plus the distribution's own upgrade (pacman -Syu, AUR, Flatpak)
+//	redku update --wait     wait for a channel build or source check to finish
+//	redku update --force    update despite an in-progress build or source check
+//	redku update -v         the same, streaming the raw output instead of the curated console
+//	redku update --gui      the same, in the background, driven from Redku Hub
+//	redku rollback          list releases + snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore
+//	redku snapshots         list snapper snapshots
+//	redku boot-menu         Fedora's GRUB snapshot menu: sync; restore (from a look boot); restored
+//	redku status            version, commits behind the channel, snapshot count
+//	redku materialize       lay the base configs into ~/.config (override-safe)
+//	redku reset [path]      drop a user_edits override, back to the Redku default
+//	redku reload            restart the shell + reload Hyprland
+//	redku deploy            DEV ONLY: build + materialize from a checkout
+//	redku recovery          last resort: reset to main + redeploy (overwrites configs)
+//	redku doctor            run convergent reconcilers (also runs inside update)
+//	redku verify            report box-vs-release-package-set drift (read-only)
+//	redku debug             print a shareable diagnostic bundle for bug reports
 //
 // The concerns live in their own folders: internal/updater (update, status,
 // rollback, channel, run-state, materialize, version), internal/doctor (the
@@ -45,7 +45,7 @@ import (
 
 func main() {
 	scrubQuickshellCrashEnv()
-	i18n.Use("") // reads /usr/share/ryoku/i18n on an installed Ryoku
+	i18n.Use("") // reads /usr/share/redku/i18n on an installed Redku
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
@@ -73,7 +73,7 @@ func main() {
 	case "version", "--version", "-v":
 		err = updater.Version(os.Args[2:])
 	case "reload":
-		err = sys.Run("ryoku-shell", "reload")
+		err = sys.Run("redku-shell", "reload")
 	case "wm":
 		cmdWm(os.Args[2:])
 	case "deploy":
@@ -114,10 +114,10 @@ func main() {
 }
 
 func usage() {
-	fmt.Print(i18n.T("Usage: ryoku <command>\n\n  update         update the Ryoku packages (or channel commits), redeploy, reload\n  update --system  the same, plus your distribution's package upgrade\n  update --wait wait for a channel build or source check to finish\n  update --force  update despite an in-progress build or source check\n  update -v      the same, streaming the full raw output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Hub\n  track <chan>   packages: stable|unstable|v<tag>; add --source to build from a checkout\n  rollback       list releases and snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore\n  status         show channel, installed/latest version, pending changes, snapshot count\n  version        <version> [<commit>]; --pretty -> <version> · <commit>, --branch -> channel\n  owner          <path>... [--json] | --map: classify config ownership\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and the Hub\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help\n"))
+	fmt.Print(i18n.T("Usage: redku <command>\n\n  update         update the Redku packages (or channel commits), redeploy, reload\n  update --system  the same, plus your distribution's package upgrade\n  update --wait wait for a channel build or source check to finish\n  update --force  update despite an in-progress build or source check\n  update -v      the same, streaming the full raw output instead of the summary\n  update --gui   run the update in the background, driven from Redku Hub\n  track <chan>   packages: stable|unstable|v<tag>; add --source to build from a checkout\n  rollback       list releases and snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore\n  status         show channel, installed/latest version, pending changes, snapshot count\n  version        <version> [<commit>]; --pretty -> <version> · <commit>, --branch -> channel\n  owner          <path>... [--json] | --map: classify config ownership\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and the Hub\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help\n"))
 }
 
 func die(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "ryoku: "+format+"\n", a...)
+	fmt.Fprintf(os.Stderr, "redku: "+format+"\n", a...)
 	os.Exit(1)
 }

@@ -75,9 +75,9 @@ func TestPaletteBridgeVesktopStatusUsesPaletteTemplate(t *testing.T) {
 	t.Cleanup(func() { paletteBridgeRun = original })
 	paletteBridgeRun = func(string, ...string) ([]byte, error) { return nil, nil }
 	source := makePaletteBridgeSource(t, "install.sh", "install-integrations.sh")
-	template := filepath.Join(data, "ryoku", "palette-bridge", "templates", "vesktop-colors.css")
+	template := filepath.Join(data, "redku", "palette-bridge", "templates", "vesktop-colors.css")
 	midnight := filepath.Join(config, "vesktop", "themes", "midnight-ryoku.theme.css")
-	ledger := filepath.Join(state, "ryoku", "palette-bridge", "owned-files.tsv")
+	ledger := filepath.Join(state, "redku", "palette-bridge", "owned-files.tsv")
 	write := func(path, content string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -125,7 +125,7 @@ func TestPaletteBridgeAvailabilityRequiresBinaryAndRecipes(t *testing.T) {
 	if status := paletteBridgeStatusFor(source); status.Available || status.Installed {
 		t.Fatalf("missing binary reported available: %+v", status)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-palette-bridge"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-palette-bridge"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if status := paletteBridgeStatusFor(source); !status.Available || !status.Installed || status.Contract != 2 {

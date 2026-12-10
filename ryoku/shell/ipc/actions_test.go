@@ -26,10 +26,10 @@ func TestStopHostUserServiceExitHandling(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			bin := t.TempDir()
-			writeCommandStub(t, bin, "ryoku-host", "exit "+tt.exit)
+			writeCommandStub(t, bin, "redku-host", "exit "+tt.exit)
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-			err := stopHostUserService("ryoku-qylock-unlock-guard-test.service")
+			err := stopHostUserService("redku-qylock-unlock-guard-test.service")
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("stopHostUserService() error = %v, want error %v", err, tt.wantErr)
 			}

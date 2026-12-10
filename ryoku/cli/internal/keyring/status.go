@@ -78,7 +78,7 @@ func autologinUserSet(path string) bool {
 }
 
 func sddmConfRoot() string {
-	if r := os.Getenv("RYOKU_SDDM_CONF_ROOT"); r != "" {
+	if r := os.Getenv("REDKU_SDDM_CONF_ROOT"); r != "" {
 		return r
 	}
 	return "/etc"
@@ -92,9 +92,9 @@ func gatherStatus() Status {
 	source := "configured"
 	if !configured {
 		source = "inferred"
-		// Ryoku's default is never prompt: an unconfigured box with no PAM wiring
+		// Redku's default is never prompt: an unconfigured box with no PAM wiring
 		// defaults to never-ask (a blank, passwordless keyring) rather than ask
-		// (which prompts on first use). `ryoku keyring init` records this and seeds
+		// (which prompts on first use). `redku keyring init` records this and seeds
 		// the blank keyring at first login. A PAM-wired box means the user chose
 		// unlock-on-login, so honour that.
 		if pam {
@@ -160,7 +160,7 @@ func runStatus(args []string) error {
 		if a == "--json" {
 			jsonOut = true
 		} else {
-			return fmt.Errorf(i18n.T("usage: ryoku keyring status [--json]"))
+			return fmt.Errorf(i18n.T("usage: redku keyring status [--json]"))
 		}
 	}
 	st := gatherStatus()

@@ -22,10 +22,10 @@ ShellRoot {
         running: true
         onTriggered: {
             page.installedStoreStyles = [
-                { "id": "ryoku-dossier", "name": "Ryoku Dossier", "installed": true },
+                { "id": "redku-dossier", "name": "Redku Dossier", "installed": true },
                 { "id": "minimal-grid", "name": "Minimal Grid", "installed": true }
             ];
-            require(page.storeStyleLabels().join(",") === "Ryoku Dossier,Minimal Grid", "installed style labels");
+            require(page.storeStyleLabels().join(",") === "Redku Dossier,Minimal Grid", "installed style labels");
             page.storeStyleOpen = true;
             require(page.storeStyleOpen, "explicit apply picker opens");
             console.log("FASTFETCH-STORE-PROBE-PASS installed style picker");

@@ -4,7 +4,7 @@ import "testing"
 
 // planChannelPin is the #291 decision: an accidental stale release pin (older
 // than the installed release, not matching the recorded intent) is repaired to
-// the intended channel; a pin the user chose with `ryoku track v...` is left
+// the intended channel; a pin the user chose with `redku track v...` is left
 // alone. Testing the pure planner catches the bug the reconciler exists for.
 func TestPlanChannelPin(t *testing.T) {
 	cases := []struct {
@@ -24,7 +24,7 @@ func TestPlanChannelPin(t *testing.T) {
 			want: channelPinStale, wantChan: "testing",
 		},
 		{
-			name: "a deliberate ryoku track v... pin is left alone",
+			name: "a deliberate redku track v... pin is left alone",
 			pin:  "v0.63.1-beta.19", inst: "v0.75.3-beta.20", intnt: "v0.63.1-beta.19",
 			want: channelPinDeliberate, wantChan: "v0.63.1-beta.19",
 		},

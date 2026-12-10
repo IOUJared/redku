@@ -185,6 +185,6 @@ func (c *Client) get(ctx context.Context, url string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "ryoku-cli")
+	req.Header.Set("User-Agent", "redku-cli")
 	return c.HTTP.Do(req)
 }

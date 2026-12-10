@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+
+# Pacman uses -Rs to drop dependencies nothing else needs. Other hosts remove
+# the translated package through redku-host and let their native dependency
+# policy decide what can be cleaned; a catalogue package table from the bundle
+# actuator (REDKU_HOST_PKG_OVERLAY) rides along across sudo.
+
+set -euo pipefail
+
+(($#)) || {
+  echo "redku-pkg-remove: no packages given" >&2
+  exit 2
+}
+
+manager=$(redku-host pkgmgr 2>/dev/null || true)
+if [[ -n $manager && $manager != pacman ]]; then
+  overlay=()
+  [[ -n ${REDKU_HOST_PKG_OVERLAY:-} ]] && overlay=(--overlay "$REDKU_HOST_PKG_OVERLAY")
+  exec sudo redku-host pkg "${overlay[@]}" remove "$@"
+fi
+exec sudo pacman -Rs --noconfirm "$@"

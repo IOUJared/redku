@@ -4,16 +4,16 @@ set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 config_root="${XDG_CONFIG_HOME:-$HOME/.config}"
 data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
-bridge_root="$config_root/ryoku/palette-bridge"
+bridge_root="$config_root/redku/palette-bridge"
 bridge_apps="$bridge_root/matugen.toml"
-bridge_template_root="$data_root/ryoku/palette-bridge/templates"
-legacy_overlay_root="$config_root/ryoku/user_edits/matugen"
+bridge_template_root="$data_root/redku/palette-bridge/templates"
+legacy_overlay_root="$config_root/redku/user_edits/matugen"
 legacy_overlay_apps="$legacy_overlay_root/apps.toml"
 live_apps="$config_root/matugen/apps.toml"
 want_spotify=false
 want_vesktop=false
 want_zen=false
-state_root="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/palette-bridge"
+state_root="${XDG_STATE_HOME:-$HOME/.local/state}/redku/palette-bridge"
 ownership_file="$state_root/owned-files.tsv"
 
 usage() {
@@ -39,12 +39,12 @@ if ! $want_spotify && ! $want_vesktop && ! $want_zen; then
 fi
 
 # Render first so an invalid palette cannot leave partial setup.
-carrier="${XDG_CACHE_HOME:-$HOME/.cache}/ryoku/matugen-carrier.json"
+carrier="${XDG_CACHE_HOME:-$HOME/.cache}/redku/matugen-carrier.json"
 vesktop_rendered=
 if $want_vesktop || $want_zen; then
   command -v matugen >/dev/null || { printf 'matugen is required for app integrations\n' >&2; exit 1; }
   [[ -f "$carrier" ]] || {
-    printf 'Current Ryoku palette not found: %s. Apply a wallpaper or theme first.\n' "$carrier" >&2
+    printf 'Current Redku palette not found: %s. Apply a wallpaper or theme first.\n' "$carrier" >&2
     exit 1
   }
 fi
@@ -102,7 +102,7 @@ migrate_legacy_matugen_section() {
     /^\[/ && skip { skip=0 }
     !skip { print }
   ' "$legacy_overlay_apps" > "$temporary"
-  base=/usr/share/ryoku/config/matugen/apps.toml
+  base=/usr/share/redku/config/matugen/apps.toml
   if [[ -f "$project_root/../shell/matugen/apps.toml" ]]; then
     base="$project_root/../shell/matugen/apps.toml"
   fi
@@ -144,11 +144,11 @@ set_matugen_section() {
 if $want_spotify; then
   command -v spicetify >/dev/null || { printf 'spicetify is required for --spotify\n' >&2; exit 1; }
   install -d "$config_root/spicetify/Extensions"
-  install -m 0644 "$project_root/spicetify/ryoku-wallpaper-colors.js" \
-    "$config_root/spicetify/Extensions/ryoku-wallpaper-colors.js"
-  record_owned spotify "$config_root/spicetify/Extensions/ryoku-wallpaper-colors.js"
-  if ! spicetify config extensions | grep -Fxq 'ryoku-wallpaper-colors.js'; then
-    spicetify config extensions ryoku-wallpaper-colors.js
+  install -m 0644 "$project_root/spicetify/redku-wallpaper-colors.js" \
+    "$config_root/spicetify/Extensions/redku-wallpaper-colors.js"
+  record_owned spotify "$config_root/spicetify/Extensions/redku-wallpaper-colors.js"
+  if ! spicetify config extensions | grep -Fxq 'redku-wallpaper-colors.js'; then
+    spicetify config extensions redku-wallpaper-colors.js
   fi
   spicetify apply
   printf 'Installed the Spotify live-palette extension.\n'
@@ -173,19 +173,19 @@ if $want_vesktop; then
   shell_quote() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
   merge_hook="bash $(shell_quote "$merge_root/quickcss.sh") $(shell_quote "$vesktop_root/settings/quickCss.css") $(shell_quote "$merge_root/palette.css")"
   set_matugen_section templates.vesktop "$bridge_template" "$merge_root/palette.css" "$merge_hook"
-  # The Ryoku Discord theme (shipped as ryoku-discord.theme.css, or installed by
+  # The Redku Discord theme (shipped as ryoku-discord.theme.css, or installed by
   # hand as ryoku.theme.css) consumes the same palette roles itself, and
   # stacking Midnight on it changes its layout.
-  ryoku_selected=$(jq '(.enabledThemes // []) | any(ascii_downcase | IN("ryoku.theme.css", "ryoku-discord.theme.css"))' "$settings")
-  if [[ "$ryoku_selected" != true ]]; then
+  redku_selected=$(jq '(.enabledThemes // []) | any(ascii_downcase | IN("ryoku.theme.css", "ryoku-discord.theme.css"))' "$settings")
+  if [[ "$redku_selected" != true ]]; then
     install -d "$vesktop_root/themes"
     install -m 0644 "$project_root/vesktop/midnight-ryoku.theme.css" \
       "$vesktop_root/themes/midnight-ryoku.theme.css"
     record_owned vesktop "$vesktop_root/themes/midnight-ryoku.theme.css"
   fi
   temporary=$(mktemp)
-  jq --argjson ryoku "$ryoku_selected" '.useQuickCss = true | .enabledThemes = ((.enabledThemes // []) |
-    if $ryoku then map(select(. != "midnight-ryoku.theme.css"))
+  jq --argjson redku "$redku_selected" '.useQuickCss = true | .enabledThemes = ((.enabledThemes // []) |
+    if $redku then map(select(. != "midnight-ryoku.theme.css"))
     elif index("midnight-ryoku.theme.css") then . else . + ["midnight-ryoku.theme.css"] end)' \
     "$settings" > "$temporary"
   install -m 0644 "$temporary" "$settings"
@@ -254,18 +254,18 @@ if $want_zen; then
   install -m 0644 "$project_root/templates/zen.css" "$bridge_template"
   record_owned zen "$bridge_template"
   if [[ "$profile_root" == "$HOME/"* ]]; then
-    profile_output="~${profile_root#"$HOME"}/chrome/ryoku-colors.css"
+    profile_output="~${profile_root#"$HOME"}/chrome/redku-colors.css"
   else
-    profile_output="$profile_root/chrome/ryoku-colors.css"
+    profile_output="$profile_root/chrome/redku-colors.css"
   fi
   set_matugen_section templates.zen "$bridge_template" "$profile_output"
-  record_owned zen "$profile_root/chrome/ryoku-colors.css"
+  record_owned zen "$profile_root/chrome/redku-colors.css"
   install -d "$profile_root/chrome"
   user_chrome="$profile_root/chrome/userChrome.css"
   touch "$user_chrome"
-  if ! grep -Fqx '@import "ryoku-colors.css";' "$user_chrome"; then
+  if ! grep -Fqx '@import "redku-colors.css";' "$user_chrome"; then
     temporary=$(mktemp)
-    printf '@import "ryoku-colors.css";\n' > "$temporary"
+    printf '@import "redku-colors.css";\n' > "$temporary"
     sed -n '1,$p' "$user_chrome" >> "$temporary"
     install -m 0644 "$temporary" "$user_chrome"
     rm -f "$temporary"

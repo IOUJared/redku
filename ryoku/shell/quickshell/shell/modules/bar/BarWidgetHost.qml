@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Ryoku.FrameBars
+import Redku.FrameBars
 import "framebars/widgets"
 import shell.services
 

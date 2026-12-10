@@ -39,7 +39,7 @@ func launcherBox(t *testing.T, withRyoku bool) (user, system string) {
 		t.Fatal(err)
 	}
 	if withRyoku {
-		if err := os.WriteFile(filepath.Join(system, "ryoku-nvim.desktop"), []byte("[Desktop Entry]\nName=Neovim\nExec=kitty -e nvim %F\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(system, "redku-nvim.desktop"), []byte("[Desktop Entry]\nName=Neovim\nExec=kitty -e nvim %F\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -94,10 +94,10 @@ func TestLauncherDuplicatesHidesThePackageEntryOnce(t *testing.T) {
 func TestLauncherDuplicatesLeavesOtherBoxesAlone(t *testing.T) {
 	user, _ := launcherBox(t, false)
 	if r := reconcileLauncherDuplicates(false); r.status != recOK {
-		t.Fatalf("no Ryoku entry: status=%s want ok (detail=%s)", r.status.label(), r.detail)
+		t.Fatalf("no Redku entry: status=%s want ok (detail=%s)", r.status.label(), r.detail)
 	}
 	if _, err := os.Stat(filepath.Join(user, "nvim.desktop")); !os.IsNotExist(err) {
-		t.Fatal("hid nvim.desktop without a Ryoku replacement")
+		t.Fatal("hid nvim.desktop without a Redku replacement")
 	}
 
 	user, _ = launcherBox(t, true)

@@ -20,7 +20,7 @@ Item {
         const storeRevision = commandStore.revision;
         return root.makeRail();
     }
-    property string railCurrent: "group:ryoku:start"
+    property string railCurrent: "group:redku:start"
     readonly property bool ready: commandCatalog.ready && commandStore.ready
     readonly property bool railReady: commandCatalog.ready && commandStore.ready
     readonly property int catalogRevision: commandCatalog.revision
@@ -105,9 +105,9 @@ Item {
             return value.slice(8);
         if (value.startsWith("group:")) {
             const parts = value.split(":");
-            return parts.length > 1 ? parts[1] : "ryoku";
+            return parts.length > 1 ? parts[1] : "redku";
         }
-        return "ryoku";
+        return "redku";
     }
 
     function railGroup(railId) {
@@ -157,7 +157,7 @@ Item {
         const selectedLibrary = root.railLibrary(root.railCurrent);
         const searching = root.query.length > 0;
         const result = [];
-        for (const libraryId of ["ryoku", "linux", "saved"]) {
+        for (const libraryId of ["redku", "linux", "saved"]) {
             const libraryCount = root.matching(root.libraryEntries(libraryId), searching ? root.query : "").length;
             result.push({
                 id: "library:" + libraryId,
@@ -228,7 +228,7 @@ Item {
             return rows;
         }
 
-        for (const libraryId of ["ryoku", "linux", "saved"]) {
+        for (const libraryId of ["redku", "linux", "saved"]) {
             const groupIds = libraryId === "saved"
                 ? ["favourites", "my-commands"]
                 : root.libraryMeta(libraryId).groups.map(group => group.id);
@@ -262,15 +262,15 @@ Item {
         if (root._railRestored || !root.kit || typeof root.kit.get !== "function")
             return;
         root._railRestored = true;
-        if (root.railCurrent !== "group:ryoku:start")
+        if (root.railCurrent !== "group:redku:start")
             return;
-        const saved = String(root.kit.get("commands.rail", "group:ryoku:start"));
-        const plausible = saved.startsWith("group:ryoku:")
+        const saved = String(root.kit.get("commands.rail", "group:redku:start"));
+        const plausible = saved.startsWith("group:redku:")
             || saved.startsWith("group:linux:")
             || saved === "group:saved:favourites"
             || saved === "group:saved:my-commands";
         root._restoringRail = true;
-        root.railCurrent = plausible ? saved : "group:ryoku:start";
+        root.railCurrent = plausible ? saved : "group:redku:start";
         root._restoringRail = false;
     }
 

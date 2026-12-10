@@ -9,31 +9,31 @@ import (
 	"ryoku-cli/internal/sys"
 )
 
-// The Ryoku package lane. Arch/CachyOS move only the installed packages served
-// by [ryoku], leaving the distribution upgrade to pacman. Void uses XBPS's
+// The Redku package lane. Arch/CachyOS move only the installed packages served
+// by [redku], leaving the distribution upgrade to pacman. Void uses XBPS's
 // native safe-upgrade transaction with the installed set served by the signed
-// Ryoku repository. Package-manager details stay behind the host seam.
+// Redku repository. Package-manager details stay behind the host seam.
 
 // ryokuRepo is the repository name in /etc/pacman.conf. Targets are qualified
-// with it ("ryoku/<name>"), so pacman resolves them from our repo even for a
+// with it ("redku/<name>"), so pacman resolves them from our repo even for a
 // name that also exists in core/extra, whatever the section order is.
-const ryokuRepo = "ryoku"
+const ryokuRepo = "redku"
 
 // externalReleasePkgs update from their own release channel on Arch after
 // initial installation. Void serves and updates them through XBPS, so this
 // exclusion is applied only to pacman.
 var externalReleasePkgs = map[string]bool{"ryotunes": true}
 
-// installedRyokuSet reads the box: the installed packages the [ryoku] repo
+// installedRyokuSet reads the box: the installed packages the [redku] repo
 // serves, repo-qualified, and how many of them were held back. An error means
-// the question could not be answered (no [ryoku] section, an unsynced db, no
+// the question could not be answered (no [redku] section, an unsynced db, no
 // pacman): the caller must stop rather than fall back to a system upgrade,
 // which is the other lane.
 //
-// allowDowngrade is false for an ordinary `ryoku update`: a package the box
-// already carries at a NEWER version than [ryoku] serves is held back and
+// allowDowngrade is false for an ordinary `redku update`: a package the box
+// already carries at a NEWER version than [redku] serves is held back and
 // counted in skipped. Two shapes make that real: a distro repo (CachyOS,
-// extra) ahead of our vendored copy -- re-issuing ryoku/<name> there
+// extra) ahead of our vendored copy -- re-issuing redku/<name> there
 // flip-flops the package up and back down inside one run and writes a .pacnew
 // every time -- and a split official package (asusctl and rog-control-center)
 // whose pinned dep an explicit downgrade would break, failing the whole
@@ -44,7 +44,7 @@ func installedRyokuSet(allowDowngrade bool) (set []string, skipped int, err erro
 	return repoInstalledSet(allowDowngrade)
 }
 
-// repoServedSet is the names the currently pointed [ryoku] repo serves, as a
+// repoServedSet is the names the currently pointed [redku] repo serves, as a
 // set. installedRyokuSet already fails the run when the repo cannot be read, so
 // an empty set here only ever means the repo genuinely lacks the name.
 func repoServedSet() map[string]bool {
@@ -74,7 +74,7 @@ func lines(out string) []string {
 // refreshDBArgs routes package database refresh through the host repository
 // seam. The host preserves pacman's -Sy/-Syy behavior and maps Void to XBPS.
 func refreshDBArgs(force bool) []string {
-	args := []string{"sudo", "ryoku-host", "repo", "sync"}
+	args := []string{"sudo", "redku-host", "repo", "sync"}
 	if force {
 		args = append(args, "--force")
 	}
@@ -90,19 +90,19 @@ func refreshDBArgs(force bool) []string {
 // `--needed` leaves a package already at the repo's version alone, so a run
 // with nothing to do is a no-op instead of a reinstall.
 //
-// SNAP_PAC_SKIP=y because `ryoku update` already brackets the run with one
+// SNAP_PAC_SKIP=y because `redku update` already brackets the run with one
 // snapper pre/post pair; --overwrite adopts the paths the installer and
 // deploy.sh seed unowned (see RyokuOverwriteGlob).
 func ryokuInstallArgs(set []string) []string {
 	switch updatePackageManager() {
 	case host.XBPS:
-		args := []string{"sudo", "env", "RYOKU_MANAGED_UPDATE=1", "xbps-install", "-Syu"}
+		args := []string{"sudo", "env", "REDKU_MANAGED_UPDATE=1", "xbps-install", "-Syu"}
 		return append(args, set...)
 	case host.DNF:
-		args := []string{"sudo", "env", "RYOKU_MANAGED_UPDATE=1", host.DNFCommand(), "distro-sync", "-y"}
+		args := []string{"sudo", "env", "REDKU_MANAGED_UPDATE=1", host.DNFCommand(), "distro-sync", "-y"}
 		return append(args, set...)
 	default:
-		args := []string{"sudo", "env", "SNAP_PAC_SKIP=y", "RYOKU_MANAGED_UPDATE=1",
+		args := []string{"sudo", "env", "SNAP_PAC_SKIP=y", "REDKU_MANAGED_UPDATE=1",
 			"pacman", "-S", "--needed", "--noconfirm", "--overwrite", RyokuOverwriteGlob}
 		return append(args, set...)
 	}
@@ -134,7 +134,7 @@ func targetPackageNames(targets []string) map[string]bool {
 }
 
 // systemLanePending: what the user's lane would take, after our own -Sy has
-// already refreshed the databases, minus the Ryoku set we just moved. `pacman
+// already refreshed the databases, minus the Redku set we just moved. `pacman
 // -Qu` needs no root and no second sync, unlike checkupdates, which is why
 // status uses that and the update run uses this.
 func systemLanePending(ryokuTargets []string) []updateItem {

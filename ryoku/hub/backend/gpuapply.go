@@ -107,12 +107,12 @@ func installPassthroughAUR() {
 			return
 		}
 		fmt.Printf("Could not install %s: %v\n", strings.Join(missing, " "), err)
-		fmt.Println("Passthrough will stay off until they are available; try: ryoku-host pkg install --aur " + strings.Join(missing, " "))
+		fmt.Println("Passthrough will stay off until they are available; try: redku-host pkg install --aur " + strings.Join(missing, " "))
 	}
 }
 
 func aurInstall(pkgs []string) error {
-	return ttyRun("ryoku-host", append([]string{"pkg", "install", "--aur"}, pkgs...)...)
+	return ttyRun("redku-host", append([]string{"pkg", "install", "--aur"}, pkgs...)...)
 }
 
 func ttyRun(name string, args ...string) error {
@@ -169,16 +169,16 @@ type managedFile struct {
 }
 
 func managedFiles(user, exe string) []managedFile {
-	gpuBin := exe // ryoku-hub. the hook also needs ryoku-gpu, resolved below.
-	ryokuGpu := "ryoku-gpu"
-	if p, err := exec.LookPath("ryoku-gpu"); err == nil {
+	gpuBin := exe // redku-hub. the hook also needs redku-gpu, resolved below.
+	ryokuGpu := "redku-gpu"
+	if p, err := exec.LookPath("redku-gpu"); err == nil {
 		ryokuGpu = p
 	}
 	hook := "#!/bin/bash\n" +
-		"# Managed by Ryoku (ryoku-hub gpu apply). libvirt calls this for every domain;\n" +
-		"# we forward the Ryoku VM's prepare/release to ryoku-hub, which binds the dGPU to\n" +
+		"# Managed by Redku (redku-hub gpu apply). libvirt calls this for every domain;\n" +
+		"# we forward the Redku VM's prepare/release to redku-hub, which binds the dGPU to\n" +
 		"# vfio-pci on start and hands it back on stop.\n" +
-		"export RYOKU_GPU_BIN=" + shellQuote(ryokuGpu) + "\n" +
+		"export REDKU_GPU_BIN=" + shellQuote(ryokuGpu) + "\n" +
 		"guest=\"$1\"; op=\"$2\"\n" +
 		"case \"$op\" in\n" +
 		"  prepare) " + shellQuote(gpuBin) + " gpu hook prepare \"$guest\" ;;\n" +
@@ -187,10 +187,10 @@ func managedFiles(user, exe string) []managedFile {
 		"exit 0\n"
 	udev := fmt.Sprintf("SUBSYSTEM==\"kvmfr\", OWNER=\"%s\", GROUP=\"kvm\", MODE=\"0660\"\n", user)
 	return []managedFile{
-		{"etc/modules-load.d/ryoku-kvmfr.conf", "kvmfr\n", 0o644, true},
-		{"etc/modprobe.d/ryoku-kvmfr.conf", fmt.Sprintf("options kvmfr static_size_mb=%d\n", kvmfrStaticMB), 0o644, true},
-		{"etc/udev/rules.d/99-ryoku-kvmfr.rules", udev, 0o644, true},
-		{"etc/polkit-1/rules.d/50-ryoku-libvirt.rules", polkitRule, 0o644, false},
+		{"etc/modules-load.d/redku-kvmfr.conf", "kvmfr\n", 0o644, true},
+		{"etc/modprobe.d/redku-kvmfr.conf", fmt.Sprintf("options kvmfr static_size_mb=%d\n", kvmfrStaticMB), 0o644, true},
+		{"etc/udev/rules.d/99-redku-kvmfr.rules", udev, 0o644, true},
+		{"etc/polkit-1/rules.d/50-redku-libvirt.rules", polkitRule, 0o644, false},
 		{"etc/libvirt/hooks/qemu", hook, 0o755, false},
 	}
 }
@@ -202,8 +202,8 @@ func kvmfrModuleAvailable() bool {
 	return exec.Command("modinfo", "kvmfr").Run() == nil
 }
 
-const polkitRule = `// Managed by Ryoku. Let the libvirt group manage libvirt without a password so the
-// Ryoku VM launches straight from the app launcher.
+const polkitRule = `// Managed by Redku. Let the libvirt group manage libvirt without a password so the
+// Redku VM launches straight from the app launcher.
 polkit.addRule(function(action, subject) {
   if (action.id == "org.libvirt.unix.manage" && subject.isInGroup("libvirt")) {
     return polkit.Result.YES;
@@ -214,11 +214,11 @@ polkit.addRule(function(action, subject) {
 // kvmfrStaticMB = Looking Glass shared-memory size in MiB, written to the kvmfr
 // module's static_size_mb. 128 MiB covers SDR panels up to 2160p and most
 // ultrawides; bumping it just locks down that RAM. Only the passthrough stack
-// uses it (a passthrough VM is launched outside Ryoku, e.g. via libvirt).
+// uses it (a passthrough VM is launched outside Redku, e.g. via libvirt).
 const kvmfrStaticMB = 128
 
 // The passthrough stack uses Arch package names as the stable interface.
-// ryoku-host translates them for the host package manager.
+// redku-host translates them for the host package manager.
 var corePassthroughPkgs = []string{"qemu-desktop", "libvirt", "edk2-ovmf", "swtpm", "dnsmasq"}
 var extraPassthroughPkgs = []string{"looking-glass", "looking-glass-module-dkms"}
 
@@ -227,7 +227,7 @@ func passthroughAvailability() gpuPassthroughAvailability {
 		return unavailable
 	}
 	var caps gpuHostCapabilities
-	out, err := exec.Command("ryoku-host", "capabilities").Output()
+	out, err := exec.Command("redku-host", "capabilities").Output()
 	if err != nil || json.Unmarshal(out, &caps) != nil {
 		return gpuPassthroughAvailability{}
 	}
@@ -239,14 +239,14 @@ func passthroughAvailability() gpuPassthroughAvailability {
 
 func firstUnavailablePackage(packages []string, aur bool) (gpuPassthroughAvailability, bool) {
 	for _, pkg := range packages {
-		cmd := exec.Command("ryoku-host", "pkg", "available", pkg)
+		cmd := exec.Command("redku-host", "pkg", "available", pkg)
 		if aur {
-			cmd = exec.Command("ryoku-host", "pkg", "available", "--aur", pkg)
+			cmd = exec.Command("redku-host", "pkg", "available", "--aur", pkg)
 		}
 		if cmd.Run() == nil {
 			continue
 		}
-		out, err := exec.Command("ryoku-host", "pkg", "why", pkg).Output()
+		out, err := exec.Command("redku-host", "pkg", "why", pkg).Output()
 		reason := ""
 		if err == nil {
 			reason, _, _ = strings.Cut(strings.TrimSpace(string(out)), "\n")
@@ -265,12 +265,12 @@ func applyPlan(action, user, exe string, dryRun bool) error {
 	if action == "enable" {
 		say("install packages: " + strings.Join(corePassthroughPkgs, " "))
 		if !dryRun {
-			snapshot("ryoku gpu passthrough enable")
+			snapshot("redku gpu passthrough enable")
 			if err := packageInstall(corePassthroughPkgs); err != nil {
 				if gpuHostUnavailable(err) {
 					return fmt.Errorf("the passthrough stack is not available on this host")
 				}
-				return fmt.Errorf("installing the passthrough stack failed: %w (update the system with `ryoku update`, then retry)", err)
+				return fmt.Errorf("installing the passthrough stack failed: %w (update the system with `redku update`, then retry)", err)
 			}
 		}
 		// Install optional packages as the user before this privileged step, so
@@ -303,7 +303,7 @@ func applyPlan(action, user, exe string, dryRun bool) error {
 		if !dryRun {
 			run("gpasswd", "-a", user, "libvirt")
 			run("gpasswd", "-a", user, "kvm")
-			run("ryoku-host", "svc", "--system", "enable", "--now", "libvirtd.socket")
+			run("redku-host", "svc", "--system", "enable", "--now", "libvirtd.socket")
 			run("udevadm", "control", "--reload-rules")
 			run("virsh", "net-autostart", "default")
 		}
@@ -351,21 +351,21 @@ func writeManaged(root string, f managedFile) error {
 }
 
 func etcRoot() string {
-	if r := os.Getenv("RYOKU_ETC_ROOT"); r != "" {
+	if r := os.Getenv("REDKU_ETC_ROOT"); r != "" {
 		return r
 	}
 	return "/"
 }
 
 func packageInstall(pkgs []string) error {
-	cmd := exec.Command("ryoku-host", append([]string{"pkg", "install"}, pkgs...)...)
+	cmd := exec.Command("redku-host", append([]string{"pkg", "install"}, pkgs...)...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
 }
 
 // pkgInstalled stays quiet because callers only need the package state.
 func pkgInstalled(p string) bool {
-	return exec.Command("ryoku-host", "pkg", "installed", p).Run() == nil
+	return exec.Command("redku-host", "pkg", "installed", p).Run() == nil
 }
 
 func gpuHostUnavailable(err error) bool {
@@ -378,7 +378,7 @@ func gpuHostUnavailable(err error) bool {
 }
 
 func snapshot(desc string) {
-	run("ryoku-host", "snapshots", "create", desc)
+	run("redku-host", "snapshots", "create", desc)
 }
 
 func run(name string, args ...string) {

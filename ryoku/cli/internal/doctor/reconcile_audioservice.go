@@ -14,9 +14,9 @@ import (
 //
 // A pipewire upgrade can leave stale user daemons behind, and a hung USB audio
 // device can park wireplumber in kernel I/O -- either way sound stops and the
-// graph never recovers on its own. ryoku-restart-audio is the recovery: restart
+// graph never recovers on its own. redku-restart-audio is the recovery: restart
 // the three user units, and if that does not take, reset a stuck USB audio
-// device. It shipped as a manual command; this wires it into `ryoku doctor` so
+// device. It shipped as a manual command; this wires it into `redku doctor` so
 // an update (or a hand-run doctor) heals a dead audio stack automatically.
 //
 // Fires ONLY when pipewire is actually running yet wpctl cannot talk to it --
@@ -49,14 +49,14 @@ func reconcileAudioService(checkOnly bool) recResult {
 	}
 	// pipewire is up but unreachable -> wedged.
 	if checkOnly {
-		return wouldRes(i18n.T("PipeWire is running but not responding")).withFix("ryoku-restart-audio")
+		return wouldRes(i18n.T("PipeWire is running but not responding")).withFix("redku-restart-audio")
 	}
-	if _, err := exec.LookPath("ryoku-restart-audio"); err != nil {
-		return warnRes(i18n.T("PipeWire is wedged and ryoku-restart-audio is not installed")).withFix("ryoku-restart-audio")
+	if _, err := exec.LookPath("redku-restart-audio"); err != nil {
+		return warnRes(i18n.T("PipeWire is wedged and redku-restart-audio is not installed")).withFix("redku-restart-audio")
 	}
-	_ = exec.Command("ryoku-restart-audio").Run()
+	_ = exec.Command("redku-restart-audio").Run()
 	if wpctlResponds() {
 		return fixedRes(i18n.T("restarted the audio stack; PipeWire is responding again"))
 	}
-	return warnRes(i18n.T("restarted the audio services but PipeWire still is not responding")).withFix("ryoku-restart-audio")
+	return warnRes(i18n.T("restarted the audio services but PipeWire still is not responding")).withFix("redku-restart-audio")
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fixture test for ryoku-wifi-powersave: Game Mode's privileged WiFi helper.
+# fixture test for redku-wifi-powersave: Game Mode's privileged WiFi helper.
 # iw is stubbed on PATH and the sysfs scan + state file point at a tmp dir =
 # no real radio touched, no root needed. covers device discovery; that `off`
 # saves each device's prior power-save and disables it; that `on` restores
@@ -8,7 +8,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-helper="$here/../system/hardware/network/ryoku-wifi-powersave"
+helper="$here/../system/hardware/network/redku-wifi-powersave"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -34,9 +34,9 @@ EOF
 chmod +x "$bin/iw"
 
 export PATH="$bin:$PATH"
-export RYOKU_NET_SYSFS="$net"
-export RYOKU_WIFI_PS_STATE="$tmp/prev"
-state="$RYOKU_WIFI_PS_STATE"
+export REDKU_NET_SYSFS="$net"
+export REDKU_WIFI_PS_STATE="$tmp/prev"
+state="$REDKU_WIFI_PS_STATE"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 

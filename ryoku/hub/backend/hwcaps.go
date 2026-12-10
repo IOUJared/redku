@@ -53,7 +53,7 @@ type Capability struct {
 	Chassis     string  `json:"chassis"` // laptop | desktop
 	Mux         string  `json:"mux"`     // none | present-igpu | present-dgpu | unknown
 	Cpu         string  `json:"cpu"`
-	Host        *GPU    `json:"host"`        // the GPU Ryoku keeps
+	Host        *GPU    `json:"host"`        // the GPU Redku keeps
 	Passthrough *GPU    `json:"passthrough"` // the candidate dGPU for the VM
 	Enabled     bool    `json:"enabled"`     // the passthrough stack is installed
 	Strategy    string  `json:"strategy"`    // live-bind | relogin-then-bind | mux-reboot | setup | none
@@ -66,7 +66,7 @@ type Capability struct {
 	Kvm         bool    `json:"kvm"`     // /dev/kvm present
 }
 
-// gpuRecord = one entry from `ryoku-gpu detect --json`.
+// gpuRecord = one entry from `redku-gpu detect --json`.
 type gpuRecord struct {
 	Slot      string `json:"slot"`
 	Class     string `json:"class"`
@@ -260,7 +260,7 @@ func buildChecks(in capInputs, host, pass *GPU) (checks []Check, hardFail bool) 
 		case in.chassis == "laptop":
 			add(Check{ID: "display-owner", Level: "warn", Label: "Display", Value: "dGPU drives the panel", Hint: "Your screen is wired to the discrete GPU. Switch to Hybrid GPU mode in the BIOS/firmware (look for GPU Mode, MUX, or Hybrid/Optimus) and reboot, so the built-in GPU drives it."})
 		case host != nil && host.DrivesDisplay:
-			add(Check{ID: "display-owner", Level: "warn", Label: "Display", Value: "dGPU drives a monitor", Hint: "Ryoku moves to the other GPU on the next login."})
+			add(Check{ID: "display-owner", Level: "warn", Label: "Display", Value: "dGPU drives a monitor", Hint: "Redku moves to the other GPU on the next login."})
 		default:
 			hardFail = true
 			add(Check{ID: "display-owner", Level: "fail", Label: "Display", Value: "only display is on the dGPU", Hint: "Connect a monitor to the other GPU, or the host would go headless."})
@@ -277,9 +277,9 @@ func buildChecks(in capInputs, host, pass *GPU) (checks []Check, hardFail bool) 
 	case len(miss) == 0:
 		add(Check{ID: "tooling", Level: "ok", Label: "Virtualization stack", Value: "installed"})
 	case !in.tooling.qemu:
-		add(Check{ID: "tooling", Level: "warn", Label: "Virtualization stack", Value: "QEMU not installed", Hint: "A plain VM needs QEMU. Install it with `sudo ryoku-host pkg install qemu-desktop`."})
+		add(Check{ID: "tooling", Level: "warn", Label: "Virtualization stack", Value: "QEMU not installed", Hint: "A plain VM needs QEMU. Install it with `sudo redku-host pkg install qemu-desktop`."})
 	default:
-		add(Check{ID: "tooling", Level: "warn", Label: "Passthrough stack", Value: "missing: " + strings.Join(miss, ", ") + " (passthrough only)", Hint: "Only for the GPU-passthrough VM; plain VMs need none of it. Run `ryoku-host pkg advice <package>` for host-specific install help."})
+		add(Check{ID: "tooling", Level: "warn", Label: "Passthrough stack", Value: "missing: " + strings.Join(miss, ", ") + " (passthrough only)", Hint: "Only for the GPU-passthrough VM; plain VMs need none of it. Run `redku-host pkg advice <package>` for host-specific install help."})
 	}
 	if in.tooling.libvirt {
 		if in.inLibvirtGroup {
@@ -363,7 +363,7 @@ func itoa(n int) string { return strconv.Itoa(n) }
 // ── system probing (detectCapability) ──────────────────────────────────────────
 
 func sysfsRoot() string {
-	if r := os.Getenv("RYOKU_SYSFS_ROOT"); r != "" {
+	if r := os.Getenv("REDKU_SYSFS_ROOT"); r != "" {
 		return r
 	}
 	return "/"
@@ -419,16 +419,16 @@ func userInGroup(name string) bool {
 	return false
 }
 
-// gpuDetectTimeout caps the wait on `ryoku-gpu detect`. The detector already
+// gpuDetectTimeout caps the wait on `redku-gpu detect`. The detector already
 // bounds its own host probes, so this is a backstop for the detector itself
 // hanging or never returning; without it a stuck call would freeze the Hub GPU
 // page on "Detecting..." forever. A test overrides it.
 var gpuDetectTimeout = 12 * time.Second
 
 func gpuRecordsFromTool() ([]gpuRecord, error) {
-	bin := os.Getenv("RYOKU_GPU_BIN")
+	bin := os.Getenv("REDKU_GPU_BIN")
 	if bin == "" {
-		bin = "ryoku-gpu"
+		bin = "redku-gpu"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gpuDetectTimeout)
 	defer cancel()
@@ -447,7 +447,7 @@ func gpuRecordsFromTool() ([]gpuRecord, error) {
 		}
 		return nil, err
 	}
-	// An out-of-date ryoku-gpu predates `detect --json` and prints its table
+	// An out-of-date redku-gpu predates `detect --json` and prints its table
 	// instead, which is not JSON. Say so plainly rather than leaking a cryptic
 	// "invalid character 'C'" from the parser.
 	if s := strings.TrimSpace(string(out)); s == "" || s[0] != '[' {
@@ -594,7 +594,7 @@ func kvmfrPresent(root string) bool {
 
 func hookInstalled(root string) bool {
 	b, err := os.ReadFile(filepath.Join(root, "etc/libvirt/hooks/qemu"))
-	return err == nil && strings.Contains(string(b), "ryoku")
+	return err == nil && strings.Contains(string(b), "redku")
 }
 
 func lookPath(name string) bool {

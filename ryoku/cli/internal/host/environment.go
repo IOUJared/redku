@@ -91,7 +91,7 @@ func (a *App) Inhibit(args []string) int {
 	if binary == "" {
 		return ExitAbsent
 	}
-	// The inhibitor's owner is the PID login1 lists, and ryoku-clamshell
+	// The inhibitor's owner is the PID login1 lists, and redku-clamshell
 	// verifies that exact PID against the supervisor it recorded. Replace this
 	// process with the inhibitor binary instead of forking it as a child, so
 	// the recorded PID and login1's agree.

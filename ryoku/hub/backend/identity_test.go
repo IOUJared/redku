@@ -17,7 +17,7 @@ func TestWMListDoesNotMarkDeadForcedProviderActive(t *testing.T) {
 		t.Fatal("no window-manager providers registered")
 	}
 	forced := providers[0]
-	t.Setenv("RYOKU_WM", forced)
+	t.Setenv("REDKU_WM", forced)
 	// Every live handle would outrank the forced name; the seam owns the list.
 	for _, h := range wm.SessionHandles() {
 		t.Setenv(h, "")
@@ -65,11 +65,11 @@ act)
   ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(binDir, "ryoku-wm-"+provider), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "redku-wm-"+provider), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir)
-	t.Setenv("RYOKU_WM", provider)
+	t.Setenv("REDKU_WM", provider)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	wmOnce = sync.Once{}
 	wmClient = nil

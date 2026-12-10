@@ -44,12 +44,12 @@ func TestMigrateDesktopStore(t *testing.T) {
 func TestReconcileDesktopStoreMigratesAndRemovesOld(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	ryoku := filepath.Join(home, ".config", "ryoku")
-	if err := os.MkdirAll(ryoku, 0o755); err != nil {
+	redku := filepath.Join(home, ".config", "redku")
+	if err := os.MkdirAll(redku, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	old := filepath.Join(ryoku, "hypr.json")
-	neu := filepath.Join(ryoku, "desktop.json")
+	old := filepath.Join(redku, "hypr.json")
+	neu := filepath.Join(redku, "desktop.json")
 	if err := os.WriteFile(old, []byte(`{"cursor":{"theme":"Bibata"},"plugins":{"hyprbars":{"enabled":true}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -85,20 +85,20 @@ func TestReconcileDesktopStoreMigratesAndRemovesOld(t *testing.T) {
 func TestReconcileDesktopStoreKeepsNewerDesktopJSON(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	ryoku := filepath.Join(home, ".config", "ryoku")
-	if err := os.MkdirAll(ryoku, 0o755); err != nil {
+	redku := filepath.Join(home, ".config", "redku")
+	if err := os.MkdirAll(redku, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(ryoku, "hypr.json"), []byte(`{"cursor":{"theme":"Old"},"apps":{"browser":"google-chrome-stable"}}`), 0o644)
-	os.WriteFile(filepath.Join(ryoku, "desktop.json"), []byte(`{"desktop":{"cursor":{"theme":"New"}}}`), 0o644)
+	os.WriteFile(filepath.Join(redku, "hypr.json"), []byte(`{"cursor":{"theme":"Old"},"apps":{"browser":"google-chrome-stable"}}`), 0o644)
+	os.WriteFile(filepath.Join(redku, "desktop.json"), []byte(`{"desktop":{"cursor":{"theme":"New"}}}`), 0o644)
 
 	if r := reconcileDesktopStore(false); r.status != recFixed {
 		t.Fatalf("status=%s, want fixed", r.status.label())
 	}
-	if sys.Exists(filepath.Join(ryoku, "hypr.json")) {
+	if sys.Exists(filepath.Join(redku, "hypr.json")) {
 		t.Fatal("stale hypr.json must be removed")
 	}
-	raw, _ := os.ReadFile(filepath.Join(ryoku, "desktop.json"))
+	raw, _ := os.ReadFile(filepath.Join(redku, "desktop.json"))
 	if th, _ := configuredCursor(raw); th != "New" {
 		t.Fatalf("Hub's desktop.json must be preserved (theme=%q, want New)", th)
 	}

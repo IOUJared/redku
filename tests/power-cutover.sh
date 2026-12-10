@@ -4,7 +4,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-helper="$here/../system/hardware/power/ryoku-power-cutover"
+helper="$here/../system/hardware/power/redku-power-cutover"
 tmp="$(mktemp -d)"
 session_env_pid=""
 lock_client_pid=""
@@ -18,19 +18,19 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-cat >"$tmp/ryoku-host" <<'EOF'
+cat >"$tmp/redku-host" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ${1:-} == init ]]; then
-  printf '%s\n' "${RYOKU_TEST_INIT:-systemd}"
+  printf '%s\n' "${REDKU_TEST_INIT:-systemd}"
   exit 0
 fi
 if [[ ${1:-} == pkgmgr ]]; then
-  printf '%s\n' "${RYOKU_TEST_PKGMGR:-pacman}"
+  printf '%s\n' "${REDKU_TEST_PKGMGR:-pacman}"
   exit 0
 fi
-[[ ${RYOKU_TEST_INIT:-systemd} == runit ]]
-printf 'ryoku-host %s\n' "$*" >>"$RUNIT_LOG"
+[[ ${REDKU_TEST_INIT:-systemd} == runit ]]
+printf 'redku-host %s\n' "$*" >>"$RUNIT_LOG"
 state=${RUNIT_STATE:?}
 case "${1:-}:${2:-}" in
   transient:start)
@@ -46,11 +46,11 @@ case "${1:-}:${2:-}" in
       sid=${*: -1}
       if [[ $sid == unbound ]]; then
         sid=${*: -2:1}
-        printf '%s\n' "$sid" >"$XDG_RUNTIME_DIR/ryoku-session-observer.$sid.ready"
+        printf '%s\n' "$sid" >"$XDG_RUNTIME_DIR/redku-session-observer.$sid.ready"
       else
-        printf '%s\n' "$sid" >"$XDG_RUNTIME_DIR/ryoku-session-guard.$sid.ready"
+        printf '%s\n' "$sid" >"$XDG_RUNTIME_DIR/redku-session-guard.$sid.ready"
       fi
-    elif [[ $args == *ryoku-session-lock-* ]]; then
+    elif [[ $args == *redku-session-lock-* ]]; then
       for arg in "$@"; do
         [[ $arg == XDG_SESSION_ID=* ]] || continue
         : >"$CUTOVER_STATE/proof-${arg#*=}"
@@ -62,7 +62,7 @@ case "${1:-}:${2:-}" in
     ;;
   transient:stop)
     rm -f "$state/transient-$3"
-    [[ $3 != ryoku-power-cutover-guard ]] ||
+    [[ $3 != redku-power-cutover-guard ]] ||
       rm -f "$CUTOVER_STATE/runit-inhibitor"
     ;;
   svc:--user)
@@ -85,9 +85,9 @@ case "${1:-}:${2:-}" in
         for unit in "$@"; do
           : >"$state/service-${unit%%.*}"
           case "${unit%%.*}" in
-            ryoku-shell) : >"$CUTOVER_STATE/started" ;;
-            ryoku-idle) : >"$CUTOVER_STATE/idle-unit" ;;
-            ryoku-clamshell) : >"$CUTOVER_STATE/clamshell-unit" ;;
+            redku-shell) : >"$CUTOVER_STATE/started" ;;
+            redku-idle) : >"$CUTOVER_STATE/idle-unit" ;;
+            redku-clamshell) : >"$CUTOVER_STATE/clamshell-unit" ;;
           esac
         done
         ;;
@@ -102,8 +102,8 @@ case "${1:-}:${2:-}" in
   *) exit 2 ;;
 esac
 EOF
-chmod +x "$tmp/ryoku-host"
-export RYOKU_HOST_BIN="$tmp/ryoku-host"
+chmod +x "$tmp/redku-host"
+export REDKU_HOST_BIN="$tmp/redku-host"
 
 test_deferred_transaction_wait() {
   local manager=$1
@@ -116,35 +116,35 @@ test_deferred_transaction_wait() {
       printf 'dnf5\n' >"$busy/comm"
       ;;
   esac
-  RYOKU_TEST_PKGMGR="$manager" \
-    RYOKU_PACMAN_DB_LOCK="$busy" RYOKU_XBPS_DB_LOCK="$busy" \
-    RYOKU_PROC_ROOT="$tmp/transaction-proc-$manager" \
-    RYOKU_CUTOVER_MARKER="$tmp/deferred-marker" \
-    RYOKU_PACKAGE_WAIT_ATTEMPTS=100 RYOKU_PACKAGE_WAIT_DELAY=0.01 \
-    RYOKU_DEFERRED_PROOF="$tmp/deferred-$manager" \
-    RYOKU_DEFERRED_BUSY="$busy" \
+  REDKU_TEST_PKGMGR="$manager" \
+    REDKU_PACMAN_DB_LOCK="$busy" REDKU_XBPS_DB_LOCK="$busy" \
+    REDKU_PROC_ROOT="$tmp/transaction-proc-$manager" \
+    REDKU_CUTOVER_MARKER="$tmp/deferred-marker" \
+    REDKU_PACKAGE_WAIT_ATTEMPTS=100 REDKU_PACKAGE_WAIT_DELAY=0.01 \
+    REDKU_DEFERRED_PROOF="$tmp/deferred-$manager" \
+    REDKU_DEFERRED_BUSY="$busy" \
     bash -c '
       set -euo pipefail
       source "$1"
       manager=$2
       case "$manager" in
         dnf)
-          mkdir -p "$RYOKU_PROC_ROOT/42"
-          cp "$RYOKU_DEFERRED_BUSY/comm" "$RYOKU_PROC_ROOT/42/comm"
-          released="$RYOKU_PROC_ROOT/42"
+          mkdir -p "$REDKU_PROC_ROOT/42"
+          cp "$REDKU_DEFERRED_BUSY/comm" "$REDKU_PROC_ROOT/42/comm"
+          released="$REDKU_PROC_ROOT/42"
           ;;
         xbps)
-          exec 9<>"$RYOKU_DEFERRED_BUSY"
+          exec 9<>"$REDKU_DEFERRED_BUSY"
           flock 9
           ;;
-        *) released="$RYOKU_DEFERRED_BUSY" ;;
+        *) released="$REDKU_DEFERRED_BUSY" ;;
       esac
       root_cutover() {
         if package_transaction_busy "$manager"; then
           echo "cutover ran while $manager was busy" >&2
           return 91
         fi
-        : >"$RYOKU_DEFERRED_PROOF"
+        : >"$REDKU_DEFERRED_PROOF"
       }
       if [[ $manager == xbps ]]; then
         (sleep 0.08; flock -u 9) &
@@ -244,44 +244,44 @@ cat >"$tmp/session-bin/pgrep" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ $1 == -u && $3 == -x ]] || exit 2
-[[ " ${RYOKU_RUNNING_UIDS-1001} " == *" $2 "* ]]
+[[ " ${REDKU_RUNNING_UIDS-1001} " == *" $2 "* ]]
 EOF
 chmod +x "$tmp/session-bin/loginctl" "$tmp/session-bin/getent" "$tmp/session-bin/pgrep"
 for provider in hyprland niri; do
-  : >"$tmp/provider-bin/ryoku-wm-$provider"
-  chmod +x "$tmp/provider-bin/ryoku-wm-$provider"
+  : >"$tmp/provider-bin/redku-wm-$provider"
+  chmod +x "$tmp/provider-bin/redku-wm-$provider"
 done
 users="$(
-  PATH="$tmp/session-bin:$PATH" RYOKU_CUTOVER_RUNTIME_ROOT="$tmp/runtime" \
-    RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
+  PATH="$tmp/session-bin:$PATH" REDKU_CUTOVER_RUNTIME_ROOT="$tmp/runtime" \
+    REDKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
     bash -c 'source "$1"; session_users' _ "$helper"
 )"
 [[ $users == 'alice 1001 7' ]] \
-  || fail "session selection did not choose only each user's active Ryoku Wayland login: $users"
+  || fail "session selection did not choose only each user's active Redku Wayland login: $users"
 for running in 1001 ""; do
   users="$(
-    RYOKU_RUNNING_UIDS="$running" PATH="$tmp/session-bin:$PATH" \
-      RYOKU_CUTOVER_RUNTIME_ROOT="$tmp/runtime" \
-      RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
+    REDKU_RUNNING_UIDS="$running" PATH="$tmp/session-bin:$PATH" \
+      REDKU_CUTOVER_RUNTIME_ROOT="$tmp/runtime" \
+      REDKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
       bash -c 'source "$1"; package_session_users' _ "$helper"
   )"
   if [[ -n $running ]]; then
     [[ $users == 'alice 1001 7' ]] \
-      || fail "the package hook skipped a session Ryoku runs in: $users"
+      || fail "the package hook skipped a session Redku runs in: $users"
   else
     [[ -z $users ]] \
-      || fail "the package hook selected a session running another shell, not Ryoku: $users"
+      || fail "the package hook selected a session running another shell, not Redku: $users"
   fi
 done
 if LOGINCTL_FAIL_LIST=1 PATH="$tmp/session-bin:$PATH" \
-    RYOKU_CUTOVER_RUNTIME_ROOT="$tmp/runtime" \
-    RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
+    REDKU_CUTOVER_RUNTIME_ROOT="$tmp/runtime" \
+    REDKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
     bash -c 'source "$1"; session_users' _ "$helper" >/dev/null 2>&1; then
   fail "a login1 session-list failure was accepted as an empty session set"
 fi
 if LOGINCTL_FAIL_PROPERTY=1:Type PATH="$tmp/session-bin:$PATH" \
-    RYOKU_CUTOVER_RUNTIME_ROOT="$tmp/runtime" \
-    RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
+    REDKU_CUTOVER_RUNTIME_ROOT="$tmp/runtime" \
+    REDKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
     bash -c 'source "$1"; session_users' _ "$helper" >/dev/null 2>&1; then
   fail "a live session property failure was accepted as an absent session"
 fi
@@ -306,7 +306,7 @@ cat >"$tmp/guard-bin/systemd-inhibit" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ ${1:-} == --list ]]
-[[ -e $GUARD_STATE ]] && printf 'sleep ryoku-package-cutover block\n'
+[[ -e $GUARD_STATE ]] && printf 'sleep redku-package-cutover block\n'
 EOF
 chmod +x "$tmp/guard-bin"/*
 GUARD_STATE="$tmp/guard-active" PATH="$tmp/guard-bin:$PATH" \
@@ -321,14 +321,14 @@ GUARD_STATE="$tmp/guard-active" PATH="$tmp/guard-bin:$PATH" \
 mkdir -p "$tmp/pre-upgrade-systemd"
 for lifecycle in pre_install pre_upgrade; do
   GUARD_STATE="$tmp/guard-active" \
-    RYOKU_SYSTEMD_RUNTIME_DIR="$tmp/pre-upgrade-systemd" \
+    REDKU_SYSTEMD_RUNTIME_DIR="$tmp/pre-upgrade-systemd" \
     PATH="$tmp/guard-bin:$PATH" \
     bash -c 'source "$1"; "$2"' _ \
-      "$here/../release/packages/ryoku-desktop/ryoku-desktop.install" "$lifecycle"
+      "$here/../release/packages/redku-desktop/redku-desktop.install" "$lifecycle"
   [[ -e $tmp/guard-active ]] \
     || fail "$lifecycle did not block sleep before package extraction"
   GUARD_STATE="$tmp/guard-active" PATH="$tmp/guard-bin:$PATH" systemctl stop \
-    ryoku-power-cutover-guard.service
+    redku-power-cutover-guard.service
 done
 
 mkdir -p "$tmp/install-bin"
@@ -338,9 +338,9 @@ printf '%s\n' "$*" >"$CUTOVER_SCHEDULE_LOG"
 exit "${CUTOVER_SCHEDULE_FAIL:-0}"
 EOF
 chmod +x "$tmp/install-bin/systemd-run"
-RYOKU_MANAGED_UPDATE=1 CUTOVER_SCHEDULE_LOG="$tmp/scheduled" \
+REDKU_MANAGED_UPDATE=1 CUTOVER_SCHEDULE_LOG="$tmp/scheduled" \
   PATH="$tmp/install-bin:$PATH" sh -c '. "$1"; _schedule_power_cutover' _ \
-  "$here/../release/packages/ryoku-desktop/ryoku-desktop.install"
+  "$here/../release/packages/redku-desktop/redku-desktop.install"
 [[ ! -e $tmp/scheduled ]] \
   || fail "managed first rollout raced stage2 with a deferred cutover"
 
@@ -348,29 +348,29 @@ mkdir -p "$tmp/systemd-runtime"
 : >"$tmp/cutover-helper"
 chmod +x "$tmp/cutover-helper"
 if CUTOVER_SCHEDULE_FAIL=1 CUTOVER_SCHEDULE_LOG="$tmp/schedule-failed" \
-    RYOKU_SYSTEMD_RUNTIME_DIR="$tmp/systemd-runtime" \
-    RYOKU_POWER_CUTOVER_HELPER="$tmp/cutover-helper" \
-    RYOKU_POWER_CUTOVER_MARKER="$tmp/no-marker" PATH="$tmp/install-bin:$PATH" \
+    REDKU_SYSTEMD_RUNTIME_DIR="$tmp/systemd-runtime" \
+    REDKU_POWER_CUTOVER_HELPER="$tmp/cutover-helper" \
+    REDKU_POWER_CUTOVER_MARKER="$tmp/no-marker" PATH="$tmp/install-bin:$PATH" \
     sh -c '. "$1"; _schedule_power_cutover' _ \
-      "$here/../release/packages/ryoku-desktop/ryoku-desktop.install" >/dev/null 2>&1; then
+      "$here/../release/packages/redku-desktop/redku-desktop.install" >/dev/null 2>&1; then
   fail "first-rollout cutover accepted a failed migration enqueue"
 fi
 CUTOVER_SCHEDULE_LOG="$tmp/schedule-ok" \
-  RYOKU_SYSTEMD_RUNTIME_DIR="$tmp/systemd-runtime" \
-  RYOKU_POWER_CUTOVER_HELPER="$tmp/cutover-helper" \
-  RYOKU_POWER_CUTOVER_MARKER="$tmp/no-marker" PATH="$tmp/install-bin:$PATH" \
+  REDKU_SYSTEMD_RUNTIME_DIR="$tmp/systemd-runtime" \
+  REDKU_POWER_CUTOVER_HELPER="$tmp/cutover-helper" \
+  REDKU_POWER_CUTOVER_MARKER="$tmp/no-marker" PATH="$tmp/install-bin:$PATH" \
   sh -c '. "$1"; _schedule_power_cutover' _ \
-    "$here/../release/packages/ryoku-desktop/ryoku-desktop.install"
+    "$here/../release/packages/redku-desktop/redku-desktop.install"
 grep -q -- '--property=StartLimitIntervalSec=0' "$tmp/schedule-ok" \
   || fail "first-rollout migration did not disable transient-unit rate limiting"
 
 if (( EUID == 0 )); then
   mkdir -p "$tmp/systemd-package-bin"
-  ln -s "$tmp/ryoku-host" "$tmp/systemd-package-bin/ryoku-host"
+  ln -s "$tmp/redku-host" "$tmp/systemd-package-bin/redku-host"
   cat >"$tmp/systemd-package-bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $* == *'stop ryoku-qylock-cutover-wait.service'* &&
+if [[ $* == *'stop redku-qylock-cutover-wait.service'* &&
       -e ${STAGED_HELPER:?} ]]; then
   printf 'late waiter retirement\n' >>"$CUTOVER_LOG"
 fi
@@ -386,17 +386,17 @@ EOF
   : >"$tmp/systemd-package.log"
   CUTOVER_LOG="$tmp/systemd-package.log" \
     STAGED_HELPER="$tmp/systemd-package-helper" \
-    RYOKU_HOST_BIN="$tmp/systemd-package-bin/ryoku-host" \
-    RYOKU_CUTOVER_RUNTIME_HELPER="$tmp/systemd-package-helper" \
-    RYOKU_CUTOVER_RUNTIME_SESSIONS="$tmp/systemd-package-sessions" \
-    RYOKU_CUTOVER_MARKER="$tmp/systemd-package-marker" \
+    REDKU_HOST_BIN="$tmp/systemd-package-bin/redku-host" \
+    REDKU_CUTOVER_RUNTIME_HELPER="$tmp/systemd-package-helper" \
+    REDKU_CUTOVER_RUNTIME_SESSIONS="$tmp/systemd-package-sessions" \
+    REDKU_CUTOVER_MARKER="$tmp/systemd-package-marker" \
     PATH="$tmp/systemd-package-bin:$PATH" \
     bash -c 'source "$1"
       package_session_users() { printf "alice 1000 9\n"; }
       start_guard() { return 0; }
       prepare_package' _ "$helper"
   grep -qxF \
-    'systemctl --user --machine=alice@ stop ryoku-qylock-cutover-wait.service' \
+    'systemctl --user --machine=alice@ stop redku-qylock-cutover-wait.service' \
     "$tmp/systemd-package.log" ||
     fail "package preparation did not retire the session waiter"
   if grep -qF 'late waiter retirement' "$tmp/systemd-package.log"; then
@@ -410,7 +410,7 @@ EOF
   cat >"$tmp/runit-package-bin/elogind-inhibit" <<'EOF'
 #!/usr/bin/env bash
 if [[ ${1:-} == --list && -e $CUTOVER_STATE/runit-inhibitor ]]; then
-  printf 'sleep ryoku-package-cutover block\n'
+  printf 'sleep redku-package-cutover block\n'
 fi
 EOF
   cat >"$tmp/runit-package-bin/loginctl" <<'EOF'
@@ -428,30 +428,30 @@ exit 97
 EOF
   done
   chmod +x "$tmp/runit-package-bin"/*
-  printf '#!/bin/sh\nexit 0\n' >"$tmp/runit-package-target/ryoku-idle"
-  cp "$tmp/runit-package-target/ryoku-idle" \
-    "$tmp/runit-package-target/ryoku-clamshell"
+  printf '#!/bin/sh\nexit 0\n' >"$tmp/runit-package-target/redku-idle"
+  cp "$tmp/runit-package-target/redku-idle" \
+    "$tmp/runit-package-target/redku-clamshell"
   chmod +x "$tmp/runit-package-target"/*
   : >"$tmp/runit-package.log"
-  RYOKU_TEST_INIT=runit RUNIT_LOG="$tmp/runit-package.log" \
+  REDKU_TEST_INIT=runit RUNIT_LOG="$tmp/runit-package.log" \
     RUNIT_STATE="$tmp/runit-package-state" \
     CUTOVER_STATE="$tmp/runit-package-state" \
-    RYOKU_CUTOVER_RUNTIME_HELPER="$tmp/runit-package-helper" \
-    RYOKU_CUTOVER_RUNTIME_SESSIONS="$tmp/runit-package-sessions" \
-    RYOKU_CUTOVER_MARKER="$tmp/runit-package-marker" \
-    RYOKU_CUTOVER_TARGET_ROOT="$tmp/runit-package-target" \
-    RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
+    REDKU_CUTOVER_RUNTIME_HELPER="$tmp/runit-package-helper" \
+    REDKU_CUTOVER_RUNTIME_SESSIONS="$tmp/runit-package-sessions" \
+    REDKU_CUTOVER_MARKER="$tmp/runit-package-marker" \
+    REDKU_CUTOVER_TARGET_ROOT="$tmp/runit-package-target" \
+    REDKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
     PATH="$tmp/runit-package-bin:$PATH" "$helper" prepare-package
   [[ -e $tmp/runit-package-state/runit-inhibitor ]] ||
     fail "runit package preparation did not hold sleep across extraction"
-  RYOKU_TEST_INIT=runit RUNIT_LOG="$tmp/runit-package.log" \
+  REDKU_TEST_INIT=runit RUNIT_LOG="$tmp/runit-package.log" \
     RUNIT_STATE="$tmp/runit-package-state" \
     CUTOVER_STATE="$tmp/runit-package-state" \
-    RYOKU_CUTOVER_RUNTIME_HELPER="$tmp/runit-package-helper" \
-    RYOKU_CUTOVER_RUNTIME_SESSIONS="$tmp/runit-package-sessions" \
-    RYOKU_CUTOVER_MARKER="$tmp/runit-package-marker" \
-    RYOKU_CUTOVER_TARGET_ROOT="$tmp/runit-package-target" \
-    RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
+    REDKU_CUTOVER_RUNTIME_HELPER="$tmp/runit-package-helper" \
+    REDKU_CUTOVER_RUNTIME_SESSIONS="$tmp/runit-package-sessions" \
+    REDKU_CUTOVER_MARKER="$tmp/runit-package-marker" \
+    REDKU_CUTOVER_TARGET_ROOT="$tmp/runit-package-target" \
+    REDKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
     PATH="$tmp/runit-package-bin:$PATH" "$helper" package
   [[ ! -e $tmp/runit-package-helper ]] ||
     fail "transaction cutover left its staged helper behind"
@@ -462,9 +462,9 @@ exit 97
 EOF
   chmod +x "$tmp/failing-package-helper"
   cp "$tmp/failing-package-helper" "$tmp/runit-package-helper"
-  if RYOKU_TEST_INIT=runit \
+  if REDKU_TEST_INIT=runit \
       STALE_HELPER_RAN="$tmp/stale-helper-ran" \
-      RYOKU_CUTOVER_RUNTIME_HELPER="$tmp/runit-package-helper" \
+      REDKU_CUTOVER_RUNTIME_HELPER="$tmp/runit-package-helper" \
       "$helper" package; then
     fail "transaction accepted a failed staged helper"
   fi
@@ -474,16 +474,16 @@ EOF
     fail "failed transaction cutover left its staged helper behind"
   rm -f "$tmp/stale-helper-ran"
   cp "$tmp/failing-package-helper" "$tmp/runit-package-helper"
-  RYOKU_TEST_INIT=runit RUNIT_LOG="$tmp/runit-package.log" \
+  REDKU_TEST_INIT=runit RUNIT_LOG="$tmp/runit-package.log" \
     RUNIT_STATE="$tmp/runit-package-state" \
     CUTOVER_STATE="$tmp/runit-package-state" \
     STALE_HELPER_RAN="$tmp/stale-helper-ran" \
-    RYOKU_CUTOVER_STAGED=1 \
-    RYOKU_CUTOVER_RUNTIME_HELPER="$tmp/runit-package-helper" \
-    RYOKU_CUTOVER_RUNTIME_SESSIONS="$tmp/runit-package-sessions" \
-    RYOKU_CUTOVER_MARKER="$tmp/runit-package-marker" \
-    RYOKU_CUTOVER_TARGET_ROOT="$tmp/runit-package-target" \
-    RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
+    REDKU_CUTOVER_STAGED=1 \
+    REDKU_CUTOVER_RUNTIME_HELPER="$tmp/runit-package-helper" \
+    REDKU_CUTOVER_RUNTIME_SESSIONS="$tmp/runit-package-sessions" \
+    REDKU_CUTOVER_MARKER="$tmp/runit-package-marker" \
+    REDKU_CUTOVER_TARGET_ROOT="$tmp/runit-package-target" \
+    REDKU_CUTOVER_PROVIDER_ROOT="$tmp/provider-bin" \
     PATH="$tmp/runit-package-bin:$PATH" "$helper" package
   [[ ! -e $tmp/stale-helper-ran ]] ||
     fail "installed recovery executed a stale staged helper"
@@ -502,12 +502,12 @@ if (( EUID == 0 )); then
 fi
 
 mkdir -p "$tmp/bin" "$tmp/state" "$tmp/runtime-user"
-export RYOKU_SESSION_DISPLAY_TRIES=0
+export REDKU_SESSION_DISPLAY_TRIES=0
 cat >"$tmp/bin/fake" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 name="$(basename "$0")"
-if [[ ${RYOKU_TEST_INIT:-systemd} == runit ]]; then
+if [[ ${REDKU_TEST_INIT:-systemd} == runit ]]; then
   case "$name" in
     systemctl|systemd-run|systemd-inhibit|systemd-escape)
       printf '%s %s\n' "$name" "$*" >>"$CUTOVER_LOG"
@@ -517,32 +517,32 @@ if [[ ${RYOKU_TEST_INIT:-systemd} == runit ]]; then
 fi
 if [[ $name == systemctl && ${1:-} == --user && ${2:-} == is-active ]]; then
   case "${4:-}" in
-    ryoku-clamshell.service|ryoku-clamshell-cutover.service) [[ -e $CUTOVER_STATE/clamshell-unit ]] ;;
-    ryoku-idle.service|ryoku-idle-cutover.service) [[ -e $CUTOVER_STATE/idle-unit ]] ;;
-    ryoku-power-cutover-guard.service) [[ -e $CUTOVER_STATE/user-guard ]] ;;
-    ryoku-qylock-generation-guard.service) [[ -e $CUTOVER_STATE/generation-guard ]] ;;
-    ryoku-qylock-launch-guard.service) [[ -e $CUTOVER_STATE/launch-guard ]] ;;
-    ryoku-session-guard@*.service) [[ ${NO_WATCH_READY:-0} != 1 ]] ;;
-    ryoku-session-observer@*.service) [[ -e $CUTOVER_STATE/session-observer ]] ;;
+    redku-clamshell.service|redku-clamshell-cutover.service) [[ -e $CUTOVER_STATE/clamshell-unit ]] ;;
+    redku-idle.service|redku-idle-cutover.service) [[ -e $CUTOVER_STATE/idle-unit ]] ;;
+    redku-power-cutover-guard.service) [[ -e $CUTOVER_STATE/user-guard ]] ;;
+    redku-qylock-generation-guard.service) [[ -e $CUTOVER_STATE/generation-guard ]] ;;
+    redku-qylock-launch-guard.service) [[ -e $CUTOVER_STATE/launch-guard ]] ;;
+    redku-session-guard@*.service) [[ ${NO_WATCH_READY:-0} != 1 ]] ;;
+    redku-session-observer@*.service) [[ -e $CUTOVER_STATE/session-observer ]] ;;
     *) exit 1 ;;
   esac
   exit
 fi
 if [[ $name == systemctl && ${1:-} == --user &&
       ${2:-} == reset-failed &&
-      ${3:-} == ryoku-qylock-*-guard.service ]]; then
+      ${3:-} == redku-qylock-*-guard.service ]]; then
   exit 0
 fi
 if [[ $name == systemctl && ${1:-} == --user && ${2:-} == stop ]]; then
   case "${3:-}" in
-    ryoku-qylock-generation-guard.service)
+    redku-qylock-generation-guard.service)
       rm -f "$CUTOVER_STATE/generation-guard" \
-        "$XDG_RUNTIME_DIR/ryoku-qylock-generation-guard.ready"
+        "$XDG_RUNTIME_DIR/redku-qylock-generation-guard.ready"
       exit 0
       ;;
-    ryoku-qylock-launch-guard.service)
+    redku-qylock-launch-guard.service)
       rm -f "$CUTOVER_STATE/launch-guard" \
-        "$XDG_RUNTIME_DIR/ryoku-qylock-launch-guard.ready"
+        "$XDG_RUNTIME_DIR/redku-qylock-launch-guard.ready"
       exit 0
       ;;
   esac
@@ -567,7 +567,7 @@ if [[ $name == systemctl && ${1:-} == --user && ${2:-} == cat &&
 fi
 if [[ $name == systemd-inhibit && ${1:-} == --list ]]; then
   if [[ -e $CUTOVER_STATE/user-guard ]]; then
-    printf '[{"what":"sleep","who":"ryoku-session-cutover","why":"test","mode":"block","uid":%s,"pid":1}]\n' "$(id -u)"
+    printf '[{"what":"sleep","who":"redku-session-cutover","why":"test","mode":"block","uid":%s,"pid":1}]\n' "$(id -u)"
   else
     printf '[]\n'
   fi
@@ -575,12 +575,12 @@ if [[ $name == systemd-inhibit && ${1:-} == --list ]]; then
 fi
 if [[ $name == elogind-inhibit && ${1:-} == --list ]]; then
   if [[ -e $CUTOVER_STATE/runit-inhibitor ]]; then
-    printf 'sleep ryoku-session-cutover block\n'
+    printf 'sleep redku-session-cutover block\n'
   fi
   exit 0
 fi
 if [[ $name == systemd-run ]]; then
-  if [[ $* == *ryoku-session-lock-* ]]; then
+  if [[ $* == *redku-session-lock-* ]]; then
     sid=""
     for arg in "$@"; do
       [[ $arg == XDG_SESSION_ID=* ]] && sid=${arg#*=}
@@ -592,7 +592,7 @@ if [[ $name == systemd-run ]]; then
     elif [[ ${NO_LOCK_PROOF:-0} != 1 ]]; then
       : >"$CUTOVER_STATE/proof-$sid"
     fi
-    [[ $* != *'/ryoku/qylock-next/lockscreen/lock.sh'* ]] ||
+    [[ $* != *'/redku/qylock-next/lockscreen/lock.sh'* ]] ||
       : >"$CUTOVER_STATE/staged-lock-used"
   elif [[ $* == *watch-session* ]]; then
     [[ $* == *'--property=StartLimitIntervalSec=0'* ]] || exit 89
@@ -605,12 +605,12 @@ if [[ $name == systemd-run ]]; then
       : >"$CUTOVER_STATE/session-observer"
       printf '%s\n' "${*: -4:1}" >"$CUTOVER_STATE/session-observer-helper"
       [[ ${NO_WATCH_READY:-0} == 1 ]] ||
-        printf '%s\n' "$sid" >"$XDG_RUNTIME_DIR/ryoku-session-observer.$sid.ready"
+        printf '%s\n' "$sid" >"$XDG_RUNTIME_DIR/redku-session-observer.$sid.ready"
     else
       sid=${*: -1}
       printf 'systemd-run session-guard\n' >>"$CUTOVER_LOG"
       if [[ ${NO_WATCH_READY:-0} != 1 ]]; then
-        printf '%s\n' "$sid" >"$XDG_RUNTIME_DIR/ryoku-session-guard.$sid.ready"
+        printf '%s\n' "$sid" >"$XDG_RUNTIME_DIR/redku-session-guard.$sid.ready"
       fi
     fi
   elif [[ $* == *generation-guard-hold* ]]; then
@@ -619,7 +619,7 @@ if [[ $name == systemd-run ]]; then
   elif [[ $* == *launch-guard-hold* ]]; then
     : >"$CUTOVER_STATE/launch-guard"
     : >"${*: -1}"
-  elif [[ $* == *ryoku-qylock-cutover-wait* ]]; then
+  elif [[ $* == *redku-qylock-cutover-wait* ]]; then
     printf 'systemd-run qylock-wait\n' >>"$CUTOVER_LOG"
     if [[ -n ${QYLOCK_WAITER_PATH_LOG:-} ]]; then
       printf '%s\n' "${*: -1}" >"$QYLOCK_WAITER_PATH_LOG"
@@ -633,12 +633,12 @@ if [[ $name == systemd-run ]]; then
       [[ ${1:-} == /bin/sh ]] || exit 91
       "$@"
     fi
-  elif [[ $* == *ryoku-idle*" start" ]]; then
+  elif [[ $* == *redku-idle*" start" ]]; then
     printf 'systemd-run idle-daemon\n' >>"$CUTOVER_LOG"
     : >"$CUTOVER_STATE/idle-unit"
-  elif [[ $* == *ryoku-session-cutover* ]]; then
+  elif [[ $* == *redku-session-cutover* ]]; then
     : >"$CUTOVER_STATE/user-guard"
-  elif [[ $* == *ryoku-shell-cutover.service* ]]; then
+  elif [[ $* == *redku-shell-cutover.service* ]]; then
     printf 'systemd-run shell-fallback\n' >>"$CUTOVER_LOG"
   else
     printf 'systemd-run clamshell-daemon\n' >>"$CUTOVER_LOG"
@@ -674,24 +674,24 @@ if [[ $name == systemctl && ${1:-} == --user &&
   esac
 fi
 case "$name:${1:-}" in
-  ryoku:wm)
+  redku:wm)
     if [[ $* == "wm act config.reload" && ${WM_RELOAD_UNSUPPORTED:-0} == 1 ]]; then
       exit 4
     fi
     ;;
-  ryoku-shell:quit)
+  redku-shell:quit)
     : >"$CUTOVER_STATE/stopped"
     ;;
-  ryoku-shell:ping)
+  redku-shell:ping)
     [[ ! -e $CUTOVER_STATE/stopped ]]
     ;;
-  ryoku-shell:sleep-ready)
+  redku-shell:sleep-ready)
     [[ -e $CUTOVER_STATE/started ]]
     ;;
-  ryoku-idle:status)
+  redku-idle:status)
     printf 'idle=active\nrunning=yes\n'
     ;;
-  ryoku-clamshell:status)
+  redku-clamshell:status)
     if [[ ${SESSION_INACTIVE:-0} == 1 ]]; then
       printf 'owner-monitor=ready\nsession=inactive\ninhibitor=none\n'
     elif [[ ${LEGACY_CLAMSHELL:-0} == 1 ]]; then
@@ -746,17 +746,17 @@ case "$name:${1:-}" in
     ;;
   systemctl:--user)
     if [[ ${2:-} == restart ]]; then
-      if [[ ${3:-} == ryoku-shell.service &&
+      if [[ ${3:-} == redku-shell.service &&
             ${SHELL_RESTART_FAIL:-0} == 1 ]]; then
         exit 1
       fi
       case "${3:-}" in
-        ryoku-shell.service) : >"$CUTOVER_STATE/started" ;;
-        ryoku-idle.service) : >"$CUTOVER_STATE/idle-unit" ;;
-        ryoku-clamshell.service) : >"$CUTOVER_STATE/clamshell-unit" ;;
+        redku-shell.service) : >"$CUTOVER_STATE/started" ;;
+        redku-idle.service) : >"$CUTOVER_STATE/idle-unit" ;;
+        redku-clamshell.service) : >"$CUTOVER_STATE/clamshell-unit" ;;
       esac
     fi
-    if [[ ${2:-} == stop && ${3:-} == ryoku-power-cutover-guard.service ]]; then
+    if [[ ${2:-} == stop && ${3:-} == redku-power-cutover-guard.service ]]; then
       rm -f "$CUTOVER_STATE/user-guard"
     fi
     ;;
@@ -774,7 +774,7 @@ if [[ ${1:-} == --print-generation ]]; then
   printf '%064d\n' 0
   exit 0
 fi
-printf 'qylock-install %s %s\n' "${RYOKU_QYLOCK_USER_ONLY:-}" "${RYOKU_QYLOCK_MODE:-}" >>"$CUTOVER_LOG"
+printf 'qylock-install %s %s\n' "${REDKU_QYLOCK_USER_ONLY:-}" "${REDKU_QYLOCK_MODE:-}" >>"$CUTOVER_LOG"
 EOF
 cat >"$tmp/qylock-lock" <<'EOF'
 #!/usr/bin/env bash
@@ -792,24 +792,24 @@ if [[ ${PROOF_AFTER_RETRY:-0} == 1 && ${1:-} == status ]]; then
 fi
 [[ ${1:-} == status && -e $CUTOVER_STATE/proof-${2:-} ]]
 EOF
-cat >"$tmp/bin/ryoku-wm-testwm" <<'EOF'
+cat >"$tmp/bin/redku-wm-testwm" <<'EOF'
 #!/usr/bin/env bash
 if [[ ${1:-} == environment ]]; then
   printf 'TESTWM_SOCKET=session-nine\0'
 fi
 EOF
 chmod +x "$tmp/bin/fake" "$tmp/bin/pgrep" "$tmp/qylock-install" \
-  "$tmp/qylock-lock" "$tmp/qylock-proof" "$tmp/bin/ryoku-wm-testwm"
-for name in ryoku ryoku-shell ryoku-idle ryoku-clamshell systemctl systemd-run systemd-inhibit elogind-inhibit loginctl dbus-monitor sv; do
+  "$tmp/qylock-lock" "$tmp/qylock-proof" "$tmp/bin/redku-wm-testwm"
+for name in redku redku-shell redku-idle redku-clamshell systemctl systemd-run systemd-inhibit elogind-inhibit loginctl dbus-monitor sv; do
   ln -s fake "$tmp/bin/$name"
 done
-ln -s "$tmp/ryoku-host" "$tmp/bin/ryoku-host"
+ln -s "$tmp/redku-host" "$tmp/bin/redku-host"
 mkdir -p "$tmp/cgroup/test.scope"
 env -i XDG_SESSION_ID=9 XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-test \
   /usr/bin/sleep 300 &
 session_env_pid=$!
 printf '%s\n' "$session_env_pid" >"$tmp/cgroup/test.scope/cgroup.procs"
-export RYOKU_CGROUP_ROOT="$tmp/cgroup"
+export REDKU_CGROUP_ROOT="$tmp/cgroup"
 
 # A deferred qylock handoff must not execute through the transaction's /run
 # copy: package cleanup unlinks that copy as soon as this scheduling call
@@ -821,14 +821,14 @@ chmod +x "$tmp/staged-cutover-helper" "$tmp/installed-cutover-helper"
 QYLOCK_WAITER_PATH_LOG="$tmp/qylock-waiter-path" \
   QYLOCK_WAITER_COMMAND_LOG="$tmp/qylock-waiter-command" \
   CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-  RYOKU_CUTOVER_RUNTIME_HELPER="$tmp/staged-cutover-helper" \
-  RYOKU_CUTOVER_INSTALLED_HELPER="$tmp/installed-cutover-helper" \
+  REDKU_CUTOVER_RUNTIME_HELPER="$tmp/staged-cutover-helper" \
+  REDKU_CUTOVER_INSTALLED_HELPER="$tmp/installed-cutover-helper" \
   PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; schedule_qylock_cutover' _ "$tmp/staged-cutover-helper"
 [[ $(<"$tmp/qylock-waiter-path") == "$tmp/installed-cutover-helper" ]] ||
   fail "deferred qylock cutover depended on the staged transaction helper"
 grep -qxF \
-  'systemctl --user stop ryoku-qylock-cutover-wait.service' "$tmp/calls" ||
+  'systemctl --user stop redku-qylock-cutover-wait.service' "$tmp/calls" ||
   fail "deferred qylock cutover did not replace the previous waiter"
 grep -qF -- '--property=StartLimitIntervalSec=600' \
   "$tmp/qylock-waiter-command" ||
@@ -841,7 +841,7 @@ grep -qF -- '/bin/sh -c test -x "$1" || exit 0;' \
 cp "$helper" "$tmp/disposable-cutover-helper"
 chmod +x "$tmp/disposable-cutover-helper"
 QYLOCK_WAITER_EXECUTE=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-  RYOKU_CUTOVER_INSTALLED_HELPER="$tmp/disposable-cutover-helper" \
+  REDKU_CUTOVER_INSTALLED_HELPER="$tmp/disposable-cutover-helper" \
   PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; schedule_qylock_cutover' _ "$tmp/staged-cutover-helper"
 [[ ! -e $tmp/disposable-cutover-helper ]] ||
@@ -851,7 +851,7 @@ QYLOCK_WAITER_EXECUTE=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
 : >"$tmp/calls"
 WM_RELOAD_UNSUPPORTED=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   PATH="$tmp/bin:$PATH" bash -c 'source "$1"; reload_wm_config' _ "$helper"
-grep -qxF 'ryoku wm act config.reload' "$tmp/calls" \
+grep -qxF 'redku wm act config.reload' "$tmp/calls" \
   || fail "unsupported file-watching compositor did not traverse the reload boundary"
 : >"$tmp/calls"
 
@@ -862,7 +862,7 @@ mkdir -p "$guard_runtime"
 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_RUNTIME_DIR="$guard_runtime" PATH="$tmp/bin:$PATH" \
   "$helper" launch-guard-start
-exec 6>"$guard_runtime/ryoku-qylock-mutation.lock"
+exec 6>"$guard_runtime/redku-qylock-mutation.lock"
 flock 6
 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_RUNTIME_DIR="$guard_runtime" PATH="$tmp/bin:$PATH" \
@@ -881,19 +881,19 @@ wait "$guard_stop_pid"
 
 : >"$tmp/state/user-guard"
 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" XDG_RUNTIME_DIR="$tmp/runtime-user" \
-  XDG_SESSION_ID=9 XDG_STATE_HOME="$tmp/state-home" RYOKU_CUTOVER_TARGET_ROOT="$tmp/bin" \
-  RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" RYOKU_CUTOVER_INSTALLED_HELPER="$helper" \
-  RYOKU_QYLOCK_INSTALLER="$tmp/qylock-install" \
+  XDG_SESSION_ID=9 XDG_STATE_HOME="$tmp/state-home" REDKU_CUTOVER_TARGET_ROOT="$tmp/bin" \
+  REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" REDKU_CUTOVER_INSTALLED_HELPER="$helper" \
+  REDKU_QYLOCK_INSTALLER="$tmp/qylock-install" \
   PATH="$tmp/bin:$PATH" "$helper" user
 
 cat >"$tmp/want" <<'EOF'
 loginctl show-session 9 -p Active --value
-ryoku-clamshell stop
-ryoku-idle stop
-systemctl --user stop ryoku-shell.service
-ryoku-shell quit
+redku-clamshell stop
+redku-idle stop
+systemctl --user stop redku-shell.service
+redku-shell quit
 qylock-install 1 stage
-ryoku materialize
+redku materialize
 systemctl --user daemon-reload
 loginctl show-session 9 -p State --value
 loginctl show-session 9 -p Active --value
@@ -903,54 +903,54 @@ loginctl show-session 9 -p Type --value
 loginctl show-session 9 -p Desktop --value
 loginctl show-session 9 -p Scope --value
 loginctl show-session 9 -p Type --value
-ryoku wm handles
-systemctl --user unset-environment XDG_SESSION_ID XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SEAT XDG_VTNR WAYLAND_DISPLAY RYOKU_WM
-systemctl --user set-environment XDG_SESSION_ID=9 XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-test RYOKU_WM=testwm TESTWM_SOCKET=session-nine
-systemctl --user stop ryoku-session.target
-systemctl --user stop ryoku-session-guard@*.service
-systemctl --user reset-failed ryoku-session-guard@9.service
+redku wm handles
+systemctl --user unset-environment XDG_SESSION_ID XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SEAT XDG_VTNR WAYLAND_DISPLAY REDKU_WM
+systemctl --user set-environment XDG_SESSION_ID=9 XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-test REDKU_WM=testwm TESTWM_SOCKET=session-nine
+systemctl --user stop redku-session.target
+systemctl --user stop redku-session-guard@*.service
+systemctl --user reset-failed redku-session-guard@9.service
 systemd-run session-guard
-systemctl --user reset-failed ryoku-shell.service ryoku-idle.service ryoku-clamshell.service
-systemctl --user start ryoku-session.target
-systemctl --user cat ryoku-idle.service
-systemctl --user stop ryoku-idle-cutover.service
-systemctl --user reset-failed ryoku-idle.service
-systemctl --user restart ryoku-idle.service
-ryoku-idle status
-ryoku wm act config.reload
-systemctl --user reset-failed ryoku-shell.service
-systemctl --user restart ryoku-shell.service
-ryoku-shell sleep-ready
-ryoku-clamshell is-laptop
-systemctl --user cat ryoku-clamshell.service
-systemctl --user stop ryoku-clamshell-cutover.service
-systemctl --user reset-failed ryoku-clamshell.service
-systemctl --user restart ryoku-clamshell.service
-ryoku-clamshell status
+systemctl --user reset-failed redku-shell.service redku-idle.service redku-clamshell.service
+systemctl --user start redku-session.target
+systemctl --user cat redku-idle.service
+systemctl --user stop redku-idle-cutover.service
+systemctl --user reset-failed redku-idle.service
+systemctl --user restart redku-idle.service
+redku-idle status
+redku wm act config.reload
+systemctl --user reset-failed redku-shell.service
+systemctl --user restart redku-shell.service
+redku-shell sleep-ready
+redku-clamshell is-laptop
+systemctl --user cat redku-clamshell.service
+systemctl --user stop redku-clamshell-cutover.service
+systemctl --user reset-failed redku-clamshell.service
+systemctl --user restart redku-clamshell.service
+redku-clamshell status
 loginctl show-session 9 -p State --value
-systemctl --user stop ryoku-power-cutover-guard.service
+systemctl --user stop redku-power-cutover-guard.service
 EOF
 
 if ! diff -u "$tmp/want" "$tmp/calls"; then
   fail "session owners were not replaced in the guarded order"
 fi
 printf 'XDG_SESSION_ID=8\0XDG_SESSION_TYPE=wayland\0WAYLAND_DISPLAY=wayland-eight\0' \
-  >"$tmp/runtime-user/ryoku-session.8.environment"
+  >"$tmp/runtime-user/redku-session.8.environment"
 : >"$tmp/calls"
 rm -f "$tmp/state/proof-8" "$tmp/state/session-observer"
 EXTRA_SESSION=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-  XDG_RUNTIME_DIR="$tmp/runtime-user" RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
-  RYOKU_CUTOVER_INSTALLED_HELPER="$helper" \
-  RYOKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
+  XDG_RUNTIME_DIR="$tmp/runtime-user" REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+  REDKU_CUTOVER_INSTALLED_HELPER="$helper" \
+  REDKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
+  REDKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
+  REDKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; secure_unbound_sessions 9' _ "$helper"
 grep -qxF 'systemd-run session-lock 8' "$tmp/calls" \
   || fail "pre-existing inactive session was not locked before guard release"
 grep -qxF 'systemd-run session-observer 8' "$tmp/calls" \
   || fail "secured inactive session was not watched for foreground activation"
 guard_release_line=$(grep -n \
-  '^systemctl --user stop ryoku-qylock-unlock-guard-8.service$' "$tmp/calls" |
+  '^systemctl --user stop redku-qylock-unlock-guard-8.service$' "$tmp/calls" |
   cut -d: -f1)
 observer_line=$(grep -n '^systemd-run session-observer 8$' "$tmp/calls" |
   cut -d: -f1)
@@ -963,20 +963,20 @@ observer_line=$(grep -n '^systemd-run session-observer 8$' "$tmp/calls" |
 # A session can vanish after its retained launcher starts but before proof or
 # the unbound observer exists. That is a completed cleanup, not a failed cutover.
 printf 'XDG_SESSION_ID=8\0XDG_SESSION_TYPE=wayland\0WAYLAND_DISPLAY=wayland-eight\0' \
-  >"$tmp/runtime-user/ryoku-session.8.environment"
+  >"$tmp/runtime-user/redku-session.8.environment"
 : >"$tmp/calls"
 rm -f "$tmp/state/proof-8" "$tmp/state/gone-8"
 DISAPPEAR_SESSION=8 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_RUNTIME_DIR="$tmp/runtime-user" \
-  RYOKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
+  REDKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
+  REDKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
+  REDKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; secure_session_direct 8' _ "$helper"
 grep -qxF \
-  'systemctl --user stop ryoku-session-lock-8-*.service ryoku-qylock-unlock-guard-8.service' \
+  'systemctl --user stop redku-session-lock-8-*.service redku-qylock-unlock-guard-8.service' \
   "$tmp/calls" ||
   fail "vanished pre-observer session did not stop its queued lock clients"
-[[ ! -e $tmp/runtime-user/ryoku-session.8.environment ]] \
+[[ ! -e $tmp/runtime-user/redku-session.8.environment ]] \
   || fail "vanished pre-observer session kept stale compositor environment"
 
 # A removed session must finish its rebind unit successfully, without ever
@@ -994,7 +994,7 @@ fi
 # creating a second transient client for the same live session.
 rm -f "$tmp/state/gone-8"
 printf 'XDG_SESSION_ID=8\0XDG_SESSION_TYPE=wayland\0WAYLAND_DISPLAY=wayland-eight\0' \
-  >"$tmp/runtime-user/ryoku-session.8.environment"
+  >"$tmp/runtime-user/redku-session.8.environment"
 mkdir -p "$tmp/lock-proc/8888"
 printf 'Uid:\t%s\t%s\t%s\t%s\n' "$(id -u)" "$(id -u)" "$(id -u)" "$(id -u)" \
   >"$tmp/lock-proc/8888/status"
@@ -1004,38 +1004,38 @@ printf 'XDG_SESSION_ID=8\0' >"$tmp/lock-proc/8888/environ"
 : >"$tmp/calls"
 rm -f "$tmp/state/proof-8" "$tmp/state/retry-probed"
 PROOF_AFTER_RETRY=1 EXTRA_SESSION=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-  RYOKU_PROC_ROOT="$tmp/lock-proc" XDG_RUNTIME_DIR="$tmp/runtime-user" \
-  RYOKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
+  REDKU_PROC_ROOT="$tmp/lock-proc" XDG_RUNTIME_DIR="$tmp/runtime-user" \
+  REDKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
+  REDKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
+  REDKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; secure_session_direct 8' _ "$helper"
 if grep -qF 'systemd-run session-lock 8' "$tmp/calls"; then
   fail "retry spawned another lock client while the first wrapper was alive"
 fi
 rm -f "$tmp/state/proof-8" "$tmp/state/retry-probed"
 : >"$tmp/calls"
-NO_LOCK_PROOF=1 RYOKU_LOCK_PROOF_TRIES=2 EXTRA_SESSION=1 CUTOVER_LOG="$tmp/calls" \
-  CUTOVER_STATE="$tmp/state" RYOKU_PROC_ROOT="$tmp/empty-lock-proc" \
+NO_LOCK_PROOF=1 REDKU_LOCK_PROOF_TRIES=2 EXTRA_SESSION=1 CUTOVER_LOG="$tmp/calls" \
+  CUTOVER_STATE="$tmp/state" REDKU_PROC_ROOT="$tmp/empty-lock-proc" \
   XDG_RUNTIME_DIR="$tmp/runtime-user" \
-  RYOKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
+  REDKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
+  REDKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
+  REDKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; ! secure_session_direct 8' _ "$helper"
-grep -q 'systemctl --user stop ryoku-session-lock-8-' "$tmp/calls" ||
+grep -q 'systemctl --user stop redku-session-lock-8-' "$tmp/calls" ||
   fail "failed lock proof left its transient lock client running"
 printf 'XDG_SESSION_ID=8\0XDG_SESSION_TYPE=wayland\0WAYLAND_DISPLAY=wayland-eight\0' \
-  >"$tmp/runtime-user/ryoku-session.8.environment"
+  >"$tmp/runtime-user/redku-session.8.environment"
 
 : >"$tmp/calls"
 rm -f "$tmp/state/proof-8" "$tmp/state/proof-9" "$tmp/state/session-observer"
-rm -f "$tmp/runtime-user"/ryoku-session-observer.*.ready
+rm -f "$tmp/runtime-user"/redku-session-observer.*.ready
 NO_ACTIVE_SESSIONS=1 EXTRA_SESSION=1 CUTOVER_LOG="$tmp/calls" \
   CUTOVER_STATE="$tmp/state" XDG_RUNTIME_DIR="$tmp/runtime-user" XDG_SESSION_ID=9 \
-  RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" RYOKU_CUTOVER_TARGET_ROOT="$tmp/bin" \
-  RYOKU_CUTOVER_INSTALLED_HELPER="$helper" RYOKU_QYLOCK_INSTALLER="$tmp/qylock-install" \
-  RYOKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
-  RYOKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
+  REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" REDKU_CUTOVER_TARGET_ROOT="$tmp/bin" \
+  REDKU_CUTOVER_INSTALLED_HELPER="$helper" REDKU_QYLOCK_INSTALLER="$tmp/qylock-install" \
+  REDKU_QYLOCK_LOCK_SCRIPT="$tmp/qylock-lock" \
+  REDKU_QYLOCK_LAUNCHER="$tmp/qylock-lock" \
+  REDKU_QYLOCK_PROOF_HELPER="$tmp/qylock-proof" PATH="$tmp/bin:$PATH" \
   "$helper" user
 for sid in 8 9; do
   grep -qxF "systemd-run session-lock $sid" "$tmp/calls" \
@@ -1047,37 +1047,37 @@ first_lock=$(grep -n '^systemd-run session-lock ' "$tmp/calls" | cut -d: -f1 | s
 stage_line=$(grep -n '^qylock-install 1 stage$' "$tmp/calls" | cut -d: -f1)
 [[ -n $stage_line && -n $first_lock && $stage_line -lt $first_lock ]] \
   || fail "inactive package cutover did not stage qylock before securing old sessions"
-shell_stop=$(grep -n '^ryoku-shell quit$' "$tmp/calls" | cut -d: -f1)
+shell_stop=$(grep -n '^redku-shell quit$' "$tmp/calls" | cut -d: -f1)
 [[ -n $shell_stop && -n $stage_line && $shell_stop -lt $stage_line ]] \
   || fail "inactive package cutover published qylock before quiescing the old daemon"
 [[ ! -e $tmp/state/user-guard ]] \
   || fail "secure inactive-session cutover left its temporary sleep guard active"
 
 : >"$tmp/calls"
-rm -f "$tmp/runtime-user/ryoku-session.id" "$tmp/runtime-user"/ryoku-session-guard.*.ready
-if NO_WATCH_READY=1 RYOKU_SESSION_READY_TRIES=2 \
+rm -f "$tmp/runtime-user/redku-session.id" "$tmp/runtime-user"/redku-session-guard.*.ready
+if NO_WATCH_READY=1 REDKU_SESSION_READY_TRIES=2 \
     CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
     XDG_RUNTIME_DIR="$tmp/runtime-user" XDG_SESSION_ID=9 \
-    RYOKU_CUTOVER_INSTALLED_HELPER="$helper" PATH="$tmp/bin:$PATH" \
+    REDKU_CUTOVER_INSTALLED_HELPER="$helper" PATH="$tmp/bin:$PATH" \
     bash -c 'source "$1"; start_session_lifecycle 9' _ "$helper" >/dev/null 2>&1; then
   fail "session target started without a watcher subscription acknowledgement"
 fi
-if grep -qxF 'systemctl --user start ryoku-session.target' "$tmp/calls"; then
+if grep -qxF 'systemctl --user start redku-session.target' "$tmp/calls"; then
   fail "session target started before the watcher acknowledged readiness"
 fi
-[[ ! -e $tmp/runtime-user/ryoku-session.id ]] \
+[[ ! -e $tmp/runtime-user/redku-session.id ]] \
   || fail "failed watcher readiness left a live session marker"
 
 : >"$tmp/calls"
-printf '8\n' >"$tmp/runtime-user/ryoku-session.id"
+printf '8\n' >"$tmp/runtime-user/redku-session.id"
 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_RUNTIME_DIR="$tmp/runtime-user" XDG_SESSION_ID=9 \
-  RYOKU_CUTOVER_INSTALLED_HELPER="$helper" PATH="$tmp/bin:$PATH" \
+  REDKU_CUTOVER_INSTALLED_HELPER="$helper" PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; start_session_lifecycle 9' _ "$helper"
 reset_line=$(grep -nF \
-  'systemctl --user reset-failed ryoku-shell.service ryoku-idle.service ryoku-clamshell.service' \
+  'systemctl --user reset-failed redku-shell.service redku-idle.service redku-clamshell.service' \
   "$tmp/calls" | cut -d: -f1)
-target_line=$(grep -nF 'systemctl --user start ryoku-session.target' \
+target_line=$(grep -nF 'systemctl --user start redku-session.target' \
   "$tmp/calls" | cut -d: -f1)
 [[ -n $reset_line && -n $target_line && $reset_line -lt $target_line ]] ||
   fail "session binding did not clear service start limits before target start"
@@ -1085,7 +1085,7 @@ mapfile -t handoff_calls <"$tmp/calls"
 [[ ${handoff_calls[0]:-} == 'loginctl show-session 9 -p State --value' &&
    ${handoff_calls[1]:-} == 'loginctl show-session 9 -p Active --value' &&
    ${handoff_calls[3]:-} == 'loginctl show-session 8 -p State --value' &&
-   ${handoff_calls[4]:-} == 'ryoku-shell lock session 8' ]] \
+   ${handoff_calls[4]:-} == 'redku-shell lock session 8' ]] \
   || fail "replacement session stopped the outgoing shell before secure lock proof"
 
 
@@ -1094,26 +1094,26 @@ rm -f "$tmp/state/user-guard" "$tmp/state/stopped"
 REQUIRE_USER_GUARD=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_RUNTIME_DIR="$tmp/runtime-user" XDG_SESSION_ID=9 \
   XDG_STATE_HOME="$tmp/state-home" \
-  RYOKU_CUTOVER_TARGET_ROOT="$tmp/bin" RYOKU_CUTOVER_INSTALLED_HELPER="$helper" \
-  RYOKU_QYLOCK_INSTALLER="$tmp/qylock-install" \
+  REDKU_CUTOVER_TARGET_ROOT="$tmp/bin" REDKU_CUTOVER_INSTALLED_HELPER="$helper" \
+  REDKU_QYLOCK_INSTALLER="$tmp/qylock-install" \
   PATH="$tmp/bin:$PATH" bash -c 'source "$1"; start_login_session_logged 9' _ "$helper"
 [[ ! -e $tmp/state/user-guard ]] \
   || fail "successful login startup left its temporary sleep guard active"
-grep -qxF 'ryoku wm act config.reload' "$tmp/calls" \
+grep -qxF 'redku wm act config.reload' "$tmp/calls" \
   || fail "login startup enabled lid ownership without a successful config reload"
 grep -qxF \
-  'systemctl --user stop ryoku-qylock-cutover-wait.service' "$tmp/calls" \
+  'systemctl --user stop redku-qylock-cutover-wait.service' "$tmp/calls" \
   || fail "login startup did not retire the obsolete qylock waiter"
 : >"$tmp/calls"
 : >"$tmp/state/user-guard"
 if SESSION_STATE=closing CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
     XDG_RUNTIME_DIR="$tmp/runtime-user" XDG_SESSION_ID=9 XDG_STATE_HOME="$tmp/state-home" \
-    RYOKU_CUTOVER_TARGET_ROOT="$tmp/bin" RYOKU_CUTOVER_INSTALLED_HELPER="$helper" \
-    RYOKU_QYLOCK_INSTALLER="$tmp/qylock-install" PATH="$tmp/bin:$PATH" \
+    REDKU_CUTOVER_TARGET_ROOT="$tmp/bin" REDKU_CUTOVER_INSTALLED_HELPER="$helper" \
+    REDKU_QYLOCK_INSTALLER="$tmp/qylock-install" PATH="$tmp/bin:$PATH" \
     "$helper" user >/dev/null 2>&1; then
   fail "a closing login1 session released its cutover as ready"
 fi
-if grep -qxF 'systemctl --user stop ryoku-power-cutover-guard.service' "$tmp/calls"; then
+if grep -qxF 'systemctl --user stop redku-power-cutover-guard.service' "$tmp/calls"; then
   fail "closing-session cutover released its durable sleep guard"
 fi
 rm -f "$tmp/state/user-guard"
@@ -1124,13 +1124,13 @@ rm -f "$tmp/state/user-guard"
 : >"$tmp/calls"
 if SHELL_RESTART_FAIL=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
     XDG_RUNTIME_DIR="$tmp/runtime-user" XDG_SESSION_ID=9 XDG_STATE_HOME="$tmp/state-home" \
-    RYOKU_CUTOVER_TARGET_ROOT="$tmp/bin" RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
-    RYOKU_CUTOVER_INSTALLED_HELPER="$helper" \
-    RYOKU_QYLOCK_INSTALLER="$tmp/qylock-install" PATH="$tmp/bin:$PATH" \
+    REDKU_CUTOVER_TARGET_ROOT="$tmp/bin" REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+    REDKU_CUTOVER_INSTALLED_HELPER="$helper" \
+    REDKU_QYLOCK_INSTALLER="$tmp/qylock-install" PATH="$tmp/bin:$PATH" \
     "$helper" user >/dev/null 2>&1; then
   fail "a cutover whose shell restart failed reported success"
 fi
-grep -qxF 'systemctl --user stop ryoku-power-cutover-guard.service' "$tmp/calls" \
+grep -qxF 'systemctl --user stop redku-power-cutover-guard.service' "$tmp/calls" \
   || fail "a failed cutover leaked its durable sleep guard"
 [[ ! -e $tmp/state/generation-guard ]] \
   || fail "a failed cutover left its qylock generation guard holding the launch lock"
@@ -1146,31 +1146,31 @@ printf 'Name:\thyprland\nUid:\t%s\t%s\t%s\t%s\n' \
 printf 'WAYLAND_DISPLAY=wayland-uwsm\0XDG_CURRENT_DESKTOP=testwm\0' \
   >"$tmp/proc/90001/environ"
 : >"$tmp/empty-cgroup/test.scope/cgroup.procs"
-rm -f "$tmp/runtime-user/ryoku-session.9.environment"
+rm -f "$tmp/runtime-user/redku-session.9.environment"
 if ! ONLY_SESSION_NINE=1 EXTRA_SESSION=1 PATH="$tmp/bin:$PATH" \
     CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-    XDG_RUNTIME_DIR="$tmp/runtime-user" RYOKU_PROC_ROOT="$tmp/proc" \
-    RYOKU_CGROUP_ROOT="$tmp/empty-cgroup" RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+    XDG_RUNTIME_DIR="$tmp/runtime-user" REDKU_PROC_ROOT="$tmp/proc" \
+    REDKU_CGROUP_ROOT="$tmp/empty-cgroup" REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
     bash -c 'source "$1"; discover_session_environment 9' _ "$helper"; then
   fail "the user scan refused a Wayland process with no XDG_SESSION_ID"
 fi
-envmap=$(tr '\0' '\n' <"$tmp/runtime-user/ryoku-session.9.environment")
+envmap=$(tr '\0' '\n' <"$tmp/runtime-user/redku-session.9.environment")
 grep -qx 'XDG_SESSION_ID=9' <<<"$envmap" \
   || fail "the attributed session environment named the wrong session"
 grep -qx 'WAYLAND_DISPLAY=wayland-uwsm' <<<"$envmap" \
   || fail "the attributed session environment lost the compositor display"
-grep -qx 'RYOKU_WM=testwm' <<<"$envmap" \
+grep -qx 'REDKU_WM=testwm' <<<"$envmap" \
   || fail "the attributed session environment lost the window-manager tag"
 grep -qx 'TESTWM_SOCKET=session-nine' <<<"$envmap" \
   || fail "the attributed session environment lost the provider IPC socket"
-rm -f "$tmp/runtime-user/ryoku-session.9.environment"
+rm -f "$tmp/runtime-user/redku-session.9.environment"
 if EXTRA_SESSION=1 PATH="$tmp/bin:$PATH" \
-    XDG_RUNTIME_DIR="$tmp/runtime-user" RYOKU_PROC_ROOT="$tmp/proc" \
-    RYOKU_CGROUP_ROOT="$tmp/empty-cgroup" RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+    XDG_RUNTIME_DIR="$tmp/runtime-user" REDKU_PROC_ROOT="$tmp/proc" \
+    REDKU_CGROUP_ROOT="$tmp/empty-cgroup" REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
     bash -c 'source "$1"; discover_session_environment 9' _ "$helper"; then
   fail "the user scan attributed an ownerless process across two open sessions"
 fi
-[[ ! -e $tmp/runtime-user/ryoku-session.9.environment ]] \
+[[ ! -e $tmp/runtime-user/redku-session.9.environment ]] \
   || fail "an ambiguous attribution still wrote the session environment"
 
 # niri-session can leave WAYLAND_DISPLAY only in the user manager: niri itself
@@ -1179,32 +1179,32 @@ fi
 # opaque compositor handle may be stale and must never be republished.
 printf 'XDG_CURRENT_DESKTOP=testwm\0TESTWM_SOCKET=stale-session\0' \
   >"$tmp/proc/90001/environ"
-rm -f "$tmp/runtime-user/ryoku-session.9.environment"
+rm -f "$tmp/runtime-user/redku-session.9.environment"
 if ! ONLY_SESSION_NINE=1 EXTRA_SESSION=1 MANAGER_ENVIRONMENT=1 \
     PATH="$tmp/bin:$PATH" CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-    XDG_RUNTIME_DIR="$tmp/runtime-user" RYOKU_PROC_ROOT="$tmp/proc" \
-    RYOKU_CGROUP_ROOT="$tmp/empty-cgroup" RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+    XDG_RUNTIME_DIR="$tmp/runtime-user" REDKU_PROC_ROOT="$tmp/proc" \
+    REDKU_CGROUP_ROOT="$tmp/empty-cgroup" REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
     bash -c 'source "$1"; discover_session_environment 9' _ "$helper"; then
   fail "the user-manager display did not recover a niri-session login"
 fi
-envmap=$(tr '\0' '\n' <"$tmp/runtime-user/ryoku-session.9.environment")
+envmap=$(tr '\0' '\n' <"$tmp/runtime-user/redku-session.9.environment")
 grep -qx 'XDG_SESSION_ID=9' <<<"$envmap" \
   || fail "the manager fallback named the wrong login1 session"
 grep -qx 'WAYLAND_DISPLAY=wayland-manager' <<<"$envmap" \
   || fail "the manager fallback lost the compositor display"
-grep -qx 'RYOKU_WM=testwm' <<<"$envmap" \
+grep -qx 'REDKU_WM=testwm' <<<"$envmap" \
   || fail "the manager fallback lost the window-manager tag"
 if grep -q '^TESTWM_SOCKET=' <<<"$envmap"; then
   fail "the manager fallback republished a stale compositor handle"
 fi
-rm -f "$tmp/runtime-user/ryoku-session.9.environment"
+rm -f "$tmp/runtime-user/redku-session.9.environment"
 if EXTRA_SESSION=1 MANAGER_ENVIRONMENT=1 PATH="$tmp/bin:$PATH" \
-    XDG_RUNTIME_DIR="$tmp/runtime-user" RYOKU_PROC_ROOT="$tmp/proc" \
-    RYOKU_CGROUP_ROOT="$tmp/empty-cgroup" RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+    XDG_RUNTIME_DIR="$tmp/runtime-user" REDKU_PROC_ROOT="$tmp/proc" \
+    REDKU_CGROUP_ROOT="$tmp/empty-cgroup" REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
     bash -c 'source "$1"; discover_session_environment 9' _ "$helper"; then
   fail "the manager fallback crossed two open graphical sessions"
 fi
-[[ ! -e $tmp/runtime-user/ryoku-session.9.environment ]] \
+[[ ! -e $tmp/runtime-user/redku-session.9.environment ]] \
   || fail "an ambiguous manager fallback wrote the session environment"
 
 # Xwayland is lazy: it appears with the first X client, so a compositor child
@@ -1226,13 +1226,13 @@ printf 'XDG_SESSION_ID=9\0WAYLAND_DISPLAY=wayland-test\0DISPLAY=:0\0' \
 printf 'Xwayland\0:0\0-rootless\0\0' >"$tmp/proc/90010/cmdline"
 printf '%s\n90009\n90010\n' "$session_env_pid" \
   >"$tmp/cgroup/test.scope/cgroup.procs"
-rm -f "$tmp/runtime-user/ryoku-session.9.environment"
-XDG_RUNTIME_DIR="$tmp/runtime-user" RYOKU_PROC_ROOT="$tmp/proc" \
+rm -f "$tmp/runtime-user/redku-session.9.environment"
+XDG_RUNTIME_DIR="$tmp/runtime-user" REDKU_PROC_ROOT="$tmp/proc" \
   CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-  RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+  REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
   PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; bind_session_environment 9' _ "$helper"
-envmap="$(tr '\0' '\n' <"$tmp/runtime-user/ryoku-session.9.environment")"
+envmap="$(tr '\0' '\n' <"$tmp/runtime-user/redku-session.9.environment")"
 grep -qx 'WAYLAND_DISPLAY=wayland-early' <<<"$envmap" \
   || fail "the session environment did not snapshot the scope's first client"
 grep -qx 'DISPLAY=:0' <<<"$envmap" \
@@ -1261,20 +1261,20 @@ test_late_session_display_bind() {
   ) &
   publisher_pid=$!
   : >"$tmp/calls"
-  rm -f "$tmp/runtime-user/ryoku-session.9.environment"
-  ONLY_SESSION_NINE=1 EXTRA_SESSION=1 RYOKU_SESSION_DISPLAY_TRIES=10 \
-    XDG_RUNTIME_DIR="$tmp/runtime-user" RYOKU_PROC_ROOT="$tmp/proc" \
+  rm -f "$tmp/runtime-user/redku-session.9.environment"
+  ONLY_SESSION_NINE=1 EXTRA_SESSION=1 REDKU_SESSION_DISPLAY_TRIES=10 \
+    XDG_RUNTIME_DIR="$tmp/runtime-user" REDKU_PROC_ROOT="$tmp/proc" \
     CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-    RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+    REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
     PATH="$tmp/bin:$PATH" \
     bash -c 'source "$1"; bind_session_environment 9' _ "$helper"
   wait "$publisher_pid"
-  envmap="$(tr '\0' '\n' <"$tmp/runtime-user/ryoku-session.9.environment")"
+  envmap="$(tr '\0' '\n' <"$tmp/runtime-user/redku-session.9.environment")"
   grep -qx 'DISPLAY=:7' <<<"$envmap" \
     || fail "the session bind did not wait for the late X server"
   grep -q '^systemctl --user set-environment .*DISPLAY=:7' "$tmp/calls" \
     || fail "the session bind did not publish the late X display"
-  if grep -q '^systemctl --user restart ryoku-shell.service' "$tmp/calls"; then
+  if grep -q '^systemctl --user restart redku-shell.service' "$tmp/calls"; then
     fail "the late X display restarted the shell"
   fi
   rm -rf "$tmp/proc/90019" "$tmp/proc/90020"
@@ -1291,13 +1291,13 @@ test_missing_session_display_preserved() {
   printf 'stale-wayland' >"$env_dir/WAYLAND_DISPLAY"
   printf '7' >"$env_dir/XDG_VTNR"
   printf 'XDG_SESSION_ID=9\0XDG_SESSION_TYPE=wayland\0' \
-    >"$tmp/runtime-user/ryoku-session.9.environment"
+    >"$tmp/runtime-user/redku-session.9.environment"
   printf 'XDG_CURRENT_DESKTOP=testwm\0WAYLAND_DISPLAY=wayland-preserved\0' \
-    >>"$tmp/runtime-user/ryoku-session.9.environment"
-  printf 'RYOKU_WM=testwm\0' \
-    >>"$tmp/runtime-user/ryoku-session.9.environment"
+    >>"$tmp/runtime-user/redku-session.9.environment"
+  printf 'REDKU_WM=testwm\0' \
+    >>"$tmp/runtime-user/redku-session.9.environment"
   : >"$tmp/calls"
-  RYOKU_TEST_INIT="$init" RUNIT_LOG="$tmp/calls" \
+  REDKU_TEST_INIT="$init" RUNIT_LOG="$tmp/calls" \
     RUNIT_STATE="$tmp/runit-state" TURNSTILE_ENV_DIR="$env_dir" \
     SYSTEMD_ENV_DIR="$env_dir" CUTOVER_LOG="$tmp/calls" \
     CUTOVER_STATE="$tmp/state" XDG_RUNTIME_DIR="$tmp/runtime-user" \
@@ -1383,7 +1383,7 @@ if [[ $* == *'-p Active --value'* ]]; then
 fi
 [[ $1 == show-session ]]
 EOF
-cat >"$tmp/watch-bin/ryoku-clamshell" <<'EOF'
+cat >"$tmp/watch-bin/redku-clamshell" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SESSION_ACTIVITY_LOG"
 EOF
@@ -1391,7 +1391,7 @@ cat >"$tmp/watch-bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"$SESSION_WATCH_LOG"
-[[ $* != *'is-active --quiet ryoku-session-rebind@'* ]]
+[[ $* != *'is-active --quiet redku-session-rebind@'* ]]
 EOF
 cat >"$tmp/watch-bin/systemd-run" <<'EOF'
 #!/usr/bin/env bash
@@ -1400,8 +1400,8 @@ printf 'systemd-run %s\n' "$*" >>"$SESSION_WATCH_LOG"
 EOF
 chmod +x "$tmp/watch-bin"/*
 mkdir -p "$tmp/watch-provider"
-printf '#!/bin/sh\n' >"$tmp/watch-provider/ryoku-wm-testwm"
-chmod +x "$tmp/watch-provider/ryoku-wm-testwm"
+printf '#!/bin/sh\n' >"$tmp/watch-provider/redku-wm-testwm"
+chmod +x "$tmp/watch-provider/redku-wm-testwm"
 
 # A removed login1 session cannot leave a retained qylock wrapper holding its
 # generation lease after the compositor and session scope are gone.
@@ -1409,7 +1409,7 @@ env XDG_SESSION_ID=dead-session \
   bash -c "exec -a 'quickshell -p /tmp/qylock-next/lockscreen/lock_shell.qml' sleep 300" &
 lock_client_pid=$!
 env XDG_SESSION_ID=dead-session \
-  bash -c "exec -a 'ryoku-qylock-lock' sleep 300" &
+  bash -c "exec -a 'redku-qylock-lock' sleep 300" &
 stable_launcher_pid=$!
 sleep 0.05
 SESSION_WATCH_LOG="$tmp/dead-lock-calls" XDG_RUNTIME_DIR="$tmp/watch-runtime" \
@@ -1424,7 +1424,7 @@ wait "$stable_launcher_pid" 2>/dev/null || true
 lock_client_pid=""
 stable_launcher_pid=""
 grep -qF -- \
-  '--user stop ryoku-session-lock-dead\x2dsession-*.service ryoku-qylock-unlock-guard-dead-session.service' \
+  '--user stop redku-session-lock-dead\x2dsession-*.service redku-qylock-unlock-guard-dead-session.service' \
   "$tmp/dead-lock-calls" ||
   fail "removed session did not stop its lock and unlock-guard units"
 
@@ -1436,21 +1436,21 @@ cat >"$tmp/missing-session-bin/loginctl" <<'EOF'
 exit 1
 EOF
 chmod +x "$tmp/missing-session-bin/loginctl"
-printf 'dead-session\n' >"$tmp/watch-runtime/ryoku-session.id"
+printf 'dead-session\n' >"$tmp/watch-runtime/redku-session.id"
 SESSION_WATCH_LOG="$tmp/rebind-cleanup-calls" XDG_RUNTIME_DIR="$tmp/watch-runtime" \
   PATH="$tmp/missing-session-bin:$tmp/watch-bin:$PATH" \
   bash -c 'source "$1"; secure_previous_session 10' _ "$helper"
 grep -qF -- \
-  '--user stop ryoku-session-lock-dead\x2dsession-*.service ryoku-qylock-unlock-guard-dead-session.service' \
+  '--user stop redku-session-lock-dead\x2dsession-*.service redku-qylock-unlock-guard-dead-session.service' \
   "$tmp/rebind-cleanup-calls" ||
   fail "rebind did not retire a previous session removed after its activity edge"
-rm -f "$tmp/watch-runtime/ryoku-session.id"
+rm -f "$tmp/watch-runtime/redku-session.id"
 
 # A lifecycle caller holds the transaction lock while it waits for the watcher
 # subscription. The watcher must acknowledge the D-Bus match before its initial
 # activity synchronization waits on that same lock.
-printf '9\n' >"$tmp/watch-runtime/ryoku-session.id"
-exec 8>"$tmp/watch-runtime/ryoku-power-cutover.lock"
+printf '9\n' >"$tmp/watch-runtime/redku-session.id"
+exec 8>"$tmp/watch-runtime/redku-power-cutover.lock"
 flock 8
 SESSION_WATCH_LOG="$tmp/watch-lock-calls" \
   SESSION_ACTIVITY_LOG="$tmp/watch-lock-activity" \
@@ -1459,7 +1459,7 @@ SESSION_WATCH_LOG="$tmp/watch-lock-calls" \
 watch_pid=$!
 watch_ready=0
 for _ in {1..40}; do
-  if [[ -r $tmp/watch-runtime/ryoku-session-guard.9.ready ]]; then
+  if [[ -r $tmp/watch-runtime/redku-session-guard.9.ready ]]; then
     watch_ready=1
     break
   fi
@@ -1470,11 +1470,11 @@ wait "$watch_pid" 2>/dev/null || true
 exec 8>&-
 (( watch_ready == 1 )) \
   || fail "session watcher deadlocked before acknowledging its subscription"
-rm -f "$tmp/watch-runtime/ryoku-session-guard.9.ready"
+rm -f "$tmp/watch-runtime/redku-session-guard.9.ready"
 
 # A removed desktop session releases systemd's generic graphical targets so the
 # display manager can start a different desktop without stale session state.
-printf '9\n' >"$tmp/watch-runtime/ryoku-session.id"
+printf '9\n' >"$tmp/watch-runtime/redku-session.id"
 SESSION_WATCH_LOG="$tmp/watch-calls" SESSION_ACTIVITY_LOG="$tmp/activity-calls" \
   DBUS_MATCH_LOG="$tmp/watch-matches" \
   XDG_RUNTIME_DIR="$tmp/watch-runtime" PATH="$tmp/watch-bin:$PATH" \
@@ -1485,19 +1485,19 @@ grep -q "member='PropertiesChanged'" "$tmp/watch-matches" &&
   ! grep -q 'path_namespace=' "$tmp/watch-matches" \
   || fail "session watcher subscribed to other login1 sessions' property changes"
 cat >"$tmp/watch-want" <<'EOF'
---user stop ryoku-session.target
+--user stop redku-session.target
 --user is-active --quiet graphical-session.target
 --user stop graphical-session.target
 --user is-active --quiet graphical-session-pre.target
 --user stop graphical-session-pre.target
---user stop ryoku-session-lock-9-*.service ryoku-qylock-unlock-guard-9.service
---user is-active --quiet ryoku-power-cutover-guard.service
---user stop ryoku-power-cutover-guard.service
+--user stop redku-session-lock-9-*.service redku-qylock-unlock-guard-9.service
+--user is-active --quiet redku-power-cutover-guard.service
+--user stop redku-power-cutover-guard.service
 EOF
 if ! diff -u "$tmp/watch-want" "$tmp/watch-calls"; then
   fail "removed login1 session did not stop its graphical targets and failed cutover guard"
 fi
-[[ ! -e $tmp/watch-runtime/ryoku-session.id ]] \
+[[ ! -e $tmp/watch-runtime/redku-session.id ]] \
   || fail "removed login1 session left its lifecycle marker behind"
 # One at startup and one for the Active edge; the IdleHint and LockedHint
 # edges before it must not each cost a resynchronization.
@@ -1506,12 +1506,12 @@ fi
 
 : >"$tmp/watch-calls"
 : >"$tmp/activity-calls"
-printf '10\n' >"$tmp/watch-runtime/ryoku-session.id"
+printf '10\n' >"$tmp/watch-runtime/redku-session.id"
 SESSION_WATCH_LOG="$tmp/watch-calls" SESSION_ACTIVITY_LOG="$tmp/activity-calls" \
   XDG_RUNTIME_DIR="$tmp/watch-runtime" PATH="$tmp/watch-bin:$PATH" \
   bash -c 'source "$1"; watch_session 9' _ "$helper"
 cat >"$tmp/stale-watch-want" <<'EOF'
---user stop ryoku-session-lock-9-*.service ryoku-qylock-unlock-guard-9.service
+--user stop redku-session-lock-9-*.service redku-qylock-unlock-guard-9.service
 EOF
 if ! diff -u "$tmp/stale-watch-want" "$tmp/watch-calls"; then
   fail "stale session watcher did not retire that session's lock clients"
@@ -1521,20 +1521,20 @@ fi
 
 : >"$tmp/watch-calls"
 : >"$tmp/activity-calls"
-printf '9\n' >"$tmp/watch-runtime/ryoku-session.id"
+printf '9\n' >"$tmp/watch-runtime/redku-session.id"
 ACTIVE_REBIND_SID=10 SESSION_WATCH_LOG="$tmp/watch-calls" \
   SESSION_ACTIVITY_LOG="$tmp/activity-calls" XDG_RUNTIME_DIR="$tmp/watch-runtime" \
-  RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/watch-provider" \
-  RYOKU_CUTOVER_RUNTIME_ROOT="$watch_runtime_root" \
-  RYOKU_CUTOVER_INSTALLED_HELPER="$tmp/not-installed" \
+  REDKU_CUTOVER_PROVIDER_ROOT="$tmp/watch-provider" \
+  REDKU_CUTOVER_RUNTIME_ROOT="$watch_runtime_root" \
+  REDKU_CUTOVER_INSTALLED_HELPER="$tmp/not-installed" \
   PATH="$tmp/watch-bin:$PATH" bash -c 'source "$1"; watch_session 9' _ "$helper"
-if ! grep -qF -- '--unit=ryoku-session-rebind@10.service' "$tmp/watch-calls"; then
+if ! grep -qF -- '--unit=redku-session-rebind@10.service' "$tmp/watch-calls"; then
   cat "$tmp/watch-calls" >&2
   fail "same-UID active-session handoff did not schedule the replacement login"
 fi
 grep -qF -- '--property=StartLimitIntervalSec=0' "$tmp/watch-calls" \
   || fail "replacement login retry was subject to systemd start limiting"
-grep -qF -- 'ryoku-power-cutover session-start 10' "$tmp/watch-calls" \
+grep -qF -- 'redku-power-cutover session-start 10' "$tmp/watch-calls" \
   || fail "replacement login did not bind the selected login1 session"
 [[ ! -s $tmp/activity-calls ]] \
   || fail "outgoing watcher changed lid ownership after scheduling its replacement"
@@ -1544,7 +1544,7 @@ rm -f "$tmp/state/clamshell-unit"
 LEGACY_CLAMSHELL=1 NO_POWER_UNITS=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_SESSION_ID=9 PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; start_target_clamshell ping' _ "$helper"
-grep -qxF 'ryoku-clamshell status' "$tmp/calls" \
+grep -qxF 'redku-clamshell status' "$tmp/calls" \
   || fail "legacy target daemon was not checked under its conditional inhibitor policy"
 
 : >"$tmp/calls"
@@ -1559,11 +1559,11 @@ fi
 rm -f "$tmp/state/clamshell-unit"
 SESSION_INACTIVE=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   PATH="$tmp/bin:$PATH" bash -c 'source "$1"; start_target_clamshell sleep-ready' _ "$helper"
-grep -qxF 'ryoku-clamshell status' "$tmp/calls" \
+grep -qxF 'redku-clamshell status' "$tmp/calls" \
   || fail "inactive session was not accepted after releasing its lid inhibitor"
 
 : >"$tmp/calls"
-RYOKU_CUTOVER_TARGET_ROOT="$tmp/missing-target" \
+REDKU_CUTOVER_TARGET_ROOT="$tmp/missing-target" \
   PATH="$tmp/bin:$PATH" bash -c 'source "$1"; start_target_session' _ "$helper"
 [[ ! -s $tmp/calls ]] \
   || fail "base removal restarted a partial desktop from a surviving shell dependency"
@@ -1571,20 +1571,20 @@ RYOKU_CUTOVER_TARGET_ROOT="$tmp/missing-target" \
 : >"$tmp/calls"
 rm -f "$tmp/state/stopped" "$tmp/state/started"
 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
-  RYOKU_CUTOVER_INSTALLED_HELPER="$tmp/missing-cutover-helper" \
-  RYOKU_QYLOCK_INSTALLER="$tmp/missing-qylock-installer" \
+  REDKU_CUTOVER_INSTALLED_HELPER="$tmp/missing-cutover-helper" \
+  REDKU_QYLOCK_INSTALLER="$tmp/missing-qylock-installer" \
   PATH="$tmp/bin:$PATH" bash -c 'source "$1"
     target_policy_present() { return 0; }
-    start_session_lifecycle() { user_unit_start ryoku-session.target; }
+    start_session_lifecycle() { user_unit_start redku-session.target; }
     start_target_idle() { return 0; }
     reload_wm_config() { return 0; }
     start_target_clamshell() { return 0; }
     start_target_session' _ "$helper"
-target_line=$(grep -nF 'systemctl --user start ryoku-session.target' \
+target_line=$(grep -nF 'systemctl --user start redku-session.target' \
   "$tmp/calls" | cut -d: -f1)
-shell_reset_line=$(grep -nF 'systemctl --user reset-failed ryoku-shell.service' \
+shell_reset_line=$(grep -nF 'systemctl --user reset-failed redku-shell.service' \
   "$tmp/calls" | cut -d: -f1)
-shell_restart_line=$(grep -nF 'systemctl --user restart ryoku-shell.service' \
+shell_restart_line=$(grep -nF 'systemctl --user restart redku-shell.service' \
   "$tmp/calls" | cut -d: -f1)
 [[ -n $target_line && -n $shell_reset_line && -n $shell_restart_line &&
    $target_line -lt $shell_reset_line &&
@@ -1602,11 +1602,11 @@ fi
 
 : >"$tmp/calls"
 mkdir -p "$tmp/empty-home"
-cat >"$tmp/bin/ryoku-qylock-activate" <<'EOF'
+cat >"$tmp/bin/redku-qylock-activate" <<'EOF'
 #!/usr/bin/env bash
 printf 'qylock-activate\n' >>"$CUTOVER_LOG"
 EOF
-chmod +x "$tmp/bin/ryoku-qylock-activate"
+chmod +x "$tmp/bin/redku-qylock-activate"
 HOME="$tmp/empty-home" SHELL_RESTART_FAIL=1 NO_POWER_UNITS=1 \
   CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; restart_shell_owner' _ "$helper"
@@ -1618,52 +1618,52 @@ grep -qxF 'systemd-run shell-fallback' "$tmp/calls" \
 mkdir -p "$tmp/runit-state" "$tmp/runit-env"
 : >"$tmp/runit-roster"
 : >"$tmp/calls"
-RYOKU_TEST_INIT=runit RUNIT_LOG="$tmp/calls" RUNIT_STATE="$tmp/runit-state" \
+REDKU_TEST_INIT=runit RUNIT_LOG="$tmp/calls" RUNIT_STATE="$tmp/runit-state" \
   CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_RUNTIME_DIR="$tmp/runtime-user" TURNSTILE_ENV_DIR="$tmp/runit-env" \
   PATH="$tmp/bin:$PATH" "$helper" generation-guard-start
-[[ -e $tmp/runtime-user/ryoku-qylock-generation-guard.ready ]] ||
+[[ -e $tmp/runtime-user/redku-qylock-generation-guard.ready ]] ||
   fail "doctor's runit generation-guard-start did not publish readiness"
-grep -q '^ryoku-host transient start ryoku-qylock-generation-guard ' "$tmp/calls" ||
-  fail "runit generation guard was not supervised through ryoku-host"
-RYOKU_TEST_INIT=runit RUNIT_LOG="$tmp/calls" RUNIT_STATE="$tmp/runit-state" \
+grep -q '^redku-host transient start redku-qylock-generation-guard ' "$tmp/calls" ||
+  fail "runit generation guard was not supervised through redku-host"
+REDKU_TEST_INIT=runit RUNIT_LOG="$tmp/calls" RUNIT_STATE="$tmp/runit-state" \
   CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_RUNTIME_DIR="$tmp/runtime-user" TURNSTILE_ENV_DIR="$tmp/runit-env" \
   PATH="$tmp/bin:$PATH" "$helper" generation-guard-stop
 
 : >"$tmp/calls"
 rm -f "$tmp/state"/{runit-inhibitor,stopped,started,proof-9}
-: >"$tmp/runit-state/service-ryoku-shell"
-: >"$tmp/runit-state/service-ryoku-idle"
-: >"$tmp/runit-state/service-ryoku-clamshell"
+: >"$tmp/runit-state/service-redku-shell"
+: >"$tmp/runit-state/service-redku-idle"
+: >"$tmp/runit-state/service-redku-clamshell"
 printf 'XDG_SESSION_ID=9\0XDG_SESSION_TYPE=wayland\0WAYLAND_DISPLAY=wayland-test\0RYOKU_WM=testwm\0' \
-  >"$tmp/runtime-user/ryoku-session.9.environment"
-RYOKU_TEST_INIT=runit RUNIT_LOG="$tmp/calls" RUNIT_STATE="$tmp/runit-state" \
+  >"$tmp/runtime-user/redku-session.9.environment"
+REDKU_TEST_INIT=runit RUNIT_LOG="$tmp/calls" RUNIT_STATE="$tmp/runit-state" \
   CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" REQUIRE_USER_GUARD=1 \
   XDG_RUNTIME_DIR="$tmp/runtime-user" TURNSTILE_ENV_DIR="$tmp/runit-env" \
   XDG_SESSION_ID=9 XDG_STATE_HOME="$tmp/state-home" \
-  RYOKU_RUNIT_SESSION_SERVICES="$tmp/runit-roster" \
-  RYOKU_CUTOVER_TARGET_ROOT="$tmp/bin" \
-  RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
-  RYOKU_CUTOVER_INSTALLED_HELPER="$helper" \
-  RYOKU_QYLOCK_INSTALLER="$tmp/qylock-install" \
+  REDKU_RUNIT_SESSION_SERVICES="$tmp/runit-roster" \
+  REDKU_CUTOVER_TARGET_ROOT="$tmp/bin" \
+  REDKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+  REDKU_CUTOVER_INSTALLED_HELPER="$helper" \
+  REDKU_QYLOCK_INSTALLER="$tmp/qylock-install" \
   PATH="$tmp/bin:$PATH" "$helper" user
 if grep -Eq '^(systemctl|systemd-run|systemd-inhibit|systemd-escape) ' "$tmp/calls"; then
   fail "runit session cutover invoked a systemd primitive"
 fi
-guard_start=$(grep -n '^ryoku-host transient start ryoku-power-cutover-guard ' "$tmp/calls" |
+guard_start=$(grep -n '^redku-host transient start redku-power-cutover-guard ' "$tmp/calls" |
   cut -d: -f1)
-owner_stop=$(grep -n '^ryoku-clamshell stop$' "$tmp/calls" | cut -d: -f1)
-owner_ready=$(grep -n '^ryoku-host svc --user restart ryoku-clamshell.service$' "$tmp/calls" |
+owner_stop=$(grep -n '^redku-clamshell stop$' "$tmp/calls" | cut -d: -f1)
+owner_ready=$(grep -n '^redku-host svc --user restart redku-clamshell.service$' "$tmp/calls" |
   cut -d: -f1)
-guard_stop=$(grep -n '^ryoku-host transient stop ryoku-power-cutover-guard$' "$tmp/calls" |
+guard_stop=$(grep -n '^redku-host transient stop redku-power-cutover-guard$' "$tmp/calls" |
   cut -d: -f1)
 [[ -n $guard_start && -n $owner_stop && -n $owner_ready && -n $guard_stop &&
    $guard_start -lt $owner_stop && $owner_stop -lt $owner_ready &&
    $owner_ready -lt $guard_stop ]] ||
   fail "runit sleep guard did not span the idle and lid owner swap"
-grep -q '^sv restart ryoku-clamshell.service$' "$tmp/calls" ||
-  fail "runit user-service restart did not reach sv through ryoku-host"
+grep -q '^sv restart redku-clamshell.service$' "$tmp/calls" ||
+  fail "runit user-service restart did not reach sv through redku-host"
 [[ $(<"$tmp/runit-env/XDG_SESSION_ID") == 9 ]] ||
   fail "runit session bind did not update the Turnstile envdir"
 grep -q '^dbus-update-activation-environment ' "$tmp/calls" ||

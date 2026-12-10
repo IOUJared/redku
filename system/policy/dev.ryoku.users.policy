@@ -3,7 +3,7 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>Ryoku</vendor>
+  <vendor>Redku</vendor>
   <vendor_url>https://ryoku.dev</vendor_url>
   <action id="dev.ryoku.users.manage">
     <description>Manage local user accounts</description>
@@ -13,7 +13,7 @@
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/ryoku-host</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/redku-host</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">users</annotate>
   </action>
 </policyconfig>

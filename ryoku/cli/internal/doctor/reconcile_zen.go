@@ -14,26 +14,26 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// zenPolicies is the base Ryoku Zen policy, embedded in the ryoku binary. It is a
+// zenPolicies is the base Redku Zen policy, embedded in the redku binary. It is a
 // Firefox enterprise policies.json (Zen is a Firefox fork and honours it on
 // Linux): the Wayland / hardware-decode / privacy pref defaults, set as defaults
 // the user can still override. It ships no extensions of its own; the
-// palette-follow Ryoku theme extension is added on top only when its signed xpi
+// palette-follow Redku theme extension is added on top only when its signed xpi
 // is present, see zenPolicyBytes. The policy is merged into whatever the Zen
 // package already ships in policies.json, so the packager's own keys survive.
 //
 //go:embed zen_policies.json
 var zenPolicies []byte
 
-// zenThemeXPI is where the AMO-signed Ryoku theme extension is shipped once a
+// zenThemeXPI is where the AMO-signed Redku theme extension is shipped once a
 // release signs it. Zen enforces extension signing (a branded release build), so
 // an unsigned extension cannot load and this file only exists after a signing
 // pass; until then the theme extension is simply omitted. Overridable in tests.
-var zenThemeXPI = "/usr/share/ryoku/browser/ryoku-theme.xpi"
+var zenThemeXPI = "/usr/share/redku/browser/ryoku-theme.xpi"
 
 // zenPolicyBytes returns the policy to write. Without the signed theme xpi it is
 // the embedded payload verbatim; when the xpi is present it also installs the
-// Ryoku palette-follow extension from that local file, so signing the extension
+// Redku palette-follow extension from that local file, so signing the extension
 // in a release lights the browser theme up with no further change here.
 func zenPolicyBytes() []byte {
 	base := bytes.TrimSpace(zenPolicies)
@@ -89,7 +89,7 @@ func zenInstallRoots() []string {
 	return roots
 }
 
-// reconcileZen merges the Ryoku Zen policy into every Zen install it finds. It
+// reconcileZen merges the Redku Zen policy into every Zen install it finds. It
 // is a no-op when Zen is absent, so an update never installs Zen or touches the
 // browser for a user who does not have it; Zen ships only on the ISO and the
 // install script. When Zen is present the policy converges idempotently. It
@@ -116,7 +116,7 @@ func reconcileZenInto(roots []string, checkOnly bool) recResult {
 		merged, err := mergeZenPolicy(cur, want)
 		if err != nil {
 			return failRes(i18n.T("could not merge the Zen policy at %s: %v"), dst, err).
-				withFix(i18n.T("ryoku doctor"))
+				withFix(i18n.T("redku doctor"))
 		}
 		if bytes.Equal(bytes.TrimSpace(cur), bytes.TrimSpace(merged)) {
 			continue
@@ -127,7 +127,7 @@ func reconcileZenInto(roots []string, checkOnly bool) recResult {
 		}
 		if err := writeZenPolicy(dst, append(merged, '\n')); err != nil {
 			return failRes(i18n.T("could not write the Zen policy at %s: %v"), dst, err).
-				withFix(i18n.T("ryoku doctor"))
+				withFix(i18n.T("redku doctor"))
 		}
 		did = append(did, root)
 	}
@@ -135,9 +135,9 @@ func reconcileZenInto(roots []string, checkOnly bool) recResult {
 	case len(present) == 0:
 		return okRes(i18n.T("Zen not installed"))
 	case checkOnly && len(pending) > 0:
-		return wouldRes(i18n.T("apply the Ryoku Zen policy in: %s"), strings.Join(pending, ", "))
+		return wouldRes(i18n.T("apply the Redku Zen policy in: %s"), strings.Join(pending, ", "))
 	case len(did) > 0:
-		return fixedRes(i18n.T("applied the Ryoku Zen policy in: %s"), strings.Join(did, ", "))
+		return fixedRes(i18n.T("applied the Redku Zen policy in: %s"), strings.Join(did, ", "))
 	default:
 		return okRes(i18n.T("Zen policy up to date"))
 	}
@@ -162,12 +162,12 @@ func writeZenPolicy(dst string, body []byte) error {
 	return sys.WriteRootFile(dst, string(body), "0644")
 }
 
-// mergeZenPolicy folds the Ryoku policy (want) onto whatever policies.json the
+// mergeZenPolicy folds the Redku policy (want) onto whatever policies.json the
 // Zen package already ships (existing), so keys the packager set survive instead
 // of being discarded. Nested objects (policies, Preferences, ExtensionSettings)
-// are merged key by key; a scalar Ryoku sets wins for the keys it names, and
+// are merged key by key; a scalar Redku sets wins for the keys it names, and
 // every other key the file already had is kept. An empty or unparseable
-// existing file starts from an empty base, so the result is just the Ryoku
+// existing file starts from an empty base, so the result is just the Redku
 // policy. Output is stable (indented, sorted keys) so a second run is a no-op.
 func mergeZenPolicy(existing, want []byte) ([]byte, error) {
 	base := map[string]any{}

@@ -7,23 +7,23 @@ import (
 )
 
 // BaseConfigDir is the package's base config tree that materialize lays into
-// ~/.config. On a dev checkout RYOKU_CONFIG_BASE points at the repo copy; on a
-// packaged install it is /usr/share/ryoku/config, shipped by ryoku-desktop.
+// ~/.config. On a dev checkout REDKU_CONFIG_BASE points at the repo copy; on a
+// packaged install it is /usr/share/redku/config, shipped by redku-desktop.
 func BaseConfigDir() string {
-	if v := os.Getenv("RYOKU_CONFIG_BASE"); v != "" {
+	if v := os.Getenv("REDKU_CONFIG_BASE"); v != "" {
 		return v
 	}
-	return "/usr/share/ryoku/config"
+	return "/usr/share/redku/config"
 }
 
-// UserEditsDir is the user's override tree, ~/.config/ryoku/user_edits, mirroring
-// ~/.config. A regular file here wins over the Ryoku-owned base materialize lays
+// UserEditsDir is the user's override tree, ~/.config/redku/user_edits, mirroring
+// ~/.config. A regular file here wins over the Redku-owned base materialize lays
 // (a fork); the tool's native last-wins include (settings.lua, user.lua,
 // kitty user.conf) layers the rest on top so base fixes still land. Sparse by
 // design: absent or empty means the machine runs pure base and the overlay is a
 // no-op, so an update behaves exactly as it did before this existed.
 func UserEditsDir() string {
-	return filepath.Join(ConfigHome(), "ryoku", "user_edits")
+	return filepath.Join(ConfigHome(), "redku", "user_edits")
 }
 
 // CopyFile copies src to dst, preserving src's permission bits, via a temp file
@@ -41,7 +41,7 @@ func CopyFile(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	tmp := dst + ".ryoku-tmp"
+	tmp := dst + ".redku-tmp"
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, si.Mode().Perm())
 	if err != nil {
 		return err
@@ -65,7 +65,7 @@ func WriteFileAtomic(path, contents string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".ryoku-tmp-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".redku-tmp-*")
 	if err != nil {
 		return err
 	}

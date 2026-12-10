@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Ryoku Arch commit-msg hook.
+# Redku Arch commit-msg hook.
 # blocks commits with no impact label, a subject over 72 chars or ending in a
 # period, AI/generated-content attribution (including AI/bot co-author trailers;
 # human co-authors are allowed), em-dashes, or a malformed Note: release trailer.
@@ -30,8 +30,8 @@ fi
 case "$subject" in
   Merge\ *|Revert\ *|fixup!\ *|squash!\ *) ;;
   *)
-    if [[ ! $subject =~ ^\[(global|installation|system|ryoku|docs|test|tooling|release)\][[:space:]]+ ]]; then
-      fail "commit subject must start with one impact label: [global], [installation], [system], [ryoku], [docs], [test], [tooling], or [release]."
+    if [[ ! $subject =~ ^\[(global|installation|system|redku|docs|test|tooling|release)\][[:space:]]+ ]]; then
+      fail "commit subject must start with one impact label: [global], [installation], [system], [redku], [docs], [test], [tooling], or [release]."
     fi
     # keep the subject short and scannable. long, technical detail belongs in
     # the body, and the plain user-facing line belongs in a Note: trailer.

@@ -9,7 +9,7 @@ package main
 // enlightenments + hidden KVM for Windows (perf and NVIDIA hypervisor-hiding),
 // virtio disk with cache=none/io=native, the dGPU (and its sibling functions)
 // as vfio hostdevs, and the Looking Glass kvmfr shared-memory device. SPICE
-// carries input only. The domain is named ryoku-<name> so the vfio hook binds.
+// carries input only. The domain is named redku-<name> so the vfio hook binds.
 
 import (
 	"fmt"
@@ -81,7 +81,7 @@ func buildPinPlan(cores [][]int, wantCores int) pinPlan {
 // detectTopology reads the host's physical cores from sysfs, grouping logical
 // CPUs by their thread-sibling set. Cores are ordered by their lowest CPU id.
 func detectTopology() [][]int {
-	root := os.Getenv("RYOKU_SYS_ROOT")
+	root := os.Getenv("REDKU_SYS_ROOT")
 	if root == "" {
 		root = "/"
 	}
@@ -190,7 +190,7 @@ func buildDomainXML(s vmSpec) string {
 		p("    <disk type='file' device='cdrom'>\n      <driver name='qemu' type='raw'/>\n      <source file='%s'/>\n      <target dev='sdb' bus='sata'/>\n      <readonly/>\n    </disk>\n", s.VirtioISO)
 	}
 	// the dGPU and its sibling functions (audio, USB-C) as vfio hostdevs. managed
-	// no: the Ryoku libvirt hook binds them to vfio-pci on start and back on stop.
+	// no: the Redku libvirt hook binds them to vfio-pci on start and back on stop.
 	for _, fn := range hostdevFunctions(s.GPU) {
 		p("    <hostdev mode='subsystem' type='pci' managed='no'>\n      <source>\n        %s\n      </source>\n    </hostdev>\n", pciSourceAddress(fn))
 	}

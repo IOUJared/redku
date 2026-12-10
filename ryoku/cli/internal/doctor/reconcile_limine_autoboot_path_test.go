@@ -10,10 +10,10 @@ import (
 func TestLimineDropFlatWritesStandaloneKernelPath(t *testing.T) {
 	conf := "timeout: 3\n" +
 		"default_entry: 1\n" +
-		"/Ryoku Linux\n" +
+		"/Redku Linux\n" +
 		"    protocol: linux\n" +
 		"    kernel_path: boot():/vmlinuz-linux\n" +
-		"/+Ryoku\n" +
+		"/+Redku\n" +
 		"//linux (UKI)\n" +
 		"    protocol: efi\n"
 
@@ -21,7 +21,7 @@ func TestLimineDropFlatWritesStandaloneKernelPath(t *testing.T) {
 	if !changed {
 		t.Fatal("flat placeholder and numeric default must be migrated")
 	}
-	if !strings.Contains(got, "default_entry: Ryoku/linux (UKI)") {
+	if !strings.Contains(got, "default_entry: Redku/linux (UKI)") {
 		t.Fatalf("default entry did not select the nested kernel path:\n%s", got)
 	}
 	if strings.Contains(got, "default_entry: 1") || strings.Contains(got, "default_entry: 2") {
@@ -37,7 +37,7 @@ func TestLimineDropFlatWritesStandaloneKernelPath(t *testing.T) {
 // promotion must not report it as flat clutter.
 func TestLimineDropFlatLeavesLegacyNumericToAutoboot(t *testing.T) {
 	conf := "default_entry: 2\n" +
-		"/Ryoku Linux\n" +
+		"/Redku Linux\n" +
 		"    kernel_path: boot():/vmlinuz-linux\n" +
 		"  //linux\n" +
 		"  protocol: efi\n" +
@@ -53,7 +53,7 @@ func TestLimineDropFlatLeavesLegacyNumericToAutoboot(t *testing.T) {
 }
 
 func TestLimineDropFlatKeepsOneForFlatMenu(t *testing.T) {
-	conf := "default_entry: 1\n/Ryoku Linux\n    protocol: linux\n"
+	conf := "default_entry: 1\n/Redku Linux\n    protocol: linux\n"
 	got, changed := limineDropFlat(conf)
 	if changed {
 		t.Fatalf("flat menu should remain unchanged:\n%s", got)
@@ -94,7 +94,7 @@ const rememberedDirectoryConf = `timeout: 3
 default_entry: 1
 remember_last_entry: yes
 
-/Ryoku Linux
+/Redku Linux
   //linux
     protocol: efi
 `
@@ -120,7 +120,7 @@ func TestReconcileLimineAutobootClearsRememberedDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(fixed), "default_entry: Ryoku Linux/linux") {
+	if !strings.Contains(string(fixed), "default_entry: Redku Linux/linux") {
 		t.Fatalf("default did not move to the bootable kernel path:\n%s", fixed)
 	}
 }
@@ -218,10 +218,10 @@ func TestReconcileLimineUKITreeClearsRememberedFlatEntry(t *testing.T) {
 default_entry: 1
 remember_last_entry: yes
 
-/Ryoku Linux
+/Redku Linux
     protocol: linux
     kernel_path: boot():/vmlinuz-linux
-/+Ryoku
+/+Redku
 //linux
     protocol: efi
 `
@@ -243,10 +243,10 @@ remember_last_entry: yes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(fixed), "\n/Ryoku Linux\n") {
+	if strings.Contains(string(fixed), "\n/Redku Linux\n") {
 		t.Fatalf("flat placeholder survived promotion:\n%s", fixed)
 	}
-	if !strings.Contains(string(fixed), "default_entry: Ryoku/linux") {
+	if !strings.Contains(string(fixed), "default_entry: Redku/linux") {
 		t.Fatalf("default did not move into the UKI tree:\n%s", fixed)
 	}
 }

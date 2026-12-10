@@ -15,9 +15,9 @@ src="$repo/ryoku/shell/quickshell/shell"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/Ryoku" "$work/shell/modules"
+mkdir -p "$work/Redku" "$work/shell/modules"
 ln -s "$repo/ryoku/ui" "$work/Ryoku/Ui"
-ln -s "$repo/ryoku/shell/framebars" "$work/Ryoku/FrameBars"
+ln -s "$repo/ryoku/shell/framebars" "$work/Redku/FrameBars"
 for child in "$src"/*; do
     name="$(basename "$child")"
     [[ "$name" == modules ]] && continue
@@ -30,7 +30,7 @@ done
 cp "$here/center-popout-probe.qml" "$work/shell/probe.qml"
 
 # fixture plugin + placement, so the host half discovers a real "center" entry.
-mkdir -p "$work/plugins/fixture/content" "$work/plugins/fixture/service" "$work/cfg/ryoku"
+mkdir -p "$work/plugins/fixture/content" "$work/plugins/fixture/service" "$work/cfg/redku"
 cat >"$work/plugins/fixture/manifest.json" <<'JSON'
 {
   "id": "fixture",
@@ -45,7 +45,7 @@ printf 'import QtQuick\nQtObject { property var pluginApi }\n' \
     >"$work/plugins/fixture/service/Main.qml"
 printf 'import QtQuick\nItem { property var pluginApi; property string density; property real s: 1; property real widthBudget; property bool active; implicitHeight: 160 }\n' \
     >"$work/plugins/fixture/content/Widget.qml"
-cat >"$work/cfg/ryoku/plugins.json" <<'JSON'
+cat >"$work/cfg/redku/plugins.json" <<'JSON'
 { "fixture": { "enabled": true, "host": "framePopout",
   "framePopout": { "edge": "center", "align": "center", "hoverW": 320, "hoverH": 16 },
   "settings": {} } }
@@ -61,7 +61,7 @@ if ! grep -q CENTER-POPOUT-PROBE-PASS "$work/probe.log"; then
     exit 1
 fi
 
-RYOKU_SHELL_DIR="$repo/ryoku/shell" RYOKU_PLUGINS_DIR="$work/plugins" \
+REDKU_SHELL_DIR="$repo/ryoku/shell" REDKU_PLUGINS_DIR="$work/plugins" \
     XDG_CONFIG_HOME="$work/cfg" \
     QML2_IMPORT_PATH="$work:${QML2_IMPORT_PATH:-$HOME/.local/lib/qt6/qml}" \
     timeout 40 qs -p "$work/shell/probe-host.qml" >"$work/host.log" 2>&1 || true

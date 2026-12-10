@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 driver="$ROOT/system/hardware/drivers/nvidia.sh"
 
 work=$(mktemp -d)
@@ -14,7 +14,7 @@ make_fakes() {
 #!/usr/bin/env bash
 printf '%s\n' '$gpu'
 EOF
-  cat >"$dir/bin/ryoku-host" <<'EOF'
+  cat >"$dir/bin/redku-host" <<'EOF'
 #!/usr/bin/env bash
 if [[ $1 == pkgmgr ]]; then printf '%s\n' xbps; exit 0; fi
 [[ $1 == pkg ]] || exit 2
@@ -69,10 +69,10 @@ run_case() {
   make_fakes "$dir" "$gpu"
   : >"$dir/log"
   PATH="$dir/bin:$PATH" NVIDIA_TEST_LOG="$dir/log" MODULE_PRESENT=$module WANT_LIB32=$lib32 \
-    RYOKU_MODULES_DIR="$dir/modules" \
-    RYOKU_MODPROBE_CONF="$dir/etc/modprobe.d/nvidia.conf" \
-    RYOKU_DRACUT_CONF="$dir/etc/dracut.conf.d/nvidia.conf" \
-    RYOKU_KERNEL_HOOK="$dir/etc/kernel.d/post-install/15-ryoku-nvidia" \
+    REDKU_MODULES_DIR="$dir/modules" \
+    REDKU_MODPROBE_CONF="$dir/etc/modprobe.d/nvidia.conf" \
+    REDKU_DRACUT_CONF="$dir/etc/dracut.conf.d/nvidia.conf" \
+    REDKU_KERNEL_HOOK="$dir/etc/kernel.d/post-install/15-redku-nvidia" \
     bash "$driver" >"$dir/out" 2>&1
 }
 
@@ -102,7 +102,7 @@ assert_contains "$work/turing/log" 'linux-headers linux6.12-headers linux6.6-hea
 assert_contains "$work/turing/etc/modprobe.d/nvidia.conf" 'NVreg_PreserveVideoMemoryAllocations=1'
 assert_contains "$work/turing/etc/modprobe.d/nvidia.conf" 'blacklist nova_core'
 assert_contains "$work/turing/etc/dracut.conf.d/nvidia.conf" 'force_drivers+=" nvidia nvidia_modeset nvidia_drm "'
-[[ -x $work/turing/etc/kernel.d/post-install/15-ryoku-nvidia ]]
+[[ -x $work/turing/etc/kernel.d/post-install/15-redku-nvidia ]]
 assert_contains "$work/turing/log" 'reconfigure -f linux6.12'
 assert_contains "$work/turing/log" 'reconfigure -f linux6.6'
 
@@ -126,21 +126,21 @@ run_case fermi '01:00.0 VGA compatible controller: NVIDIA Corporation GF114 [GeF
 assert_contains "$work/fermi/out" 'Fermi or older GPU has no supported Void NVIDIA branch; keeping nouveau.'
 assert_not_contains "$work/fermi/log" ' nvidia390'
 
-hook="$work/failed_dkms/etc/kernel.d/post-install/15-ryoku-nvidia"
+hook="$work/failed_dkms/etc/kernel.d/post-install/15-redku-nvidia"
 MODULE_PRESENT=1 XBPS_DRIVER=nvidia580 NVIDIA_TEST_LOG="$work/failed_dkms/log" PATH="$work/failed_dkms/bin:$PATH" \
-  RYOKU_MODPROBE_CONF="$work/failed_dkms/etc/modprobe.d/nvidia.conf" \
-  RYOKU_DRACUT_CONF="$work/failed_dkms/etc/dracut.conf.d/nvidia.conf" \
+  REDKU_MODPROBE_CONF="$work/failed_dkms/etc/modprobe.d/nvidia.conf" \
+  REDKU_DRACUT_CONF="$work/failed_dkms/etc/dracut.conf.d/nvidia.conf" \
   "$hook" linux6.12 6.12.58_1
 assert_contains "$work/failed_dkms/etc/modprobe.d/nvidia.conf" 'blacklist nouveau'
 assert_contains "$work/failed_dkms/etc/modprobe.d/nvidia.conf" 'NVreg_PreserveVideoMemoryAllocations=1'
 assert_contains "$work/failed_dkms/etc/dracut.conf.d/nvidia.conf" 'force_drivers'
 
 MODULE_PRESENT=0 XBPS_DRIVER=nvidia580 NVIDIA_TEST_LOG="$work/failed_dkms/log" PATH="$work/failed_dkms/bin:$PATH" \
-  RYOKU_MODPROBE_CONF="$work/failed_dkms/etc/modprobe.d/nvidia.conf" \
-  RYOKU_DRACUT_CONF="$work/failed_dkms/etc/dracut.conf.d/nvidia.conf" \
+  REDKU_MODPROBE_CONF="$work/failed_dkms/etc/modprobe.d/nvidia.conf" \
+  REDKU_DRACUT_CONF="$work/failed_dkms/etc/dracut.conf.d/nvidia.conf" \
   "$hook" linux6.12 6.12.59_1
 assert_not_contains "$work/failed_dkms/etc/modprobe.d/nvidia.conf" 'blacklist nouveau'
 assert_not_contains "$work/failed_dkms/etc/dracut.conf.d/nvidia.conf" 'force_drivers'
-assert_contains "$work/failed_dkms/log" 'logger -t ryoku-nvidia nvidia module missing for 6.12.59_1 after DKMS; leaving nouveau available'
+assert_contains "$work/failed_dkms/log" 'logger -t redku-nvidia nvidia module missing for 6.12.59_1 after DKMS; leaving nouveau available'
 
 printf '%s\n' 'nvidia xbps: OK'

@@ -1,39 +1,39 @@
 #!/usr/bin/env bash
-# Fixture test for ryoku-monitor's Ryoku Settings surface: explicit apply, named
+# Fixture test for redku-monitor's Redku Settings surface: explicit apply, named
 # hardware-keyed profiles, and the identity remap that makes a profile survive a
-# connector rename. Runs the script in fixture mode (RYOKU_MONITOR_JSON), so no
+# connector rename. Runs the script in fixture mode (REDKU_MONITOR_JSON), so no
 # live compositor is needed.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-mon="$here/../ryoku/hyprland/scripts/ryoku-monitor"
+mon="$here/../ryoku/hyprland/scripts/redku-monitor"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # Never read the clamshell state of the machine that runs the test.
-export RYOKU_CLAMSHELL_LID_EVENT_STATE="$tmp/clamshell.lid"
-export RYOKU_CLAMSHELL_PANEL_STATE="$tmp/clamshell.panels"
-export RYOKU_LID_STATE_GLOB="$tmp/lid-switch"
-export RYOKU_MONITOR_FALLBACK_STATE="$tmp/fallback.state"
-export RYOKU_MONITOR_FALLBACK_LOCK="$tmp/fallback.lock"
-export RYOKU_MONITOR_FALLBACK_DELAY=0
-export RYOKU_MONITOR_LOCK_DIR="$tmp"
-export RYOKU_MONITOR_DRM_ROOT="$tmp/no-drm"
-export RYOKU_MONITOR_GPU="$tmp/no-ryoku-gpu"
+export REDKU_CLAMSHELL_LID_EVENT_STATE="$tmp/clamshell.lid"
+export REDKU_CLAMSHELL_PANEL_STATE="$tmp/clamshell.panels"
+export REDKU_LID_STATE_GLOB="$tmp/lid-switch"
+export REDKU_MONITOR_FALLBACK_STATE="$tmp/fallback.state"
+export REDKU_MONITOR_FALLBACK_LOCK="$tmp/fallback.lock"
+export REDKU_MONITOR_FALLBACK_DELAY=0
+export REDKU_MONITOR_LOCK_DIR="$tmp"
+export REDKU_MONITOR_DRM_ROOT="$tmp/no-drm"
+export REDKU_MONITOR_GPU="$tmp/no-redku-gpu"
 
 conf="$tmp/monitors.lua"
 profiles="$tmp/profiles"
 
 # Isolate the implicit applied-layout file from the real ~/.config (autoscale
 # reads it and apply writes it). Per-test overrides point elsewhere.
-export RYOKU_MONITORS_APPLIED="$tmp/applied-default.json"
+export REDKU_MONITORS_APPLIED="$tmp/applied-default.json"
 # Pinned outputs in the developer's own monitors_user.lua are skipped by
 # autoscale, so the DPI and recall checks below must not see them.
-export RYOKU_MONITORS_USER="$tmp/monitors_user-default.lua"
+export REDKU_MONITORS_USER="$tmp/monitors_user-default.lua"
 
 # CI runners are VM guests themselves, so pin VM detection off; the DPI
 # assertions below must exercise the real buckets. The virtual-display tests
 # re-enable it per invocation.
-export RYOKU_MONITOR_VM=0
+export REDKU_MONITOR_VM=0
 
 # Two distinct displays, Dell on DP-1 and LG on DP-2.
 cat >"$tmp/two.json" <<'JSON'
@@ -56,7 +56,7 @@ layout='[
   {"id":"LG|27GL850|XYZ789","output":"DP-2","mode":"2560x1440@144","position":"2560x0","scale":1,"transform":1,"vrr":1,"mirror":"none","cm":"wide","disabled":false}
 ]'
 
-run() { RYOKU_MONITOR_JSON="$tmp/two.json" RYOKU_MONITORS_CONF="$conf" RYOKU_MONITORS_DIR="$profiles" "$mon" "$@"; }
+run() { REDKU_MONITOR_JSON="$tmp/two.json" REDKU_MONITORS_CONF="$conf" REDKU_MONITORS_DIR="$profiles" "$mon" "$@"; }
 fail() { echo "FAIL: $1" >&2; exit 1; }
 has() { grep -qF -- "$2" "$1" || fail "$3"; }
 
@@ -111,7 +111,7 @@ run profiles | jq -e '[.[] | select(.name=="laptop")][0].matches == false' >/dev
   || fail "single-display profile wrongly matched the two-display set"
 
 # --- load with a reshuffle: identity remap --------------------------------
-RYOKU_MONITOR_JSON="$tmp/swapped.json" RYOKU_MONITORS_CONF="$conf" RYOKU_MONITORS_DIR="$profiles" "$mon" load desk >/dev/null
+REDKU_MONITOR_JSON="$tmp/swapped.json" REDKU_MONITORS_CONF="$conf" REDKU_MONITORS_DIR="$profiles" "$mon" load desk >/dev/null
 # Dell's 4K mode must now be written against DP-2 (where Dell now lives), and the
 # LG 144Hz mode against DP-1.
 grep -q 'output = "DP-2", mode = "3840x2160@60"' "$conf" || fail "load did not remap Dell to its new connector DP-2"
@@ -128,8 +128,8 @@ cat >"$tmp/tv.json" <<'JSON'
   "availableModes":["1280x720@60.00Hz","1366x768@60.00Hz"]}]
 JSON
 tvlayout='[{"id":"Acme|TV720|T1","output":"HDMI-A-1","mode":"1280x720@60","position":"0x0","scale":1.5,"transform":0,"vrr":0,"mirror":"none","disabled":false}]'
-runT() { RYOKU_MONITOR_JSON="$tmp/tv.json" RYOKU_MONITORS_CONF="$conf" \
-  RYOKU_MONITORS_DIR="$profiles" RYOKU_MONITORS_APPLIED="$tmp/tv-applied.json" "$mon" "$@"; }
+runT() { REDKU_MONITOR_JSON="$tmp/tv.json" REDKU_MONITORS_CONF="$conf" \
+  REDKU_MONITORS_DIR="$profiles" REDKU_MONITORS_APPLIED="$tmp/tv-applied.json" "$mon" "$@"; }
 runT apply "$tvlayout" >/dev/null
 has "$conf" 'scale = 1.6' "apply did not snap the invalid 720p scale 1.5 to 1.6"
 grep -qF 'scale = 1.5' "$conf" && fail "apply persisted the invalid scale 1.5"
@@ -164,7 +164,7 @@ cat >"$tmp/dpi.json" <<'JSON'
   {"name":"DP-4","width":1920,"height":1080,"refreshRate":60.0,"x":0,"y":0,"scale":1.0,"physicalWidth":530,"physicalHeight":300,"disabled":false}
 ]
 JSON
-specout="$(RYOKU_MONITOR_JSON="$tmp/dpi.json" bash -c 'source "$1"; monitors_json | dpi_specs' _ "$mon")"
+specout="$(REDKU_MONITOR_JSON="$tmp/dpi.json" bash -c 'source "$1"; monitors_json | dpi_specs' _ "$mon")"
 field4() { awk -F'|' -v n="$1" '$1==n {print $4}' <<<"$specout"; }
 # 2560x1600 at ~216dpi buckets to 1.5, invalid (2560/1.5=1706.67); snap to 1.6.
 [[ "$(field4 eDP-1)" == "1.6" ]] || fail "high-DPI 2560 panel must snap to valid 1.6, got $(field4 eDP-1)"
@@ -181,11 +181,11 @@ cat >"$tmp/vm.json" <<'JSON'
   {"name":"Virtual-1","width":2560,"height":1600,"refreshRate":60.0,"x":0,"y":0,"scale":1.0,"physicalWidth":300,"physicalHeight":190,"disabled":false}
 ]
 JSON
-vmout="$(RYOKU_MONITOR_JSON="$tmp/vm.json" bash -c 'source "$1"; monitors_json | dpi_specs' _ "$mon")"
+vmout="$(REDKU_MONITOR_JSON="$tmp/vm.json" bash -c 'source "$1"; monitors_json | dpi_specs' _ "$mon")"
 [[ "$(awk -F'|' '$1=="Virtual-1" {print $4}' <<<"$vmout")" == "1" ]] \
   || fail "Virtual-* connector must autoscale to 1x, got: $vmout"
 # A detected VM guest forces 1x on every output, whatever the connector says.
-vmout="$(RYOKU_MONITOR_JSON="$tmp/dpi.json" RYOKU_MONITOR_VM=1 bash -c 'source "$1"; monitors_json | dpi_specs' _ "$mon")"
+vmout="$(REDKU_MONITOR_JSON="$tmp/dpi.json" REDKU_MONITOR_VM=1 bash -c 'source "$1"; monitors_json | dpi_specs' _ "$mon")"
 [[ "$(awk -F'|' '$1=="eDP-1" {print $4}' <<<"$vmout")" == "1" ]] \
   || fail "VM guest must autoscale the eDP panel to 1x, got: $vmout"
 
@@ -193,42 +193,42 @@ vmout="$(RYOKU_MONITOR_JSON="$tmp/dpi.json" RYOKU_MONITOR_VM=1 bash -c 'source "
 # (the user manages it in monitors.user.lua) and still writes the others.
 userlua="$tmp/monitors.user.lua"
 echo 'hl.monitor({ output = "DP-1", mode = "highrr", position = "0x0", scale = 1 })' >"$userlua"
-RYOKU_MONITOR_JSON="$tmp/two.json" RYOKU_MONITORS_CONF="$conf" RYOKU_MONITORS_DIR="$tmp/none" \
-  RYOKU_MONITORS_APPLIED="$tmp/none-applied.json" RYOKU_MONITORS_USER="$userlua" "$mon" autoscale >/dev/null
+REDKU_MONITOR_JSON="$tmp/two.json" REDKU_MONITORS_CONF="$conf" REDKU_MONITORS_DIR="$tmp/none" \
+  REDKU_MONITORS_APPLIED="$tmp/none-applied.json" REDKU_MONITORS_USER="$userlua" "$mon" autoscale >/dev/null
 grep -qF 'output = "DP-1"' "$conf" && fail "autoscale wrote a rule for pinned DP-1 (should defer to monitors.user.lua)"
 has "$conf" 'output = "DP-2"' "autoscale dropped the non-pinned DP-2"
 
 # --- carried DE pins retire on a Hub edit: a monitor layout salvaged onto a
 # fresh install (KDE/GNOME/etc.) lands in monitors_user.lua with the installer's
 # marker in the header, and being require()d after monitors.lua it outranks every
-# Hub edit. Applying a display in Ryoku Settings must drop that output's carried
+# Hub edit. Applying a display in Redku Settings must drop that output's carried
 # pin so the Hub choice wins; a hand-written monitors_user.lua (no marker) is left
 # untouched, and a carried file with nothing left is removed entirely.
 carried="$tmp/carried-user.lua"
-runU() { RYOKU_MONITOR_JSON="$tmp/two.json" RYOKU_MONITORS_CONF="$conf" \
-  RYOKU_MONITORS_DIR="$tmp/none-c" RYOKU_MONITORS_APPLIED="$tmp/carried-applied.json" \
-  RYOKU_MONITORS_USER="$carried" "$mon" "$@"; }
+runU() { REDKU_MONITOR_JSON="$tmp/two.json" REDKU_MONITORS_CONF="$conf" \
+  REDKU_MONITORS_DIR="$tmp/none-c" REDKU_MONITORS_APPLIED="$tmp/carried-applied.json" \
+  REDKU_MONITORS_USER="$carried" "$mon" "$@"; }
 printf '%s\n' \
-  '-- migrated from your KDE output settings by ryoku-shell-install.' \
+  '-- migrated from your KDE output settings by redku-shell-install.' \
   'hl.monitor({ output = "DP-1", mode = "3840x2160@60", position = "0x0", scale = 1 })' \
   'hl.monitor({ output = "DP-2", mode = "1920x1080@60", position = "3840x0", scale = 1 })' >"$carried"
 runU apply '[{"id":"Dell|U2720Q|ABC123","output":"DP-1","mode":"highrr","position":"0x0","scale":1,"disabled":false}]' >/dev/null
 grep -qF 'output = "DP-1"' "$carried" && fail "Hub apply did not retire the carried DP-1 pin"
 has "$carried" 'output = "DP-2"' "Hub apply wrongly dropped the untouched carried DP-2 pin"
-has "$carried" 'ryoku-shell-install' "Hub apply dropped the installer marker"
+has "$carried" 'redku-shell-install' "Hub apply dropped the installer marker"
 
 # A hand-written monitors_user.lua (no installer marker) is sacred: apply leaves it.
 hand="$tmp/hand-user.lua"
 echo 'hl.monitor({ output = "DP-1", mode = "3840x2160@60", position = "0x0", scale = 1 })' >"$hand"
 hand_before="$(md5sum "$hand" | cut -d' ' -f1)"
-RYOKU_MONITOR_JSON="$tmp/two.json" RYOKU_MONITORS_CONF="$conf" RYOKU_MONITORS_DIR="$tmp/none-h" \
-  RYOKU_MONITORS_APPLIED="$tmp/hand-applied.json" RYOKU_MONITORS_USER="$hand" "$mon" \
+REDKU_MONITOR_JSON="$tmp/two.json" REDKU_MONITORS_CONF="$conf" REDKU_MONITORS_DIR="$tmp/none-h" \
+  REDKU_MONITORS_APPLIED="$tmp/hand-applied.json" REDKU_MONITORS_USER="$hand" "$mon" \
   apply '[{"id":"Dell|U2720Q|ABC123","output":"DP-1","mode":"highrr","position":"0x0","scale":1,"disabled":false}]' >/dev/null
 [[ "$(md5sum "$hand" | cut -d' ' -f1)" == "$hand_before" ]] || fail "Hub apply modified a hand-written monitors_user.lua"
 
 # Retiring the last carried pin removes the file so it stops overriding monitors.lua.
 printf '%s\n' \
-  '-- migrated from your KDE output settings by ryoku-shell-install.' \
+  '-- migrated from your KDE output settings by redku-shell-install.' \
   'hl.monitor({ output = "DP-1", mode = "3840x2160@60", position = "0x0", scale = 1 })' >"$carried"
 runU apply '[{"id":"Dell|U2720Q|ABC123","output":"DP-1","mode":"highrr","position":"0x0","scale":1,"disabled":false}]' >/dev/null
 [[ -f "$carried" ]] && fail "a fully-retired carried monitors_user.lua was not removed"
@@ -244,8 +244,8 @@ cat >"$tmp/one.json" <<'JSON'
 JSON
 appliedfile="$tmp/applied.json"
 layout1='[{"id":"Acme|Panel|S1","output":"eDP-1","mode":"2560x1600@60","position":"0x0","scale":1.0,"transform":0,"vrr":0,"mirror":"none","disabled":false}]'
-runA() { RYOKU_MONITOR_JSON="$tmp/one.json" RYOKU_MONITORS_CONF="$conf" \
-  RYOKU_MONITORS_DIR="$tmp/none" RYOKU_MONITORS_APPLIED="$appliedfile" "$mon" "$@"; }
+runA() { REDKU_MONITOR_JSON="$tmp/one.json" REDKU_MONITORS_CONF="$conf" \
+  REDKU_MONITORS_DIR="$tmp/none" REDKU_MONITORS_APPLIED="$appliedfile" "$mon" "$@"; }
 eDP() { grep 'output = "eDP-1"' "$conf"; }
 
 # Apply records the applied layout...
@@ -291,8 +291,8 @@ dock_layout='[
 runD() {
   local fixture="$1"
   shift
-  RYOKU_MONITOR_JSON="$fixture" RYOKU_MONITORS_CONF="$conf" \
-    RYOKU_MONITORS_DIR="$tmp/none-dock" RYOKU_MONITORS_APPLIED="$dock_applied" "$mon" "$@"
+  REDKU_MONITOR_JSON="$fixture" REDKU_MONITORS_CONF="$conf" \
+    REDKU_MONITORS_DIR="$tmp/none-dock" REDKU_MONITORS_APPLIED="$dock_applied" "$mon" "$@"
 }
 
 runD "$tmp/dock-both.json" apply "$dock_layout" >/dev/null
@@ -332,8 +332,8 @@ placeholder_layout='[
 runP() {
   local fixture="$1"
   shift
-  RYOKU_MONITOR_JSON="$fixture" RYOKU_MONITORS_CONF="$conf" \
-    RYOKU_MONITORS_DIR="$tmp/none-dock" RYOKU_MONITORS_APPLIED="$tmp/placeholder-applied.json" "$mon" "$@"
+  REDKU_MONITOR_JSON="$fixture" REDKU_MONITORS_CONF="$conf" \
+    REDKU_MONITORS_DIR="$tmp/none-dock" REDKU_MONITORS_APPLIED="$tmp/placeholder-applied.json" "$mon" "$@"
 }
 runP "$tmp/dock-off.json" apply "$placeholder_layout" >/dev/null
 jq -e '[.monitors[] | select(.mode == "0x0@60" or .position == "-1x-1")] | length == 0' \
@@ -347,8 +347,8 @@ eDP | grep -qF 'mode = "preferred", position = "auto"' \
   || fail "undocked fallback did not wake the placeholder panel at preferred/auto"
 # -1x-1 beside a real mode on an enabled output is a chosen position, not the
 # placeholder, so it is kept.
-RYOKU_MONITOR_JSON="$tmp/dock-both.json" RYOKU_MONITORS_CONF="$tmp/explicit-pos.lua" \
-  RYOKU_MONITORS_DIR="$tmp/none-dock" RYOKU_MONITORS_APPLIED="$tmp/explicit-pos-applied.json" "$mon" apply '[
+REDKU_MONITOR_JSON="$tmp/dock-both.json" REDKU_MONITORS_CONF="$tmp/explicit-pos.lua" \
+  REDKU_MONITORS_DIR="$tmp/none-dock" REDKU_MONITORS_APPLIED="$tmp/explicit-pos-applied.json" "$mon" apply '[
   {"id":"Acme|Panel|P1","output":"eDP-1","mode":"2560x1600@165","position":"1600x0","scale":1.6,"transform":0,"vrr":0,"mirror":"none","disabled":false},
   {"id":"Acme|Desk|D1","output":"HDMI-A-1","mode":"2560x1440@144","position":"-1x-1","scale":1,"transform":0,"vrr":0,"mirror":"none","disabled":false}
 ]' >/dev/null
@@ -362,10 +362,10 @@ debounce_state="$tmp/debounce.state"
 debounce_lock="$tmp/debounce.lock"
 cp "$tmp/dock-panel.json" "$debounce_live"
 rm -f "$debounce_state" "$debounce_lock"
-RYOKU_MONITOR_JSON="$debounce_live" RYOKU_MONITORS_CONF="$conf" \
-  RYOKU_MONITORS_DIR="$tmp/none-debounce" RYOKU_MONITORS_APPLIED="$dock_applied" \
-  RYOKU_MONITOR_FALLBACK_STATE="$debounce_state" RYOKU_MONITOR_FALLBACK_LOCK="$debounce_lock" \
-  RYOKU_MONITOR_FALLBACK_DELAY=0.2 "$mon" autoscale >/dev/null &
+REDKU_MONITOR_JSON="$debounce_live" REDKU_MONITORS_CONF="$conf" \
+  REDKU_MONITORS_DIR="$tmp/none-debounce" REDKU_MONITORS_APPLIED="$dock_applied" \
+  REDKU_MONITOR_FALLBACK_STATE="$debounce_state" REDKU_MONITOR_FALLBACK_LOCK="$debounce_lock" \
+  REDKU_MONITOR_FALLBACK_DELAY=0.2 "$mon" autoscale >/dev/null &
 debounce_pid=$!
 /usr/bin/sleep 0.05
 cp "$tmp/dock-both.json" "$debounce_live.next"
@@ -378,7 +378,7 @@ eDP | grep -qF 'disabled = true' ||
 mkdir -p "$tmp/sleep-bin"
 cat >"$tmp/sleep-bin/sleep" <<'SLEEP'
 #!/usr/bin/env bash
-printf 'wait\n' >>"$RYOKU_SLEEP_LOG"
+printf 'wait\n' >>"$REDKU_SLEEP_LOG"
 exec /usr/bin/sleep "$@"
 SLEEP
 chmod +x "$tmp/sleep-bin/sleep"
@@ -388,11 +388,11 @@ sleep_log="$tmp/fallback-sleeps"
 rm -f "$debounce_state" "$debounce_lock"
 pids=()
 for _ in 1 2 3; do
-  PATH="$tmp/sleep-bin:$PATH" RYOKU_SLEEP_LOG="$sleep_log" \
-    RYOKU_MONITOR_JSON="$debounce_live" RYOKU_MONITORS_CONF="$conf" \
-    RYOKU_MONITORS_DIR="$tmp/none-debounce" RYOKU_MONITORS_APPLIED="$dock_applied" \
-    RYOKU_MONITOR_FALLBACK_STATE="$debounce_state" RYOKU_MONITOR_FALLBACK_LOCK="$debounce_lock" \
-    RYOKU_MONITOR_FALLBACK_DELAY=0.2 "$mon" autoscale >/dev/null &
+  PATH="$tmp/sleep-bin:$PATH" REDKU_SLEEP_LOG="$sleep_log" \
+    REDKU_MONITOR_JSON="$debounce_live" REDKU_MONITORS_CONF="$conf" \
+    REDKU_MONITORS_DIR="$tmp/none-debounce" REDKU_MONITORS_APPLIED="$dock_applied" \
+    REDKU_MONITOR_FALLBACK_STATE="$debounce_state" REDKU_MONITOR_FALLBACK_LOCK="$debounce_lock" \
+    REDKU_MONITOR_FALLBACK_DELAY=0.2 "$mon" autoscale >/dev/null &
   pids+=("$!")
 done
 for pid in "${pids[@]}"; do wait "$pid"; done
@@ -402,36 +402,36 @@ eDP | grep -qF 'mode = "2560x1600@165"' ||
   fail "a stable disconnect did not enable the fallback after the debounce"
 
 # A panel wired to another DRM card is not a safe live fallback when the
-# compositor renders on the primary card selected by ryoku-gpu.
+# compositor renders on the primary card selected by redku-gpu.
 mkdir -p "$tmp/drm/card0" "$tmp/drm/card1-eDP-1" "$tmp/dev"
 : >"$tmp/dev/card0"
 : >"$tmp/dev/card1"
-cat >"$tmp/ryoku-gpu" <<'GPU'
+cat >"$tmp/redku-gpu" <<'GPU'
 #!/usr/bin/env bash
 [[ ${1:-} == order && ${2:-} == --effective ]] || exit 1
-printf '%s\n' "$RYOKU_TEST_GPU_ORDER"
+printf '%s\n' "$REDKU_TEST_GPU_ORDER"
 GPU
-chmod +x "$tmp/ryoku-gpu"
+chmod +x "$tmp/redku-gpu"
 rm -f "$debounce_state" "$debounce_lock"
-RYOKU_MONITOR_JSON="$tmp/dock-panel.json" RYOKU_MONITORS_CONF="$conf" \
-  RYOKU_MONITORS_DIR="$tmp/none-gpu" RYOKU_MONITORS_APPLIED="$dock_applied" \
-  RYOKU_MONITOR_FALLBACK_STATE="$debounce_state" RYOKU_MONITOR_FALLBACK_LOCK="$debounce_lock" \
-  RYOKU_MONITOR_FALLBACK_DELAY=0 RYOKU_MONITOR_DRM_ROOT="$tmp/drm" \
-  RYOKU_MONITOR_GPU="$tmp/ryoku-gpu" \
-  RYOKU_TEST_GPU_ORDER="$tmp/dev/card0:$tmp/dev/card1" "$mon" autoscale >/dev/null
+REDKU_MONITOR_JSON="$tmp/dock-panel.json" REDKU_MONITORS_CONF="$conf" \
+  REDKU_MONITORS_DIR="$tmp/none-gpu" REDKU_MONITORS_APPLIED="$dock_applied" \
+  REDKU_MONITOR_FALLBACK_STATE="$debounce_state" REDKU_MONITOR_FALLBACK_LOCK="$debounce_lock" \
+  REDKU_MONITOR_FALLBACK_DELAY=0 REDKU_MONITOR_DRM_ROOT="$tmp/drm" \
+  REDKU_MONITOR_GPU="$tmp/redku-gpu" \
+  REDKU_TEST_GPU_ORDER="$tmp/dev/card0:$tmp/dev/card1" "$mon" autoscale >/dev/null
 eDP | grep -qF 'disabled = true' ||
   fail "fallback woke an internal panel on a non-primary GPU"
 [[ ! -e $debounce_state ]] || fail "a skipped cross-GPU fallback left a marker"
 
 # --- settle: recover a display a degraded link left below its resolution -------
 # settle re-asserts each output's intended mode from monitors.lua; --check reports
-# drift (exit 1) and changes nothing -- the read-only signal `ryoku doctor` uses.
+# drift (exit 1) and changes nothing -- the read-only signal `redku doctor` uses.
 settle_conf="$tmp/settle.lua"
 : >"$tmp/none.lua"
 sc() { printf '%s\n' "$1" >"$settle_conf"; }   # set the monitors.lua intent
 chk() {  # chk FIXTURE USERLUA EXPECT(drift|ok) MSG
   local rc=0
-  RYOKU_MONITOR_JSON="$1" RYOKU_MONITORS_CONF="$settle_conf" RYOKU_MONITORS_USER="$2" \
+  REDKU_MONITOR_JSON="$1" REDKU_MONITORS_CONF="$settle_conf" REDKU_MONITORS_USER="$2" \
     "$mon" settle --check || rc=$?
   if [[ "$3" == drift ]]; then (( rc != 0 )) || fail "$4"; else (( rc == 0 )) || fail "$4"; fi
 }
@@ -456,7 +456,7 @@ sc 'hl.monitor({ output = "", mode = "highrr", position = "auto", scale = 1 })'
 printf '%s\n' 'hl.monitor({ output = "DP-1", mode = "800x600@60" })' >"$tmp/pin.lua"
 chk "$tmp/stuck.json"  "$tmp/pin.lua"  ok    "settle touched a monitors_user.lua-pinned output"
 
-# --- hotplug: a display already tuned in Ryoku Settings keeps its scale when a
+# --- hotplug: a display already tuned in Redku Settings keeps its scale when a
 # NEW monitor is plugged in; only the new one is DPI-scaled (the "connecting a
 # monitor resets my other display" fix). eDP-1 is in the applied layout, DP-5 is
 # new; both sit at 1x but bucket to 1.6, so without the skip BOTH would rescale.
@@ -469,8 +469,8 @@ JSON
 hpconf="$tmp/hotplug.lua"
 hpapplied="$tmp/hotplug-applied.json"
 echo '{"monitors":[{"id":"Acme|PanelA|SA","output":"eDP-1","mode":"2560x1600@60","position":"0x0","scale":1.0}]}' >"$hpapplied"
-hpout="$(RYOKU_MONITOR_JSON="$tmp/hotplug.json" RYOKU_MONITORS_CONF="$hpconf" \
-  RYOKU_MONITORS_DIR="$tmp/none-hp" RYOKU_MONITORS_APPLIED="$hpapplied" RYOKU_MONITOR_VM=0 "$mon" autoscale 2>&1)"
+hpout="$(REDKU_MONITOR_JSON="$tmp/hotplug.json" REDKU_MONITORS_CONF="$hpconf" \
+  REDKU_MONITORS_DIR="$tmp/none-hp" REDKU_MONITORS_APPLIED="$hpapplied" REDKU_MONITOR_VM=0 "$mon" autoscale 2>&1)"
 grep -q 'DP-5 -> scale' <<<"$hpout" || fail "hotplug autoscale did not DPI-scale the new display DP-5: $hpout"
 grep -q 'eDP-1 -> scale' <<<"$hpout" && fail "hotplug autoscale reset the already-tuned eDP-1 (should preserve it): $hpout"
 has "$hpconf" 'output = "", mode = "preferred"' "autoscale wrote a highrr catch-all (a hotplugged link errors on highrr; want preferred)"
@@ -481,8 +481,8 @@ cat >"$tmp/evil.json" <<'JSON'
   {"name":"DP-1\"x","make":"E","model":"M","serial":"S","width":1920,"height":1080,"refreshRate":60.0,"physicalWidth":301,"x":0,"y":0,"scale":1.0,"transform":0,"vrr":false,"disabled":false,"focused":true,"mirrorOf":"none","availableModes":["1920x1080@60.00Hz"]}
 ]
 JSON
-RYOKU_MONITOR_JSON="$tmp/evil.json" RYOKU_MONITORS_CONF="$tmp/evil.lua" \
-  RYOKU_MONITORS_DIR="$tmp/none-evil" RYOKU_MONITORS_APPLIED="$tmp/evil-applied.json" RYOKU_MONITOR_VM=0 "$mon" autoscale >/dev/null 2>&1 || true
+REDKU_MONITOR_JSON="$tmp/evil.json" REDKU_MONITORS_CONF="$tmp/evil.lua" \
+  REDKU_MONITORS_DIR="$tmp/none-evil" REDKU_MONITORS_APPLIED="$tmp/evil-applied.json" REDKU_MONITOR_VM=0 "$mon" autoscale >/dev/null 2>&1 || true
 luac_bin="$(command -v luac || command -v luac5.4 || command -v luac5.3 || true)"
 if [[ -n $luac_bin ]]; then
   "$luac_bin" -p "$tmp/evil.lua" 2>/dev/null || fail "a quoted monitor name produced invalid Lua in monitors.lua"
@@ -498,13 +498,13 @@ cat >"$tmp/hidpi.json" <<'JSON'
 JSON
 hublayout='[{"output":"eDP-1","mode":"3840x2400@60","position":"0x0","scale":1.25,"transform":0,"vrr":0,"mirror":"none","cm":"srgb","bitdepth":8,"sdrbrightness":1}]'
 rcconf="$tmp/recall.lua"; rcapplied="$tmp/recall-applied.json"
-RYOKU_MONITOR_JSON="$tmp/hidpi.json" RYOKU_MONITORS_CONF="$rcconf" \
-  RYOKU_MONITORS_DIR="$tmp/none-rc" RYOKU_MONITORS_APPLIED="$rcapplied" RYOKU_MONITOR_VM=0 \
+REDKU_MONITOR_JSON="$tmp/hidpi.json" REDKU_MONITORS_CONF="$rcconf" \
+  REDKU_MONITORS_DIR="$tmp/none-rc" REDKU_MONITORS_APPLIED="$rcapplied" REDKU_MONITOR_VM=0 \
   "$mon" apply "$hublayout" >/dev/null
 jq -e '.monitors[0].id == "Acme|HiDPI|S1"' "$rcapplied" >/dev/null \
   || fail "apply did not stamp the hardware identity onto an id-less layout"
-rcout="$(RYOKU_MONITOR_JSON="$tmp/hidpi.json" RYOKU_MONITORS_CONF="$rcconf" \
-  RYOKU_MONITORS_DIR="$tmp/none-rc" RYOKU_MONITORS_APPLIED="$rcapplied" RYOKU_MONITOR_VM=0 \
+rcout="$(REDKU_MONITOR_JSON="$tmp/hidpi.json" REDKU_MONITORS_CONF="$rcconf" \
+  REDKU_MONITORS_DIR="$tmp/none-rc" REDKU_MONITORS_APPLIED="$rcapplied" REDKU_MONITOR_VM=0 \
   "$mon" autoscale 2>&1)"
 grep -q 'recalled' <<<"$rcout" || fail "autoscale did not recall the applied layout: $rcout"
 grep -q 'eDP-1 -> scale' <<<"$rcout" && fail "autoscale recomputed the scale from DPI over a Hub choice: $rcout"
@@ -516,7 +516,7 @@ cat >"$tmp/rot.json" <<'JSON'
 [{"name":"DP-1","make":"Dell","model":"U27","serial":"R1","width":3840,"height":2160,"refreshRate":60.0,"physicalWidth":600,"x":0,"y":0,"scale":1.5,"transform":1,"vrr":false,"disabled":false,"focused":true,"mirrorOf":"none","availableModes":["3840x2160@60.00Hz"]},
  {"name":"eDP-1","make":"Acme","model":"HiDPI","serial":"S1","width":2560,"height":1600,"refreshRate":165.0,"physicalWidth":310,"x":2560,"y":0,"scale":1.6,"transform":0,"vrr":false,"disabled":false,"focused":false,"mirrorOf":"none","availableModes":["2560x1600@165.00Hz"]}]
 JSON
-rowout="$(RYOKU_MONITOR_JSON="$tmp/rot.json" RYOKU_MONITORS_APPLIED="$tmp/rot-none.json" RYOKU_MONITOR_VM=0 \
+rowout="$(REDKU_MONITOR_JSON="$tmp/rot.json" REDKU_MONITORS_APPLIED="$tmp/rot-none.json" REDKU_MONITOR_VM=0 \
   bash -c 'source "$1"; apply_monitor() { echo "EVAL: $1"; }; write_monitors_conf() { :; }; settle_modes() { :; }; sync_gdk_scale() { echo 1; }; cmd_autoscale' _ "$mon" 2>&1)"
 grep -q 'output = "eDP-1", position = "1440x0"' <<<"$rowout" \
   || fail "the row pass advanced by the landscape footprint of a rotated panel: $rowout"
@@ -529,14 +529,14 @@ grep -q 'position = "2560x0"' <<<"$rowout" \
 cat >"$tmp/rot1080.json" <<'JSON'
 [{"name":"DP-9","make":"Vert","model":"P","serial":"V1","width":1920,"height":1080,"refreshRate":60.0,"physicalWidth":480,"x":0,"y":0,"scale":1.0,"transform":1,"vrr":false,"disabled":false,"focused":true,"mirrorOf":"none","availableModes":["1920x1080@60.00Hz"]}]
 JSON
-rotladder="$(RYOKU_MONITOR_JSON="$tmp/rot1080.json" RYOKU_MONITORS_CONF="$tmp/rotl.lua" \
-  RYOKU_MONITORS_DIR="$tmp/none-rotl" RYOKU_MONITORS_APPLIED="$tmp/rotl-applied.json" \
+rotladder="$(REDKU_MONITOR_JSON="$tmp/rot1080.json" REDKU_MONITORS_CONF="$tmp/rotl.lua" \
+  REDKU_MONITORS_DIR="$tmp/none-rotl" REDKU_MONITORS_APPLIED="$tmp/rotl-applied.json" \
   "$mon" list | jq -c '.[0].scaleLadders["1920x1080"]')"
 [[ $rotladder == '[1,1.2,1.25,1.3333,1.5,1.6,1.6667]' ]] \
   || fail "rotated 1080p ladder must cap at 1.6667 (640px floor), got $rotladder"
 flatladder="$(sed 's/"transform":1/"transform":0/' "$tmp/rot1080.json" >"$tmp/flat1080.json"; \
-  RYOKU_MONITOR_JSON="$tmp/flat1080.json" RYOKU_MONITORS_CONF="$tmp/flatl.lua" \
-  RYOKU_MONITORS_DIR="$tmp/none-flatl" RYOKU_MONITORS_APPLIED="$tmp/flatl-applied.json" \
+  REDKU_MONITOR_JSON="$tmp/flat1080.json" REDKU_MONITORS_CONF="$tmp/flatl.lua" \
+  REDKU_MONITORS_DIR="$tmp/none-flatl" REDKU_MONITORS_APPLIED="$tmp/flatl-applied.json" \
   "$mon" list | jq -c '.[0].scaleLadders["1920x1080"]')"
 [[ $flatladder == '[1,1.2,1.25,1.3333,1.5,1.6,1.6667,1.875,2,2.4,2.5,2.6667,3]' ]] \
   || fail "landscape 1080p ladder regressed, got $flatladder"

@@ -35,7 +35,7 @@ import (
 const limineBranding = `timeout: 3
 default_entry: 1
 remember_last_entry: yes
-interface_branding: Ryoku Bootloader
+interface_branding: Redku Bootloader
 interface_branding_color: C75D2B
 interface_help_color: C75D2B
 hash_mismatch_panic: no
@@ -80,19 +80,19 @@ func unmanagedBootResult() recResult {
 	if dnfHost() {
 		return okRes(i18n.T("Fedora uses GRUB; this boot-menu check does not apply"))
 	}
-	return okRes(i18n.T("Ryoku's Limine tooling does not manage this boot"))
+	return okRes(i18n.T("Redku's Limine tooling does not manage this boot"))
 }
 
 func limineEFIPath() string {
 	if xbpsHost() {
-		return "/boot/EFI/ryoku/BOOTX64.EFI"
+		return "/boot/EFI/redku/BOOTX64.EFI"
 	}
 	return limineToolEFI
 }
 
 func limineEFILoader() string {
 	if xbpsHost() {
-		return `\EFI\ryoku\BOOTX64.EFI`
+		return `\EFI\redku\BOOTX64.EFI`
 	}
 	return `\EFI\limine\limine_x64.efi`
 }
@@ -142,10 +142,10 @@ func planLimineLayout(s limineLayoutState) (limineLayoutOutcome, []string) {
 		actions = append(actions, fmt.Sprintf(i18n.T("merge %s into %s and remove it (it shadows the generated boot entries: kernels, snapshots)"), limineShadow, limineESPConf))
 	} else if limineHasBootTree(s.espConf) {
 		if limineDefaultEntry(s.espConf) == "1" {
-			actions = append(actions, i18n.T("point default_entry at the newest kernel (entry 1 is the Ryoku directory, which cannot autoboot)"))
+			actions = append(actions, i18n.T("point default_entry at the newest kernel (entry 1 is the Redku directory, which cannot autoboot)"))
 		}
 		if limineDirtyRoot(s.espConf) {
-			actions = append(actions, i18n.T("strip the leftover boot stanza from the Ryoku boot-menu directory (a directory that is also a boot entry cannot autoboot; the countdown loops)"))
+			actions = append(actions, i18n.T("strip the leftover boot stanza from the Redku boot-menu directory (a directory that is also a boot entry cannot autoboot; the countdown loops)"))
 		}
 	}
 	if s.legacyEFIExists {
@@ -250,13 +250,13 @@ func reconcileLimineLayout(checkOnly bool) recResult {
 			detail = i18n.T("cannot read the limine config under /boot to verify the boot menu layout")
 		}
 		return inspectionRes(st.permissionDenied && !st.otherInspectionError, detail).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	case limineLayoutOK:
 		return okRes(i18n.T("boot menu lives in /boot/limine.conf; nothing shadows it"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("limine boot layout needs migration: %s"), strings.Join(actions, "; ")).
-			withFix(i18n.T("ryoku doctor (applies the migration)"))
+			withFix(i18n.T("redku doctor (applies the migration)"))
 	}
 	return migrateLimineLayout(st)
 }
@@ -278,7 +278,7 @@ func migrateLimineLayout(st limineLayoutState) recResult {
 	if st.shadowExists || (limineHasBootTree(st.espConf) && (limineDefaultEntry(st.espConf) == "1" || limineDirtyRoot(st.espConf))) {
 		merged := mergeLimineConf(st.espConf, st.shadowConf)
 		if st.espConfExists {
-			_ = sys.Run("sudo", "cp", limineESPConf, limineESPConf+".ryoku-bak")
+			_ = sys.Run("sudo", "cp", limineESPConf, limineESPConf+".redku-bak")
 		}
 		if err := limineWriteBootFile(limineESPConf, merged); err != nil {
 			return failRes(i18n.T("writing %s: %v"), limineESPConf, err).
@@ -323,7 +323,7 @@ func migrateLimineLayout(st limineLayoutState) recResult {
 			if !hasRyokuBootEntry(efibootmgrOutput()) {
 				if err := registerRyokuBootEntry(); err != nil {
 					return warnRes(i18n.T("boot menu migrated (%s), but could not register a boot entry for %s (%v); left the current entry in place so the machine still boots"), strings.Join(done, "; "), limineToolEFI, err).
-						withFix(i18n.T("install limine-mkinitcpio-hook, then ryoku doctor"))
+						withFix(i18n.T("install limine-mkinitcpio-hook, then redku doctor"))
 				}
 			}
 		}
@@ -343,8 +343,8 @@ func migrateLimineLayout(st limineLayoutState) recResult {
 
 	// the shadow (or the rewrite) may have carried a Windows chainload block;
 	// re-assert it against the merged config. best-effort, needs root mounts.
-	if sys.Has("ryoku-windows-entry") {
-		_ = exec.Command("sudo", "ryoku-windows-entry", "sync").Run()
+	if sys.Has("redku-windows-entry") {
+		_ = exec.Command("sudo", "redku-windows-entry", "sync").Run()
 	}
 
 	return fixedRes(i18n.T("%s (snapshots and new kernels appear in the boot menu from the next boot)"), strings.Join(done, "; "))
@@ -352,7 +352,7 @@ func migrateLimineLayout(st limineLayoutState) recResult {
 
 // limineHasBootTree: has limine-mkinitcpio-hook taken over the file? two
 // shapes qualify: the older tool writes a standalone expanded directory
-// ("/+Ryoku"); 1.37+ adopts the flat "/Ryoku Linux" placeholder as the menu
+// ("/+Redku"); 1.37+ adopts the flat "/Redku Linux" placeholder as the menu
 // directory and nests "//<kernel>" sub-entries under it. either means a
 // directory sits at entry 1, which cannot autoboot. the flat installer
 // placeholder and foreign leaf entries carry neither a "/+" nor a "//".
@@ -379,7 +379,7 @@ func limineDefaultEntry(conf string) string {
 	return ""
 }
 
-// liminePlaceholderBodyKeys: the local boot options ryoku's flat "/Ryoku
+// liminePlaceholderBodyKeys: the local boot options redku's flat "/Redku
 // Linux" placeholder carries (installer bootloader.sh with_entry). when
 // limine-entry-tool 1.37+ adopts that placeholder as the menu directory and
 // nests the "//<kernel>" UKIs under it, this stanza is left wedged between the
@@ -399,22 +399,22 @@ func liminePlaceholderBodyKey(trimmed string) bool {
 	return false
 }
 
-// limineDirtyRoot reports whether the "/Ryoku Linux" menu directory still
+// limineDirtyRoot reports whether the "/Redku Linux" menu directory still
 // carries the leftover placeholder boot stanza before its first sub-entry.
 func limineDirtyRoot(conf string) bool {
 	return stripLiminePlaceholderBody(conf) != conf
 }
 
 // stripLiminePlaceholderBody removes the flat-placeholder boot stanza (and the
-// blank lines around it) wedged under the "/Ryoku Linux" directory title,
+// blank lines around it) wedged under the "/Redku Linux" directory title,
 // keeping the title, any `comment:` lines, and every sub-entry. it is a no-op
-// unless "/Ryoku Linux" is a directory (a "//" sub-entry follows its head), so
+// unless "/Redku Linux" is a directory (a "//" sub-entry follows its head), so
 // the legitimate flat placeholder of an offline install is never touched.
 func stripLiminePlaceholderBody(conf string) string {
 	lines := strings.Split(conf, "\n")
 	start := -1
 	for i, ln := range lines {
-		if ln == "/Ryoku Linux" {
+		if ln == "/Redku Linux" {
 			start = i
 			break
 		}
@@ -491,7 +491,7 @@ func limineForcedKey(trimmed string) bool {
 	return false
 }
 
-// mergeLimineConf builds the migrated /boot/limine.conf: the canonical Ryoku
+// mergeLimineConf builds the migrated /boot/limine.conf: the canonical Redku
 // branding header, then whatever non-branding globals the base prelude
 // carried, then the base's entries verbatim. the base is the ESP-root config
 // when the tool's boot tree lives there (never throw generated entries
@@ -524,8 +524,8 @@ func mergeLimineConf(espConf, shadowConf string) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("# Ryoku limine config -- branding globals + generated entries. managed by\n")
-	b.WriteString("# limine-mkinitcpio-hook / limine-snapper-sync (entries) and ryoku (globals).\n")
+	b.WriteString("# Redku limine config -- branding globals + generated entries. managed by\n")
+	b.WriteString("# limine-mkinitcpio-hook / limine-snapper-sync (entries) and redku (globals).\n")
 	emitted := map[string]bool{}
 	for _, line := range strings.Split(strings.TrimRight(limineBranding, "\n"), "\n") {
 		t := strings.TrimSpace(line)
@@ -591,7 +591,7 @@ func splitLimineConf(conf string) (prelude, body string) {
 // hand-copied \EFI\limine\limine.efi (never \EFI\limine\limine_x64.efi).
 // parsed from `efibootmgr` output lines like
 //
-//	Boot0003* Ryoku HD(1,GPT,...)/\EFI\limine\limine.efi
+//	Boot0003* Redku HD(1,GPT,...)/\EFI\limine\limine.efi
 func staleLimineBootNums(efibootmgr string) []string {
 	var nums []string
 	for _, line := range strings.Split(efibootmgr, "\n") {
@@ -631,7 +631,7 @@ func efibootmgrOutput() string {
 
 // hasRyokuBootEntry: does any active NVRAM entry boot the package-refreshed
 // limine? limine-install registers its entry labeled "Limine" with a VenHw
-// device path (no file path), while the installer writes a "Ryoku" entry
+// device path (no file path), while the installer writes a "Redku" entry
 // loading EFI/limine/limine_x64.efi. Match either, but NOT the legacy
 // \limine.efi entry (staleLimineBootNums owns that). pure, so the "do not
 // retire the old entry until a replacement exists" guard and the missing-entry
@@ -643,7 +643,7 @@ func hasRyokuBootEntry(efibootmgr string) bool {
 		}
 		lower := strings.ToLower(line)
 		if strings.Contains(lower, `\limine_x64.efi`) ||
-			strings.Contains(lower, `\efi\ryoku\bootx64.efi`) ||
+			strings.Contains(lower, `\efi\redku\bootx64.efi`) ||
 			limineBootLabel(line) == "Limine" {
 			return true
 		}
@@ -706,12 +706,12 @@ func registerRyokuBootEntry() error {
 		return fmt.Errorf(i18n.T("could not determine the ESP disk and partition"))
 	}
 	return sys.Run("sudo", "efibootmgr", "--create", "--disk", disk, "--part", part,
-		"--label", "Ryoku", "--loader", limineEFILoader(), "--unicode")
+		"--label", "Redku", "--loader", limineEFILoader(), "--unicode")
 }
 
 // ---- reconciler: limine UEFI boot entry --------------------------------------
 
-// reconcileLimineBootEntry restores a vanished Ryoku UEFI boot entry. When the
+// reconcileLimineBootEntry restores a vanished Redku UEFI boot entry. When the
 // firmware has no NVRAM entry loading the package-refreshed bootloader but the
 // binary is on the ESP, the machine has dropped off the boot menu (an earlier
 // migrate bug retired the old entry without writing a replacement) and boots
@@ -729,7 +729,7 @@ func reconcileLimineBootEntry(checkOnly bool) recResult {
 	if exists, err := liminePathProbe(limineEFIPath()); err != nil {
 		return inspectionRes(errors.Is(err, os.ErrPermission),
 			i18n.T("cannot inspect %s to verify the UEFI boot entry"), limineEFIPath()).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	} else if !exists {
 		return okRes(i18n.T("not a limine-managed boot on this box"))
 	}
@@ -741,27 +741,27 @@ func reconcileLimineBootEntry(checkOnly bool) recResult {
 		return okRes(i18n.T("no UEFI boot entries to check"))
 	}
 	if hasRyokuBootEntry(out) {
-		return okRes(i18n.T("Ryoku UEFI boot entry present"))
+		return okRes(i18n.T("Redku UEFI boot entry present"))
 	}
 	if len(staleLimineBootNums(out)) > 0 {
 		return okRes(i18n.T("legacy limine boot entry present; the layout migration owns it"))
 	}
-	fix := fmt.Sprintf(`sudo efibootmgr --create --disk <ESP disk> --part <ESP part> --label Ryoku --loader '%s' --unicode`, limineEFILoader())
+	fix := fmt.Sprintf(`sudo efibootmgr --create --disk <ESP disk> --part <ESP part> --label Redku --loader '%s' --unicode`, limineEFILoader())
 	if checkOnly {
-		return wouldRes(i18n.T("no UEFI boot entry loads the Ryoku bootloader; the boot option is missing from firmware")).
+		return wouldRes(i18n.T("no UEFI boot entry loads the Redku bootloader; the boot option is missing from firmware")).
 			withFix(fix)
 	}
 	if err := registerRyokuBootEntry(); err != nil {
-		return failRes(i18n.T("the Ryoku UEFI boot entry is missing and could not be re-registered: %v"), err).
+		return failRes(i18n.T("the Redku UEFI boot entry is missing and could not be re-registered: %v"), err).
 			withFix(fix)
 	}
-	return fixedRes(i18n.T("re-registered the missing Ryoku UEFI boot entry"))
+	return fixedRes(i18n.T("re-registered the missing Redku UEFI boot entry"))
 }
 
 // writeBootFile: stage + `sudo cp` (not install -o/-g: the ESP is vfat, which
 // has no owners to set and rejects chown).
 func writeBootFile(path, contents string) error {
-	tmp, err := os.CreateTemp("", "ryoku-limine-*")
+	tmp, err := os.CreateTemp("", "redku-limine-*")
 	if err != nil {
 		return err
 	}
@@ -779,21 +779,21 @@ func writeBootFile(path, contents string) error {
 // ---- reconciler: limine snapshot-sync OS name --------------------------------
 
 // reconcileLimineOSName aligns TARGET_OS_NAME in /etc/default/limine with the
-// name of the actual Ryoku boot entry in /boot/limine.conf, so limine-snapper-sync
+// name of the actual Redku boot entry in /boot/limine.conf, so limine-snapper-sync
 // can find it to hang the Snapshots submenu under. the healthy menu is the
-// "/+Ryoku" UKI tree (name "Ryoku") that limine-mkinitcpio-hook generates, and the
+// "/+Redku" UKI tree (name "Redku") that limine-mkinitcpio-hook generates, and the
 // shipped default already matches it -- a no-op. but a box still on the flat
-// "/Ryoku Linux" fallback entry needs that name instead, and the mismatch fails
+// "/Redku Linux" fallback entry needs that name instead, and the mismatch fails
 // limine-snapper-sync on every snapper-cleanup (its ExecStopPost), so the boot
 // menu never lists a rollback snapshot. read the real entry name and converge to
-// it, then clear the stale failed state. never invents a name: no Ryoku entry
+// it, then clear the stale failed state. never invents a name: no Redku entry
 // found -> leave it alone.
 // ---- reconciler: limine UKI boot tree ------------------------------------------
 
 // reconcileLimineUKITree converges a limine box onto the hook-owned boot menu
 // the design always intended: /etc/default/limine ships with ENABLE_UKI=yes
 // and aur.packages carries limine-mkinitcpio-hook, but boxes installed before
-// (or without) the AUR step run on the flat "/Ryoku Linux" placeholder
+// (or without) the AUR step run on the flat "/Redku Linux" placeholder
 // forever. limine-snapper-sync refuses to hang the Snapshots submenu under an
 // entry with no "//<kernel>" sub-entries, so those boxes never see a rollback
 // in the boot menu at all; omarchy works because its installer hard-requires
@@ -817,7 +817,7 @@ func reconcileLimineUKITree(checkOnly bool) recResult {
 	}
 	if !defaultsReadable {
 		return warnRes(i18n.T("cannot read %s to verify the UKI boot tree configuration"), limineDefaultsPath).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	}
 	if !strings.Contains(defaults, "ENABLE_UKI=yes") {
 		return okRes(i18n.T("limine box without the UKI design (no ENABLE_UKI); nothing to converge"))
@@ -838,18 +838,18 @@ func reconcileLimineUKITree(checkOnly bool) recResult {
 		return okRes(i18n.T("limine-entry-tool owns the boot menu (UKI tree with kernel sub-entries)"))
 	}
 	if checkOnly {
-		fix := i18n.T("ryoku doctor rebuilds the menu with limine-update and promotes it to the UKI tree")
+		fix := i18n.T("redku doctor rebuilds the menu with limine-update and promotes it to the UKI tree")
 		if toolMissing {
-			fix = i18n.T("ryoku doctor installs limine-mkinitcpio-hook and promotes the menu to the /+Ryoku UKI tree")
+			fix = i18n.T("redku doctor installs limine-mkinitcpio-hook and promotes the menu to the /+Redku UKI tree")
 		}
 		return wouldRes(i18n.T("the boot menu is still the flat install placeholder, so limine-snapper-sync cannot add the Snapshots submenu (rollbacks never appear at boot)")).
 			withFix(fix)
 	}
 	var done []string
 	if toolMissing {
-		if err := sys.Run("ryoku-pkg-aur-add", "limine-mkinitcpio-hook"); err != nil {
+		if err := sys.Run("redku-pkg-aur-add", "limine-mkinitcpio-hook"); err != nil {
 			return failRes(i18n.T("could not install limine-mkinitcpio-hook: %v"), err).
-				withFix(i18n.T("ryoku-pkg-aur-add limine-mkinitcpio-hook, then ryoku doctor"))
+				withFix(i18n.T("redku-pkg-aur-add limine-mkinitcpio-hook, then redku doctor"))
 		}
 		done = append(done, i18n.T("installed limine-mkinitcpio-hook"))
 	}
@@ -858,7 +858,7 @@ func reconcileLimineUKITree(checkOnly bool) recResult {
 	if !limineHasUKITree(readFileSafe(limineESPConf)) && sys.Has("limine-update") {
 		if err := sys.Sudo("limine-update"); err != nil {
 			return failRes(i18n.T("limine-update could not build the UKI boot tree: %v"), err).
-				withFix(i18n.T("sudo limine-update, then ryoku doctor"))
+				withFix(i18n.T("sudo limine-update, then redku doctor"))
 		}
 		done = append(done, i18n.T("rebuilt the boot menu with limine-update"))
 	}
@@ -904,7 +904,7 @@ func limineHasUKITree(conf string) bool {
 }
 
 // limineDropFlat promotes the menu past the install placeholder, mirroring the
-// installer's finalize. With a standalone "/+" tree the flat "/Ryoku Linux..."
+// installer's finalize. With a standalone "/+" tree the flat "/Redku Linux..."
 // entries (entry line plus indented options) are clutter and go; in the
 // adopted layout the placeholder is the tree root, so entries stay untouched.
 // A nested kernel is addressed by path; a flat menu keeps entry 1.
@@ -919,7 +919,7 @@ func limineDropFlat(conf string) (string, bool) {
 	var out []string
 	skip, changed := false, false
 	for _, l := range strings.Split(conf, "\n") {
-		if dropFlat && strings.HasPrefix(l, "/Ryoku Linux") {
+		if dropFlat && strings.HasPrefix(l, "/Redku Linux") {
 			skip, changed = true, true
 			continue
 		}
@@ -960,7 +960,7 @@ func reconcileLimineOSName(checkOnly bool) recResult {
 	cur, exists, readable := probeFile(path)
 	if exists && !readable {
 		return warnRes(i18n.T("cannot read %s to verify snapshot sync OS name"), path).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	}
 	espConf, espExists, espReadable := probeFile(limineESPConf)
 	if espExists && !espReadable {
@@ -968,7 +968,7 @@ func reconcileLimineOSName(checkOnly bool) recResult {
 	}
 	want := limineEntryName(espConf)
 	if want == "" {
-		return okRes(i18n.T("no Ryoku boot entry found to match TARGET_OS_NAME against"))
+		return okRes(i18n.T("no Redku boot entry found to match TARGET_OS_NAME against"))
 	}
 	if !exists {
 		if !xbpsHost() {
@@ -976,17 +976,17 @@ func reconcileLimineOSName(checkOnly bool) recResult {
 		}
 		if checkOnly {
 			return wouldRes(i18n.T("%s is missing, so limine-snapper-sync cannot attach snapshots under %q"), path, want).
-				withFix(i18n.T("ryoku doctor creates the limine snapshot-sync defaults"))
+				withFix(i18n.T("redku doctor creates the limine snapshot-sync defaults"))
 		}
-		sourceRaw, sourceErr := os.ReadFile("/usr/share/ryoku/boot/default.conf")
+		sourceRaw, sourceErr := os.ReadFile("/usr/share/redku/boot/default.conf")
 		if sourceErr != nil {
 			return failRes(i18n.T("could not read the shipped limine snapshot-sync defaults: %v"), sourceErr).
-				withFix(doctorInstallAdvice("ryoku-desktop"))
+				withFix(doctorInstallAdvice("redku-desktop"))
 		}
 		defaults := limineSnapshotDefaults(string(sourceRaw), want)
 		if defaults == "" {
 			return failRes(i18n.T("the shipped limine snapshot-sync defaults are incomplete")).
-				withFix(doctorInstallAdvice("ryoku-desktop"))
+				withFix(doctorInstallAdvice("redku-desktop"))
 		}
 		if err := writeRootFile(path, defaults, "0644"); err != nil {
 			return failRes(i18n.T("could not create %s: %v"), path, err)
@@ -1006,7 +1006,7 @@ func reconcileLimineOSName(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("TARGET_OS_NAME %q does not match the boot entry %q, so limine-snapper-sync fails snapper-cleanup"), got, want).
-			withFix(i18n.T("ryoku doctor sets TARGET_OS_NAME to %q"), want)
+			withFix(i18n.T("redku doctor sets TARGET_OS_NAME to %q"), want)
 	}
 	if err := writeRootFile(path, setLimineOSName(cur, want), "0644"); err != nil {
 		return failRes(i18n.T("could not update %s: %v"), path, err)
@@ -1015,12 +1015,12 @@ func reconcileLimineOSName(checkOnly bool) recResult {
 	return fixedRes(i18n.T("set TARGET_OS_NAME to %q to match the boot entry so snapshots sync"), want)
 }
 
-// limineEntryName: the name of the primary Ryoku OS entry in a /boot/limine.conf.
-// the expanded UKI tree ("/+Ryoku" -> "Ryoku") wins over the flat fallback
-// ("/Ryoku Linux" -> "Ryoku Linux") when both are present, so a healthy box that
+// limineEntryName: the name of the primary Redku OS entry in a /boot/limine.conf.
+// the expanded UKI tree ("/+Redku" -> "Redku") wins over the flat fallback
+// ("/Redku Linux" -> "Redku Linux") when both are present, so a healthy box that
 // still carries a stray flat placeholder is never re-pointed off its real entry.
 // top-level entries only ("/name" or "/+name", not a "//" sub-entry); "" when no
-// Ryoku entry is found.
+// Redku entry is found.
 func limineEntryName(conf string) string {
 	var flat string
 	for _, l := range strings.Split(conf, "\n") {
@@ -1030,7 +1030,7 @@ func limineEntryName(conf string) string {
 		}
 		expanded := strings.HasPrefix(t, "/+")
 		name := strings.TrimPrefix(strings.TrimPrefix(t, "/"), "+")
-		if !strings.HasPrefix(name, "Ryoku") {
+		if !strings.HasPrefix(name, "Redku") {
 			continue
 		}
 		if expanded {
@@ -1107,7 +1107,7 @@ func setLimineOSName(conf, name string) string {
 // ---- reconciler: limine autoboot (the countdown must boot, not loop) ----------
 
 // limineDepth counts the leading '/' of a whitespace-trimmed menu line: 1 for a
-// top-level entry ("/Ryoku Linux"), 2 for a sub-entry ("//linux"), and so on.
+// top-level entry ("/Redku Linux"), 2 for a sub-entry ("//linux"), and so on.
 func limineDepth(trimmed string) int {
 	n := 0
 	for n < len(trimmed) && trimmed[n] == '/' {
@@ -1157,12 +1157,12 @@ func limineFirstKernelPath(conf string) string {
 // `linux-cachyos`). It is the only statement of intent a live box has: a kernel
 // package the user added later is indistinguishable from the one the install
 // was built around.
-const defaultKernelFile = "/etc/ryoku/default-kernel"
+const defaultKernelFile = "/etc/redku/default-kernel"
 
 // pickKernelPath: which kernel entry the countdown should autoboot. prefer is
 // exact kernel names in priority order: the kernel the install recorded, then
 // the one this session booted. No kernel name is spelled out here and none is
-// preferred by brand: Ryoku ships two variants and a box may carry any set of
+// preferred by brand: Redku ships two variants and a box may carry any set of
 // kernels, so the menu order stands unless the box itself says otherwise.
 func pickKernelPath(paths, prefer []string) string {
 	if len(paths) == 0 {
@@ -1297,7 +1297,7 @@ func clearRememberedLimineEntry(conf string) error {
 // index lands on the "/EFI fallback" -- which chainloads Limine again, so the
 // timeout re-shows the menu forever and the user must pick the kernel by hand.
 // Point default_entry at the kernel's entry path and remember the last booted
-// kernel. Runs on every `ryoku update`, so existing boxes heal without a
+// kernel. Runs on every `redku update`, so existing boxes heal without a
 // reinstall; idempotent once the prelude is right.
 func reconcileLimineAutoboot(checkOnly bool) recResult {
 	if !limineManagedBoot() {
@@ -1318,10 +1318,10 @@ func reconcileLimineAutoboot(checkOnly bool) recResult {
 	if checkOnly {
 		if limineIsNumeric(strings.TrimSpace(limineDefaultEntry(string(b)))) && limineRemembersLastEntry(string(b)) {
 			return wouldRes(i18n.T("limine has a legacy numeric default_entry; remember_last_entry takes precedence when a saved entry exists, and the fallback will be migrated to the kernel entry path")).
-				withFix(i18n.T("ryoku doctor migrates default_entry to the kernel entry path and preserves remember_last_entry"))
+				withFix(i18n.T("redku doctor migrates default_entry to the kernel entry path and preserves remember_last_entry"))
 		}
 		return wouldRes(i18n.T("limine default_entry lands on the EFI fallback, not the kernel, so the boot countdown loops forever")).
-			withFix(i18n.T("ryoku doctor points default_entry at the kernel entry path and enables remember_last_entry"))
+			withFix(i18n.T("redku doctor points default_entry at the kernel entry path and enables remember_last_entry"))
 	}
 	if err := limineWriteRootFile(limineESPConf, fixed, "0644"); err != nil {
 		return failRes(i18n.T("could not update %s: %v"), limineESPConf, err)

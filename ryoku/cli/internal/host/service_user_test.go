@@ -8,15 +8,15 @@ import (
 func TestSystemdUserServiceTargetsCurrentUserNormally(t *testing.T) {
 	runner := &fakeRunner{}
 	app, _, _ := testApp(runner, map[string]string{
-		"RYOKU_HOST_INIT": "systemd",
+		"REDKU_HOST_INIT": "systemd",
 		"SUDO_USER":       "desktop",
 	})
 	app.cfg.UID, app.cfg.UIDSet = 1000, true
 
-	if code := app.Service([]string{"--user", "restart", "ryoku-shell"}); code != ExitOK {
+	if code := app.Service([]string{"--user", "restart", "redku-shell"}); code != ExitOK {
 		t.Fatalf("service exit = %d", code)
 	}
-	if got, want := argv(runner.commands[0]), "systemctl --user restart ryoku-shell.service"; got != want {
+	if got, want := argv(runner.commands[0]), "systemctl --user restart redku-shell.service"; got != want {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
 }
@@ -24,15 +24,15 @@ func TestSystemdUserServiceTargetsCurrentUserNormally(t *testing.T) {
 func TestSystemdUserServiceTargetsResolvedSudoUser(t *testing.T) {
 	runner := &fakeRunner{}
 	app, _, _ := testApp(runner, map[string]string{
-		"RYOKU_HOST_INIT": "systemd",
+		"REDKU_HOST_INIT": "systemd",
 		"SUDO_USER":       "desktop",
 	})
 	app.cfg.UID, app.cfg.UIDSet = 0, true
 
-	if code := app.Service([]string{"--user", "restart", "ryoku-shell"}); code != ExitOK {
+	if code := app.Service([]string{"--user", "restart", "redku-shell"}); code != ExitOK {
 		t.Fatalf("service exit = %d", code)
 	}
-	if got, want := argv(runner.commands[0]), "systemctl --machine=desktop@.host --user restart ryoku-shell.service"; got != want {
+	if got, want := argv(runner.commands[0]), "systemctl --machine=desktop@.host --user restart redku-shell.service"; got != want {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
 }
@@ -43,7 +43,7 @@ func TestSystemdUserQueriesUseTargetedScope(t *testing.T) {
 		{Output: "app-demo-1.scope loaded failed failed Demo\n"},
 	}}
 	app, _, _ := testApp(runner, map[string]string{
-		"RYOKU_HOST_INIT": "systemd",
+		"REDKU_HOST_INIT": "systemd",
 		"SUDO_USER":       "desktop",
 	})
 	app.cfg.UID, app.cfg.UIDSet = 0, true

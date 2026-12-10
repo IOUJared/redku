@@ -19,7 +19,7 @@ func repositoryHost() *host.App {
 func repositoryPathsOverridden() bool {
 	return sys.PacmanConf != "/etc/pacman.conf" ||
 		sys.PacmanSyncDir != "/var/lib/pacman/sync" ||
-		os.Getenv("RYOKU_DNF_REPO_CONFIG") != ""
+		os.Getenv("REDKU_DNF_REPO_CONFIG") != ""
 }
 
 func updatePackageManager() host.PackageManager {
@@ -90,26 +90,26 @@ func expandHTTPRepoURL(url string) string {
 
 func repoSetChannel(channel string) error {
 	app := repositoryHost()
-	if os.Geteuid() == 0 || repositoryPathsOverridden() || os.Getenv("RYOKU_PACMAN_CONF") != "" || os.Getenv("RYOKU_XBPS_CONFIG_DIR") != "" {
+	if os.Geteuid() == 0 || repositoryPathsOverridden() || os.Getenv("REDKU_PACMAN_CONF") != "" || os.Getenv("REDKU_XBPS_CONFIG_DIR") != "" {
 		return app.RepoSetChannel(channel)
 	}
-	return sys.Sudo("ryoku-host", "repo", "set-channel", channel)
+	return sys.Sudo("redku-host", "repo", "set-channel", channel)
 }
 
 func repoSetURL(url string) error {
 	app := repositoryHost()
-	if os.Geteuid() == 0 || repositoryPathsOverridden() || os.Getenv("RYOKU_PACMAN_CONF") != "" || os.Getenv("RYOKU_XBPS_CONFIG_DIR") != "" {
+	if os.Geteuid() == 0 || repositoryPathsOverridden() || os.Getenv("REDKU_PACMAN_CONF") != "" || os.Getenv("REDKU_XBPS_CONFIG_DIR") != "" {
 		return app.RepoSetURL(url)
 	}
-	return sys.Sudo("ryoku-host", "repo", "set-url", url)
+	return sys.Sudo("redku-host", "repo", "set-url", url)
 }
 
 func repoSync(force bool) error {
 	app := repositoryHost()
-	if os.Geteuid() == 0 || repositoryPathsOverridden() || os.Getenv("RYOKU_PACMAN_CONF") != "" || os.Getenv("RYOKU_XBPS_CONFIG_DIR") != "" {
+	if os.Geteuid() == 0 || repositoryPathsOverridden() || os.Getenv("REDKU_PACMAN_CONF") != "" || os.Getenv("REDKU_XBPS_CONFIG_DIR") != "" {
 		return app.RepoSync(force)
 	}
-	args := []string{"ryoku-host", "repo", "sync"}
+	args := []string{"redku-host", "repo", "sync"}
 	if force {
 		args = append(args, "--force")
 	}

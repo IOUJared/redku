@@ -1,12 +1,12 @@
-// ryoku-docker provisions the container runtime behind the stash "Cobalt engine"
-// switch: it enables docker.service and drives the single ryoku-cobalt container.
+// redku-docker provisions the container runtime behind the stash "Cobalt engine"
+// switch: it enables docker.service and drives the single redku-cobalt container.
 // Authorized without a password so the setup wizard is one click rather than a
 // password prompt per step, and so the feature works in the session the user is
 // already in: every privileged action runs here as root through pkexec, so the
 // user's session is never added to the docker group (which would be passwordless
 // root for every process they run).
 //
-// Scoped to exactly /usr/bin/ryoku-docker for an active local user in the wheel
+// Scoped to exactly /usr/bin/redku-docker for an active local user in the wheel
 // group. The passwordless grant stays safe because the helper exposes NO docker
 // passthrough: every container action is a fixed argument vector with a
 // hardcoded image and container name, and the single caller-supplied value (the
@@ -18,7 +18,7 @@
 // copy, say) would let the user rewrite the privileged binary.
 polkit.addRule(function (action, subject) {
     if (action.id === "org.freedesktop.policykit.exec" &&
-        action.lookup("program") === "/usr/bin/ryoku-docker" &&
+        action.lookup("program") === "/usr/bin/redku-docker" &&
         subject.local && subject.active && subject.isInGroup("wheel")) {
         return polkit.Result.YES;
     }

@@ -27,7 +27,7 @@ const (
 )
 
 func reconcileWidthCycle(checkOnly bool) recResult {
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	raw := readFileSafe(store)
 	stored, ok := widthCycleStored(raw)
 	if !ok {
@@ -39,7 +39,7 @@ func reconcileWidthCycle(checkOnly bool) recResult {
 
 	if checkOnly {
 		return wouldRes(i18n.T("the window width cycle holds only %q, so the key that steps a window through it has nowhere to go"), stored).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 
 	fixed, err := rewriteWidthCycle(raw, widthCycleDefault)
@@ -47,7 +47,7 @@ func reconcileWidthCycle(checkOnly bool) recResult {
 		return failRes(i18n.T("could not update the window width cycle: %v"), err)
 	}
 	if err := writeStore(store, []byte(fixed)); err != nil {
-		return failRes(i18n.T("could not save the window width cycle: %v"), err).withFix("ryoku doctor")
+		return failRes(i18n.T("could not save the window width cycle: %v"), err).withFix("redku doctor")
 	}
 	// Re-author the active provider's config so the key works in this session.
 	_, _ = wm.Open().Apply(store)

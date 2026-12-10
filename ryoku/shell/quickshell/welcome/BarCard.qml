@@ -67,7 +67,7 @@ Rectangle {
         Text {
             visible: root.recommended
             width: parent.width
-            text: I18n.tr("RYOKU DEFAULT")
+            text: I18n.tr("REDKU DEFAULT")
             color: root.selected ? Tokens.inkOnBoneDim : Tokens.inkFaint
             font.family: Tokens.mono
             font.pixelSize: Tokens.fTiny

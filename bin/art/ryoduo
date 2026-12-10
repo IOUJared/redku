@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Bake an image or gif into a Ryoku decor: smooth 2-tone bone-on-transparent.
+"""Bake an image or gif into a Redku decor: smooth 2-tone bone-on-transparent.
 
 Companion to `ryodither`. Where ryodither stipples the tone with an ordered
 dither -- right for photographs and motion loops, whose tone reads through the
-grain -- ryoduo keeps a smooth gradient: it maps the source straight onto Ryoku
+grain -- ryoduo keeps a smooth gradient: it maps the source straight onto Redku
 "bone" and carries the tone in the alpha. Fine line-art -- a patent drawing, an
 engraving, a dimensioned blueprint -- stays crisp instead of breaking up into
 stipple. Reach for ryoduo when a dithered bake looks noisy; reach for ryodither
@@ -16,7 +16,7 @@ when a smooth bake looks flat.
 The tone becomes the alpha over a single bone colour, so a still is bone on a
 transparent ground and composites on any surface. Like ryodither it writes into
 the repo's ryoku/assets/ryodecors by default, so the installer, the
-ryoku-desktop package and `ryoku doctor` carry it to `ryodecors/` under every
+redku-desktop package and `redku doctor` carry it to `ryodecors/` under every
 user's configured Pictures folder; reference the file by bare name in a Decor
 or Placard `art:`. See ryodither for the dithered treatment and the
 public-domain source list.
@@ -32,12 +32,12 @@ try:
 except ImportError:
     sys.exit("ryoduo: needs Pillow -- `pip install pillow`")
 
-BONE = "#e8d8c9"  # Ryoku bone: the decor set's single ink colour, as in ryodither
+BONE = "#e8d8c9"  # Redku bone: the decor set's single ink colour, as in ryodither
 
 
 def repo_ryodecors():
     # bin/art/ryoduo -> parents[2] is the repo root.
-    return Path(__file__).resolve().parents[2] / "ryoku" / "assets" / "ryodecors"
+    return Path(__file__).resolve().parents[2] / "redku" / "assets" / "ryodecors"
 
 
 def hex_rgb(s):

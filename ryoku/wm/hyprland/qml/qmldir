@@ -1,4 +1,4 @@
-module Ryoku.Wm.Hyprland
+module Redku.Wm.Hyprland
 GlobalShortcutBridge GlobalShortcutBridge.qml
 FocusGrabBridge FocusGrabBridge.qml
 WorkspaceSlideBridge 1.0 WorkspaceSlideBridge.qml

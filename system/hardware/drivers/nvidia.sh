@@ -8,15 +8,15 @@
 # when the module actually landed, so a driver that cannot build never breaks the
 # initramfs (the machine still boots on the iGPU).
 #
-# idempotent, gated on detection, dry-run via RYOKU_DRYRUN (or --dry-run).
+# idempotent, gated on detection, dry-run via REDKU_DRYRUN (or --dry-run).
 
 set -euo pipefail
 
-RYOKU_DRYRUN="${RYOKU_DRYRUN:-0}"
+REDKU_DRYRUN="${REDKU_DRYRUN:-0}"
 DRIVER_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 for arg in "$@"; do
   case "$arg" in
-    --dry-run) RYOKU_DRYRUN=1 ;;
+    --dry-run) REDKU_DRYRUN=1 ;;
     -h | --help)
       echo "Usage: nvidia.sh [--dry-run]"
       echo "Install NVIDIA drivers (open for Turing+, proprietary otherwise) if an NVIDIA GPU is present."
@@ -30,7 +30,7 @@ for arg in "$@"; do
 done
 
 run() {
-  if [[ $RYOKU_DRYRUN == 1 ]]; then
+  if [[ $REDKU_DRYRUN == 1 ]]; then
     printf 'DRYRUN: %s\n' "$*"
     return 0
   fi
@@ -39,7 +39,7 @@ run() {
 
 write_root() {
   local path=$1
-  if [[ $RYOKU_DRYRUN == 1 ]]; then
+  if [[ $REDKU_DRYRUN == 1 ]]; then
     printf 'DRYRUN: write %s\n' "$path"
     cat >/dev/null
     return 0
@@ -47,14 +47,14 @@ write_root() {
   if (( EUID == 0 )); then cat >"$path"; else sudo -n tee "$path" >/dev/null; fi
 }
 
-PKG=(ryoku-host pkg)
+PKG=(redku-host pkg)
 PRIV=()
 if (( EUID != 0 )); then
-  PKG=(sudo -n ryoku-host pkg)
+  PKG=(sudo -n redku-host pkg)
   PRIV=(sudo -n)
 fi
 
-pkg_installed() { ryoku-host pkg installed "$1" >/dev/null 2>&1; }
+pkg_installed() { redku-host pkg installed "$1" >/dev/null 2>&1; }
 
 install_pkgs() {
   local missing=() p
@@ -88,7 +88,7 @@ has_nvidia() {
 }
 
 # GSP-firmware cards (-> open modules): GTX 16xx, RTX 20xx-50xx, RTX Pro,
-# Quadro RTX, datacenter A/H/T/L. ported from ryoku-hw-nvidia-gsp.
+# Quadro RTX, datacenter A/H/T/L. ported from redku-hw-nvidia-gsp.
 nvidia_has_gsp() {
   has_lspci || return 0   # no lspci -> assume modern (open). safe default.
   lspci | grep -i 'nvidia' \
@@ -117,12 +117,12 @@ nvidia_is_maxwell_volta() {
 # <pkgbase>-nvidia-open convention (CachyOS ships linux-cachyos-nvidia-open,
 # #214). The repo query is what makes the mapping honest: a name no synced db
 # carries (a hand-built kernel, or an offline ISO that never baked it) must
-# fall through to DKMS rather than abort the transaction. ryoku-host applies
+# fall through to DKMS rather than abort the transaction. redku-host applies
 # the same offline package configuration as the install transaction.
 prebuilt_for() {
   local kb=$1 cand
   if [[ $kb == linux ]]; then cand=nvidia-open; else cand="$kb-nvidia-open"; fi
-  ryoku-host pkg available "$cand" >/dev/null 2>&1 && printf '%s\n' "$cand"
+  redku-host pkg available "$cand" >/dev/null 2>&1 && printf '%s\n' "$cand"
 }
 
 # turing_userspace: the Turing+ userspace packages actually installed, by their
@@ -141,7 +141,7 @@ if ! has_nvidia; then
   exit 0
 fi
 
-case $(ryoku-host pkgmgr) in
+case $(redku-host pkgmgr) in
   xbps)
     # Package names, dracut policy and kernel hooks stay isolated from the
     # pacman path below.
@@ -166,7 +166,7 @@ esac
 have_module_pkg() {
   local candidates=(nvidia nvidia-open nvidia-dkms nvidia-open-dkms nvidia-lts nvidia-open-lts)
   local pb kb pkg
-  for pb in "${RYOKU_MODULES_DIR:-/usr/lib/modules}"/*/pkgbase; do
+  for pb in "${REDKU_MODULES_DIR:-/usr/lib/modules}"/*/pkgbase; do
     [[ -r $pb ]] || continue
     read -r kb <"$pb"
     candidates+=("$kb-nvidia" "$kb-nvidia-open")
@@ -181,9 +181,9 @@ have_module_pkg() {
 # installed target kernel? checks each /usr/lib/modules/<ver> tree with
 # modinfo -k (not the chroot's running host kernel). dry-run assumes present.
 nvidia_module_present() {
-  [[ $RYOKU_DRYRUN == 1 ]] && return 0
+  [[ $REDKU_DRYRUN == 1 ]] && return 0
   local d kv
-  for d in "${RYOKU_MODULES_DIR:-/usr/lib/modules}"/*/; do
+  for d in "${REDKU_MODULES_DIR:-/usr/lib/modules}"/*/; do
     [[ -d $d ]] || continue
     kv=${d%/}; kv=${kv##*/}
     modinfo -k "$kv" nvidia >/dev/null 2>&1 && return 0
@@ -197,7 +197,7 @@ if have_module_pkg; then
 else
   # enumerate the installed kernels via pkgbase (linux, linux-zen, ...).
   kernels=()
-  for pb in "${RYOKU_MODULES_DIR:-/usr/lib/modules}"/*/pkgbase; do
+  for pb in "${REDKU_MODULES_DIR:-/usr/lib/modules}"/*/pkgbase; do
     [[ -r $pb ]] || continue
     read -r kb <"$pb"
     kernels+=("$kb")
@@ -260,7 +260,7 @@ else
   fi
   install_pkgs "${pkgs[@]}" || {
     if (( ${#dropped[@]} )); then
-      install_pkgs "${dropped[@]}" || echo "nvidia.sh: WARNING: could not reinstall ${dropped[*]}; run 'ryoku doctor'."
+      install_pkgs "${dropped[@]}" || echo "nvidia.sh: WARNING: could not reinstall ${dropped[*]}; run 'redku doctor'."
     fi
     echo "nvidia.sh: WARNING: NVIDIA driver install failed. A Kepler or older card needs the 470xx branch (nvidia-470xx-dkms); a Turing+ card needs a matching kernel/driver. On an offline install the legacy branches are only present if the ISO managed to bake them (they are large vendor blobs, best-effort); nouveau/mesa still brings the desktop up. Install a working driver and run 'mkinitcpio -P' to enable it."
   }
@@ -288,7 +288,7 @@ EOF
 MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)
 EOF
 else
-  echo "nvidia.sh: WARNING: nvidia kernel module not found for the installed kernel(s); leaving nouveau available and skipping the mkinitcpio MODULES drop-in so the machine still gets a display. Install a matching nvidia driver/kernel and run 'ryoku doctor' (or 'mkinitcpio -P') to enable the proper driver."
+  echo "nvidia.sh: WARNING: nvidia kernel module not found for the installed kernel(s); leaving nouveau available and skipping the mkinitcpio MODULES drop-in so the machine still gets a display. Install a matching nvidia driver/kernel and run 'redku doctor' (or 'mkinitcpio -P') to enable the proper driver."
   run "${PRIV[@]}" rm -f /etc/mkinitcpio.conf.d/nvidia.conf /etc/modprobe.d/nvidia.conf
 fi
 
@@ -302,19 +302,19 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 # keep the initramfs in step with the NVIDIA modules AND break the SDDM login
-# loop on a later kernel update. ryoku-nvidia-guard (shipped to /usr/bin by
-# ryoku-desktop) runs after every kernel or NVIDIA-driver transaction: a -dkms
+# loop on a later kernel update. redku-nvidia-guard (shipped to /usr/bin by
+# redku-desktop) runs after every kernel or NVIDIA-driver transaction: a -dkms
 # module that fails to rebuild on a new kernel would otherwise leave nouveau
 # blacklisted with no nvidia module -- no driver binds the card, the greeter
 # draws on simpledrm but Hyprland can't, and SDDM loops the login. The guard
 # restores nouveau in that case; a plain driver update just gets the rebuild.
-# `ryoku doctor` writes the same hook onto boxes installed before it existed.
+# `redku doctor` writes the same hook onto boxes installed before it existed.
 # Path trigger = any kernel; glob package targets = every NVIDIA branch (open,
 # dkms, legacy 580xx/470xx, prebuilt linux-*-nvidia). NeedsTargets feeds the
 # guard the changed names so it only rebuilds when the baked module can be stale.
 echo "nvidia.sh: installing the NVIDIA initramfs + login-loop guard hook"
 run "${PRIV[@]}" mkdir -p /etc/pacman.d/hooks
-write_root /etc/pacman.d/hooks/ryoku-nvidia.hook <<'EOF'
+write_root /etc/pacman.d/hooks/redku-nvidia.hook <<'EOF'
 [Trigger]
 Operation=Install
 Operation=Upgrade
@@ -333,8 +333,8 @@ Target=libva-nvidia-driver
 Target=linux-*-nvidia*
 
 [Action]
-Description=Ryoku: reconciling NVIDIA modules and the initramfs (guards the login loop)...
+Description=Redku: reconciling NVIDIA modules and the initramfs (guards the login loop)...
 When=PostTransaction
 NeedsTargets
-Exec=/usr/bin/ryoku-nvidia-guard
+Exec=/usr/bin/redku-nvidia-guard
 EOF

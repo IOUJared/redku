@@ -17,8 +17,8 @@ void_wants_lib32() {
 
 void_nvidia_modules_ready() {
   local d kv found=0
-  [[ $RYOKU_DRYRUN == 1 ]] && return 0
-  for d in "${RYOKU_MODULES_DIR:-/usr/lib/modules}"/*/; do
+  [[ $REDKU_DRYRUN == 1 ]] && return 0
+  for d in "${REDKU_MODULES_DIR:-/usr/lib/modules}"/*/; do
     [[ -d $d ]] || continue
     found=1
     kv=${d%/}; kv=${kv##*/}
@@ -29,8 +29,8 @@ void_nvidia_modules_ready() {
 
 void_write_nvidia_config() {
   local module_present=$1 preserve=$2
-  local modprobe=${RYOKU_MODPROBE_CONF:-/etc/modprobe.d/nvidia.conf}
-  local dracut=${RYOKU_DRACUT_CONF:-/etc/dracut.conf.d/nvidia.conf}
+  local modprobe=${REDKU_MODPROBE_CONF:-/etc/modprobe.d/nvidia.conf}
+  local dracut=${REDKU_DRACUT_CONF:-/etc/dracut.conf.d/nvidia.conf}
   run "${PRIV[@]}" mkdir -p "$(dirname "$modprobe")" "$(dirname "$dracut")"
   if (( module_present )); then
     {
@@ -45,20 +45,20 @@ EOF
     echo "nvidia.sh: nvidia module present, enabled early KMS and shadowed the package blacklist safely"
   else
     write_root "$modprobe" <<'EOF'
-# Ryoku keeps this file so it shadows the NVIDIA package default.
+# Redku keeps this file so it shadows the NVIDIA package default.
 # Nouveau remains available until DKMS produces a loadable nvidia module.
 EOF
     write_root "$dracut" <<'EOF'
-# Ryoku leaves NVIDIA out of the initramfs until its kernel module exists.
+# Redku leaves NVIDIA out of the initramfs until its kernel module exists.
 EOF
     echo "nvidia.sh: WARNING: no nvidia module exists for the installed kernel(s); nouveau remains available"
   fi
 }
 
 void_install_guard() {
-  local hook=${RYOKU_KERNEL_HOOK:-/etc/kernel.d/post-install/15-ryoku-nvidia}
+  local hook=${REDKU_KERNEL_HOOK:-/etc/kernel.d/post-install/15-redku-nvidia}
   run "${PRIV[@]}" mkdir -p "$(dirname "$hook")"
-  write_root "$hook" <"$DRIVER_DIR/15-ryoku-nvidia"
+  write_root "$hook" <"$DRIVER_DIR/15-redku-nvidia"
   run "${PRIV[@]}" chmod 0755 "$hook"
 }
 

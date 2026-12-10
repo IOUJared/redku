@@ -91,7 +91,7 @@ func TestPhonePacmanKernelHeaders(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			app, stdout, stderr := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+			app, stdout, stderr := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 			app.cfg.KernelModulesDir = phoneKernelModules(t, tc.kernels)
 			if code := app.Phone([]string{"plan-enable"}); code != ExitOK {
 				t.Fatalf("exit %d: %s", code, stderr.String())
@@ -122,8 +122,8 @@ func TestPhoneEnablePlansExactTransactionPerEdition(t *testing.T) {
 		{
 			name: "fedora", manager: "dnf", paths: map[string]bool{"dnf5": true},
 			want: [][]string{
-				{"install", "-Dm644", "<generated>", "COPR/ryoku-copr-boobaa-scrcpy.repo"},
-				{"install", "-Dm644", "<generated>", "COPR/ryoku-copr-kuya-carlo-v4l2loopback.repo"},
+				{"install", "-Dm644", "<generated>", "COPR/redku-copr-boobaa-scrcpy.repo"},
+				{"install", "-Dm644", "<generated>", "COPR/redku-copr-kuya-carlo-v4l2loopback.repo"},
 				{"dnf5", "install", "-y", "--setopt=install_weak_deps=False", "kde-native", "scrcpy-native", "adb-native", "gobject-native", "dbus-native", "avahi-native", "pillow-native", "v4l2-native", "v4l2-dkms-native", "headers-a", "headers-b"},
 				{"modprobe", "v4l2loopback"},
 			},
@@ -139,9 +139,9 @@ func TestPhoneEnablePlansExactTransactionPerEdition(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := &fakeRunner{paths: tc.paths}
-			env := map[string]string{"RYOKU_HOST_PKGMGR": tc.manager}
+			env := map[string]string{"REDKU_HOST_PKGMGR": tc.manager}
 			if tc.manager != "pacman" {
-				env["RYOKU_HOST_PKG_TABLE"] = phonePackageTable(t, tc.name)
+				env["REDKU_HOST_PKG_TABLE"] = phonePackageTable(t, tc.name)
 			}
 			app, stdout, stderr := testApp(runner, env)
 			app.cfg.KernelModulesDir = phoneKernelModules(t, map[string]string{
@@ -172,7 +172,7 @@ func TestPhoneEnablePlansExactTransactionPerEdition(t *testing.T) {
 
 func TestPhoneDisablePlanWithoutInstallRecordRemovesNoPackages(t *testing.T) {
 	runner := &fakeRunner{paths: map[string]bool{"yay": true}}
-	app, stdout, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	app.cfg.PhoneStatePath = filepath.Join(t.TempDir(), "absent")
 	app.cfg.PhoneModulesLoadPath = "ETC/modules-load.d/phone-v4l2loopback.conf"
 	app.cfg.PhoneModprobePath = "ETC/modprobe.d/phone-v4l2loopback.conf"
@@ -247,7 +247,7 @@ func TestPhoneEnableMigratesLegacyConfigAndPreservesPackageRecord(t *testing.T) 
 			return Result{}
 		}
 	}}
-	app, _, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	app.cfg.PhoneModulesLoadPath = filepath.Join(modulesDir, "phone-v4l2loopback.conf")
 	app.cfg.PhoneModprobePath = filepath.Join(modprobeDir, "phone-v4l2loopback.conf")
 	app.cfg.PhoneStatePath = statePath
@@ -301,7 +301,7 @@ func TestPhoneDisableRemovesCurrentAndLegacyConfig(t *testing.T) {
 	}
 
 	runner := &fakeRunner{}
-	app, _, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	app.cfg.PhoneModulesLoadPath = paths[0]
 	app.cfg.PhoneModprobePath = paths[1]
 	app.cfg.PhoneStatePath = filepath.Join(root, "missing-state")

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# hermetic test for ryoku-wayland-session, the SDDM [Wayland] SessionCommand
+# hermetic test for redku-wayland-session, the SDDM [Wayland] SessionCommand
 # wrapper that prepares graphics before the session compositor starts.
 #
 # Nothing here starts weston or a compositor. A fake pgrep on PATH reports weston
 # "present" for a controlled number of polls, a fake user manager supplies the
 # session environment, a fake session records its argv and environment, and
-# RYOKU_DRI_DIR / RYOKU_DRM_CLASS_DIR provide graphics fixtures.
+# REDKU_DRI_DIR / REDKU_DRM_CLASS_DIR provide graphics fixtures.
 #
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-wrapper="$here/../ryoku/lockscreen/sddm/ryoku-wayland-session"
+wrapper="$here/../ryoku/lockscreen/sddm/redku-wayland-session"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -82,14 +82,14 @@ fi
 exit "\${FAKE_SESSION_EXIT:-0}"
 EOF
 chmod +x "$bin/fake-session"
-export RYOKU_WAYLAND_SESSION_DEFAULT="$bin/fake-session"
-export RYOKU_NVIDIA_VERSION_PATH="$tmp/no-nvidia-version"
+export REDKU_WAYLAND_SESSION_DEFAULT="$bin/fake-session"
+export REDKU_NVIDIA_VERSION_PATH="$tmp/no-nvidia-version"
 cat >"$tmp/manager-env" <<EOF
 PATH=$bin:$PATH
-XCURSOR_THEME=Ryoku-Test-Cursor
+XCURSOR_THEME=Redku-Test-Cursor
 XCURSOR_SIZE=24
-QML_IMPORT_PATH=/tmp/ryoku-qml
-QML2_IMPORT_PATH=/tmp/ryoku-qml
+QML_IMPORT_PATH=/tmp/redku-qml
+QML2_IMPORT_PATH=/tmp/redku-qml
 QT_QPA_PLATFORMTHEME=qt6ct
 GDK_BACKEND=\$'wayland,x11,*'
 QT_QPA_PLATFORM=\$'wayland;xcb'
@@ -97,7 +97,7 @@ QT_AUTO_SCREEN_SCALE_FACTOR=1
 QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 ELECTRON_OZONE_PLATFORM_HINT=auto
 GSK_RENDERER=gl
-RYOKU_POLKIT_AGENT=1
+REDKU_POLKIT_AGENT=1
 EDITOR=nvim
 VISUAL=nvim
 EOF
@@ -116,15 +116,15 @@ mkdir -p "$drm_single/card0/device"
 
 reset
 echo 3 >"$tmp/pglimit"   # weston present for the first three polls
-RYOKU_DRM_CLASS_DIR="$drm_single" RYOKU_SESSION_SETTLE_DEADLINE=10 \
+REDKU_DRM_CLASS_DIR="$drm_single" REDKU_SESSION_SETTLE_DEADLINE=10 \
   "$wrapper" Hyprland --foo
 [[ -e "$tmp/session-ran" ]] || fail "wrapper never handed off to the session"
 [[ "$(cat "$tmp/session-args")" == "Hyprland --foo" ]] \
   || fail "session arguments were not passed through: '$(cat "$tmp/session-args")'"
 (( "$(polls)" >= 2 )) || fail "wrapper handed off without waiting for weston (polled $(polls)x)"
-[[ "$(env_value XCURSOR_THEME)" == Ryoku-Test-Cursor ]] \
+[[ "$(env_value XCURSOR_THEME)" == Redku-Test-Cursor ]] \
   || fail "shared cursor environment did not reach the session"
-[[ "$(env_value QML2_IMPORT_PATH)" == /tmp/ryoku-qml ]] \
+[[ "$(env_value QML2_IMPORT_PATH)" == /tmp/redku-qml ]] \
   || fail "shared QML import path did not reach the session"
 [[ "$(env_value QT_QPA_PLATFORM)" == "wayland;xcb" ]] \
   || fail "Qt backend list was not decoded from the user-manager environment"
@@ -143,7 +143,7 @@ echo 0 >"$tmp/pglimit"   # weston already gone
 reset
 printf 'yes\n' >"$tmp/session-active"
 echo 100000 >"$tmp/pglimit"
-RYOKU_DRM_CLASS_DIR="$drm_single" "$wrapper" Hyprland
+REDKU_DRM_CLASS_DIR="$drm_single" "$wrapper" Hyprland
 [[ -e "$tmp/session-ran" ]] || fail "active session did not start"
 (( "$(polls)" == 1 )) ||
   fail "active session kept polling after logind completed the DRM handoff"
@@ -156,7 +156,7 @@ reset
 echo 0 >"$tmp/pglimit"
 env -u LIBGL_ALWAYS_SOFTWARE -u MESA_LOADER_DRIVER_OVERRIDE \
   -u GALLIUM_DRIVER -u WLR_RENDERER_ALLOW_SOFTWARE \
-  RYOKU_DRI_DIR="$dri_2d" "$wrapper" niri-session
+  REDKU_DRI_DIR="$dri_2d" "$wrapper" niri-session
 [[ "$(env_value LIBGL_ALWAYS_SOFTWARE)" == 1 ]] \
   || fail "2D-only DRM card did not select software GL"
 [[ "$(env_value MESA_LOADER_DRIVER_OVERRIDE)" == llvmpipe ]] \
@@ -175,7 +175,7 @@ reset
 echo 0 >"$tmp/pglimit"
 env -u LIBGL_ALWAYS_SOFTWARE -u MESA_LOADER_DRIVER_OVERRIDE \
   -u GALLIUM_DRIVER -u WLR_RENDERER_ALLOW_SOFTWARE \
-  RYOKU_DRI_DIR="$dri_3d" "$wrapper" niri-session
+  REDKU_DRI_DIR="$dri_3d" "$wrapper" niri-session
 [[ -z "$(env_value LIBGL_ALWAYS_SOFTWARE)" ]] \
   || fail "render-capable VM was forced onto software GL"
 [[ -z "$(env_value MESA_LOADER_DRIVER_OVERRIDE)" ]] \
@@ -188,7 +188,7 @@ reset
 echo 0 >"$tmp/pglimit"
 env -u LIBGL_ALWAYS_SOFTWARE -u MESA_LOADER_DRIVER_OVERRIDE \
   -u GALLIUM_DRIVER -u WLR_RENDERER_ALLOW_SOFTWARE \
-  RYOKU_DRI_DIR="$dri_empty" "$wrapper" Hyprland
+  REDKU_DRI_DIR="$dri_empty" "$wrapper" Hyprland
 [[ -z "$(env_value LIBGL_ALWAYS_SOFTWARE)" ]] \
   || fail "a machine with no KMS card was forced onto software GL"
 
@@ -202,8 +202,8 @@ reset
 echo 0 >"$tmp/pglimit"
 env -u LIBVA_DRIVER_NAME -u NVD_BACKEND -u __GLX_VENDOR_LIBRARY_NAME \
   -u __GL_GSYNC_ALLOWED -u __GL_VRR_ALLOWED -u GBM_BACKEND \
-  RYOKU_NVIDIA_VERSION_PATH="$tmp/nvidia-version" \
-  RYOKU_DRM_CLASS_DIR="$drm_nvidia" "$wrapper" wayfire
+  REDKU_NVIDIA_VERSION_PATH="$tmp/nvidia-version" \
+  REDKU_DRM_CLASS_DIR="$drm_nvidia" "$wrapper" wayfire
 [[ "$(env_value LIBVA_DRIVER_NAME)" == nvidia ]] \
   || fail "NVIDIA-driven panel did not select NVIDIA VA-API"
 [[ "$(env_value NVD_BACKEND)" == direct ]] \
@@ -224,8 +224,8 @@ reset
 echo 0 >"$tmp/pglimit"
 env -u LIBVA_DRIVER_NAME -u NVD_BACKEND -u __GLX_VENDOR_LIBRARY_NAME \
   -u __GL_GSYNC_ALLOWED -u __GL_VRR_ALLOWED \
-  RYOKU_NVIDIA_VERSION_PATH="$tmp/nvidia-version" \
-  RYOKU_DRM_CLASS_DIR="$drm_hybrid" "$wrapper" wayfire
+  REDKU_NVIDIA_VERSION_PATH="$tmp/nvidia-version" \
+  REDKU_DRM_CLASS_DIR="$drm_hybrid" "$wrapper" wayfire
 [[ -z "$(env_value LIBVA_DRIVER_NAME)" && -z "$(env_value NVD_BACKEND)" ]] \
   || fail "AMD-driven hybrid panel inherited NVIDIA decode hints"
 
@@ -233,7 +233,7 @@ env -u LIBVA_DRIVER_NAME -u NVD_BACKEND -u __GLX_VENDOR_LIBRARY_NAME \
 reset
 echo 100000 >"$tmp/pglimit"   # weston "present" forever
 start=$SECONDS
-RYOKU_SESSION_SETTLE_DEADLINE=1 "$wrapper" Hyprland
+REDKU_SESSION_SETTLE_DEADLINE=1 "$wrapper" Hyprland
 [[ -e "$tmp/session-ran" ]] || fail "wrapper hung on a greeter that never exits (must cap and hand off)"
 (( SECONDS - start <= 4 )) || fail "wrapper waited past its deadline"
 
@@ -252,7 +252,7 @@ set -e
 (( status == 2 )) ||
   fail "session status 1 became wrapper status $status instead of SDDM session error 2"
 failure_log="$(cat "$tmp/logger-log" 2>/dev/null || true)"
-[[ $failure_log == *"-t ryoku-session -p user.err"*test-desktop*"status 1"* ]] ||
+[[ $failure_log == *"-t redku-session -p user.err"*test-desktop*"status 1"* ]] ||
   fail "failed session did not log its command and status: '$failure_log'"
 
 # ---- SDDM termination reaches the compositor child ---------------------------
@@ -297,13 +297,13 @@ nvidia_version="$tmp/nvidia-version"
 reset
 echo 0 >"$tmp/pglimit"
 printf '%s\n' 615.71.09 >"$nvidia_version"
-RYOKU_NVIDIA_VERSION_PATH="$nvidia_version" \
-  RYOKU_MODINFO_COMMAND="$bin/modinfo-fixture" \
+REDKU_NVIDIA_VERSION_PATH="$nvidia_version" \
+  REDKU_MODINFO_COMMAND="$bin/modinfo-fixture" \
   "$wrapper" test-desktop
 [[ -e $tmp/session-ran ]] ||
   fail "NVIDIA version mismatch blocked the session"
 mismatch_log="$(cat "$tmp/logger-log" 2>/dev/null || true)"
-[[ $mismatch_log == *"-t ryoku-session -p user.warning"*\
+[[ $mismatch_log == *"-t redku-session -p user.warning"*\
 "updated from 615.71.09 to 615.78.08"*\
 "computer must restart"* ]] ||
   fail "NVIDIA version mismatch warning was missing or unclear: '$mismatch_log'"
@@ -311,38 +311,38 @@ mismatch_log="$(cat "$tmp/logger-log" 2>/dev/null || true)"
 reset
 echo 0 >"$tmp/pglimit"
 printf '%s\n' 615.78.08 >"$nvidia_version"
-RYOKU_NVIDIA_VERSION_PATH="$nvidia_version" \
-  RYOKU_MODINFO_COMMAND="$bin/modinfo-fixture" \
+REDKU_NVIDIA_VERSION_PATH="$nvidia_version" \
+  REDKU_MODINFO_COMMAND="$bin/modinfo-fixture" \
   "$wrapper" test-desktop
 [[ -e $tmp/session-ran ]] ||
   fail "matching NVIDIA versions blocked the session"
 [[ ! -s $tmp/logger-log ]] ||
   fail "matching NVIDIA versions emitted a warning"
 
-# ---- a home without the Ryoku tree is laid before the session starts --------
-# fake ryoku: records the call and the state of the tree at that moment, and
+# ---- a home without the Redku tree is laid before the session starts --------
+# fake redku: records the call and the state of the tree at that moment, and
 # lays the tree the way materialize would, so the order is observable.
-cat >"$bin/ryoku" <<EOF
+cat >"$bin/redku" <<EOF
 #!/bin/sh
-printf '%s\n' "\$*" >>"$tmp/ryoku-log"
-[ -e "$tmp/session-ran" ] && printf 'late\n' >>"$tmp/ryoku-log"
-mkdir -p "\$XDG_CONFIG_HOME/ryoku" "\$XDG_CONFIG_HOME/quickshell/shell"
+printf '%s\n' "\$*" >>"$tmp/redku-log"
+[ -e "$tmp/session-ran" ] && printf 'late\n' >>"$tmp/redku-log"
+mkdir -p "\$XDG_CONFIG_HOME/redku" "\$XDG_CONFIG_HOME/quickshell/shell"
 : >"\$XDG_CONFIG_HOME/quickshell/shell/shell.qml"
 EOF
-chmod +x "$bin/ryoku"
+chmod +x "$bin/redku"
 reset
 rm -rf "${tmp:?}/home"; mkdir -p "$tmp/home"
 echo 0 >"$tmp/pglimit"
 HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" "$wrapper" test-desktop
 [[ -e $tmp/session-ran ]] || fail "a home without the tree blocked the session"
-[[ $(cat "$tmp/ryoku-log" 2>/dev/null) == materialize ]] ||
-  fail "a home without the tree was not materialized before the session: '$(cat "$tmp/ryoku-log" 2>/dev/null)'"
+[[ $(cat "$tmp/redku-log" 2>/dev/null) == materialize ]] ||
+  fail "a home without the tree was not materialized before the session: '$(cat "$tmp/redku-log" 2>/dev/null)'"
 
 reset
-rm -f "$tmp/ryoku-log"
+rm -f "$tmp/redku-log"
 echo 0 >"$tmp/pglimit"
 HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" "$wrapper" test-desktop
 [[ -e $tmp/session-ran ]] || fail "a home with the tree blocked the session"
-[[ ! -e $tmp/ryoku-log ]] || fail "a home that has its tree was materialized again"
+[[ ! -e $tmp/redku-log ]] || fail "a home that has its tree was materialized again"
 
 echo "wayland-session-settle: all checks passed"

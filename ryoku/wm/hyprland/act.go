@@ -19,7 +19,7 @@ import (
 // file rather than a second shell.
 //
 // Everything speaks the Lua config provider's API, because that is the only
-// parser Ryoku ships: `hyprctl dispatch <expr>` evaluates as hl.dispatch(<expr>),
+// parser Redku ships: `hyprctl dispatch <expr>` evaluates as hl.dispatch(<expr>),
 // so a classic `dispatch workspace 9` is a Lua syntax error, and `hyprctl
 // keyword` refuses outright ("keyword can't work with non-legacy parsers"). Live
 // config changes therefore go through eval and hl.config.
@@ -320,7 +320,7 @@ func runAct(args []string) error {
 		return touchpad(rest)
 
 	case wm.ActionOutputCycle:
-		// Super+P's job: ryoku-monitor owns the mirror/extend arrangement and
+		// Super+P's job: redku-monitor owns the mirror/extend arrangement and
 		// pushes it live, so the seam steps it rather than re-deriving the layout.
 		return runMonitor("toggle")
 
@@ -352,7 +352,7 @@ func runAct(args []string) error {
 }
 
 // summon raises an already-open window to the current workspace and focuses it,
-// matched by exact title. Ported from ryoku-summon: a single-instance app
+// matched by exact title. Ported from redku-summon: a single-instance app
 // strands its window on whatever workspace it first opened on, and every
 // Quickshell window shares one app id, so the title is the only handle. The live
 // title is matched first and the initial title second, so a window that retitles
@@ -406,7 +406,7 @@ func summon(title string) error {
 }
 
 // touchpad locks or unlocks every touchpad the FN touchpad key drives. Ported
-// from ryoku-cmd-touchpad: the Lua config provider rejects `hyprctl keyword`, so
+// from redku-cmd-touchpad: the Lua config provider rejects `hyprctl keyword`, so
 // device state is flipped through `hyprctl eval` against the same hl.device API
 // the config uses, and the intended state is kept in a flag file because
 // Hyprland exposes no per-device readback and re-enables every pad on a reload.
@@ -529,13 +529,13 @@ func touchpadStatePath() string {
 	if dir == "" {
 		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
-	return filepath.Join(dir, "ryoku", "touchpad.disabled")
+	return filepath.Join(dir, "redku", "touchpad.disabled")
 }
 
 // touchpadNotify shows the toast the ported script sent. A var so the pad tests
 // stay silent, and a swallowed error so a session with no notify-send is fine.
 var touchpadNotify = func(title, body string) {
-	_ = exec.Command("notify-send", "-a", "Ryoku", title, body).Run()
+	_ = exec.Command("notify-send", "-a", "Redku", title, body).Run()
 }
 
 // eval, not keyword: under the Lua config provider a reload re-runs
@@ -778,5 +778,5 @@ const scratchName = "scratch"
 // runWorkspaceHelper runs the shipped workspace helper the scratchpad binds
 // call, so window.hide on the focused window behaves exactly like Super+H.
 var runWorkspaceHelper = func(args ...string) error {
-	return exec.Command(filepath.Join(hyprConfigDir(), "scripts", "ryoku-workspace"), args...).Run()
+	return exec.Command(filepath.Join(hyprConfigDir(), "scripts", "redku-workspace"), args...).Run()
 }

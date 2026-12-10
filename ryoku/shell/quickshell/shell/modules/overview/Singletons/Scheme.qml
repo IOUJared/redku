@@ -6,9 +6,9 @@ import Quickshell.Io
 /**
  * The live palette, mirrored for the overview surface the same way the
  * pill and launcher mirror it (each qs config has its own singleton root). Used
- * only when Match wallpaper is on. matugen rewrites ~/.cache/ryoku/colors.json
+ * only when Match wallpaper is on. matugen rewrites ~/.cache/redku/colors.json
  * on every wallpaper change; this watches it so the overview's fill and accent
- * track whatever is on screen. Defaults are the Ryoku brand palette so it looks
+ * track whatever is on screen. Defaults are the Redku brand palette so it looks
  * right before the first matugen run.
  */
 Singleton {
@@ -73,7 +73,7 @@ Singleton {
     }
 
     FileView {
-        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/ryoku/colors.json"
+        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/redku/colors.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -85,7 +85,7 @@ Singleton {
         }
     }
     FileView {
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/dev/null") + "/ryoku-wall-preview.json"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/dev/null") + "/redku-wall-preview.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

@@ -96,7 +96,7 @@ Item {
     // visible=true creates a fresh one without resetting the rest of the shell.
     //
     // There is deliberately no give-up. A bar left closed is dead for the rest of
-    // the session and only a hand-typed `ryoku reload` brings it back, so the
+    // the session and only a hand-typed `redku reload` brings it back, so the
     // retry backs off instead of stopping. Variants destroys this Scope when it
     // replaces the delegate, which is what bounds the waiting.
     component BarWindowRecovery: Scope {
@@ -272,7 +272,7 @@ Item {
     LazyLoader { active: theme.mediaBrowserVisible && theme.pickerStyle === "carousel";                                MediaBrowserCarousel     { root: theme } }
 
     // The bar's own IPC surface (contract 5): open QS Bar Settings on a route
-    // (a keybind or `ryoku-shell bar settings`), close it (`bar settings close`,
+    // (a keybind or `redku-shell bar settings`), close it (`bar settings close`,
     // so a script can put it away), and read the live layout as JSON.
     // settings() drives the same ControlCenter.open the logo uses.
     IpcHandler {

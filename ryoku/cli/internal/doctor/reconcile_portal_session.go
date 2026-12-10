@@ -134,7 +134,7 @@ func portalBackendFault() recResult {
 	pkgs, ok := portalFrontends[backend]
 	if !ok {
 		return warnRes(i18n.T("screen share offers no source picker: this session's portal publishes no ScreenCast interface")).
-			withFix(i18n.T("ryoku doctor --check, then reinstall the desktop portal backend"))
+			withFix(i18n.T("redku doctor --check, then reinstall the desktop portal backend"))
 	}
 	installed := false
 	for _, pkg := range pkgs {
@@ -151,7 +151,7 @@ func portalBackendFault() recResult {
 		return noteRes(i18n.T("screen share offers no source picker: the installed portal backend did not publish its D-Bus interface; log out and back in to restart it"))
 	}
 	return warnRes(i18n.T("screen share offers no source picker: the portal backend is installed but never published its interface")).
-		withFix(fmt.Sprintf("ryoku-host svc --user restart xdg-desktop-portal-%s.service", backend))
+		withFix(fmt.Sprintf("redku-host svc --user restart xdg-desktop-portal-%s.service", backend))
 }
 
 func reconcilePortalSession(checkOnly bool) recResult {
@@ -183,7 +183,7 @@ func reconcilePortalSession(checkOnly bool) recResult {
 	if checkOnly {
 		if exposed {
 			return wouldRes(i18n.T("the portal frontend predates this login session; screen share can silently share nothing")).
-				withFix(i18n.T("ryoku doctor restarts xdg-desktop-portal"))
+				withFix(i18n.T("redku doctor restarts xdg-desktop-portal"))
 		}
 		return portalBackendFault()
 	}
@@ -191,7 +191,7 @@ func reconcilePortalSession(checkOnly bool) recResult {
 	if fePID != 0 {
 		if code := doctorService("--user", "restart", "xdg-desktop-portal.service"); code != host.ExitOK {
 			return failRes(i18n.T("could not restart the portal frontend (service exit %d)"), code).
-				withFix("ryoku-host svc --user restart xdg-desktop-portal.service")
+				withFix("redku-host svc --user restart xdg-desktop-portal.service")
 		}
 		for range 6 {
 			time.Sleep(500 * time.Millisecond)
@@ -223,11 +223,11 @@ func reconcilePortalLifetime(checkOnly bool, fePID int) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the portal frontend predates this login session; screen share opens no source picker and silently shares nothing")).
-			withFix(i18n.T("ryoku doctor restarts xdg-desktop-portal"))
+			withFix(i18n.T("redku doctor restarts xdg-desktop-portal"))
 	}
 	if code := doctorService("--user", "restart", "xdg-desktop-portal.service"); code != host.ExitOK {
 		return failRes(i18n.T("could not restart the portal frontend (service exit %d)"), code).
-			withFix("ryoku-host svc --user restart xdg-desktop-portal.service")
+			withFix("redku-host svc --user restart xdg-desktop-portal.service")
 	}
 	return fixedRes(i18n.T("restarted the portal frontend against this session; screen share picks a source again"))
 }

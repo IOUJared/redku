@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-POWER="$ROOT/system/hardware/bluetooth/ryoku-bluetooth-power"
-RESET="$ROOT/system/hardware/bluetooth/ryoku-bluetooth-reset"
+POWER="$ROOT/system/hardware/bluetooth/redku-bluetooth-power"
+RESET="$ROOT/system/hardware/bluetooth/redku-bluetooth-reset"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin" "$WORK/systemd"
@@ -18,26 +18,26 @@ SHOW_FAILS="$WORK/show-fails"
 cat >"$WORK/bin/rfkill" <<'EOF'
 #!/usr/bin/env bash
 set -eu
-printf 'rfkill %s\n' "$*" >>"$RYOKU_TEST_LOG"
+printf 'rfkill %s\n' "$*" >>"$REDKU_TEST_LOG"
 case ${1:-} in
-  block) printf 'yes\n' >"$RYOKU_TEST_BLOCKED" ;;
+  block) printf 'yes\n' >"$REDKU_TEST_BLOCKED" ;;
   unblock)
-    [[ ${RYOKU_TEST_RFKILL_UNBLOCK_STATUS:-0} == 0 ]] || exit "$RYOKU_TEST_RFKILL_UNBLOCK_STATUS"
-    printf 'no\n' >"$RYOKU_TEST_BLOCKED"
+    [[ ${REDKU_TEST_RFKILL_UNBLOCK_STATUS:-0} == 0 ]] || exit "$REDKU_TEST_RFKILL_UNBLOCK_STATUS"
+    printf 'no\n' >"$REDKU_TEST_BLOCKED"
     ;;
 esac
 EOF
 cat >"$WORK/bin/bluetoothctl" <<'EOF'
 #!/usr/bin/env bash
 set -eu
-printf 'bluetoothctl %s\n' "$*" >>"$RYOKU_TEST_LOG"
+printf 'bluetoothctl %s\n' "$*" >>"$REDKU_TEST_LOG"
 case ${1:-} in
   list)
     polls=0
-    if IFS= read -r polls <"$RYOKU_TEST_POLLS"; then :; fi
+    if IFS= read -r polls <"$REDKU_TEST_POLLS"; then :; fi
     polls=$((polls + 1))
-    printf '%s\n' "$polls" >"$RYOKU_TEST_POLLS"
-    if ((polls >= RYOKU_TEST_APPEAR_AFTER)); then
+    printf '%s\n' "$polls" >"$REDKU_TEST_POLLS"
+    if ((polls >= REDKU_TEST_APPEAR_AFTER)); then
       printf 'Controller 00:11:22:33:44:55 test [default]\n'
     fi
     ;;
@@ -45,28 +45,28 @@ case ${1:-} in
     # BlueZ answers org.bluez.Error.Busy while AutoEnable is still powering a
     # freshly registered controller on, for power on and power off alike.
     busy=0
-    if IFS= read -r busy <"$RYOKU_TEST_BUSY"; then :; fi
+    if IFS= read -r busy <"$REDKU_TEST_BUSY"; then :; fi
     if ((busy > 0)); then
-      printf '%s\n' "$((busy - 1))" >"$RYOKU_TEST_BUSY"
+      printf '%s\n' "$((busy - 1))" >"$REDKU_TEST_BUSY"
       exit 1
     fi
     if [[ ${2:-} == on ]]; then
       polls=0
-      if IFS= read -r polls <"$RYOKU_TEST_POLLS"; then :; fi
-      ((polls >= RYOKU_TEST_APPEAR_AFTER)) || exit 1
-      sleep "${RYOKU_TEST_SLOW_ON:-0}"
+      if IFS= read -r polls <"$REDKU_TEST_POLLS"; then :; fi
+      ((polls >= REDKU_TEST_APPEAR_AFTER)) || exit 1
+      sleep "${REDKU_TEST_SLOW_ON:-0}"
     fi
-    printf '%s\n' "$2" >"$RYOKU_TEST_LIVE"
+    printf '%s\n' "$2" >"$REDKU_TEST_LIVE"
     ;;
   show)
     show_fails=0
-    if IFS= read -r show_fails <"$RYOKU_TEST_SHOW_FAILS"; then :; fi
+    if IFS= read -r show_fails <"$REDKU_TEST_SHOW_FAILS"; then :; fi
     if ((show_fails > 0)); then
-      printf '%s\n' "$((show_fails - 1))" >"$RYOKU_TEST_SHOW_FAILS"
+      printf '%s\n' "$((show_fails - 1))" >"$REDKU_TEST_SHOW_FAILS"
       exit 1
     fi
     state=off
-    if IFS= read -r state <"$RYOKU_TEST_LIVE"; then :; fi
+    if IFS= read -r state <"$REDKU_TEST_LIVE"; then :; fi
     [[ $state == on ]] && printf 'Powered: yes\n' || printf 'Powered: no\n'
     ;;
 esac
@@ -74,14 +74,14 @@ EOF
 cat >"$WORK/bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
 set -eu
-printf 'systemctl %s\n' "$*" >>"$RYOKU_TEST_LOG"
-printf '%s\n' "${RYOKU_TEST_AUTOENABLE:-on}" >"$RYOKU_TEST_LIVE"
+printf 'systemctl %s\n' "$*" >>"$REDKU_TEST_LOG"
+printf '%s\n' "${REDKU_TEST_AUTOENABLE:-on}" >"$REDKU_TEST_LIVE"
 EOF
 cat >"$WORK/bin/sv" <<'EOF'
 #!/usr/bin/env bash
 set -eu
-printf 'sv %s\n' "$*" >>"$RYOKU_TEST_LOG"
-printf 'on\n' >"$RYOKU_TEST_LIVE"
+printf 'sv %s\n' "$*" >>"$REDKU_TEST_LOG"
+printf 'on\n' >"$REDKU_TEST_LIVE"
 EOF
 cat >"$WORK/bin/timeout" <<'EOF'
 #!/usr/bin/env bash
@@ -92,16 +92,16 @@ EOF
 chmod +x "$WORK/bin/"*
 
 export PATH="$WORK/bin:/usr/bin:/bin"
-export RYOKU_TEST_LOG="$LOG"
-export RYOKU_TEST_LIVE="$LIVE"
-export RYOKU_TEST_BLOCKED="$BLOCKED"
-export RYOKU_TEST_POLLS="$POLLS"
-export RYOKU_TEST_BUSY="$BUSY"
-export RYOKU_TEST_APPEAR_AFTER=1
-export RYOKU_TEST_SHOW_FAILS="$SHOW_FAILS"
-export RYOKU_TEST_RFKILL_UNBLOCK_STATUS=0
-export RYOKU_BLUETOOTH_STATE_FILE="$STATE"
-export RYOKU_BLUETOOTH_POWER_BIN="$POWER"
+export REDKU_TEST_LOG="$LOG"
+export REDKU_TEST_LIVE="$LIVE"
+export REDKU_TEST_BLOCKED="$BLOCKED"
+export REDKU_TEST_POLLS="$POLLS"
+export REDKU_TEST_BUSY="$BUSY"
+export REDKU_TEST_APPEAR_AFTER=1
+export REDKU_TEST_SHOW_FAILS="$SHOW_FAILS"
+export REDKU_TEST_RFKILL_UNBLOCK_STATUS=0
+export REDKU_BLUETOOTH_STATE_FILE="$STATE"
+export REDKU_BLUETOOTH_POWER_BIN="$POWER"
 
 assert_eq() {
   local want=$1 got=$2 label=$3
@@ -129,14 +129,14 @@ assert_eq $'rfkill unblock bluetooth\nbluetoothctl list\nbluetoothctl power on' 
 
 # An unusable rfkill device must not prevent BlueZ power-on when the controller
 # is already available.
-export RYOKU_TEST_RFKILL_UNBLOCK_STATUS=1
+export REDKU_TEST_RFKILL_UNBLOCK_STATUS=1
 printf 'no\n' >"$BLOCKED"
 reset_commands
 "$POWER" on
 assert_eq on "$(<"$LIVE")" 'power on despite failed unblock'
 assert_eq $'rfkill unblock bluetooth\nbluetoothctl list\nbluetoothctl power on' \
   "$(<"$LOG")" 'failed unblock command sequence'
-export RYOKU_TEST_RFKILL_UNBLOCK_STATUS=0
+export REDKU_TEST_RFKILL_UNBLOCK_STATUS=0
 
 # Turning Bluetooth off records the choice through BlueZ without applying a
 # persistent kernel soft block.
@@ -163,7 +163,7 @@ assert_eq $'systemctl restart bluetooth.service\nbluetoothctl list\nbluetoothctl
 # Void has no systemd-rfkill boot restore, so its login reset applies the same
 # per-user state immediately after restarting bluetoothd through runit.
 reset_commands
-RYOKU_SYSTEMD_RUNTIME="$WORK/no-systemd" "$RESET"
+REDKU_SYSTEMD_RUNTIME="$WORK/no-systemd" "$RESET"
 assert_eq off "$(<"$LIVE")" 'off after runit login reset'
 assert_eq $'sv restart bluetoothd\nbluetoothctl list\nbluetoothctl power off\nbluetoothctl show' \
   "$(<"$LOG")" 'runit reset command sequence'
@@ -171,17 +171,17 @@ assert_eq $'sv restart bluetoothd\nbluetoothctl list\nbluetoothctl power off\nbl
 # The login reset races bluetoothd: the controller registers a beat after the
 # restart and AutoEnable is still powering it on, so power off first finds no
 # controller, then gets Busy. The saved off choice must still win.
-export RYOKU_TEST_APPEAR_AFTER=2
+export REDKU_TEST_APPEAR_AFTER=2
 reset_commands
 printf '1\n' >"$BUSY"
 "$RESET" || { printf 'FAIL: login reset failed on a late, busy controller\n' >&2; exit 1; }
 assert_eq off "$(<"$LIVE")" 'off after a late, busy controller'
 assert_eq $'systemctl restart bluetooth.service\nbluetoothctl list\nbluetoothctl list\nbluetoothctl power off\nbluetoothctl list\nbluetoothctl power off\nbluetoothctl show' \
   "$(<"$LOG")" 'late, busy controller command sequence'
-export RYOKU_TEST_APPEAR_AFTER=1
+export REDKU_TEST_APPEAR_AFTER=1
 
 # Power-on waits for a controller that re-enumerates after rfkill is cleared.
-export RYOKU_TEST_APPEAR_AFTER=3
+export REDKU_TEST_APPEAR_AFTER=3
 printf 'yes\n' >"$BLOCKED"
 reset_commands
 "$POWER" on
@@ -202,11 +202,11 @@ assert_eq $'rfkill unblock bluetooth\nbluetoothctl list\nbluetoothctl list\nblue
 
 # The login reset races AutoEnable the same way when the saved choice is on:
 # power on is refused with Busy until the controller accepts it.
-export RYOKU_TEST_APPEAR_AFTER=1
+export REDKU_TEST_APPEAR_AFTER=1
 "$POWER" on
 reset_commands
 printf '2\n' >"$BUSY"
-RYOKU_TEST_AUTOENABLE=off "$RESET" || { printf 'FAIL: login reset failed on a busy power-on\n' >&2; exit 1; }
+REDKU_TEST_AUTOENABLE=off "$RESET" || { printf 'FAIL: login reset failed on a busy power-on\n' >&2; exit 1; }
 assert_eq on "$(<"$LIVE")" 'on after a busy power-on'
 assert_eq on "$(<"$STATE")" 'saved on choice survives a busy power-on'
 assert_eq $'systemctl restart bluetooth.service\nrfkill unblock bluetooth\nbluetoothctl list\nbluetoothctl power on\nbluetoothctl show\nbluetoothctl list\nbluetoothctl power on\nbluetoothctl show\nbluetoothctl list\nbluetoothctl power on' \
@@ -221,27 +221,27 @@ assert_eq $'systemctl restart bluetooth.service\nrfkill unblock bluetooth\nbluet
 
 # A slow controller registers well after the restart; the saved on choice
 # still wins instead of failing the login unit.
-export RYOKU_TEST_APPEAR_AFTER=60
+export REDKU_TEST_APPEAR_AFTER=60
 reset_commands
-RYOKU_TEST_AUTOENABLE=off "$RESET" || { printf 'FAIL: login reset failed on a slow controller\n' >&2; exit 1; }
+REDKU_TEST_AUTOENABLE=off "$RESET" || { printf 'FAIL: login reset failed on a slow controller\n' >&2; exit 1; }
 assert_eq on "$(<"$LIVE")" 'on after a slow controller'
 
 # A controller that never registers fails within the wait bound.
-export RYOKU_TEST_APPEAR_AFTER=1000000
+export REDKU_TEST_APPEAR_AFTER=1000000
 reset_commands
 started=$SECONDS
-if RYOKU_BLUETOOTH_WAIT=1 RYOKU_TEST_AUTOENABLE=off "$RESET"; then
+if REDKU_BLUETOOTH_WAIT=1 REDKU_TEST_AUTOENABLE=off "$RESET"; then
   printf 'FAIL: login reset passed without a controller\n' >&2
   exit 1
 fi
 ((SECONDS - started <= 5)) || { printf 'FAIL: missing controller wait was not bounded\n' >&2; exit 1; }
-export RYOKU_TEST_APPEAR_AFTER=1
+export REDKU_TEST_APPEAR_AFTER=1
 
 # Turning Bluetooth off while the login reset is still powering it on keeps
 # it off: the newer choice wins over the older loop.
 "$POWER" on
 reset_commands
-RYOKU_TEST_SLOW_ON=1 RYOKU_TEST_AUTOENABLE=off "$RESET" &
+REDKU_TEST_SLOW_ON=1 REDKU_TEST_AUTOENABLE=off "$RESET" &
 reset_pid=$!
 sleep 0.3
 "$POWER" off || { printf 'FAIL: off during a login power-on failed\n' >&2; exit 1; }

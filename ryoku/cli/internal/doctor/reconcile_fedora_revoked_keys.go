@@ -11,11 +11,11 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// ryoku-keyring ships the Arch keyring's revoked list here. rpm holds its
+// redku-keyring ships the Arch keyring's revoked list here. rpm holds its
 // transaction lock while scriptlets run, so the package cannot drop a revoked
 // key from the rpm keyring itself; the doctor, which runs after every update,
 // does it instead.
-const revokedRPMKeysPath = "/usr/share/ryoku-keyring/revoked"
+const revokedRPMKeysPath = "/usr/share/redku-keyring/revoked"
 
 // revoked-key probes, variables so tests stub them.
 var (
@@ -67,32 +67,32 @@ func stillTrustedRevokedKeys(revoked, trusted []string) []string {
 func reconcileFedoraRevokedKeys(checkOnly bool) recResult {
 	revoked, err := readRevokedRPMKeys()
 	if errors.Is(err, fs.ErrNotExist) {
-		return okRes(i18n.T("ryoku-keyring is not installed, so there are no revoked Ryoku keys to check"))
+		return okRes(i18n.T("redku-keyring is not installed, so there are no revoked Redku keys to check"))
 	}
 	if err != nil {
-		return warnRes(i18n.T("could not read the revoked Ryoku keys in %s: %v"), revokedRPMKeysPath, err)
+		return warnRes(i18n.T("could not read the revoked Redku keys in %s: %v"), revokedRPMKeysPath, err)
 	}
 	if len(revoked) == 0 {
-		return okRes(i18n.T("no Ryoku release key has been revoked"))
+		return okRes(i18n.T("no Redku release key has been revoked"))
 	}
 	trusted, err := trustedRPMKeys()
 	if err != nil {
-		return warnRes(i18n.T("could not list the rpm keyring to look for revoked Ryoku keys: %v"), err)
+		return warnRes(i18n.T("could not list the rpm keyring to look for revoked Redku keys: %v"), err)
 	}
 	found := stillTrustedRevokedKeys(revoked, trusted)
 	if len(found) == 0 {
-		return okRes(i18n.T("no revoked Ryoku release key is trusted"))
+		return okRes(i18n.T("no revoked Redku release key is trusted"))
 	}
 	const fix = "sudo rpmkeys --delete %s"
 	keys := strings.Join(found, " ")
 	if checkOnly {
-		return wouldRes(i18n.T("rpm still trusts revoked Ryoku release keys: %s"), strings.Join(found, ", ")).
+		return wouldRes(i18n.T("rpm still trusts revoked Redku release keys: %s"), strings.Join(found, ", ")).
 			withFix(fix, keys)
 	}
 	for _, key := range found {
 		if err := deleteRPMKey(key); err != nil {
-			return failRes(i18n.T("removing the revoked Ryoku release key %s: %v"), key, err).withFix(fix, keys)
+			return failRes(i18n.T("removing the revoked Redku release key %s: %v"), key, err).withFix(fix, keys)
 		}
 	}
-	return fixedRes(i18n.T("rpm no longer trusts the revoked Ryoku release keys: %s"), strings.Join(found, ", "))
+	return fixedRes(i18n.T("rpm no longer trusts the revoked Redku release keys: %s"), strings.Join(found, ", "))
 }

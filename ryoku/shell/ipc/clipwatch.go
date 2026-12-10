@@ -84,7 +84,7 @@ func (s *clipState) watch() {
 			_ = conn.Close()
 		}
 		if errors.Is(err, errClipWatchNoControl) {
-			log.Printf("ryoku-shell: clipboard history disabled: %v", err)
+			log.Printf("redku-shell: clipboard history disabled: %v", err)
 			return
 		}
 		time.Sleep(2 * time.Second)

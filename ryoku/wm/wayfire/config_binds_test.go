@@ -127,26 +127,26 @@ func TestResolveEmitsCatalogue(t *testing.T) {
 	}
 
 	for option, want := range map[string]outBind{
-		"command.binding_shell_launcher":                    {activator: "<super> KEY_SPACE", commandOpt: "command_shell_launcher", cmd: "ryoku-shell launcher"},
+		"command.binding_shell_launcher":                    {activator: "<super> KEY_SPACE", commandOpt: "command_shell_launcher", cmd: "redku-shell launcher"},
 		"command.binding_window_close":                      {activator: "<super> KEY_Q", extra: "<alt> KEY_F4", commandOpt: "command_window_close"},
-		"command.repeatable_binding_media_volume_up":        {activator: "KEY_VOLUMEUP", commandOpt: "command_media_volume_up", cmd: "ryoku-volume up"},
-		"command.always_binding_media_play":                 {activator: "KEY_PLAYPAUSE", extra: "KEY_PLAYCD", commandOpt: "command_media_play", cmd: "ryoku-media play-pause"},
-		"command.always_binding_media_pause":                {activator: "KEY_PAUSECD", commandOpt: "command_media_pause", cmd: "ryoku-media pause"},
+		"command.repeatable_binding_media_volume_up":        {activator: "KEY_VOLUMEUP", commandOpt: "command_media_volume_up", cmd: "redku-volume up"},
+		"command.always_binding_media_play":                 {activator: "KEY_PLAYPAUSE", extra: "KEY_PLAYCD", commandOpt: "command_media_play", cmd: "redku-media play-pause"},
+		"command.always_binding_media_pause":                {activator: "KEY_PAUSECD", commandOpt: "command_media_pause", cmd: "redku-media pause"},
 		"command.always_binding_media_mute":                 {activator: "KEY_MUTE", commandOpt: "command_media_mute", cmd: "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"},
 		"command.always_binding_media_mic_mute":             {activator: "KEY_MICMUTE", commandOpt: "command_media_mic_mute", cmd: "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"},
-		"command.repeatable_binding_hardware_brightness_up": {activator: "KEY_BRIGHTNESSUP", commandOpt: "command_hardware_brightness_up", cmd: "ryoku-cmd-brightness +5"},
-		"command.always_binding_hardware_touchpad_toggle":   {activator: "KEY_TOUCHPAD_TOGGLE", commandOpt: "command_hardware_touchpad_toggle", cmd: "ryoku-wm-wayfire act input.touchpad toggle"},
+		"command.repeatable_binding_hardware_brightness_up": {activator: "KEY_BRIGHTNESSUP", commandOpt: "command_hardware_brightness_up", cmd: "redku-cmd-brightness +5"},
+		"command.always_binding_hardware_touchpad_toggle":   {activator: "KEY_TOUCHPAD_TOGGLE", commandOpt: "command_hardware_touchpad_toggle", cmd: "redku-wm-wayfire act input.touchpad toggle"},
 		"command.binding_shell_screenshot_print":            {activator: "KEY_PRINT", commandOpt: "command_shell_screenshot_print"},
-		"command.binding_workspace_hide_window":             {activator: "<super> KEY_H", commandOpt: "command_workspace_hide_window", cmd: "ryoku-wm-wayfire act window.hide focused"},
-		"command.binding_workspace_scratchpad":              {activator: "<super> <alt> KEY_H", commandOpt: "command_workspace_scratchpad", cmd: "ryoku-wm-wayfire act workspace.toggleSpecial scratchpad"},
-		"command.binding_window_preset_width":               {activator: "<super> KEY_R", commandOpt: "command_window_preset_width", cmd: "ryoku-wm-wayfire act window.presetWidth"},
+		"command.binding_workspace_hide_window":             {activator: "<super> KEY_H", commandOpt: "command_workspace_hide_window", cmd: "redku-wm-wayfire act window.hide focused"},
+		"command.binding_workspace_scratchpad":              {activator: "<super> <alt> KEY_H", commandOpt: "command_workspace_scratchpad", cmd: "redku-wm-wayfire act workspace.toggleSpecial scratchpad"},
+		"command.binding_window_preset_width":               {activator: "<super> KEY_R", commandOpt: "command_window_preset_width", cmd: "redku-wm-wayfire act window.presetWidth"},
 		"vswitch.binding_1":                                 {activator: "<super> KEY_1 | <super> KEY_KP1"},
 		"vswitch.with_win_5":                                {activator: "<super> <alt> KEY_5 | <super> <alt> KEY_KP5"},
 		"vswitch.send_win_9":                                {activator: "<super> <shift> KEY_9 | <super> <shift> KEY_KP9"},
 		"vswitch.binding_10":                                {activator: "<super> KEY_0 | <super> KEY_KP0"},
 		"wm-actions.toggle_fullscreen":                      {activator: "<super> KEY_F"},
-		"command.binding_window_float":                      {activator: "<super> KEY_A", commandOpt: "command_window_float", cmd: "ryoku-wm-wayfire act window.float focused"},
-		"command.binding_column_maximize":                   {activator: "<super> KEY_D", commandOpt: "command_column_maximize", cmd: "ryoku-wm-wayfire act window.maximize", mirrorSection: "simple-tile", mirrorOption: "key_toggle_maximized"},
+		"command.binding_window_float":                      {activator: "<super> KEY_A", commandOpt: "command_window_float", cmd: "redku-wm-wayfire act window.float focused"},
+		"command.binding_column_maximize":                   {activator: "<super> KEY_D", commandOpt: "command_column_maximize", cmd: "redku-wm-wayfire act window.maximize", mirrorSection: "simple-tile", mirrorOption: "key_toggle_maximized"},
 		"fast-switcher.activate":                            {activator: "<alt> KEY_TAB"},
 		"shortcuts-inhibit.break_grab":                      {activator: "<super> <shift> KEY_ESC"},
 		"move.activate":                                     {activator: "<super> BTN_LEFT"},
@@ -256,7 +256,7 @@ func TestResolvePriority(t *testing.T) {
 	out, report := resolveBinds(s)
 	foundCustom, foundClose := false, false
 	for _, o := range out {
-		if o.option == "binding_ryoku_0" && o.activator == "<super> KEY_Q" {
+		if o.option == "binding_redku_0" && o.activator == "<super> KEY_Q" {
 			foundCustom = true
 		}
 		if o.option == "binding_window_close" {
@@ -315,9 +315,9 @@ func TestResolveUnbindsAndRelease(t *testing.T) {
 			}
 		case "binding_shell_launcher":
 			t.Error("an unbound command row must not be emitted")
-		case "release_binding_ryoku_0":
+		case "release_binding_redku_0":
 			foundRelease = o.section == "command" && o.activator == "<super> KEY_Z" &&
-				o.commandOpt == "command_ryoku_0" && o.cmd == "notify-send released"
+				o.commandOpt == "command_redku_0" && o.cmd == "notify-send released"
 		}
 	}
 	if !foundRelease {

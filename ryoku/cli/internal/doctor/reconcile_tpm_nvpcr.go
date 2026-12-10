@@ -9,8 +9,8 @@ import (
 )
 
 // systemd 262 fails four TPM units on every boot of a box whose UKI is not
-// PCR-signed (every Ryoku box): the NvPCRs they set up and extend need
-// tpm2-pcr-public-key.pem. The shipped udev rule (60-ryoku-tpm-nvpcr.rules)
+// PCR-signed (every Redku box): the NvPCRs they set up and extend need
+// tpm2-pcr-public-key.pem. The shipped udev rule (60-redku-tpm-nvpcr.rules)
 // marks such a TPM TPM2_BROKEN_NVPCR so the next boot skips them cleanly; this
 // clears the failures the current boot already recorded, once the TPM carries
 // the mark, so the failed-services check stops reporting a fixed problem.
@@ -37,7 +37,7 @@ var (
 		return err == nil && strings.Contains(string(out), "TPM2_BROKEN_NVPCR=1")
 	}
 	tpmNvpcrRuleInstalled = func() bool {
-		return sys.Exists("/usr/lib/udev/rules.d/60-ryoku-tpm-nvpcr.rules")
+		return sys.Exists("/usr/lib/udev/rules.d/60-redku-tpm-nvpcr.rules")
 	}
 	tpmNvpcrRetrigger = func() {
 		_ = exec.Command("sudo", "-n", "udevadm", "trigger", "--action=change", "--subsystem-match=tpmrm", "--settle").Run()

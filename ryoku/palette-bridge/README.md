@@ -1,6 +1,6 @@
-# Ryoku Palette Bridge
+# Redku Palette Bridge
 
-The Ryoku desktop package installs the bridge runtime on Arch, Void, and
+The Redku desktop package installs the bridge runtime on Arch, Void, and
 Fedora. Open **Ryogami > Settings > Integrations** to set up and enable its
 service, then configure the applications you want to follow the palette.
 Installing the runtime does not enable its service or change applications.
@@ -8,12 +8,12 @@ Installing the runtime does not enable its service or change applications.
 The Zen extension source lives in `zen-extension/`. The directory also
 contains `ryoku-zen-palette-1.0.3.xpi`, an AMO-signed, unlisted package of that
 source. The bridge package ships both because its packaging copies this
-directory to `/usr/share/ryoku/palette-bridge/`.
+directory to `/usr/share/redku/palette-bridge/`.
 
 After installing the bridge package, open the signed add-on in Zen:
 
 ```sh
-zen-browser /usr/share/ryoku/palette-bridge/zen-extension/ryoku-zen-palette-1.0.3.xpi
+zen-browser /usr/share/redku/palette-bridge/zen-extension/ryoku-zen-palette-1.0.3.xpi
 ```
 
 Approve the installation prompt. Zen accepts the signed XPI without developer

@@ -29,9 +29,9 @@ import "schema/LayerRulesPage.js" as LayerRulesSchema
 import "schema/SessionPage.js" as SessionSchema
 import "schema/PerformancePage.js" as PerformanceSchema
 import "ReloadCoverModel.js" as ReloadCoverModel
-import Ryoku.FrameBars
+import Redku.FrameBars
 
-// Ryoku Settings, assembled. The rail owns navigation and global search; the
+// Redku Settings, assembled. The rail owns navigation and global search; the
 // head, cells and tabs are drawn once by SchemaPage from a page's schema; the
 // pinned side is the feedback loop (live preview, the dirty-state plate, the
 // pending-write diff); the action bar is the one surface whose absence eats an
@@ -55,7 +55,7 @@ Rectangle {
     property string connectionSub: ""
     // remember the last section so a reopen lands where you left, not the default.
     // Read once at startup by `sectionGet` below; written here on every change.
-    onSectionChanged: Quickshell.execDetached(["ryoku-hub", "config", "set", "section", hub.section])
+    onSectionChanged: Quickshell.execDetached(["redku-hub", "config", "set", "section", hub.section])
     function canonicalSection(s) {
         if (s === "windows") return "windowmanager";
         if (s === "cursor") return "input";
@@ -85,7 +85,7 @@ Rectangle {
     // deep knobs across every schema page. persisted like `section`, restored at
     // startup by `advancedGet` below.
     property bool advanced: false
-    onAdvancedChanged: Quickshell.execDetached(["ryoku-hub", "config", "set", "advanced", hub.advanced ? "1" : "0"])
+    onAdvancedChanged: Quickshell.execDetached(["redku-hub", "config", "set", "advanced", hub.advanced ? "1" : "0"])
 
     // The daemon owns this preference; the shared file reader covers startup
     // before the first settings frame arrives.
@@ -584,7 +584,7 @@ Rectangle {
         return (home && p.indexOf(home) === 0) ? "~" + p.substring(home.length) : p;
     }
     // Ensure a user file exists (seeding a header when given), then open it via
-    // xdg-open (mimeapps route text/json/lua to ryoku-nvim); a base dir opens in
+    // xdg-open (mimeapps route text/json/lua to redku-nvim); a base dir opens in
     // the file manager.
     function openSettingsFile(e) {
         if (!e || e.noOpen || !e.path)
@@ -725,13 +725,13 @@ Rectangle {
         }
         hub.committed = JSON.parse(JSON.stringify(hub.draft));
         // language rides the normal Save: the file it just wrote (shell.json) is
-        // watched by every Ryoku surface's shared I18n, so the whole desktop
+        // watched by every Redku surface's shared I18n, so the whole desktop
         // retranslates. Set it here too so this window switches deterministically.
         if (files.shell) I18n.configLang = hub.committed.language || "Auto";
         if (hub.hyprChanges().length) {
             hub.wmSaveError = "";
             hyprSave.pendingDraft = JSON.parse(JSON.stringify(hub.hyprDraft));
-            hyprSave.command = ["ryoku-hub", "desktop", "save", JSON.stringify(hyprSave.pendingDraft)];
+            hyprSave.command = ["redku-hub", "desktop", "save", JSON.stringify(hyprSave.pendingDraft)];
             hyprSave.running = true;
         }
         hub.captureLiveBaseline();
@@ -742,7 +742,7 @@ Rectangle {
         hub.draft = JSON.parse(JSON.stringify(hub.committed));
         hub.restoreLiveUnsaved();
         hub.hyprDraft = JSON.parse(JSON.stringify(hub.hyprCommitted));
-        if (hub.wmLoaded) { hyprRestore.command = ["ryoku-hub", "desktop", "restore"]; hyprRestore.running = true; }
+        if (hub.wmLoaded) { hyprRestore.command = ["redku-hub", "desktop", "restore"]; hyprRestore.running = true; }
         hub.revertPage();
         hub.requestReloadCoverPrune(hub.committed.reloadCover);
     }
@@ -766,7 +766,7 @@ Rectangle {
         onTriggered: {
             if (reloadCoverPrune.running)
                 return;
-            var command = ["ryoku-hub", "reload-cover", "prune"];
+            var command = ["redku-hub", "reload-cover", "prune"];
             if (hub.reloadCoverPruneWanted !== "")
                 command.push(hub.reloadCoverPruneWanted);
             reloadCoverPrune.keep = hub.reloadCoverPruneWanted;
@@ -810,7 +810,7 @@ Rectangle {
     Component.onCompleted: rebase()
     Process {
         id: sectionGet
-        command: ["ryoku-hub", "config", "get", "section"]
+        command: ["redku-hub", "config", "get", "section"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -823,16 +823,16 @@ Rectangle {
     }
     Process {
         id: advancedGet
-        command: ["ryoku-hub", "config", "get", "advanced"]
+        command: ["redku-hub", "config", "get", "advanced"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: { if (this.text.trim() === "1") hub.advanced = true; }
         }
     }
 
-    property string cfgDir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku"
+    property string cfgDir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku"
 
-    // shell.json is owned by the ryoku-shell settings daemon; the Hub reads it
+    // shell.json is owned by the redku-shell settings daemon; the Hub reads it
     // through the `settings` topic and writes it only through settings.patch
     // (Singletons/Settings.qml), never opening the file itself. A fresh daemon
     // frame rebases committed onto the pushed values, the way the FileView
@@ -856,13 +856,13 @@ Rectangle {
             property string markText: "力"
             property string markImage: ""
             property bool markTint: true
-            property string name: "Ryoku"
+            property string name: "Redku"
             property var reloadCover: ReloadCoverModel.empty()
         }
     }
 
     // ── window-manager backend ───────────────────────────────────────────
-    // Every compositor page persists through one nested object via ryoku-hub,
+    // Every compositor page persists through one nested object via redku-hub,
     // not a JsonAdapter. Pages read and write dotted paths; the change shows up
     // in the same dirty/diff/save the JSON pages use, grouped under the active
     // provider's generated settings file. Nothing is written until Save.
@@ -883,7 +883,7 @@ Rectangle {
 
     Process {
         id: hyprGet
-        command: ["ryoku-hub", "desktop", "get"]
+        command: ["redku-hub", "desktop", "get"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -898,7 +898,7 @@ Rectangle {
     }
     Process {
         id: hyprDefaultsGet
-        command: ["ryoku-hub", "desktop", "defaults"]
+        command: ["redku-hub", "desktop", "defaults"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: { try { hub.hyprDefaults = JSON.parse(this.text); } catch (e) {} }
@@ -928,7 +928,7 @@ Rectangle {
         id: hyprPreviewThrottle
         interval: 140
         onTriggered: {
-            hyprPreview.command = ["ryoku-hub", "desktop", "preview", JSON.stringify(hub.hyprDraft)];
+            hyprPreview.command = ["redku-hub", "desktop", "preview", JSON.stringify(hub.hyprDraft)];
             hyprPreview.running = true;
         }
     }
@@ -937,7 +937,7 @@ Rectangle {
     function requestQuit() {
         if (hub.quitting) return;
         if (brandFV.loaded) {
-            var cleanup = ["ryoku-hub", "reload-cover", "prune"];
+            var cleanup = ["redku-hub", "reload-cover", "prune"];
             var keep = ReloadCoverModel.path(hub.committed.reloadCover);
             if (keep !== "")
                 cleanup.push(keep);
@@ -949,7 +949,7 @@ Rectangle {
         var restored = hub.restoreLiveUnsaved();
         if (hub.wmLoaded && hub.hyprChanges().length) {
             hub.quitting = true;
-            hyprRestore.command = ["ryoku-hub", "desktop", "restore"];
+            hyprRestore.command = ["redku-hub", "desktop", "restore"];
             hyprRestore.running = true;
         } else if (restored) {
             // hold the door one beat so the control socket flushes the patches
@@ -1065,10 +1065,10 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         Text {
                             text: I18n.tr(SysInfo.sysDistro.toLowerCase().indexOf("cachyos") >= 0
-                                ? "RYOKU CACHYOS"
+                                ? "REDKU CACHYOS"
                                 : (SysInfo.sysPackageManager === "xbps"
-                                    ? "RYOKU VOID"
-                                    : (SysInfo.sysPackageManager === "dnf" ? "RYOKU FEDORA" : "RYOKU ARCH"))); color: Tokens.ink; font.family: Tokens.ui
+                                    ? "REDKU VOID"
+                                    : (SysInfo.sysPackageManager === "dnf" ? "REDKU FEDORA" : "REDKU ARCH"))); color: Tokens.ink; font.family: Tokens.ui
                             font.pixelSize: 14; font.weight: Font.Medium; font.letterSpacing: 2.4
                         }
                         Text {
@@ -1965,7 +1965,7 @@ Rectangle {
                     spacing: Tokens.s2
                     Text {
                         width: fcol.width
-                        text: I18n.tr("Each page's settings live in one full file below: the complete config you edit in place (the GUI writes the very same file). The shipped base underneath refreshes on update; your file wins. Run `ryoku reset <path>` to drop an override.")
+                        text: I18n.tr("Each page's settings live in one full file below: the complete config you edit in place (the GUI writes the very same file). The shipped base underneath refreshes on update; your file wins. Run `redku reset <path>` to drop an override.")
                         color: Tokens.inkMuted; font.family: Tokens.ui; font.pixelSize: 11; wrapMode: Text.WordWrap
                     }
                     Repeater {

@@ -640,7 +640,7 @@ func TestStartKeypressRegistersIPC(t *testing.T) {
 // A Hub theme edit must merge into the latest daemon-owned document; replacing
 // the object would silently throw away the placement written by desktop drag.
 func TestKeypressSettingsPatchPreservesPlacement(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ryoku", "keypresses.json")
+	path := filepath.Join(t.TempDir(), "redku", "keypresses.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -23,10 +23,10 @@ func reconcileFedoraRelease(_ bool) recResult {
 		if checkErr == nil {
 			checkErr = fmt.Errorf("repository did not answer")
 		}
-		return warnRes(i18n.T("could not check whether Ryoku publishes Fedora %s: %v"), status.Version, checkErr)
+		return warnRes(i18n.T("could not check whether Redku publishes Fedora %s: %v"), status.Version, checkErr)
 	}
 	if status.Published {
-		return okRes(i18n.T("Ryoku publishes packages for Fedora %s"), status.Version)
+		return okRes(i18n.T("Redku publishes packages for Fedora %s"), status.Version)
 	}
 	return warnRes("%s", status.UnpublishedNotice())
 }

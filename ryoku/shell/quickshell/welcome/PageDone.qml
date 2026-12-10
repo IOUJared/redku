@@ -46,7 +46,7 @@ Item {
 
             Text {
                 width: parent.width
-                text: I18n.tr("Change anything later in Ryoku Hub, or tune QS Bar from its own settings.")
+                text: I18n.tr("Change anything later in Redku Hub, or tune QS Bar from its own settings.")
                 color: Tokens.inkDim
                 font.family: Tokens.ui
                 font.pixelSize: Tokens.fBody
@@ -60,12 +60,12 @@ Item {
                 spacing: Tokens.s3
 
                 Btn {
-                    text: I18n.tr("Open Ryoku Hub")
-                    onAct: root.runCommand(["ryoku-shell", "hub", "open"])
+                    text: I18n.tr("Open Redku Hub")
+                    onAct: root.runCommand(["redku-shell", "hub", "open"])
                 }
                 Btn {
                     text: I18n.tr("QS Bar settings")
-                    onAct: root.runCommand(["ryoku-shell", "bar", "settings"])
+                    onAct: root.runCommand(["redku-shell", "bar", "settings"])
                 }
                 Btn {
                     text: I18n.tr("Finish")

@@ -48,7 +48,7 @@ func TestInitramfsRebuildBackends(t *testing.T) {
 				}
 				return Result{}
 			}}
-			app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": test.manager})
+			app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": test.manager})
 			app.cfg.UID, app.cfg.UIDSet = 0, true
 			if code := app.Execute([]string{"initramfs", "rebuild"}); code != ExitOK {
 				t.Fatalf("initramfs rebuild exit = %d", code)
@@ -66,18 +66,18 @@ func TestInitramfsRebuildBackends(t *testing.T) {
 
 func TestInitramfsRebuildEscalatesOnce(t *testing.T) {
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	app.cfg.UID, app.cfg.UIDSet = 1000, true
 	if code := app.Execute([]string{"initramfs", "rebuild"}); code != ExitOK {
 		t.Fatalf("initramfs rebuild exit = %d", code)
 	}
-	if got := argv(runner.commands[0]); got != "pkexec ryoku-host initramfs rebuild" {
+	if got := argv(runner.commands[0]); got != "pkexec redku-host initramfs rebuild" {
 		t.Fatalf("escalation = %q", got)
 	}
 }
 
 func TestInitramfsRebuildRejectsMissingBackend(t *testing.T) {
-	app, _, stderr := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+	app, _, stderr := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 	app.cfg.UID, app.cfg.UIDSet = 0, true
 	if code := app.Execute([]string{"initramfs", "rebuild"}); code != ExitAbsent {
 		t.Fatalf("missing dracut exit = %d, want %d", code, ExitAbsent)

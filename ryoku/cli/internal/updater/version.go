@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// Version prints the running Ryoku version. Plain form feeds fastfetch's OS
-// line ("Ryoku v0.1.0-beta.14"); `--branch` feeds its BRANCH line as
+// Version prints the running Redku version. Plain form feeds fastfetch's OS
+// line ("Redku v0.1.0-beta.14"); `--branch` feeds its BRANCH line as
 // "<channel> · <sha>" (e.g. "main · dcd7b80"). Deliberately fast: it runs on
 // every shell launch, so it never touches the network or `pacman -Sl`. A
 // checkout reads git, a packaged box parses the local pacman version. Any
@@ -54,8 +54,8 @@ func Version(args []string) error {
 		fmt.Println(base)
 		return nil
 	}
-	// a packaged box names the release it runs (/etc/ryoku-release, written
-	// by the ryoku-desktop package at publish); the bare core version is the
+	// a packaged box names the release it runs (/etc/redku-release, written
+	// by the redku-desktop package at publish); the bare core version is the
 	// fallback for a box installed before releases were named.
 	if rel := sys.ReadRelease(); rel.Release != "" && sys.ResolveRepo() == "" {
 		fmt.Println(rel.Release)
@@ -65,7 +65,7 @@ func Version(args []string) error {
 	return nil
 }
 
-// ReleaseName is the name of the line this box runs: /etc/ryoku-release on a
+// ReleaseName is the name of the line this box runs: /etc/redku-release on a
 // packaged box, the checkout's CODENAME on a dev box, "" when neither says.
 func ReleaseName() string {
 	if sys.ResolveRepo() == "" {
@@ -78,7 +78,7 @@ func ReleaseName() string {
 	return strings.TrimSpace(string(b))
 }
 
-// versionParts returns (base semver, short sha) for the running Ryoku. On a
+// versionParts returns (base semver, short sha) for the running Redku. On a
 // checkout: the VERSION file + git HEAD. On a packaged install: parsed from the
 // pacman version (packagedVersionParts). Any field comes back "" when
 // undeterminable.

@@ -19,7 +19,7 @@ import Ryoku.Ui.Singletons
 //
 // Divergence: the capture backend shells out to grim + wl-copy rather than a
 // bespoke zwlr_screencopy_v1 client -- grim speaks exactly that protocol, and
-// Ryoku already shells out to wl-copy / gpu-screen-recorder for the same reasons.
+// Redku already shells out to wl-copy / gpu-screen-recorder for the same reasons.
 Singleton {
     id: root
 
@@ -43,7 +43,7 @@ Singleton {
     property var _recordAudio: []          // extra Recorder args for a targeted record
     property var _pending: null            // { flag, val } grim target for the pending shot
 
-    // Ryoku owns its screenshot location; the filename pattern is the reference
+    // Redku owns its screenshot location; the filename pattern is the reference
     // UTC stamp. XDG_PICTURES_DIR honoured, else ~/Pictures, matching ryoshot.
     readonly property string shotsDir: (Quickshell.env("XDG_PICTURES_DIR") || (Quickshell.env("HOME") + "/Pictures")) + "/Screenshots"
 
@@ -52,7 +52,7 @@ Singleton {
     // on a real first run so a slow load never clobbers a present file.
     FileView {
         id: prefsFile
-        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ryoku/capture.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/redku/capture.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -154,7 +154,7 @@ Singleton {
         var saveToFolder = root._save !== "clipboard" || root._beautify;
         root._outPath = saveToFolder
             ? (root.shotsDir + "/" + root._stamp() + "_screenshot.png")
-            : "/tmp/ryoku-shot-clipboard.png";
+            : "/tmp/redku-shot-clipboard.png";
         captureProc.mode = root._save;
         captureProc.outputPath = root._outPath;
         captureProc.savedPath = saveToFolder ? root._outPath : "";
@@ -162,19 +162,19 @@ Singleton {
         captureProc.copyWanted = root._save === "both" || root._save === "clipboard";
         captureProc.command = ["sh", "-c",
             "mkdir -p \"$(dirname \"$3\")\" 2>/dev/null || true; "
-                + "if [ -n \"$1\" ]; then exec ryoku-cmd-grim \"$1\" \"$2\" \"$3\"; else exec ryoku-cmd-grim \"$3\"; fi",
+                + "if [ -n \"$1\" ]; then exec redku-cmd-grim \"$1\" \"$2\" \"$3\"; else exec redku-cmd-grim \"$3\"; fi",
             "sh", pending.flag, pending.val, root._outPath];
         captureProc.running = true;
     }
 
     function _notify(title, body) {
         Spawn.run(body.length > 0
-            ? ["notify-send", "-a", "ryoku", title, body]
-            : ["notify-send", "-a", "ryoku", title]);
+            ? ["notify-send", "-a", "redku", title, body]
+            : ["notify-send", "-a", "redku", title]);
     }
 
     function _finishCapture(mode, outputPath, savedPath, beautify, copied, detail) {
-        Spawn.run(["ryoku-shell", "sound", "shutter"]);
+        Spawn.run(["redku-shell", "sound", "shutter"]);
         if (!copied) {
             var reason = String(detail || "").trim();
             if (reason.length === 0) reason = I18n.tr("Clipboard command failed");
@@ -193,7 +193,7 @@ Singleton {
                 I18n.tr("Saved to %1").arg(outputPath));
         }
         if (beautify)
-            Spawn.run(["env", "RYOSHOT_OPEN=" + outputPath, "ryoku-cmd-ryoshot"]);
+            Spawn.run(["env", "RYOSHOT_OPEN=" + outputPath, "redku-cmd-ryoshot"]);
     }
 
     Process {
@@ -229,7 +229,7 @@ Singleton {
             outputPath = path;
             savedPath = savedPath_;
             beautify = beautify_;
-            command = ["ryoku-shell", "clip-copy", "image/png", path];
+            command = ["redku-shell", "clip-copy", "image/png", path];
             running = true;
         }
 

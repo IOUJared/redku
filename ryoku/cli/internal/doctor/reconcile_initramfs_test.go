@@ -2,7 +2,7 @@ package doctor
 
 import "testing"
 
-// ryoku-gpu-trim only works between autodetect and kms: it edits autodetect's
+// redku-gpu-trim only works between autodetect and kms: it edits autodetect's
 // module allowlist, and kms is what filters against it. Placed anywhere else it
 // silently does nothing and every kernel image keeps the ~107 MiB of nouveau
 // GSP firmware that fills a 2 GiB /boot. Pin the placement, the idempotency
@@ -16,13 +16,13 @@ func TestWithGPUTrim(t *testing.T) {
 		{
 			name:    "inserted right after autodetect",
 			conf:    "HOOKS=(base udev plymouth keyboard autodetect microcode modconf kms block filesystems fsck)\n",
-			want:    "HOOKS=(base udev plymouth keyboard autodetect ryoku-gpu-trim microcode modconf kms block filesystems fsck)\n",
+			want:    "HOOKS=(base udev plymouth keyboard autodetect redku-gpu-trim microcode modconf kms block filesystems fsck)\n",
 			changed: true,
 		},
 		{
 			name: "already present is a no-op",
-			conf: "HOOKS=(base udev autodetect ryoku-gpu-trim kms)\n",
-			want: "HOOKS=(base udev autodetect ryoku-gpu-trim kms)\n",
+			conf: "HOOKS=(base udev autodetect redku-gpu-trim kms)\n",
+			want: "HOOKS=(base udev autodetect redku-gpu-trim kms)\n",
 		},
 		{
 			name: "no autodetect: nothing to filter, line untouched",
@@ -32,7 +32,7 @@ func TestWithGPUTrim(t *testing.T) {
 		{
 			name:    "comments and other keys survive",
 			conf:    "# why\nMODULES=(nvidia)\nHOOKS=(base autodetect kms)\n",
-			want:    "# why\nMODULES=(nvidia)\nHOOKS=(base autodetect ryoku-gpu-trim kms)\n",
+			want:    "# why\nMODULES=(nvidia)\nHOOKS=(base autodetect redku-gpu-trim kms)\n",
 			changed: true,
 		},
 	} {
@@ -56,13 +56,13 @@ func TestWithConsoleKeys(t *testing.T) {
 		{
 			name:    "inserted right after udev",
 			conf:    "HOOKS=(base udev plymouth keyboard autodetect microcode modconf kms block filesystems fsck)\n",
-			want:    "HOOKS=(base udev ryoku-console-keys plymouth keyboard autodetect microcode modconf kms block filesystems fsck)\n",
+			want:    "HOOKS=(base udev redku-console-keys plymouth keyboard autodetect microcode modconf kms block filesystems fsck)\n",
 			changed: true,
 		},
 		{
 			name: "already present is a no-op",
-			conf: "HOOKS=(base udev ryoku-console-keys plymouth keyboard autodetect)\n",
-			want: "HOOKS=(base udev ryoku-console-keys plymouth keyboard autodetect)\n",
+			conf: "HOOKS=(base udev redku-console-keys plymouth keyboard autodetect)\n",
+			want: "HOOKS=(base udev redku-console-keys plymouth keyboard autodetect)\n",
 		},
 		{
 			name: "systemd hooks stay untouched",
@@ -76,8 +76,8 @@ func TestWithConsoleKeys(t *testing.T) {
 		},
 		{
 			name:    "stays before GPU trim",
-			conf:    "HOOKS=(base udev plymouth keyboard autodetect ryoku-gpu-trim microcode modconf kms)\n",
-			want:    "HOOKS=(base udev ryoku-console-keys plymouth keyboard autodetect ryoku-gpu-trim microcode modconf kms)\n",
+			conf:    "HOOKS=(base udev plymouth keyboard autodetect redku-gpu-trim microcode modconf kms)\n",
+			want:    "HOOKS=(base udev redku-console-keys plymouth keyboard autodetect redku-gpu-trim microcode modconf kms)\n",
 			changed: true,
 		},
 	} {

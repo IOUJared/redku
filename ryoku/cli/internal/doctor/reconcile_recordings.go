@@ -16,9 +16,9 @@ import (
 // rather than left as a silent second pile.
 
 // recordingsDir resolves the one directory, in the same order as
-// ryoku-cmd-record's recordings_dir() and Ryoku.Ui.Singletons.Paths.
+// redku-cmd-record's recordings_dir() and Ryoku.Ui.Singletons.Paths.
 func recordingsDir() string {
-	if v := strings.TrimSpace(os.Getenv("RYOKU_SHELL_RECORDINGS_DIR")); v != "" {
+	if v := strings.TrimSpace(os.Getenv("REDKU_SHELL_RECORDINGS_DIR")); v != "" {
 		return v
 	}
 	if v := configuredRecordingsDir(); v != "" {
@@ -28,7 +28,7 @@ func recordingsDir() string {
 }
 
 func configuredRecordingsDir() string {
-	b, err := os.ReadFile(filepath.Join(configHome(), "ryoku", "recording.json"))
+	b, err := os.ReadFile(filepath.Join(configHome(), "redku", "recording.json"))
 	if err != nil {
 		return ""
 	}
@@ -84,9 +84,9 @@ func reconcileRecordingsDir(checkOnly bool) recResult {
 	}
 
 	// Someone else's directory. On the dev box this is the reference shell's
-	// convention, which Ryoku explicitly refused (see MenuCapture.qml), but on a
+	// convention, which Redku explicitly refused (see MenuCapture.qml), but on a
 	// user's machine it could be any recorder they run on purpose. Reported with
-	// the command to merge it, never migrated: moving files Ryoku did not write
+	// the command to merge it, never migrated: moving files Redku did not write
 	// is the user's call.
 	stray := filepath.Join(videosDir(), "ScreenRecordings")
 	if entries, err := os.ReadDir(stray); err == nil && len(entries) > 0 {

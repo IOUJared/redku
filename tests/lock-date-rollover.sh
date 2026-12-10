@@ -3,11 +3,11 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/imports/Ryoku" "$tmp/config/ryoku" "$tmp/runtime"
+mkdir -p "$tmp/imports/Redku" "$tmp/config/redku" "$tmp/runtime"
 ln -s "$root/ryoku/ui" "$tmp/imports/Ryoku/Ui"
 cp -r "$root/ryoku/lockscreen/qylock" "$tmp/qylock"
 cp "$root/tests/lock-date-rollover.qml" "$tmp/shell.qml"
-printf '%s\n' '{}' > "$tmp/config/ryoku/shell.json"
+printf '%s\n' '{}' > "$tmp/config/redku/shell.json"
 XDG_RUNTIME_DIR="$tmp/runtime" QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 \
     QML_IMPORT_PATH="$tmp/imports:$tmp/qylock/quickshell-lockscreen/imports:${QML_IMPORT_PATH:-}" \
     QML2_IMPORT_PATH="$tmp/imports:$tmp/qylock/quickshell-lockscreen/imports:${QML2_IMPORT_PATH:-}" \

@@ -1,0 +1,17 @@
+[Unit]
+Description=Redku idle policy daemon
+ConditionUser=!@system
+PartOf=redku-session.target
+After=redku-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/redku-idle start
+Restart=on-failure
+RestartSec=2
+Slice=session.slice
+
+[Install]
+WantedBy=redku-session.target

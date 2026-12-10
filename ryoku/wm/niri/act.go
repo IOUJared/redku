@@ -320,7 +320,7 @@ func touchpadStatePath() string {
 	if dir == "" {
 		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
-	return filepath.Join(dir, "ryoku", "touchpad-off")
+	return filepath.Join(dir, "redku", "touchpad-off")
 }
 
 // touchpadDisabled reports whether that intent is recorded, so writeInput can
@@ -392,7 +392,7 @@ func normBorderHex(s string) (string, bool) {
 // var so the tests stay silent, and a swallowed error so a session with no
 // notify-send is fine.
 var touchpadNotify = func(title, body string) {
-	_ = exec.Command("notify-send", "-a", "Ryoku", title, body).Run()
+	_ = exec.Command("notify-send", "-a", "Redku", title, body).Run()
 }
 
 // isInternalOutput tells the built-in panel from an external screen the same way
@@ -485,7 +485,7 @@ func outputCyclePath() string {
 	if dir == "" {
 		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
-	return filepath.Join(dir, "ryoku", "niri-output-cycle")
+	return filepath.Join(dir, "redku", "niri-output-cycle")
 }
 
 func readCyclePosition() int {
@@ -550,7 +550,7 @@ func newestWindowOf(appID string) (uint64, error) {
 // summon raises an already-open window to the current workspace and focuses it,
 // matched by exact title. niri focuses by id, so the title is resolved to a
 // window here and the newest match wins, mirroring newestWindowOf. Ported from
-// ryoku-summon: a single-instance app strands its window on the workspace it
+// redku-summon: a single-instance app strands its window on the workspace it
 // first opened on, and every Quickshell window shares one app id, so the title
 // is the only handle. No match is an error, which lets the keybind fall through
 // to launching the app. MoveWindowToWorkspace pulls the window onto the focused

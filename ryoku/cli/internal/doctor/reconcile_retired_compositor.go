@@ -28,7 +28,7 @@ func retiredCompositorTarget() string {
 		}
 	}
 	for _, provider := range wm.Providers() {
-		if retiredCompositorPackageInstalled("ryoku-desktop-" + provider) {
+		if retiredCompositorPackageInstalled("redku-desktop-" + provider) {
 			return provider
 		}
 	}
@@ -62,7 +62,7 @@ func retiredCompositorArtifactsPresent() bool {
 
 func retiredCompositorFix(target string, live bool) string {
 	legacy := wm.RetiredCompositor()
-	targetPkg := "ryoku-desktop-" + target
+	targetPkg := "redku-desktop-" + target
 	if live || !retiredCompositorPackageInstalled(legacy.VariantPackage) {
 		return "sudo pacman -S --needed --noconfirm " + targetPkg
 	}
@@ -79,7 +79,7 @@ func retiredCompositorFix(target string, live bool) string {
 
 func installReplacementVariant(target string, live bool) error {
 	legacy := wm.RetiredCompositor()
-	targetPkg := "ryoku-desktop-" + target
+	targetPkg := "redku-desktop-" + target
 	if retiredCompositorPackageInstalled(targetPkg) {
 		return nil
 	}

@@ -5,7 +5,7 @@ The decor set is baked from public-domain art, but a live audio wave has no
 still to bake -- so this draws one. It traces an oscilloscope whose frequency
 climbs left to right (low swells building into a high burst, after the reference
 waveform), scrolling for a seamless loop. It emits a grayscale gif -- a soft
-glowing trace on black -- for `ryodither` to bake into the Ryoku decor:
+glowing trace on black -- for `ryodither` to bake into the Redku decor:
 
     ryowave --out /tmp/wave.gif && ryodither /tmp/wave.gif --name wave
 

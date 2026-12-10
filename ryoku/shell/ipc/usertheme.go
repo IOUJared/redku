@@ -18,13 +18,13 @@ import (
 // static-theme seam consumes (matugenApplyStatic, resolveThemePalette, the theme
 // catalog projection, and theme.theme validation), so a downloaded scheme
 // behaves exactly like a built-in one: it appears in the switcher belt and the
-// Hub picker, applies through `ryoku-shell theme <id>`, and matugen fans it into
+// Hub picker, applies through `redku-shell theme <id>`, and matugen fans it into
 // every app. themePalettes (themes_gen.go) stays the built-in source of truth;
 // the library only adds names and never shadows a built-in id.
 
 // userThemeDir is the library root a user drops scheme folders into.
 func userThemeDir() string {
-	return filepath.Join(matugenDataHome(), "ryoku", "themes")
+	return filepath.Join(matugenDataHome(), "redku", "themes")
 }
 
 // noctaliaColors is the reduced Material set each Noctalia block carries. The

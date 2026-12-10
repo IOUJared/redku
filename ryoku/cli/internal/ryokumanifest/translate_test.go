@@ -18,7 +18,7 @@ func fedoraTable() map[string]Translation {
 		"go":           {Names: []string{"golang"}, Lanes: []string{"dev"}},
 		"nodejs":       {Names: []string{"nodejs24"}, Lanes: []string{"desktop", "dev"}},
 		"blesh":        {Names: []string{"blesh"}, Lanes: []string{"desktop"}},
-		"ryoku-shell":  {Names: []string{"ryoku-shell"}, Lanes: []string{"desktop"}},
+		"redku-shell":  {Names: []string{"redku-shell"}, Lanes: []string{"desktop"}},
 		"amd-ucode":    {Names: []string{"amd-ucode-firmware"}, Lanes: []string{"hardware:amd"}},
 		"hyprland":     {Names: []string{"hyprland"}, Lanes: []string{"hyprland"}},
 		"localsend":    {Names: []string{"localsend"}, Lanes: []string{"optional"}},
@@ -32,7 +32,7 @@ func TestTranslateKeepsOnlyTheInstallerLane(t *testing.T) {
 		Base:       []string{"base", "base-devel", "bluez", "bluez-utils", "libvirt", "linux", "snapper"},
 		Dev:        []string{"go", "nodejs"},
 		AUR:        []string{"blesh", "xpadneo-dkms"},
-		FirstParty: []string{"ryoku-shell"},
+		FirstParty: []string{"redku-shell"},
 	}
 	got, err := Translate(m, fedoraTable(), "desktop")
 	if err != nil {
@@ -47,7 +47,7 @@ func TestTranslateKeepsOnlyTheInstallerLane(t *testing.T) {
 	if want := []string{"blesh"}; !reflect.DeepEqual(got.AUR, want) {
 		t.Errorf("aur = %v, want %v", got.AUR, want)
 	}
-	if want := []string{"ryoku-shell"}; !reflect.DeepEqual(got.FirstParty, want) {
+	if want := []string{"redku-shell"}; !reflect.DeepEqual(got.FirstParty, want) {
 		t.Errorf("firstParty = %v, want %v", got.FirstParty, want)
 	}
 }

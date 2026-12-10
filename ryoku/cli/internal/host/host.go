@@ -1,5 +1,5 @@
 // Package host hides init-system and package-manager differences behind one
-// command contract shared by Ryoku's runtime components.
+// command contract shared by Redku's runtime components.
 package host
 
 import (
@@ -214,7 +214,7 @@ func New(cfg Config) *App {
 		cfg.SystemLiveDir = "/var/service"
 	}
 	if cfg.ServiceManifest == "" {
-		cfg.ServiceManifest = "/usr/share/ryoku/services.tsv"
+		cfg.ServiceManifest = "/usr/share/redku/services.tsv"
 	}
 	if cfg.SystemdSystemDir == "" {
 		cfg.SystemdSystemDir = "/usr/lib/systemd/system"
@@ -223,10 +223,10 @@ func New(cfg Config) *App {
 		cfg.SystemdUserDir = "/usr/lib/systemd/user"
 	}
 	if cfg.ServiceStateDir == "" {
-		cfg.ServiceStateDir = "/var/lib/ryoku/service-manifest"
+		cfg.ServiceStateDir = "/var/lib/redku/service-manifest"
 	}
 	if cfg.PackageTable == "" {
-		cfg.PackageTable = "/usr/share/ryoku/packages/void.tsv"
+		cfg.PackageTable = "/usr/share/redku/packages/void.tsv"
 	}
 	if cfg.ZoneinfoDir == "" {
 		cfg.ZoneinfoDir = "/usr/share/zoneinfo"
@@ -241,7 +241,7 @@ func New(cfg Config) *App {
 		cfg.X11KeymapPath = "/etc/X11/xorg.conf.d/00-keyboard.conf"
 	}
 	if cfg.InitLibDir == "" {
-		cfg.InitLibDir = "/usr/lib/ryoku/runit"
+		cfg.InitLibDir = "/usr/lib/redku/runit"
 	}
 	if cfg.PacmanConf == "" {
 		cfg.PacmanConf = "/etc/pacman.conf"
@@ -256,7 +256,7 @@ func New(cfg Config) *App {
 		cfg.XBPSConfigDir = "/etc/xbps.d"
 	}
 	if cfg.XBPSShippedConfig == "" {
-		cfg.XBPSShippedConfig = "/usr/share/xbps.d/20-ryoku.conf"
+		cfg.XBPSShippedConfig = "/usr/share/xbps.d/20-redku.conf"
 	}
 	if cfg.SnapperRootConfig == "" {
 		cfg.SnapperRootConfig = "/etc/snapper/configs/root"
@@ -286,7 +286,7 @@ func New(cfg Config) *App {
 		cfg.PhoneModprobePath = "/etc/modprobe.d/phone-v4l2loopback.conf"
 	}
 	if cfg.PhoneStatePath == "" {
-		cfg.PhoneStatePath = "/var/lib/ryoku/phone-packages"
+		cfg.PhoneStatePath = "/var/lib/redku/phone-packages"
 	}
 	if cfg.PhoneCoprDir == "" {
 		cfg.PhoneCoprDir = "/etc/yum.repos.d"
@@ -332,7 +332,7 @@ func (a *App) userServiceDir() string {
 	if a.cfg.UserServiceDir != "" {
 		return a.cfg.UserServiceDir
 	}
-	if dir := a.getenv("RYOKU_USER_SERVICE_DIR"); dir != "" {
+	if dir := a.getenv("REDKU_USER_SERVICE_DIR"); dir != "" {
 		return dir
 	}
 	return filepath.Join(a.home(), ".config", "service")
@@ -363,7 +363,7 @@ func (a *App) runtimeDir() string {
 	if dir := a.getenv("XDG_RUNTIME_DIR"); dir != "" {
 		return dir
 	}
-	return filepath.Join("/tmp", "ryoku-"+strconv.Itoa(os.Getuid()))
+	return filepath.Join("/tmp", "redku-"+strconv.Itoa(os.Getuid()))
 }
 
 func (a *App) run(name string, args ...string) Result {
@@ -371,7 +371,7 @@ func (a *App) run(name string, args ...string) Result {
 }
 
 func (a *App) failf(format string, args ...any) int {
-	fmt.Fprintf(a.cfg.Stderr, "ryoku-host: "+format+"\n", args...)
+	fmt.Fprintf(a.cfg.Stderr, "redku-host: "+format+"\n", args...)
 	return ExitFailure
 }
 

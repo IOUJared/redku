@@ -18,7 +18,7 @@ check() { if [[ $1 == "$2" ]]; then echo "  ok: $3"; else echo "::error::FAIL: $
 present() { if [[ -e $1 ]]; then echo "  ok: $2"; else echo "::error::FAIL: $2 (missing $1)" >&2; fail=1; fi; }
 absent()  { if [[ ! -e $1 ]]; then echo "  ok: $2"; else echo "::error::FAIL: $2 ($1 exists)" >&2; fail=1; fi; }
 
-# stubs. pkexec records the escalation and runs the ryoku-host stub so its exit
+# stubs. pkexec records the escalation and runs the redku-host stub so its exit
 # status matches the host seam. notify-send and update-desktop-database only
 # need to exist for the script's presence checks.
 stub="$work/bin"
@@ -28,10 +28,10 @@ cat >"$stub/pkexec" <<EOF
 printf '%s\n' "\$*" >>"$work/pkexec.log"
 exec "\$@"
 EOF
-cat >"$stub/ryoku-host" <<EOF
+cat >"$stub/redku-host" <<EOF
 #!/bin/sh
-printf '%s\n' "\$*" >>"$work/ryoku-host.log"
-exit "\${RYOKU_TEST_INSTALL_FILE_RC:-0}"
+printf '%s\n' "\$*" >>"$work/redku-host.log"
+exit "\${REDKU_TEST_INSTALL_FILE_RC:-0}"
 EOF
 cat >"$stub/flatpak" <<EOF
 #!/bin/sh
@@ -69,7 +69,7 @@ run_stash() {
 s1="$work/stash1"; mkdir -p "$s1"
 mkpkg "$s1/foo.pkg.tar.gz" foo
 : >"$work/pkexec.log"
-: >"$work/ryoku-host.log"
+: >"$work/redku-host.log"
 STASH_DIR="$s1" run_stash
 if grep -q "Installed foo" "$work/out"; then
   echo "  ok: reported the pkgname (foo)"
@@ -77,11 +77,11 @@ else
   echo "::error::FAIL: did not report pkgname; out: $(cat "$work/out")" >&2
   fail=1
 fi
-check "$(cat "$work/pkexec.log")" "ryoku-host pkg install-file $s1/foo.pkg.tar.gz" \
+check "$(cat "$work/pkexec.log")" "redku-host pkg install-file $s1/foo.pkg.tar.gz" \
   "Arch package handed to the host package seam through pkexec"
-check "$(cat "$work/ryoku-host.log")" "pkg install-file $s1/foo.pkg.tar.gz" \
+check "$(cat "$work/redku-host.log")" "pkg install-file $s1/foo.pkg.tar.gz" \
   "host package seam receives the archive"
-absent "$work/home/.local/share/ryoku-apps/foo" "Arch package NOT extracted into ~/.local"
+absent "$work/home/.local/share/redku-apps/foo" "Arch package NOT extracted into ~/.local"
 absent "$s1/foo.pkg.tar.gz" "source removed from the stash after a successful install"
 if grep -qx "@AUTH" "$work/out"; then
   echo "  ok: privileged package install signals the deck to step aside (@AUTH)"
@@ -94,14 +94,14 @@ s2="$work/stash2"; mkdir -p "$s2"
 mkpkg "$s2/bar.tar.gz" bar
 : >"$work/pkexec.log"
 STASH_DIR="$s2" run_stash
-check "$(cat "$work/pkexec.log")" "ryoku-host pkg install-file $s2/bar.tar.gz" \
+check "$(cat "$work/pkexec.log")" "redku-host pkg install-file $s2/bar.tar.gz" \
   "renamed Arch package detected by .PKGINFO and sent through the host seam"
 
 # case 2b: a host without install-file refuses Arch archives and keeps them.
 s2b="$work/stash2b"; mkdir -p "$s2b"
 mkpkg "$s2b/void.pkg.tar.gz" void
 : >"$work/pkexec.log"
-RYOKU_TEST_INSTALL_FILE_RC=5 STASH_DIR="$s2b" run_stash || true
+REDKU_TEST_INSTALL_FILE_RC=5 STASH_DIR="$s2b" run_stash || true
 if grep -qx "Arch packages cannot be installed on this system." "$work/out"; then
   echo "  ok: unsupported Arch package has a clear host-specific error"
 else
@@ -186,11 +186,11 @@ else
   echo "  skip: .deb extraction (ar or bsdtar absent)"
 fi
 
-# case 6: RYOKU_STASH_KEEP=1 keeps the source after a successful install.
+# case 6: REDKU_STASH_KEEP=1 keeps the source after a successful install.
 s6="$work/stash6"; mkdir -p "$s6"
 mkpkg "$s6/keep.pkg.tar.gz" keep
-RYOKU_STASH_KEEP=1 STASH_DIR="$s6" run_stash
-present "$s6/keep.pkg.tar.gz" "RYOKU_STASH_KEEP=1 keeps the source in the stash"
+REDKU_STASH_KEEP=1 STASH_DIR="$s6" run_stash
+present "$s6/keep.pkg.tar.gz" "REDKU_STASH_KEEP=1 keeps the source in the stash"
 
 # case 7: a failed install leaves the source in place (no cleanup on failure).
 s7="$work/stash7"; mkdir -p "$s7"
@@ -213,10 +213,10 @@ EOF
 chmod +x "$s8/managed.AppImage"
 : >"$work/desktop-db.log"
 STASH_DIR="$s8" run_stash "$s8/managed.AppImage"
-payload="$work/home/.local/share/ryoku-apps/managed.AppImage"
+payload="$work/home/.local/share/redku-apps/managed.AppImage"
 desktop="$work/home/.local/share/applications/managed.desktop"
 icon="$work/home/.local/share/icons/managed.png"
-manifest="$work/home/.local/share/ryoku-apps/.stash-managed.manifest"
+manifest="$work/home/.local/share/redku-apps/.stash-managed.manifest"
 extra="$work/home/.local/share/applications/managed-second.desktop"
 present "$payload" "AppImage payload installed"
 present "$desktop" "synthesized AppImage desktop installed"
@@ -247,7 +247,7 @@ fi
 # case 9: installs made before manifests existed are discovered from their
 # payload and desktop entry, then removed with their icon.
 rm -rf "${work:?}/home"
-legacy_store="$work/home/.local/share/ryoku-apps"
+legacy_store="$work/home/.local/share/redku-apps"
 legacy_apps="$work/home/.local/share/applications"
 legacy_icons="$work/home/.local/share/icons"
 mkdir -p "$legacy_store" "$legacy_apps" "$legacy_icons"

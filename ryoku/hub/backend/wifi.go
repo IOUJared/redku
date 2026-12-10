@@ -1,6 +1,6 @@
 package main
 
-// wifi.go: `ryoku-hub wifi connect <ssid>`, the Connections page's
+// wifi.go: `redku-hub wifi connect <ssid>`, the Connections page's
 // password join. The shell daemon owns Wi-Fi joins (the bar's popout uses the
 // same call), so the Hub goes through it: the passphrase reaches
 // NetworkManager over D-Bus with no secret agent, so a rejected one fails as

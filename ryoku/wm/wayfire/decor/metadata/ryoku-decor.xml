@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <wayfire>
   <plugin name="ryoku-decor">
-    <_short>Ryoku window decoration</_short>
+    <_short>Redku window decoration</_short>
     <_long>Rounds window corners and draws border rings and shadows.</_long>
     <category>Appearance</category>
     <option name="radius" type="int">

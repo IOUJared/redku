@@ -25,7 +25,7 @@ func cmdRecovery(args []string) error {
 	if !sys.Has("curl") {
 		return fmt.Errorf(i18n.T("no local recovery script and curl is missing; run it by hand:\n  curl -fsSL %s | bash"), recoveryURL)
 	}
-	tmp, err := os.CreateTemp("", "ryoku-recovery-*.sh")
+	tmp, err := os.CreateTemp("", "redku-recovery-*.sh")
 	if err != nil {
 		return err
 	}

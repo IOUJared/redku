@@ -159,7 +159,7 @@ float target_scale(const wf::render_target_t& target)
 }
 }
 
-namespace ryoku::decor
+namespace redku::decor
 {
 void decoration_shader_t::compile()
 {

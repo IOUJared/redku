@@ -87,11 +87,11 @@ func defaultClient() *Client {
 	}
 }
 
-// apiBase is the GitHub API root. RYOKU_GITHUB_API points it at a stub, the same
+// apiBase is the GitHub API root. REDKU_GITHUB_API points it at a stub, the same
 // override the CLI's commit lookups already honour; it affects only metadata
 // discovery, and the download still targets DownloadBase.
 func apiBase() string {
-	if s := strings.TrimSpace(os.Getenv("RYOKU_GITHUB_API")); s != "" {
+	if s := strings.TrimSpace(os.Getenv("REDKU_GITHUB_API")); s != "" {
 		return s
 	}
 	return "https://api.github.com"

@@ -10,7 +10,7 @@ import shell.services
 import "../../../../services/lib/screens.js" as Screens
 import Ryoku.Ui.Singletons
 
-// OkShell's applications-only launcher in Ryoku's live palette. It deliberately
+// OkShell's applications-only launcher in Redku's live palette. It deliberately
 // stays independent of the shared command-palette providers.
 Scope {
     id: root
@@ -37,7 +37,7 @@ Scope {
     readonly property color cOutline: role("outline", "#8a8178")
 
     FileView {
-        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/ryoku/colors.json"
+        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/redku/colors.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -53,7 +53,7 @@ Scope {
     }
 
     FileView {
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/dev/null") + "/ryoku-wall-preview.json"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/dev/null") + "/redku-wall-preview.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -66,7 +66,7 @@ Scope {
     // the active coded theme's palette, resolved by the daemon into shell.json's
     // top-level themePalette key (absent for the dynamic Wallpaper/Default variants).
     FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/shell.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

@@ -8,7 +8,7 @@ import (
 	"ryoku-cli/internal/sys"
 )
 
-// Ledger of packages Ryoku installed itself (the shipped apps, the ASUS daemon).
+// Ledger of packages Redku installed itself (the shipped apps, the ASUS daemon).
 // A recorded name that is now missing means the user removed it, so nothing puts
 // it back; deleting the name from the file re-arms provisioning.
 var provisionedFile = func() string {

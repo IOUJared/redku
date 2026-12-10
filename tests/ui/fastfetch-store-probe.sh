@@ -6,13 +6,13 @@ repo="$here/../.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/Ryoku" "$work/ryoku/hub"
+mkdir -p "$work/Redku" "$work/redku/hub"
 ln -s "$repo/ryoku/ui" "$work/Ryoku/Ui"
-cp -a "$repo/ryoku/hub/quickshell" "$work/ryoku/hub"
-cp "$here/fastfetch-store-probe.qml" "$work/ryoku/probe.qml"
+cp -a "$repo/ryoku/hub/quickshell" "$work/redku/hub"
+cp "$here/fastfetch-store-probe.qml" "$work/redku/probe.qml"
 
 QML2_IMPORT_PATH="$work:${QML2_IMPORT_PATH:-$HOME/.local/lib/qt6/qml}" \
-    QT_QPA_PLATFORM=offscreen timeout 20 qs -p "$work/ryoku/probe.qml" >"$work/log" 2>&1 || true
+    QT_QPA_PLATFORM=offscreen timeout 20 qs -p "$work/redku/probe.qml" >"$work/log" 2>&1 || true
 grep -q FASTFETCH-STORE-PROBE-PASS "$work/log" || { sed -n '1,120p' "$work/log"; exit 1; }
 grep -Eq ' ERROR|TypeError|ReferenceError' "$work/log" && { sed -n '1,120p' "$work/log"; exit 1; }
 echo "fastfetch-store-probe: installed style picker loads"

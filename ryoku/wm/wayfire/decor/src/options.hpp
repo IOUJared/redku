@@ -6,7 +6,7 @@
 #include <wayfire/config/types.hpp>
 #include <wayfire/option-wrapper.hpp>
 
-namespace ryoku::decor
+namespace redku::decor
 {
 struct option_values_t
 {

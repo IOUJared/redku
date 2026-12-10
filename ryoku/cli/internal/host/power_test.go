@@ -18,7 +18,7 @@ func TestPowerUsesHostInitCommand(t *testing.T) {
 		t.Run(tc.init, func(t *testing.T) {
 			for _, action := range []string{"poweroff", "reboot", "suspend", "hibernate"} {
 				runner := &fakeRunner{}
-				app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": tc.init, "RYOKU_HOST_PKGMGR": tc.manager})
+				app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": tc.init, "REDKU_HOST_PKGMGR": tc.manager})
 				if code := app.Execute([]string{"power", action}); code != ExitOK {
 					t.Fatalf("%s exit = %d", action, code)
 				}
@@ -32,7 +32,7 @@ func TestPowerUsesHostInitCommand(t *testing.T) {
 
 func TestPowerRejectsUnknownActionAndPropagatesFailure(t *testing.T) {
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit", "RYOKU_HOST_PKGMGR": "xbps"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit", "REDKU_HOST_PKGMGR": "xbps"})
 	if code := app.Power([]string{"halt"}); code != ExitUsage {
 		t.Fatalf("unknown action exit = %d", code)
 	}
@@ -60,7 +60,7 @@ func TestPowerRoutesProfileControlsThroughRyokuPower(t *testing.T) {
 		if code := app.Power(args); code != ExitOK {
 			t.Fatalf("power %v exit = %d", args, code)
 		}
-		if got, want := argv(runner.commands[0]), "ryoku-power "+strings.Join(args, " "); got != want {
+		if got, want := argv(runner.commands[0]), "redku-power "+strings.Join(args, " "); got != want {
 			t.Fatalf("power %v argv = %q, want %q", args, got, want)
 		}
 	}

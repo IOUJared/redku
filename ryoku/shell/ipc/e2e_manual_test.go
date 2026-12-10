@@ -7,7 +7,7 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-const e2eLabel = "ryoku-e2e-island"
+const e2eLabel = "redku-e2e-island"
 
 // Throwaway manual driver: triggers a real CreateCollection prompt against the
 // running dev shell's island and waits for the user (wtype) to answer it. Proves
@@ -15,7 +15,7 @@ const e2eLabel = "ryoku-e2e-island"
 // non-blank password it accepts (no "store unencrypted" confirm) means the secret
 // crossed the socket intact.
 func TestE2ECreateViaIsland(t *testing.T) {
-	if os.Getenv("RYOKU_KEYRING_E2E") != "1" {
+	if os.Getenv("REDKU_KEYRING_E2E") != "1" {
 		t.Skip("manual island E2E")
 	}
 	conn, err := dbus.ConnectSessionBus()
@@ -47,7 +47,7 @@ func TestE2ECreateViaIsland(t *testing.T) {
 // TestE2ECleanup removes the throwaway collection, auto-answering any prompt.
 // Run after the deployed shell is restored so it can own the prompter name.
 func TestE2ECleanup(t *testing.T) {
-	if os.Getenv("RYOKU_KEYRING_E2E") != "1" {
+	if os.Getenv("REDKU_KEYRING_E2E") != "1" {
 		t.Skip("manual island E2E")
 	}
 	pConn, err := dbus.ConnectSessionBus()

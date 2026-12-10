@@ -107,7 +107,7 @@ func appScopeSuffix() (string, error) {
 }
 
 func systemdAppArgs(opts appOptions, suffix string) []string {
-	unit := "app-ryoku-" + appScopeLabel(opts) + "-" + suffix + ".scope"
+	unit := "app-redku-" + appScopeLabel(opts) + "-" + suffix + ".scope"
 	args := make([]string, 0, 9+len(opts.command))
 	args = append(args,
 		"--user",
@@ -172,7 +172,7 @@ func (a *App) App(args []string) int {
 		return ExitUsage
 	}
 	if !a.cfg.Runner.LookPath(opts.command[0]) {
-		fmt.Fprintf(a.cfg.Stderr, "ryoku-host: %s: command not found\n", opts.command[0])
+		fmt.Fprintf(a.cfg.Stderr, "redku-host: %s: command not found\n", opts.command[0])
 		return appCommandNotFound
 	}
 	init, err := a.Init()

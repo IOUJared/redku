@@ -50,7 +50,7 @@ func actorConfigHome() string {
 }
 
 func policyPath() string {
-	return filepath.Join(actorConfigHome(), "ryoku", "security-key.json")
+	return filepath.Join(actorConfigHome(), "redku", "security-key.json")
 }
 
 func defaultPolicy() policy {
@@ -85,7 +85,7 @@ func writePolicy(p policy) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
 		return err
 	}

@@ -5,7 +5,7 @@ import Quickshell
 import Quickshell.Io
 import shell.services
 import "popouts"
-import Ryoku.PluginKit
+import Redku.PluginKit
 
 /**
  * hosts every enabled plugin whose chosen host = frame popout. frame popouts
@@ -53,7 +53,7 @@ Item {
     readonly property real maskBodyW: first ? first.maskW : 0
     readonly property real maskBodyH: first ? first.maskH : 0
 
-    readonly property string _shellDir: Quickshell.env("RYOKU_SHELL_DIR")
+    readonly property string _shellDir: Quickshell.env("REDKU_SHELL_DIR")
     readonly property string _script: (_shellDir && _shellDir.length > 0)
         ? _shellDir + "/quickshell/plugins/discover.sh"
         : (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/plugins/discover.sh"
@@ -83,7 +83,7 @@ Item {
     }
 
     FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/plugins.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/plugins.json"
         watchChanges: true
         printErrors: false
         onFileChanged: root.reload()

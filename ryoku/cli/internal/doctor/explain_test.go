@@ -24,7 +24,7 @@ func TestAIDiagnoseRoundTrip(t *testing.T) {
 			gotSystem = req.Messages[0].Role
 		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"Root cause: swap in @. Fix: ryoku doctor."}}]}`)
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"Root cause: swap in @. Fix: redku doctor."}}]}`)
 	}))
 	defer srv.Close()
 
@@ -32,7 +32,7 @@ func TestAIDiagnoseRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("aiDiagnose: %v", err)
 	}
-	if out != "Root cause: swap in @. Fix: ryoku doctor." {
+	if out != "Root cause: swap in @. Fix: redku doctor." {
 		t.Errorf("answer = %q", out)
 	}
 	if gotAuth != "Bearer test-key" {
@@ -51,16 +51,16 @@ func TestAIDiagnoseRoundTrip(t *testing.T) {
 
 func TestAISystemPromptMatchesHost(t *testing.T) {
 	t.Run("Arch wording stays unchanged", func(t *testing.T) {
-		t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
-		t.Setenv("RYOKU_HOST_INIT", "systemd")
+		t.Setenv("REDKU_HOST_PKGMGR", "pacman")
+		t.Setenv("REDKU_HOST_INIT", "systemd")
 
 		comp := "a Wayland compositor"
 		if n := wm.Detect().Name; n != "" {
 			comp = "the " + n + " Wayland compositor"
 		}
-		want := "You are the diagnostic brain for Ryoku, an Arch-based Linux distro running " + comp +
-			" (btrfs root with snapper; the `ryoku` CLI manages updates, snapshots, and " +
-			"config). You are given a `ryoku doctor` report: deterministic findings plus system state (btrfs, " +
+		want := "You are the diagnostic brain for Redku, an Arch-based Linux distro running " + comp +
+			" (btrfs root with snapper; the `redku` CLI manages updates, snapshots, and " +
+			"config). You are given a `redku doctor` report: deterministic findings plus system state (btrfs, " +
 			"packages, services, journal errors, and hardware: GPU and backlight). Name the single most likely root " +
 			"cause and give the exact, safe fix, preferring precise shell commands. When the cause is hardware, " +
 			"firmware, or BIOS, say so plainly: software cannot fix it, so tell the user what to change. Never give a " +
@@ -71,8 +71,8 @@ func TestAISystemPromptMatchesHost(t *testing.T) {
 	})
 
 	t.Run("Void names its real host stack", func(t *testing.T) {
-		t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
-		t.Setenv("RYOKU_HOST_INIT", "runit")
+		t.Setenv("REDKU_HOST_PKGMGR", "xbps")
+		t.Setenv("REDKU_HOST_INIT", "runit")
 
 		got := aiSystemPrompt()
 		for _, want := range []string{
@@ -90,14 +90,14 @@ func TestAISystemPromptMatchesHost(t *testing.T) {
 	})
 
 	t.Run("Fedora names its real host stack", func(t *testing.T) {
-		t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
-		t.Setenv("RYOKU_HOST_INIT", "systemd")
+		t.Setenv("REDKU_HOST_PKGMGR", "dnf")
+		t.Setenv("REDKU_HOST_INIT", "systemd")
 
 		got := aiSystemPrompt()
 		for _, want := range []string{
 			"Fedora Linux with DNF and systemd",
 			"Fedora uses GRUB",
-			"Ryoku snapshots are not available",
+			"Redku snapshots are not available",
 		} {
 			if !strings.Contains(got, want) {
 				t.Errorf("Fedora prompt does not mention %q: %q", want, got)
@@ -125,19 +125,19 @@ func TestAIDiagnoseAPIError(t *testing.T) {
 }
 
 func TestAIKeyFromEnv(t *testing.T) {
-	t.Setenv("RYOKU_AI_KEY", "  sk-xyz  ")
+	t.Setenv("REDKU_AI_KEY", "  sk-xyz  ")
 	if got := aiKey(); got != "sk-xyz" {
 		t.Errorf("aiKey from env = %q, want sk-xyz (trimmed)", got)
 	}
 }
 
 func TestEnvOrDefault(t *testing.T) {
-	t.Setenv("RYOKU_AI_URL", "")
-	if got := envOr("RYOKU_AI_URL", defaultAIEndpoint); got != defaultAIEndpoint {
+	t.Setenv("REDKU_AI_URL", "")
+	if got := envOr("REDKU_AI_URL", defaultAIEndpoint); got != defaultAIEndpoint {
 		t.Errorf("envOr empty = %q, want default", got)
 	}
-	t.Setenv("RYOKU_AI_URL", "https://openrouter.ai/api/v1")
-	if got := envOr("RYOKU_AI_URL", defaultAIEndpoint); got != "https://openrouter.ai/api/v1" {
+	t.Setenv("REDKU_AI_URL", "https://openrouter.ai/api/v1")
+	if got := envOr("REDKU_AI_URL", defaultAIEndpoint); got != "https://openrouter.ai/api/v1" {
 		t.Errorf("envOr set = %q", got)
 	}
 }

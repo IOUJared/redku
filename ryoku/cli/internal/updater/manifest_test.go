@@ -12,15 +12,15 @@ import (
 func TestPlanManifestFirstRunRecordsBaselineOnly(t *testing.T) {
 	next := &ryokumanifest.Manifest{
 		Base:       []string{"base"},
-		FirstParty: []string{"ryoku-desktop"},
+		FirstParty: []string{"redku-desktop"},
 	}
 	plan := PlanManifest(nil, nil, next, map[string]bool{"base": true})
 	if len(plan.Install) != 0 || len(plan.AUR) != 0 || len(plan.UserGone) != 0 {
 		t.Fatalf("first run changed state: %+v", plan)
 	}
 	// The gap the box has against the release is reported, not acted on.
-	if !reflect.DeepEqual(plan.Untracked, []string{"ryoku-desktop"}) {
-		t.Errorf("untracked = %v, want [ryoku-desktop]", plan.Untracked)
+	if !reflect.DeepEqual(plan.Untracked, []string{"redku-desktop"}) {
+		t.Errorf("untracked = %v, want [redku-desktop]", plan.Untracked)
 	}
 }
 
@@ -83,13 +83,13 @@ func TestPlanManifestNeverPullsOptInPackagesOntoABox(t *testing.T) {
 	// baseline or on any run after it.
 	m := &ryokumanifest.Manifest{
 		Base:        []string{"base"},
-		FirstParty:  []string{"ryoku-desktop", "ryoku-palette-bridge", "prowl"},
+		FirstParty:  []string{"redku-desktop", "redku-palette-bridge", "prowl"},
 		Provisioned: ryokumanifest.AppNames(),
 	}
-	installed := map[string]bool{"base": true, "ryoku-desktop": true}
+	installed := map[string]bool{"base": true, "redku-desktop": true}
 	plan := PlanManifest(m, installed, m, installed)
 	for _, n := range plan.Install {
-		if n == "ryoku-palette-bridge" || n == "prowl" {
+		if n == "redku-palette-bridge" || n == "prowl" {
 			t.Fatalf("install = %v; an opt-in package must not come back through the manifest", plan.Install)
 		}
 	}
@@ -113,7 +113,7 @@ func TestSatisfiedByProvidersKeepsTheBoxsOwnProvider(t *testing.T) {
 	// power-profiles-daemon as installed through them, and installing the stock
 	// package over either conflicts under --noconfirm on every update. go is
 	// satisfied by nothing, so it stays a real gap the converge delivers.
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	bin := t.TempDir()
 	writeExec(t, filepath.Join(bin, "pacman"), "#!/bin/sh\n[ \"$1\" = -T ] || exit 2\nshift\nrc=0\nfor n; do case $n in rust|power-profiles-daemon) ;; *) echo \"$n\"; rc=127;; esac; done\nexit $rc\n")
 	t.Setenv("PATH", bin)
@@ -139,7 +139,7 @@ func TestSatisfiedByProvidersKeepsTheBoxsOwnProvider(t *testing.T) {
 }
 
 func TestSatisfiedByProvidersUsesAURVariantBase(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	old := pacmanUnmet
 	t.Cleanup(func() { pacmanUnmet = old })
 	m := ryokumanifest.Manifest{AUR: []string{"yay-bin"}}
@@ -189,18 +189,18 @@ func TestSatisfiedByProvidersUsesAURVariantBase(t *testing.T) {
 }
 
 func TestFedoraPackageSetsUseRPMAndDNFUserInstalled(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
+	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
 	bin := t.TempDir()
 	writeExec(t, filepath.Join(bin, "rpm"), "#!/bin/sh\ncase \"$*\" in *PROVIDENAME*) ;; *) exit 2 ;; esac\n"+
-		"printf 'ryoku-desktop\\nquickshell\\npower-profiles-daemon\\nppd-service\\nfont(dejavu sans)\\n'\n")
-	writeExec(t, filepath.Join(bin, "dnf5"), "#!/bin/sh\n[ \"$1 $2\" = 'repoquery -y' ] || exit 2\nprintf 'ryoku-desktop\\n'\n")
+		"printf 'redku-desktop\\nquickshell\\npower-profiles-daemon\\nppd-service\\nfont(dejavu sans)\\n'\n")
+	writeExec(t, filepath.Join(bin, "dnf5"), "#!/bin/sh\n[ \"$1 $2\" = 'repoquery -y' ] || exit 2\nprintf 'redku-desktop\\n'\n")
 	t.Setenv("PATH", bin)
 
 	installed, err := packageSet(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"ryoku-desktop": true, "quickshell": true, "power-profiles-daemon": true,
+	if want := map[string]bool{"redku-desktop": true, "quickshell": true, "power-profiles-daemon": true,
 		"ppd-service": true, "font(dejavu sans)": true}; !reflect.DeepEqual(installed, want) {
 		t.Fatalf("installed = %#v, want %#v", installed, want)
 	}
@@ -208,7 +208,7 @@ func TestFedoraPackageSetsUseRPMAndDNFUserInstalled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"ryoku-desktop": true}; !reflect.DeepEqual(explicit, want) {
+	if want := map[string]bool{"redku-desktop": true}; !reflect.DeepEqual(explicit, want) {
 		t.Fatalf("explicit = %#v, want %#v", explicit, want)
 	}
 }
@@ -243,7 +243,7 @@ func TestForHostDropsCachyOSReplacedNamesOnlyOnCachyOS(t *testing.T) {
 		if err := os.WriteFile(path, []byte(tc.osRelease), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("RYOKU_OS_RELEASE", path)
+		t.Setenv("REDKU_OS_RELEASE", path)
 		got := ForHost(served)
 		if !reflect.DeepEqual(got.Base, tc.wantBase) || !reflect.DeepEqual(got.AUR, tc.wantAUR) {
 			t.Errorf("%q: base=%v aur=%v, want base=%v aur=%v",
@@ -253,14 +253,14 @@ func TestForHostDropsCachyOSReplacedNamesOnlyOnCachyOS(t *testing.T) {
 }
 
 func TestForHostKeepsAConvertedCachyOSBoxOffTheStockKernel(t *testing.T) {
-	// A box converted in place by ryoku-shell-install has no ledger entry for
+	// A box converted in place by redku-shell-install has no ledger entry for
 	// the stock kernel. Before ForHost, the reconciler read linux as "never
 	// delivered" and installed it next to linux-cachyos.
 	path := filepath.Join(t.TempDir(), "os-release")
 	if err := os.WriteFile(path, []byte("ID=cachyos\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_OS_RELEASE", path)
+	t.Setenv("REDKU_OS_RELEASE", path)
 	m := ryokumanifest.Manifest{Base: []string{"base", "linux"}, CachyOSReplaces: []string{"linux"}}
 	next := ForHost(m)
 	installed := map[string]bool{"base": true, "linux-cachyos": true}

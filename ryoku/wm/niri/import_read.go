@@ -36,10 +36,10 @@ type niriImportLoss struct {
 type niriImportConflict struct {
 	Combo string `json:"combo"`
 	Norm  string `json:"norm"`
-	Ryoku struct {
+	Redku struct {
 		Action string `json:"action"`
 		Desc   string `json:"desc"`
-	} `json:"ryoku"`
+	} `json:"redku"`
 	Mine struct {
 		Raw  string `json:"raw"`
 		Desc string `json:"desc"`

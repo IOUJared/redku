@@ -16,13 +16,13 @@ import (
 	"strings"
 )
 
-const wirePlumberPolicyRel = "wireplumber/wireplumber.conf.d/51-ryoku-bluetooth.conf"
+const wirePlumberPolicyRel = "wireplumber/wireplumber.conf.d/51-redku-bluetooth.conf"
 
-// Ryoku's drop-ins share wireplumber.conf.d with the user's own, so only the
-// NN-ryoku-*.conf ones are ours to converge.
+// Redku's drop-ins share wireplumber.conf.d with the user's own, so only the
+// NN-redku-*.conf ones are ours to converge.
 const wpDropInDir = "wireplumber/wireplumber.conf.d"
 
-var ryokuDropIn = regexp.MustCompile(`^[0-9]+-ryoku-[^/]*\.conf$`)
+var ryokuDropIn = regexp.MustCompile(`^[0-9]+-redku-[^/]*\.conf$`)
 
 type iniProjection struct {
 	section string
@@ -35,7 +35,7 @@ var iconThemeProjections = map[string]iniProjection{
 	"qt6ct/qt6ct.conf":     {"Appearance", "icon_theme"},
 }
 
-// stripINIProjection removes the one line Ryoku derives from icon-theme state.
+// stripINIProjection removes the one line Redku derives from icon-theme state.
 // Comparing the remaining bytes keeps that projection from looking like a
 // whole-file user fork while preserving every unrelated edit.
 func stripINIProjection(body []byte, projection iniProjection) []byte {
@@ -60,15 +60,15 @@ func stripINIProjection(body []byte, projection iniProjection) []byte {
 	return out
 }
 
-// A picked icon theme is durable state under ~/.config/ryoku, while its GTK
+// A picked icon theme is durable state under ~/.config/redku, while its GTK
 // and Qt projections are managed files refreshed during materialize. Reapply
 // after the base and user overlay land, then hash projected files without the
 // derived key so a later Hub choice never looks like a hand-edited fork.
 var reapplyIconTheme = func(configHome string) error {
-	if !sys.Exists(filepath.Join(configHome, "ryoku", "icon-theme")) {
+	if !sys.Exists(filepath.Join(configHome, "redku", "icon-theme")) {
 		return nil
 	}
-	return exec.Command("ryoku-hub", "desktop", "icon-theme", "apply").Run()
+	return exec.Command("redku-hub", "desktop", "icon-theme", "apply").Run()
 }
 
 // generatedSeed: base files seeded once on a fresh install, then never
@@ -77,7 +77,7 @@ var reapplyIconTheme = func(configHome string) error {
 // gpu.lua; Matugen's app palette siblings) and user-owned config the package
 // only seeds a starting point for (keyboard.lua; hypr/user.lua;
 // fastfetch/config.jsonc; the Starship layout selected in the Hub; the Vencord
-// settings of Vesktop and Equibop, which enable the shipped Ryoku Discord theme
+// settings of Vesktop and Equibop, which enable the shipped Redku Discord theme
 // until the client writes its own). Slash-separated paths, relative to the
 // config base. Most are also in sys.LiveOwnedConfig so the overlay never re-lays
 // a frozen copy over a file edited in place; ghostty/config is the exception --
@@ -88,13 +88,13 @@ var generatedSeed = generatedSeedSet()
 func generatedSeedSet() map[string]bool {
 	seed := map[string]bool{
 		"fastfetch/config.jsonc":         true,
-		"fastfetch/ryoku-colors.json":    true,
+		"fastfetch/redku-colors.json":    true,
 		"starship.toml":                  true,
-		"starship/ryoku-colors.toml":     true,
+		"starship/redku-colors.toml":     true,
 		"kitty/current-theme.conf":       true,
 		"ghostty/config":                 true,
 		"xfce4/helpers.rc":               true,
-		"ghostty/ryoku-colors":           true,
+		"ghostty/redku-colors":           true,
 		"vesktop/settings/settings.json": true,
 		"equibop/settings/settings.json": true,
 	}
@@ -109,7 +109,7 @@ func generatedSeedSet() map[string]bool {
 	return seed
 }
 
-// nvim is seeded like ghostty: Ryoku lays its LazyVim starting point once, then
+// nvim is seeded like ghostty: Redku lays its LazyVim starting point once, then
 // the config is the user's. Their edits, plugins and LazyVim's own state under
 // ~/.config/nvim then survive every update instead of being reset each time.
 // isSeed folds the per-path seeds and the whole nvim tree into one test.
@@ -195,7 +195,7 @@ var providerInstalled = func(name string) bool {
 // still has an owner, so without a store it is left alone rather than replaced
 // with provider defaults.
 func applyGenerated(configHome string) {
-	store := filepath.Join(configHome, "ryoku", "desktop.json")
+	store := filepath.Join(configHome, "redku", "desktop.json")
 	hasStore := sys.Exists(store)
 	base := sys.BaseConfigDir()
 	for _, name := range wm.Providers() {
@@ -233,14 +233,14 @@ func applyGenerated(configHome string) {
 			continue
 		}
 		if err := applyProvider(name, store); err != nil {
-			fmt.Printf(i18n.T("note: could not render %s's generated config (%v); run `ryoku doctor` inside a %s session\n"), name, err, name)
+			fmt.Printf(i18n.T("note: could not render %s's generated config (%v); run `redku doctor` inside a %s session\n"), name, err, name)
 		}
 	}
 }
 
-// Materialize lays the Ryoku-owned base configs into the user's ~/.config,
+// Materialize lays the Redku-owned base configs into the user's ~/.config,
 // declaratively: every file the package ships under baseConfigDir() is
-// copied over (clobbering the previous Ryoku copy), files we shipped before
+// copied over (clobbering the previous Redku copy), files we shipped before
 // but no longer ship are removed, anything the package never shipped (user
 // files: hypr/monitors_user.lua, kitty/user.conf, ...) is left alone. Per-machine
 // generated seeds (generatedSeed, e.g. hypr/monitors.lua) are the exception:
@@ -248,10 +248,10 @@ func applyGenerated(configHome string) {
 // runtime-written display and GPU config.
 //
 // Production replacement for deploy.sh's per-user config copy. Base lives at
-// /usr/share/ryoku/config on an installed system; on a dev checkout
-// RYOKU_CONFIG_BASE points at ryoku/<...> via `ryoku deploy`.
+// /usr/share/redku/config on an installed system; on a dev checkout
+// REDKU_CONFIG_BASE points at ryoku/<...> via `redku deploy`.
 //
-// The set of Ryoku-owned paths is the manifest. Recorded in the state file so
+// The set of Redku-owned paths is the manifest. Recorded in the state file so
 // the next run can prune files dropped from a release without guessing.
 func Materialize() error {
 	base := sys.BaseConfigDir()
@@ -261,18 +261,18 @@ func Materialize() error {
 
 	info, err := os.Stat(base)
 	if err != nil || !info.IsDir() {
-		if os.Getenv("RYOKU_CONFIG_BASE") != "" {
-			return fmt.Errorf(i18n.T("base config dir not found: %s (RYOKU_CONFIG_BASE points at a missing dir)"), base)
+		if os.Getenv("REDKU_CONFIG_BASE") != "" {
+			return fmt.Errorf(i18n.T("base config dir not found: %s (REDKU_CONFIG_BASE points at a missing dir)"), base)
 		}
 		return fmt.Errorf(i18n.T("base config dir not found: %s\n"+
-			"  `ryoku materialize` applies a packaged install's config; on a dev checkout run `ryoku deploy` instead"), base)
+			"  `redku materialize` applies a packaged install's config; on a dev checkout run `redku deploy` instead"), base)
 	}
 
-	// ~/.config/ryoku is where the shell's JSON stores live (shell.json,
+	// ~/.config/redku is where the shell's JSON stores live (shell.json,
 	// launcher.json, hypr.json). The package ships no file under it, so the
 	// walk below never creates it, and the shell's QML self-seed cannot make
 	// parent directories: guarantee it here, at install and on every update.
-	_ = os.MkdirAll(filepath.Join(dest, "ryoku"), 0o755)
+	_ = os.MkdirAll(filepath.Join(dest, "redku"), 0o755)
 
 	current, err := walkRel(base)
 	if err != nil {
@@ -288,7 +288,7 @@ func Materialize() error {
 	// nor what this one ships was edited by hand; it becomes a fork under the
 	// overlay instead of being thrown away.
 	laidHashes := readManifestHashes(state)
-	iconThemeState := sys.Exists(filepath.Join(dest, "ryoku", "icon-theme"))
+	iconThemeState := sys.Exists(filepath.Join(dest, "redku", "icon-theme"))
 	overlaid := map[string]bool{}
 	if rels, err := sys.UserEditFiles(); err == nil {
 		for _, rel := range rels {
@@ -375,8 +375,8 @@ func Materialize() error {
 		curSet[p] = true
 	}
 
-	// ~/.config/quickshell is wholly Ryoku-owned (user plugins live under
-	// ~/.local/share/ryoku), so converge it against the shipped tree directly:
+	// ~/.config/quickshell is wholly Redku-owned (user plugins live under
+	// ~/.local/share/redku), so converge it against the shipped tree directly:
 	// stale QML from releases this box's manifest never recorded (a lost state
 	// file, an old deploy.sh run) would otherwise load beside the new tree
 	// forever. Everything else is mixed with user files and stays manifest-pruned.
@@ -407,12 +407,12 @@ func Materialize() error {
 		}
 	}
 
-	// retiredKeep: a path Ryoku used to lay into ~/.config and deliberately
+	// retiredKeep: a path Redku used to lay into ~/.config and deliberately
 	// stopped shipping. The manifest prune would delete the user's copy, which
 	// for mimeapps.list means throwing away every default app they picked, the
-	// exact damage that moving Ryoku's map to the site layer
-	// (/usr/local/share/applications/mimeapps.list) exists to stop. `ryoku doctor`
-	// strips the stale Ryoku lines out of it instead.
+	// exact damage that moving Redku's map to the site layer
+	// (/usr/local/share/applications/mimeapps.list) exists to stop. `redku doctor`
+	// strips the stale Redku lines out of it instead.
 	retiredKeep := map[string]bool{"mimeapps.list": true}
 
 	// A compositor the machine switched away from still owns its config tree. Its
@@ -459,7 +459,7 @@ func Materialize() error {
 	}
 	fmt.Printf(i18n.T("materialized %d files -> %s\n"), len(managed), dest)
 	if len(kept) > 0 {
-		fmt.Printf(i18n.T("kept your edits to %d shipped file(s) as forks under %s (a fork wins over updates; delete it to take Ryoku's version again):\n"), len(kept), sys.UserEditsDir())
+		fmt.Printf(i18n.T("kept your edits to %d shipped file(s) as forks under %s (a fork wins over updates; delete it to take Redku's version again):\n"), len(kept), sys.UserEditsDir())
 		for _, rel := range kept {
 			fmt.Printf("  %s\n", rel)
 		}
@@ -558,7 +558,7 @@ func writeManifest(path string, rels []string, hashes map[string]string) error {
 }
 
 // overlayUserEdits lays the user's override tree over the freshly materialized
-// base: a regular file under ~/.config/ryoku/user_edits wins at the mirrored
+// base: a regular file under ~/.config/redku/user_edits wins at the mirrored
 // ~/.config path. Runs last, after the prune and the quickshell converge, so a
 // fork is the final word and nothing sweeps it, while every base fix was still
 // laid underneath first. An absent or empty overlay is a no-op.

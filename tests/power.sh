@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# hermetic test for ryoku-power: the battery charge-limit and PCIe ASPM levers.
-# Every hardware seam points at tmp fixtures, including RYOKU_SYSFS_ROOT for
+# hermetic test for redku-power: the battery charge-limit and PCIe ASPM levers.
+# Every hardware seam points at tmp fixtures, including REDKU_SYSFS_ROOT for
 # vendor battery controls, so no real sysfs is read or written and no root is
 # needed. Writable fake attributes keep privileged writes direct rather than
 # reaching polkit.
-# RYOKU_POWER_CONFIG also stays inside tmp, so the real user config remains
+# REDKU_POWER_CONFIG also stays inside tmp, so the real user config remains
 # untouched.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-helper="$here/../system/hardware/power/ryoku-power"
+helper="$here/../system/hardware/power/redku-power"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 # snapshot the user's real config so we can prove this test never touches it.
-realcfg="${XDG_CONFIG_HOME:-$HOME/.config}/ryoku/power.json"
+realcfg="${XDG_CONFIG_HOME:-$HOME/.config}/redku/power.json"
 realcfg_state="absent"; [[ -e $realcfg ]] && realcfg_state="$(cksum <"$realcfg")"
 
 noaspm="$tmp/no-aspm"                  # a policy file that does not exist
 nops="$tmp/no-ps"; mkdir -p "$nops"    # a power-supply dir with no battery
-shell_stub="$tmp/ryoku-shell"
+shell_stub="$tmp/redku-shell"
 cat >"$shell_stub" <<'EOF'
 #!/usr/bin/env bash
 if [[ ${1:-}:${2:-} == powerprofiles:state ]]; then
@@ -45,18 +45,18 @@ mk_aspm() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" >"$1"; }  # <file> <c
 # run the helper with all four seams pinned, so nothing leaks to real hardware.
 rp() { # <ps> <aspm> <cfg> <laptop:1|0> [args...]
   local ps="$1" aspm="$2" cfg="$3" lap="$4"; shift 4
-  RYOKU_POWER_SUPPLY_DIR="$ps" RYOKU_ASPM_POLICY_FILE="$aspm" \
-    RYOKU_POWER_CONFIG="$cfg" RYOKU_ASSUME_LAPTOP="$lap" \
-    RYOKU_CPU_DIR="$tmp/no-cpu" RYOKU_PLATFORM_PROFILE_FILE="$tmp/no-pp/platform_profile" \
-    RYOKU_SHELL_BIN="$shell_stub" "$helper" "$@"
+  REDKU_POWER_SUPPLY_DIR="$ps" REDKU_ASPM_POLICY_FILE="$aspm" \
+    REDKU_POWER_CONFIG="$cfg" REDKU_ASSUME_LAPTOP="$lap" \
+    REDKU_CPU_DIR="$tmp/no-cpu" REDKU_PLATFORM_PROFILE_FILE="$tmp/no-pp/platform_profile" \
+    REDKU_SHELL_BIN="$shell_stub" "$helper" "$@"
 }
 
 rp_root() { # <fake-sysfs-root> <cfg> [args...]
   local root="$1" cfg="$2"; shift 2
   mkdir -p "$root/class/power_supply"
-  RYOKU_SYSFS_ROOT="$root" RYOKU_POWER_SUPPLY_DIR="$root/class/power_supply" \
-    RYOKU_POWER_CONFIG="$cfg" RYOKU_ASSUME_LAPTOP=1 \
-    RYOKU_SHELL_BIN="$shell_stub" "$helper" "$@"
+  REDKU_SYSFS_ROOT="$root" REDKU_POWER_SUPPLY_DIR="$root/class/power_supply" \
+    REDKU_POWER_CONFIG="$cfg" REDKU_ASSUME_LAPTOP=1 \
+    REDKU_SHELL_BIN="$shell_stub" "$helper" "$@"
 }
 
 # build a fake CPU sysfs tree: <cpu-dir> <ncpus>. Values mirror the real
@@ -84,9 +84,9 @@ mk_cpu() {
 # run the helper with the CPU seams pinned and battery/aspm neutralised.
 rpc() { # <cpu-dir> <pp-file|absent> <cfg> [args...]
   local cpu="$1" pp="$2" cfg="$3"; shift 3
-  RYOKU_CPU_DIR="$cpu" RYOKU_PLATFORM_PROFILE_FILE="$pp" RYOKU_POWER_CONFIG="$cfg" \
-    RYOKU_POWER_SUPPLY_DIR="$nops" RYOKU_ASPM_POLICY_FILE="$noaspm" \
-    RYOKU_SHELL_BIN="$shell_stub" "$helper" "$@"
+  REDKU_CPU_DIR="$cpu" REDKU_PLATFORM_PROFILE_FILE="$pp" REDKU_POWER_CONFIG="$cfg" \
+    REDKU_POWER_SUPPLY_DIR="$nops" REDKU_ASPM_POLICY_FILE="$noaspm" \
+    REDKU_SHELL_BIN="$shell_stub" "$helper" "$@"
 }
 
 # --- charge-limit get: unset for an ENODATA-like read, the number once set ----
@@ -221,7 +221,7 @@ rp "$psH" "$aspmH" "$cfgH" 1 apply || fail "second apply errored"
 [[ "$(cat "$(batt_file "$psH")")" == 75 ]] || fail "second apply drifted the charge limit"
 [[ "$(cat "$aspmH")" == powersave ]] || fail "second apply drifted the aspm policy"
 
-# --- the laptop gate: a desktop (RYOKU_ASSUME_LAPTOP=0) touches nothing --------
+# --- the laptop gate: a desktop (REDKU_ASSUME_LAPTOP=0) touches nothing --------
 psI="$tmp/psI"; mk_batt "$psI" 90
 aspmI="$tmp/aspmI/policy"; mk_aspm "$aspmI" '[default] performance powersave'
 cfgI="$tmp/cfgI/power.json"; mkdir -p "$(dirname "$cfgI")"
@@ -243,7 +243,7 @@ jq -e '.cpu.governor.options == ["performance","powersave"]' <<<"$capsJ" >/dev/n
 jq -e '.cpu.epp.options == ["default","performance","balance_performance","balance_power","power"]' <<<"$capsJ" >/dev/null \
   || fail "capabilities epp options did not drop the raw-bias 'custom' preference"
 jq -e '.activeProfile == "balanced" and .profiles == ["balanced","power-saver"]' <<<"$capsJ" >/dev/null \
-  || fail "capabilities did not use ryoku-shell's active profile and ordered profile list"
+  || fail "capabilities did not use redku-shell's active profile and ordered profile list"
 # maxFreqPct reports what someone actually asked for, never a ratio inferred from
 # the driver's resting state. This used to assert 76, being 4001000 of a 5263060
 # ceiling, which on amd-pstate-epp is only scaling_max_freq sitting at the nominal
@@ -356,9 +356,9 @@ cfgM="$tmp/cfgM/power.json"; mkdir -p "$(dirname "$cfgM")"
 printf '{"chargeLimit":80}\n' >"$cfgM"                 # no profiles block
 stub="$tmp/stub"; mkdir -p "$stub"; marker="$tmp/pkexec-called"
 printf '#!/usr/bin/env bash\ntouch "%s"\nexit 0\n' "$marker" >"$stub/pkexec"; chmod +x "$stub/pkexec"
-PATH="$stub:$PATH" RYOKU_CPU_DIR="$cpuM" RYOKU_PLATFORM_PROFILE_FILE="$ppM" \
-  RYOKU_POWER_CONFIG="$cfgM" RYOKU_POWER_SUPPLY_DIR="$nops" RYOKU_ASPM_POLICY_FILE="$noaspm" \
-  RYOKU_ASSUME_LAPTOP=1 RYOKU_SHELL_BIN="$shell_stub" "$helper" apply \
+PATH="$stub:$PATH" REDKU_CPU_DIR="$cpuM" REDKU_PLATFORM_PROFILE_FILE="$ppM" \
+  REDKU_POWER_CONFIG="$cfgM" REDKU_POWER_SUPPLY_DIR="$nops" REDKU_ASPM_POLICY_FILE="$noaspm" \
+  REDKU_ASSUME_LAPTOP=1 REDKU_SHELL_BIN="$shell_stub" "$helper" apply \
   || fail "apply with no profiles block did not exit 0"
 [[ ! -e $marker ]] || fail "apply with no profiles block invoked pkexec"
 for c in "$cpuM"/cpu[0-9]*; do
@@ -366,8 +366,8 @@ for c in "$cpuM"/cpu[0-9]*; do
 done
 
 # --- authorization: a PATH-shadowing dev helper escalates only the packaged path
-rule="$here/../system/hardware/power/47-ryoku-power.rules"
-grep -Fq 'action.lookup("program") === "/usr/bin/ryoku-power"' "$rule" \
+rule="$here/../system/hardware/power/47-redku-power.rules"
+grep -Fq 'action.lookup("program") === "/usr/bin/redku-power"' "$rule" \
   || fail "power rule does not stay pinned to the packaged helper"
 grep -Fq 'subject.local && subject.active && subject.isInGroup("wheel")' "$rule" \
   || fail "power rule no longer requires an active local administrator"
@@ -382,16 +382,16 @@ cat >"$stubN/pkexec" <<EOF
 printf '%s\n' "\$@" >"$pkexec_argv"
 EOF
 chmod +x "$stubN/pkexec"
-install -m755 "$helper" "$stubN/ryoku-power"
-install -m755 "$(dirname "$helper")/ryoku-hw-laptop" "$stubN/ryoku-hw-laptop"
-PATH="$stubN:$PATH" RYOKU_CPU_DIR="$cpuN" \
-  RYOKU_PLATFORM_PROFILE_FILE="$tmp/no-ppN/platform_profile" \
-  RYOKU_POWER_CONFIG="$cfgN" RYOKU_POWER_SUPPLY_DIR="$nops" \
-  RYOKU_ASPM_POLICY_FILE="$noaspm" RYOKU_SHELL_BIN="$shell_stub" \
-  ryoku-power apply-profile balanced \
+install -m755 "$helper" "$stubN/redku-power"
+install -m755 "$(dirname "$helper")/redku-hw-laptop" "$stubN/redku-hw-laptop"
+PATH="$stubN:$PATH" REDKU_CPU_DIR="$cpuN" \
+  REDKU_PLATFORM_PROFILE_FILE="$tmp/no-ppN/platform_profile" \
+  REDKU_POWER_CONFIG="$cfgN" REDKU_POWER_SUPPLY_DIR="$nops" \
+  REDKU_ASPM_POLICY_FILE="$noaspm" REDKU_SHELL_BIN="$shell_stub" \
+  redku-power apply-profile balanced \
   || fail "shadow helper escalation did not exit 0"
 mapfile -t pkexec_args <"$pkexec_argv"
-[[ ${pkexec_args[0]:-} == /usr/bin/ryoku-power ]] \
+[[ ${pkexec_args[0]:-} == /usr/bin/redku-power ]] \
   || fail "pkexec program did not match the policy path: ${pkexec_args[0]:-missing}"
 [[ ${pkexec_args[1]:-}:${pkexec_args[2]:-} == apply-profile:balanced ]] \
   || fail "pkexec did not preserve the profile command"
@@ -405,10 +405,10 @@ chmod 0444 "$cpuO/cpu0/cpufreq/scaling_governor" \
 markerO="$tmp/pkexec-converged"
 printf '#!/usr/bin/env bash\ntouch "%s"\nexit 0\n' "$markerO" >"$stubN/pkexec"
 chmod +x "$stubN/pkexec"
-PATH="$stubN:$PATH" RYOKU_CPU_DIR="$cpuO" \
-  RYOKU_PLATFORM_PROFILE_FILE="$tmp/no-ppO/platform_profile" \
-  RYOKU_POWER_CONFIG="$cfgO" RYOKU_POWER_SUPPLY_DIR="$nops" \
-  RYOKU_ASPM_POLICY_FILE="$noaspm" RYOKU_SHELL_BIN="$shell_stub" \
+PATH="$stubN:$PATH" REDKU_CPU_DIR="$cpuO" \
+  REDKU_PLATFORM_PROFILE_FILE="$tmp/no-ppO/platform_profile" \
+  REDKU_POWER_CONFIG="$cfgO" REDKU_POWER_SUPPLY_DIR="$nops" \
+  REDKU_ASPM_POLICY_FILE="$noaspm" REDKU_SHELL_BIN="$shell_stub" \
   "$helper" apply-profile balanced \
   || fail "converged apply-profile did not exit 0"
 [[ ! -e $markerO ]] || fail "converged apply-profile invoked pkexec"

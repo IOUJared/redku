@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Regenerate Void's Limine menu after dracut creates or removes an initramfs.
-# RYOKU_LIMINE_BIOS_SYS overrides the packaged BIOS image for tests.
+# REDKU_LIMINE_BIOS_SYS overrides the packaged BIOS image for tests.
 set -euo pipefail
 
-boot_dir=${RYOKU_LIMINE_BOOT_DIR:-/boot}
-conf=${RYOKU_LIMINE_CONF:-$boot_dir/limine.conf}
-cmdline_file=${RYOKU_LIMINE_CMDLINE_FILE:-/etc/kernel/cmdline}
-branding_file=${RYOKU_LIMINE_BRANDING_FILE:-/etc/ryoku/limine-branding.conf}
-extra_file=${RYOKU_LIMINE_EXTRA_FILE:-/etc/ryoku/limine-extra.conf}
-windows_helper=${RYOKU_WINDOWS_HELPER:-/usr/local/bin/ryoku-windows-entry}
-modules_dir=${RYOKU_MODULES_DIR:-/usr/lib/modules}
-snapper_config=${RYOKU_SNAPPER_ROOT_CONFIG:-/etc/snapper/configs/root}
-lock_file=${RYOKU_LIMINE_LOCK_FILE:-/run/lock/boot-partition.lock}
-bios_source=${RYOKU_LIMINE_BIOS_SYS:-/usr/share/limine/limine-bios.sys}
+boot_dir=${REDKU_LIMINE_BOOT_DIR:-/boot}
+conf=${REDKU_LIMINE_CONF:-$boot_dir/limine.conf}
+cmdline_file=${REDKU_LIMINE_CMDLINE_FILE:-/etc/kernel/cmdline}
+branding_file=${REDKU_LIMINE_BRANDING_FILE:-/etc/redku/limine-branding.conf}
+extra_file=${REDKU_LIMINE_EXTRA_FILE:-/etc/redku/limine-extra.conf}
+windows_helper=${REDKU_WINDOWS_HELPER:-/usr/local/bin/redku-windows-entry}
+modules_dir=${REDKU_MODULES_DIR:-/usr/lib/modules}
+snapper_config=${REDKU_SNAPPER_ROOT_CONFIG:-/etc/snapper/configs/root}
+lock_file=${REDKU_LIMINE_LOCK_FILE:-/run/lock/boot-partition.lock}
+bios_source=${REDKU_LIMINE_BIOS_SYS:-/usr/share/limine/limine-bios.sys}
 bios_installed=$boot_dir/limine/limine-bios.sys
 bios_tmp=
 
@@ -42,7 +42,7 @@ if [[ $snapshots_enabled == true || -e $bios_installed ]]; then
   lock_held=true
 fi
 
-cmdline=${RYOKU_LIMINE_CMDLINE:-}
+cmdline=${REDKU_LIMINE_CMDLINE:-}
 if [[ -z $cmdline && -r $cmdline_file ]]; then
   cmdline=$(awk 'NF { print; exit }' "$cmdline_file")
 fi
@@ -83,9 +83,9 @@ for version in "${kernels[@]}"; do
   entries+=("$entry")
 done
 
-default_entry='Ryoku Linux'
+default_entry='Redku Linux'
 if ((${#entries[@]} > 0)); then
-  default_entry="Ryoku Linux/${entries[0]}"
+  default_entry="Redku Linux/${entries[0]}"
 fi
 
 awk '
@@ -94,7 +94,7 @@ awk '
   /^[[:space:]]*default_entry[[:space:]]*:/ { next }
   { print }
 ' "$branding_file" >"$tmp"
-printf 'default_entry: %s\n\n/Ryoku Linux\n' "$default_entry" >>"$tmp"
+printf 'default_entry: %s\n\n/Redku Linux\n' "$default_entry" >>"$tmp"
 
 for i in "${!kernels[@]}"; do
   version=${kernels[$i]}
@@ -148,7 +148,7 @@ chmod 0644 "$tmp"
 mv -f "$tmp" "$conf"
 
 if [[ $snapshots_enabled == true ]]; then
-  limine-snapper-sync --no-mutex </dev/null || printf '50-ryoku-limine: limine-snapper-sync could not refresh the Snapshots menu\n' >&2
+  limine-snapper-sync --no-mutex </dev/null || printf '50-redku-limine: limine-snapper-sync could not refresh the Snapshots menu\n' >&2
 fi
 
 if [[ -x $windows_helper ]]; then
@@ -157,9 +157,9 @@ fi
 
 bios_log_error() {
   local message=$1
-  printf '50-ryoku-limine: %s\n' "$message" >&2
+  printf '50-redku-limine: %s\n' "$message" >&2
   if command -v logger >/dev/null 2>&1; then
-    logger -t 50-ryoku-limine -- "$message" || true
+    logger -t 50-redku-limine -- "$message" || true
   fi
 }
 
@@ -211,14 +211,14 @@ refresh_limine_bios() {
   sync
 }
 
-loader=${RYOKU_LIMINE_LOADER:-/usr/share/limine/BOOTX64.EFI}
-shared_efi=${RYOKU_LIMINE_SHARED_ESP:-/efi}
+loader=${REDKU_LIMINE_LOADER:-/usr/share/limine/BOOTX64.EFI}
+shared_efi=${REDKU_LIMINE_SHARED_ESP:-/efi}
 if [[ -r $loader ]]; then
   for target in \
     "$boot_dir/EFI/BOOT/BOOTX64.EFI" \
-    "$boot_dir/EFI/ryoku/BOOTX64.EFI" \
-    "$boot_dir/ryoku-limine.efi" \
-    "$shared_efi/EFI/ryoku/BOOTX64.EFI"; do
+    "$boot_dir/EFI/redku/BOOTX64.EFI" \
+    "$boot_dir/redku-limine.efi" \
+    "$shared_efi/EFI/redku/BOOTX64.EFI"; do
     if [[ -e $target ]]; then cp -f "$loader" "$target"; fi
   done
 fi

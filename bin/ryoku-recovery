@@ -1,37 +1,37 @@
 #!/usr/bin/env bash
-# ryoku panic button. last resort for when an update wrecks the desktop and
-# `ryoku update` cant dig me out. i pull main fresh, reinstall the base packages,
-# and rebuild + redeploy the whole desktop, which overwrites my ryoku configs.
+# redku panic button. last resort for when an update wrecks the desktop and
+# `redku update` cant dig me out. i pull main fresh, reinstall the base packages,
+# and rebuild + redeploy the whole desktop, which overwrites my redku configs.
 # dont edit this lightly, talk to me first.
 set -euo pipefail
 
-REPO_URL="${RYOKU_RECOVERY_URL:-https://github.com/ryoku-dev/ryoku-arch.git}"
-# Recovery always restores the stable channel. Every Ryoku machine runs main; a
-# leaked RYOKU_CHANNEL (an old ISO that switched to a release branch, or a
+REPO_URL="${REDKU_RECOVERY_URL:-https://github.com/ryoku-dev/ryoku-arch.git}"
+# Recovery always restores the stable channel. Every Redku machine runs main; a
+# leaked REDKU_CHANNEL (an old ISO that switched to a release branch, or a
 # maintainer shell) must never redirect the rescue onto unstable-dev, or the
 # panic button re-breaks the very box it should save.
 CHANNEL="main"
-# Converge every box onto the one checkout `ryoku track` uses, so update and
+# Converge every box onto the one checkout `redku track` uses, so update and
 # recovery never track different trees; legacy checkouts are consolidated below.
-DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/ryoku"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku"
-RECOVERY_DIR="${RYOKU_RECOVERY_DIR:-$HOME/ryoku-arch}"
+DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/redku"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/redku"
+RECOVERY_DIR="${REDKU_RECOVERY_DIR:-$HOME/ryoku-arch}"
 ASSUME_YES=0
 DO_PACKAGES=1
 
 say()  { printf '==> %s\n' "$*"; }
 warn() { printf '!!  %s\n' "$*" >&2; }
-die()  { printf 'ryoku-recovery: %s\n' "$*" >&2; exit 1; }
+die()  { printf 'redku-recovery: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing required tool: $1"; }
 
 usage() {
   cat <<EOF
-ryoku-recovery: last-resort restore of the Ryoku desktop from origin/$CHANNEL.
+redku-recovery: last-resort restore of the Redku desktop from origin/$CHANNEL.
 Resets a clean checkout to the latest commit, reinstalls the base packages, and
 rebuilds + redeploys the desktop, and CLEARS your user_edits overlay and Hub
-settings, OVERWRITING your Ryoku configs in ~/.config with the shipped defaults.
+settings, OVERWRITING your Redku configs in ~/.config with the shipped defaults.
 
-  ryoku recovery [--yes] [--no-packages]
+  redku recovery [--yes] [--no-packages]
   curl -fsSL https://raw.githubusercontent.com/ryoku-dev/ryoku-arch/main/bin/ryoku-recovery | bash
 
   -y, --yes          skip the confirmation prompt
@@ -52,19 +52,19 @@ for arg in "$@"; do
 done
 
 is_ryoku() {
-  command -v ryoku-shell >/dev/null 2>&1 && return 0
-  command -v ryoku >/dev/null 2>&1 && return 0
-  [[ -d /usr/share/ryoku ]] && return 0
-  [[ -d ${XDG_DATA_HOME:-$HOME/.local/share}/ryoku ]] && return 0
-  [[ -d ${XDG_STATE_HOME:-$HOME/.local/state}/ryoku ]] && return 0
-  grep -qs '^\[ryoku\]' /etc/pacman.conf && return 0
+  command -v redku-shell >/dev/null 2>&1 && return 0
+  command -v redku >/dev/null 2>&1 && return 0
+  [[ -d /usr/share/redku ]] && return 0
+  [[ -d ${XDG_DATA_HOME:-$HOME/.local/share}/redku ]] && return 0
+  [[ -d ${XDG_STATE_HOME:-$HOME/.local/state}/redku ]] && return 0
+  grep -qs '^\[redku\]' /etc/pacman.conf && return 0
   return 1
 }
 
-# i will not run on a box that isnt clearly Ryoku, so this never nukes someone
-# elses distro by accident. override with RYOKU_RECOVERY_FORCE=1 if you know better.
-if [[ ${RYOKU_RECOVERY_FORCE:-0} != 1 ]] && ! is_ryoku; then
-  die "this does not look like a Ryoku system; refusing to overwrite configs (set RYOKU_RECOVERY_FORCE=1 to override)"
+# i will not run on a box that isnt clearly Redku, so this never nukes someone
+# elses distro by accident. override with REDKU_RECOVERY_FORCE=1 if you know better.
+if [[ ${REDKU_RECOVERY_FORCE:-0} != 1 ]] && ! is_ryoku; then
+  die "this does not look like a Redku system; refusing to overwrite configs (set REDKU_RECOVERY_FORCE=1 to override)"
 fi
 
 need git
@@ -72,14 +72,14 @@ need go
 
 if [[ $ASSUME_YES != 1 ]]; then
   [[ -r /dev/tty ]] || die "non-interactive shell; re-run with --yes once you are sure"
-  warn "this resets Ryoku to origin/$CHANNEL, CLEARS your user_edits overlay and Hub settings, and OVERWRITES your configs in ~/.config with shipped defaults."
+  warn "this resets Redku to origin/$CHANNEL, CLEARS your user_edits overlay and Hub settings, and OVERWRITES your configs in ~/.config with shipped defaults."
   printf 'type "recover" to continue: ' >/dev/tty
   ans=""
   read -r ans </dev/tty || true
   [[ $ans == recover ]] || die "aborted (you did not type recover)"
 fi
 
-say "Ryoku recovery starting on channel $CHANNEL"
+say "Redku recovery starting on channel $CHANNEL"
 
 # The retired dev-switch layout symlinked the state dir into a per-channel tree;
 # a dangling one blocks recording the update pointer. Make it a real directory
@@ -139,7 +139,7 @@ fi
 
 # Factory reset: drop the user overlay, the compositor config each provider
 # authors and its hand-edit files, and the Hub's stored settings, so the redeploy
-# below lays pure Ryoku defaults with nothing layered back on (deploy.sh re-lays
+# below lays pure Redku defaults with nothing layered back on (deploy.sh re-lays
 # user_edits, re-seeds each compositor's default config, and preserves unshipped
 # live files otherwise). This is the point of recovery, and why it is the last
 # resort: your customizations go. Saved looks under rices/ and the per-machine
@@ -147,7 +147,7 @@ fi
 # names them.
 say "clearing user overrides and Hub settings (recovery restores pure defaults)"
 RCFG="${XDG_CONFIG_HOME:-$HOME/.config}"
-rm -rf "$RCFG/ryoku/user_edits"
+rm -rf "$RCFG/redku/user_edits"
 
 # The compositor files to clear come from the window-manager seam, the one place
 # that knows each provider's config layout, so this clears whichever compositor a
@@ -159,7 +159,7 @@ rm -rf "$RCFG/ryoku/user_edits"
 # compositor-free name and let the redeploy re-lay each compositor's defaults.
 reset_paths=""
 if ! reset_paths="$(cd "$RECOVERY_DIR/ryoku/cli" 2>/dev/null && go run . wm reset-paths 2>/dev/null)" || [[ -z $reset_paths ]]; then
-  reset_paths="$(ryoku wm reset-paths 2>/dev/null || true)"
+  reset_paths="$(redku wm reset-paths 2>/dev/null || true)"
 fi
 if [[ -n $reset_paths ]]; then
   while IFS= read -r rel; do
@@ -170,26 +170,26 @@ else
   warn "could not ask the window-manager seam for the reset list; clearing only the overlay and Hub settings, and letting the redeploy re-lay compositor defaults"
 fi
 
-# The Hub's stored settings under ~/.config/ryoku. desktop.json holds every
+# The Hub's stored settings under ~/.config/redku. desktop.json holds every
 # compositor's settings now (both live in the one neutral store), so clearing it
 # resets them for whichever compositor a user switches to next.
 for _s in shell theme launcher decor brand desktop plugins; do
-  rm -f "$RCFG/ryoku/$_s.json"
+  rm -f "$RCFG/redku/$_s.json"
 done
 
 deploy="$RECOVERY_DIR/ryoku/shell/deploy.sh"
 [[ -x $deploy ]] || die "recovery checkout is missing $deploy"
-say "rebuilding and redeploying the desktop (overwrites Ryoku configs)"
+say "rebuilding and redeploying the desktop (overwrites Redku configs)"
 "$deploy"
 
 # deploy.sh records the checkout as the update channel, which fits a dev box
-# but silently converts a packaged install into a git-tracking one: `ryoku
+# but silently converts a packaged install into a git-tracking one: `redku
 # update` would fast-forward raw main forever and never run pacman again. a
 # packaged box goes back on the pacman channel; the home-deployed desktop
-# carries it until the next `ryoku update`, whose doctor then clears the
+# carries it until the next `redku update`, whose doctor then clears the
 # leftover home artifacts once the packages are current.
-if pacman -Q ryoku-desktop >/dev/null 2>&1; then
-  state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku"
+if pacman -Q redku-desktop >/dev/null 2>&1; then
+  state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/redku"
   rm -f "$state_dir/repo" "$state_dir/deployed"
   say "packaged install detected: staying on the pacman update channel"
 fi
@@ -203,9 +203,9 @@ if [[ "$DATA_ROOT/repo" != "$RECOVERY_DIR" ]]; then rm -rf "$DATA_ROOT/repo"; fi
 # but a box whose matugen was dropped needs it put back. a plain package
 # install, gated on the package step (--no-packages skips it) and best-effort,
 # so a fetch failure never blocks the rescue.
-if [[ $DO_PACKAGES == 1 ]] && grep -qs '^\[ryoku\]' /etc/pacman.conf; then
+if [[ $DO_PACKAGES == 1 ]] && grep -qs '^\[redku\]' /etc/pacman.conf; then
   say "ensuring the matugen palette generator"
   sudo pacman -S --needed --noconfirm matugen || warn "could not install matugen (continuing)"
 fi
 
-say "recovery done: Ryoku restored to $CHANNEL ($commit). log out and back in if the shell did not reload."
+say "recovery done: Redku restored to $CHANNEL ($commit). log out and back in if the shell did not reload."

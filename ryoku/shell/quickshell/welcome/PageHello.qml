@@ -74,7 +74,7 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: I18n.tr("Welcome to Ryoku")
+                    text: I18n.tr("Welcome to Redku")
                     color: Tokens.ink
                     font.family: Tokens.display
                     font.pixelSize: Math.max(Tokens.fTitle, 44)

@@ -3,8 +3,8 @@
 #
 # two ways a change silently fails to reach users:
 #   1. a per-app config lands in the repo but no package/installer/deploy path
-#      ships it, so `ryoku update` (materialize) never lays it. this catches it.
-#   2. work sits on unstable-dev while main (the [ryoku] repo publishes from it)
+#      ships it, so `redku update` (materialize) never lays it. this catches it.
+#   2. work sits on unstable-dev while main (the [redku] repo publishes from it)
 #      lags, so users are behind until main fast-forwards. this reports the gap.
 #
 #   ryoku-dev-verify-delivery            run every check (exit 1 on a hard gap)
@@ -76,19 +76,19 @@ if [[ -f $langs ]]; then
 	else
 		say "delivery: every language in langs.json has a catalog"
 	fi
-	if grep -Fq 'usr/share/ryoku/i18n' "${sources[@]}"; then
-		say "delivery: the translation catalog is installed to /usr/share/ryoku/i18n"
+	if grep -Fq 'usr/share/redku/i18n' "${sources[@]}"; then
+		say "delivery: the translation catalog is installed to /usr/share/redku/i18n"
 	else
-		echo "delivery: no package installs ryoku/i18n/catalog to /usr/share/ryoku/i18n (every surface would read English on an installed box)" >&2
+		echo "delivery: no package installs ryoku/i18n/catalog to /usr/share/redku/i18n (every surface would read English on an installed box)" >&2
 		fail=1
 	fi
 fi
 
-# 1c. QML modules. A shipped surface that imports a module no Ryoku package
+# 1c. QML modules. A shipped surface that imports a module no Redku package
 # depends on loads on a dev box that happens to carry it and fails whole on
 # every other one: Shima imported KDE's Kirigami, which only arrives with
 # unrelated KDE apps, so the style could not load for most users. Each import
-# root must be in-tree or come from a package ryoku-desktop depends on. `qs` is
+# root must be in-tree or come from a package redku-desktop depends on. `qs` is
 # Quickshell's name for the running config's own root, so it is in-tree too.
 declare -A qml_module_pkg=(
 	[Qt]=qt6-declarative [QtQuick]=qt6-declarative [QtQml]=qt6-declarative
@@ -96,18 +96,18 @@ declare -A qml_module_pkg=(
 	[Qt5Compat]=qt6-5compat [QtQuick3D]=qt6-quick3d [Quickshell]=quickshell
 	[org.kde.syntaxhighlighting]=syntax-highlighting
 )
-qml_in_tree=(Ryoku inir shell stage qs)
-desktop_depends="$(sed -n '/^depends=(/,/^)/p' release/packages/ryoku-desktop/PKGBUILD)"
+qml_in_tree=(Redku inir shell stage qs)
+desktop_depends="$(sed -n '/^depends=(/,/^)/p' release/packages/redku-desktop/PKGBUILD)"
 qml_fail=0
 while IFS=: read -r file module; do
 	root=${module%%.*}
 	[[ " ${qml_in_tree[*]} " == *" $root "* ]] && continue
 	pkg=${qml_module_pkg[$module]:-${qml_module_pkg[$root]:-}}
 	if [[ -z $pkg ]]; then
-		echo "delivery: $file imports $module, which no Ryoku package provides (add its package to ryoku-desktop depends and to this table, or drop the import)" >&2
+		echo "delivery: $file imports $module, which no Redku package provides (add its package to redku-desktop depends and to this table, or drop the import)" >&2
 		qml_fail=1
 	elif [[ $desktop_depends != *"'$pkg"* ]]; then
-		echo "delivery: $file imports $module from $pkg, which ryoku-desktop does not depend on" >&2
+		echo "delivery: $file imports $module from $pkg, which redku-desktop does not depend on" >&2
 		qml_fail=1
 	fi
 done < <(git ls-files -z 'ryoku/*.qml' ':!ryoku/lockscreen/qylock/*' |
@@ -116,10 +116,10 @@ done < <(git ls-files -z 'ryoku/*.qml' ':!ryoku/lockscreen/qylock/*' |
 if (( qml_fail )); then
 	fail=1
 else
-	say "delivery: every QML module the desktop imports is shipped or a ryoku-desktop dependency"
+	say "delivery: every QML module the desktop imports is shipped or a redku-desktop dependency"
 fi
 
-# 2. publish lag. the [ryoku] repo publishes on push to main; unstable-dev work
+# 2. publish lag. the [redku] repo publishes on push to main; unstable-dev work
 # only reaches users once main fast-forwards. report the gap so it is never
 # silent. best-effort: no network / no refs = skip, never a hard failure.
 if git rev-parse --verify -q origin/main >/dev/null && git rev-parse --verify -q origin/unstable-dev >/dev/null; then

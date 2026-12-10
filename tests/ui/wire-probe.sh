@@ -13,14 +13,14 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-src="${XDG_CONFIG_HOME:-$HOME/.config}/ryoku/shell.json"
+src="${XDG_CONFIG_HOME:-$HOME/.config}/redku/shell.json"
 [ -f "$src" ] || { echo "no $src to probe against"; exit 77; }
 
 mkdir -p "$work/cfg" "$work/qs"
 cp "$src" "$work/cfg/shell.json"
 cp "$here/wire-probe.qml" "$work/qs/shell.qml"
 
-RYOKU_TEST_CFG="$work/cfg" \
+REDKU_TEST_CFG="$work/cfg" \
 QML_IMPORT_PATH="${QML_IMPORT_PATH:-$HOME/.local/lib/qt6/qml}" \
   timeout 20 qs -p "$work/qs" >"$work/log" 2>&1 || true
 

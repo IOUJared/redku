@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const paletteBridgeUnit = "ryoku-palette-bridge.service"
+const paletteBridgeUnit = "redku-palette-bridge.service"
 
 var paletteBridgeRun = func(name string, args ...string) ([]byte, error) {
 	return exec.Command(name, args...).CombinedOutput()
@@ -60,7 +60,7 @@ func paletteBridgeDataRoot() string {
 
 func paletteBridgeSource(source string, files ...string) (string, error) {
 	if source == "" {
-		source = "/usr/share/ryoku/palette-bridge"
+		source = "/usr/share/redku/palette-bridge"
 	}
 	abs, err := filepath.Abs(source)
 	if err != nil {
@@ -95,7 +95,7 @@ func paletteBridgeCommand(path string, args ...string) error {
 }
 
 func paletteBridgeUnitState(verb string) bool {
-	_, err := paletteBridgeRun("ryoku-host", "svc", "--user", verb, paletteBridgeUnit)
+	_, err := paletteBridgeRun("redku-host", "svc", "--user", verb, paletteBridgeUnit)
 	return err == nil
 }
 
@@ -104,7 +104,7 @@ func paletteBridgeManagedFiles() map[string]bool {
 	if state == "" {
 		state = filepath.Join(paletteBridgeHome(), ".local", "state")
 	}
-	b, err := os.ReadFile(filepath.Join(state, "ryoku", "palette-bridge", "owned-files.tsv"))
+	b, err := os.ReadFile(filepath.Join(state, "redku", "palette-bridge", "owned-files.tsv"))
 	if err != nil {
 		return map[string]bool{}
 	}
@@ -121,10 +121,10 @@ func paletteBridgeStatusFor(source string) paletteBridgeStatus {
 	config := paletteBridgeConfigRoot()
 	data := paletteBridgeDataRoot()
 	managed := paletteBridgeManagedFiles()
-	spotify := filepath.Join(config, "spicetify", "Extensions", "ryoku-wallpaper-colors.js")
-	vesktop := filepath.Join(data, "ryoku", "palette-bridge", "templates", "vesktop-colors.css")
-	zen := filepath.Join(data, "ryoku", "palette-bridge", "templates", "zen.css")
-	_, binErr := exec.LookPath("ryoku-palette-bridge")
+	spotify := filepath.Join(config, "spicetify", "Extensions", "redku-wallpaper-colors.js")
+	vesktop := filepath.Join(data, "redku", "palette-bridge", "templates", "vesktop-colors.css")
+	zen := filepath.Join(data, "redku", "palette-bridge", "templates", "zen.css")
+	_, binErr := exec.LookPath("redku-palette-bridge")
 	_, sourceErr := paletteBridgeSource(source, "install.sh", "install-integrations.sh")
 	client := http.Client{Timeout: 350 * time.Millisecond}
 	resp, healthErr := client.Get("http://127.0.0.1:47616/healthz")
@@ -186,11 +186,11 @@ func runPaletteBridge(args []string) error {
 		}
 		verb := args[1]
 		if verb == "enable" || verb == "disable" {
-			return paletteBridgeCommand("ryoku-host", "svc", "--user", verb, "--now", paletteBridgeUnit)
+			return paletteBridgeCommand("redku-host", "svc", "--user", verb, "--now", paletteBridgeUnit)
 		}
-		return paletteBridgeCommand("ryoku-host", "svc", "--user", "restart", paletteBridgeUnit)
+		return paletteBridgeCommand("redku-host", "svc", "--user", "restart", paletteBridgeUnit)
 	case "doctor":
-		doctor, lookupErr := exec.LookPath("ryoku-palette-bridge-doctor")
+		doctor, lookupErr := exec.LookPath("redku-palette-bridge-doctor")
 		if lookupErr != nil {
 			source := ""
 			if len(args) > 1 {

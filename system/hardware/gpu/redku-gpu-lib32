@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+#
+# redku-gpu-lib32: install the 32-bit (lib32) GPU userspace that matches the
+# detected hardware, so 32-bit and Proton/DXVK games render on the real GPU.
+#
+# The base install is 64-bit only: the driver scripts in
+# system/hardware/drivers/{amd,intel,nvidia,vulkan}.sh never touch multilib.
+# A 32-bit game, or a Wine/Proton title with a 32-bit component (most of them),
+# needs the matching lib32 Mesa/Vulkan/NVIDIA userspace or it falls back to
+# software rendering or fails to start. Those packages live only in [multilib],
+# so this runs after that repo is enabled (the Gaming bundle orders its
+# `requires` as multilib, then gpu-lib32).
+#
+# Vendor-aware: it reads the loaded DRM driver of every GPU (reusing
+# redku-gpu-detect) and installs only that vendor's 32-bit Vulkan ICD on top of
+# a lib32-mesa + lib32-vulkan-icd-loader baseline. A hybrid box (Intel iGPU +
+# NVIDIA dGPU) gets both. Idempotent (pacman --needed), safe to re-run.
+#
+# REDKU_DRYRUN=1 (or --dry-run) prints the plan and installs nothing.
+
+set -euo pipefail
+
+REDKU_DRYRUN="${REDKU_DRYRUN:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) REDKU_DRYRUN=1 ;;
+    -h | --help)
+      echo "Usage: redku-gpu-lib32 [--dry-run]"
+      echo "Install the 32-bit (lib32) GPU drivers for the detected hardware (needs multilib)."
+      exit 0
+      ;;
+    *)
+      echo "redku-gpu-lib32: unknown argument: $arg" >&2
+      exit 1
+      ;;
+  esac
+done
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# gpu_field + the DRM_ROOT test seam come from the shared detector, the same
+# one redku-gpu sources; no probing runs at source time (functions only).
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=redku-gpu-detect
+source "$SCRIPT_DIR/redku-gpu-detect"
+
+run() {
+  if [[ $REDKU_DRYRUN == 1 ]]; then
+    printf 'DRYRUN: %s\n' "$*"
+    return 0
+  fi
+  "$@"
+}
+
+PACCONF="${REDKU_PACMAN_CONF:-/etc/pacman.conf}"
+
+multilib_enabled() { grep -qE '^\[multilib\]' "$PACCONF" 2>/dev/null; }
+
+# 32-bit packages live only in [multilib]. The Gaming bundle enables it first
+# (requires: multilib), but a direct run should be self-sufficient, so fall
+# back to the shipped enabler (idempotent) and fail clearly if it is still off.
+ensure_multilib() {
+  multilib_enabled && return 0
+  if [[ $REDKU_DRYRUN == 1 ]]; then
+    echo "DRYRUN: enable the [multilib] repo (redku-pkg-multilib)"
+    return 0
+  fi
+  if command -v redku-pkg-multilib >/dev/null 2>&1; then
+    echo "redku-gpu-lib32: enabling the [multilib] repo"
+    redku-pkg-multilib || true
+  fi
+  multilib_enabled || {
+    echo "redku-gpu-lib32: [multilib] is not enabled; the 32-bit drivers live there. Enable it and re-run." >&2
+    exit 1
+  }
+}
+
+# The loaded DRM driver of every real GPU, one per line. Reuses gpu_field and
+# the DRM_ROOT seam from redku-gpu-detect, so it runs against a fake /sys tree
+# in the tests exactly like the rest of the GPU tooling.
+gpu_drivers() {
+  local path base driver
+  for path in "$DRM_ROOT"/card[0-9]*; do
+    [[ -d $path && -e $path/device ]] || continue
+    base="$(basename "$path")"
+    [[ $base == *-* ]] && continue     # skip cardN-CONNECTOR subdevices
+    driver="$(gpu_field "$path" DRIVER)"
+    [[ -n $driver ]] && printf '%s\n' "$driver"
+  done
+}
+
+# The 32-bit half of whichever NVIDIA userspace is installed. A pre-Turing card
+# runs a legacy branch whose utils (nvidia-580xx-utils) provide nvidia-utils by
+# name, yet pacman resolves lib32-nvidia-utils to the real Turing+ package, which
+# conflicts with that branch and fails the transaction under --noconfirm.
+# `pacman -Qq` answers a provided name with the package that provides it.
+nvidia_lib32() {
+  local owner
+  owner=$(pacman -Qq nvidia-utils 2>/dev/null) || owner=nvidia-utils
+  printf 'lib32-%s\n' "$owner"
+}
+
+main() {
+  if [[ $REDKU_DRYRUN == 1 ]] || [[ "$(redku-host pkgmgr)" == pacman ]]; then
+    ensure_multilib
+  fi
+  # Baseline 32-bit userspace: Mesa (GL for AMD/Intel/virtio/llvmpipe) and the
+  # Vulkan loader every 32-bit Vulkan app links to.
+  local -a pkgs=(lib32-mesa lib32-vulkan-icd-loader)
+  local driver seen_vendor=0
+  while read -r driver; do
+    [[ -n $driver ]] || continue
+    case "$driver" in
+      amdgpu | radeon) pkgs+=(lib32-vulkan-radeon);  seen_vendor=1 ;;
+      i915 | xe)       pkgs+=(lib32-vulkan-intel);   seen_vendor=1 ;;
+      nvidia)          pkgs+=("$(nvidia_lib32)");    seen_vendor=1 ;;
+      nouveau)         pkgs+=(lib32-vulkan-nouveau); seen_vendor=1 ;;
+    esac
+  done < <(gpu_drivers)
+
+  (( seen_vendor )) \
+    || echo "redku-gpu-lib32: no AMD/Intel/NVIDIA GPU detected; installing the 32-bit baseline only."
+
+  # De-duplicate (a hybrid box lists Mesa once, both vendor ICDs).
+  local -a want=()
+  local p
+  for p in "${pkgs[@]}"; do
+    [[ " ${want[*]-} " == *" $p "* ]] || want+=("$p")
+  done
+
+  # Away from pacman only part of Arch's lib32 set has a package: Void ships the
+  # vendor 32-bit Vulkan drivers in multilib (turned on by the install itself),
+  # Fedora its .i686 builds. Install what this edition provides and skip the
+  # rest instead of failing the whole transaction on one missing name.
+  local manager
+  manager=$(redku-host pkgmgr 2>/dev/null || echo pacman)
+  if [[ $manager != pacman ]]; then
+    local -a provided=()
+    local name state
+    while IFS=$'\t' read -r name state _; do
+      if [[ $state == available || $state == installed ]]; then
+        provided+=("$name")
+      else
+        echo "redku-gpu-lib32: $name has no package on this distribution; skipping it."
+      fi
+    done < <(redku-host pkg status "${want[@]}" 2>/dev/null)
+    if (( ${#provided[@]} == 0 )); then
+      echo "redku-gpu-lib32: no 32-bit GPU packages are available on this distribution; skipping."
+      return 0
+    fi
+    want=("${provided[@]}")
+  fi
+
+  echo "redku-gpu-lib32: 32-bit GPU packages: ${want[*]}"
+  # Keep the package database and lib32 libraries in one upgrade transaction.
+  # A catalogue package table from the bundle actuator rides along across sudo.
+  local -a priv=() overlay=()
+  (( EUID == 0 )) || priv=(sudo)
+  [[ -n ${REDKU_HOST_PKG_OVERLAY:-} ]] && overlay=(--overlay "$REDKU_HOST_PKG_OVERLAY")
+  local rc
+  if run ${priv[@]+"${priv[@]}"} redku-host pkg ${overlay[@]+"${overlay[@]}"} install --upgrade "${want[@]}"; then
+    return 0
+  else
+    rc=$?
+  fi
+  if (( rc == 5 )); then
+    echo "redku-gpu-lib32: 32-bit GPU libraries are not available on this distribution; skipping." >&2
+    return 0
+  fi
+  return "$rc"
+}
+
+main

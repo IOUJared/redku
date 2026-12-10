@@ -12,8 +12,8 @@ import (
 	"syscall"
 )
 
-// record is the one control surface for the screen recorder: `ryoku-shell record
-// start|stop|status|info|pause|resume|settings`, all handed to ryoku-cmd-record
+// record is the one control surface for the screen recorder: `redku-shell record
+// start|stop|status|info|pause|resume|settings`, all handed to redku-cmd-record
 // except settings, which the daemon owns because it is the sole writer of
 // recording.json. A start is spawned detached in its own session so the capture
 // outlives a daemon reload; the other verbs run synchronously and return the
@@ -67,7 +67,7 @@ func (d *daemon) startRecord() {
 	})
 }
 
-// recorderRunning reports whether the Ryoku-started GSR capture is live, matching
+// recorderRunning reports whether the Redku-started GSR capture is live, matching
 // the shell surfaces' own detection: gsr-cli answers on the IPC socket only for
 // the instance the recorder script launched.
 func recorderRunning() bool {
@@ -81,14 +81,14 @@ func recordSocketPath() string {
 	if dir == "" {
 		dir = "/tmp"
 	}
-	return filepath.Join(dir, "ryoku-gsr.sock")
+	return filepath.Join(dir, "redku-gsr.sock")
 }
 
-// runRecord invokes ryoku-cmd-record and returns its trimmed stdout, or "ok" for
+// runRecord invokes redku-cmd-record and returns its trimmed stdout, or "ok" for
 // a silent success. Used for the fast, non-blocking verbs (stop/status/info and
 // the pause/resume passthroughs that map to gsr-cli set-paused).
 func runRecord(args []string) string {
-	out, err := exec.Command("ryoku-cmd-record", args...).Output()
+	out, err := exec.Command("redku-cmd-record", args...).Output()
 	text := strings.TrimSpace(string(out))
 	if err != nil && text == "" {
 		return "err record: " + err.Error()
@@ -99,12 +99,12 @@ func runRecord(args []string) string {
 	return text
 }
 
-// spawnRecord starts ryoku-cmd-record detached in its own session. The recorder
+// spawnRecord starts redku-cmd-record detached in its own session. The recorder
 // backgrounds gpu-screen-recorder and waits on it, so it must not be a supervised
 // child: setsid frees it from the daemon's process group so a reload cannot take
 // the capture down with it.
 func spawnRecord(args []string) {
-	cmd := exec.Command("ryoku-cmd-record", args...)
+	cmd := exec.Command("redku-cmd-record", args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err == nil {
 		go func() { _ = cmd.Wait() }()
@@ -173,7 +173,7 @@ func recordingConfigPath() string {
 			dir = filepath.Join(home, ".config")
 		}
 	}
-	return filepath.Join(dir, "ryoku", "recording.json")
+	return filepath.Join(dir, "redku", "recording.json")
 }
 
 // mergedRecordingSettings returns the full key set: the defaults overlaid with
@@ -313,7 +313,7 @@ func recordSettingsCall(raw json.RawMessage) (any, error) {
 	return nil, nil
 }
 
-// recordSettingsCLI backs `ryoku-shell record settings`: no arguments prints the
+// recordSettingsCLI backs `redku-shell record settings`: no arguments prints the
 // merged settings as JSON; `settings KEY VALUE` validates and writes that one
 // key.
 func recordSettingsCLI(args []string) string {

@@ -20,8 +20,8 @@ func TestChannelBuildStatusParsesStatus(t *testing.T) {
 		fmt.Fprint(w, `{"channel":"testing","state":"building","commit":"1d40d7a123","release":"v1","run":"https://example.test/run/1","started":"2026-10-12T18:34:55Z","finished":""}`)
 	}))
 	defer server.Close()
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL)
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_RELEASE_BASE", server.URL)
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 
 	build, ok := channelBuildStatus("testing")
 	if !ok {
@@ -36,8 +36,8 @@ func TestChannelBuildStatusParsesStatus(t *testing.T) {
 func TestChannelBuildStatusNotFound(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL)
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_RELEASE_BASE", server.URL)
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 
 	if build, ok := channelBuildStatus("testing"); ok {
 		t.Fatalf("channelBuildStatus = %+v, true; want ok=false", build)
@@ -83,7 +83,7 @@ func TestReadCheckedPointerParsesPassed(t *testing.T) {
 		fmt.Fprint(w, `{"commit":"new","state":"checking","run":"https://example.test/run/2","at":"2026-10-12T18:35:00Z","checks":["Go unit tests"],"passed":{"commit":"good","run":"https://example.test/run/1","at":"2026-10-12T18:30:00Z"}}`)
 	}))
 	defer server.Close()
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL)
+	t.Setenv("REDKU_RELEASE_BASE", server.URL)
 
 	pointer, ok := readCheckedPointer()
 	if !ok {
@@ -104,8 +104,8 @@ func TestWaitForChannelBuildReturnsPublished(t *testing.T) {
 		fmt.Fprintf(w, `{"channel":"testing","state":%q,"commit":"1d40d7a","started":%q}`, state, time.Now().Add(-time.Minute).Format(time.RFC3339))
 	}))
 	defer server.Close()
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL)
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_RELEASE_BASE", server.URL)
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 
 	oldInterval := buildPollInterval
 	buildPollInterval = 10 * time.Millisecond

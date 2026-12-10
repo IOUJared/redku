@@ -13,7 +13,7 @@ import (
 )
 
 // Wayfire's maximize fills the bare work area and restores a window that
-// opened maximized to its 100x100 placeholder, so Ryoku fits instead: the work
+// opened maximized to its 100x100 placeholder, so Redku fits instead: the work
 // area inside the outer gaps and the decor border, as niri and Hyprland do.
 
 const (
@@ -172,7 +172,7 @@ func restoreStatePath() string {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "ryoku", "wayfire-maximize.json")
+	return filepath.Join(dir, "redku", "wayfire-maximize.json")
 }
 
 func readRestoreState(views []wayfireView) map[string]wayfireGeometry {

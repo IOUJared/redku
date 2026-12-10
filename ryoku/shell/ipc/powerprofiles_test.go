@@ -52,7 +52,7 @@ func TestPowerProfilesCLIFallsBackWithoutSocket(t *testing.T) {
 	if err := os.WriteFile(gameMarker, []byte("balanced\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_GAMEMODE_PROFILE_FILE", gameMarker)
+	t.Setenv("REDKU_GAMEMODE_PROFILE_FILE", gameMarker)
 
 	obj := &fakePowerProfilesObject{
 		active:   "balanced",
@@ -125,8 +125,8 @@ func TestProfileNames(t *testing.T) {
 // no-op that proves the write path without changing the user's active profile.
 // Gated so the default `go test` stays deterministic and bus-free.
 func TestLivePowerProfilesFrame(t *testing.T) {
-	if os.Getenv("RYOKU_LIVE_DBUS") == "" {
-		t.Skip("set RYOKU_LIVE_DBUS=1 to run the live power-profiles integration")
+	if os.Getenv("REDKU_LIVE_DBUS") == "" {
+		t.Skip("set REDKU_LIVE_DBUS=1 to run the live power-profiles integration")
 	}
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
@@ -158,7 +158,7 @@ func TestLivePowerProfilesFrame(t *testing.T) {
 		if err := os.WriteFile(gameMarker, []byte(m.ActiveProfile+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("RYOKU_GAMEMODE_PROFILE_FILE", gameMarker)
+		t.Setenv("REDKU_GAMEMODE_PROFILE_FILE", gameMarker)
 		d := &daemon{pp: p}
 		var cliState powerProfilesFrame
 		reply := d.powerProfilesCLI([]string{"state"})
@@ -198,11 +198,11 @@ func TestShouldApplyProfile(t *testing.T) {
 
 // TestApplyActiveProfileNoConfig proves the load-bearing safety rule: with a
 // power.json that has no "profiles" block, the applier is never invoked, so an
-// unconfigured user triggers no ryoku-power exec (and thus no pkexec prompt).
+// unconfigured user triggers no redku-power exec (and thus no pkexec prompt).
 func TestApplyActiveProfileNoConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	cfgDir := filepath.Join(dir, "ryoku")
+	cfgDir := filepath.Join(dir, "redku")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestApplyActiveProfileNoConfig(t *testing.T) {
 func TestApplyDelay(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	cfgDir := filepath.Join(dir, "ryoku")
+	cfgDir := filepath.Join(dir, "redku")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestDecideProfileChange(t *testing.T) {
 		sinceFlip, sinceRestore                    time.Duration
 		want                                       profileAction
 	}{
-		// boot noise and Ryoku-caused changes are never a pick.
+		// boot noise and Redku-caused changes are never a pick.
 		{"empty profile", "", "balanced", true, false, false, false, long, long, profileNone},
 		{"before restore is boot noise", "performance", "balanced", false, false, false, false, long, long, profileNone},
 		{"game mode owns the profile", "performance", "balanced", true, false, false, true, long, long, profileNone},

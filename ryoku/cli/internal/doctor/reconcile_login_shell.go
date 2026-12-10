@@ -115,7 +115,7 @@ func reconcileLoginShell(checkOnly bool) recResult {
 	if account == "" {
 		return okRes(i18n.T("could not read the account login shell to check it against the session"))
 	}
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	raw := readFileSafe(store)
 	override, present := storeShellOverride(raw)
 	if !present {
@@ -126,14 +126,14 @@ func reconcileLoginShell(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the account login shell is %q but the session still exports %q, so anything reading $SHELL runs the wrong one"), shellName(account), shellName(override)).
-			withFix(i18n.T("ryoku doctor points the session override back at %q"), shellName(account))
+			withFix(i18n.T("redku doctor points the session override back at %q"), shellName(account))
 	}
 	fixed, err := setStoreShellOverride(raw, account)
 	if err != nil {
-		return failRes(i18n.T("could not align the session shell override to %q: %v"), shellName(account), err).withFix("ryoku doctor")
+		return failRes(i18n.T("could not align the session shell override to %q: %v"), shellName(account), err).withFix("redku doctor")
 	}
 	if err := writeStore(store, []byte(fixed)); err != nil {
-		return failRes(i18n.T("could not save the session shell override: %v"), err).withFix("ryoku doctor")
+		return failRes(i18n.T("could not save the session shell override: %v"), err).withFix("redku doctor")
 	}
 	syncSessionShellEnv(account)
 	return fixedRes(i18n.T("the session exported %q but the account login shell is %q; pointed the override at %q and refreshed the running session"), shellName(override), shellName(account), shellName(account))

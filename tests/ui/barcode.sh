@@ -11,7 +11,7 @@ command -v grim    >/dev/null || { echo "no compositor to render in"; exit 77; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-want="RYOKU-KUROGANE-20260717"
+want="REDKU-KUROGANE-20260717"
 
 cat > "$work/shell.qml" <<QML
 import QtQuick

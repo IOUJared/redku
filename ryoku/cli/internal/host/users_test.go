@@ -45,7 +45,7 @@ func TestUsersListParsesLocalAccounts(t *testing.T) {
 	runner := &fakeRunner{}
 	passwdPath, groupPath := writeUsersFixtures(t)
 	app, stdout, stderr := testApp(runner, map[string]string{
-		"RYOKU_HOST_INIT": "systemd",
+		"REDKU_HOST_INIT": "systemd",
 		"USER":            "bob",
 	})
 	app.cfg.PasswdPath, app.cfg.GroupPath = passwdPath, groupPath
@@ -216,7 +216,7 @@ func TestUsersRefusesLoggedInDelete(t *testing.T) {
 	}}
 	app, stdout, _ := testApp(runner, map[string]string{
 		"PKEXEC_UID":      "1000",
-		"RYOKU_HOST_INIT": "systemd",
+		"REDKU_HOST_INIT": "systemd",
 	})
 	app.cfg.PasswdPath, app.cfg.GroupPath = passwdPath, groupPath
 	app.cfg.UID, app.cfg.UIDSet = 0, true
@@ -245,7 +245,7 @@ func TestUsersDeleteDropsSnapshotReader(t *testing.T) {
 	}}
 	app, stdout, _ := testApp(runner, map[string]string{
 		"PKEXEC_UID":      "1000",
-		"RYOKU_HOST_INIT": "systemd",
+		"REDKU_HOST_INIT": "systemd",
 	})
 	app.cfg.PasswdPath, app.cfg.GroupPath = passwdPath, groupPath
 	app.cfg.UID, app.cfg.UIDSet = 0, true
@@ -324,7 +324,7 @@ func TestUsersPasswordDoesNotWaitForEndOfInput(t *testing.T) {
 }
 
 // An account added in the Hub logs into the administrator's shell (fish on a
-// default install), not a bare bash that skips the Ryoku terminal setup.
+// default install), not a bare bash that skips the Redku terminal setup.
 func TestUsersAddUsesTheAdministratorsShell(t *testing.T) {
 	dir := t.TempDir()
 	fish := filepath.Join(dir, "fish")

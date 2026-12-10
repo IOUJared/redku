@@ -32,7 +32,7 @@ func UserEditFiles() ([]string, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if strings.HasPrefix(rel, "ryoku/user_edits/") {
+		if strings.HasPrefix(rel, "redku/user_edits/") {
 			return nil // never mirror the overlay tree into itself
 		}
 		rels = append(rels, rel)
@@ -55,14 +55,14 @@ func liveOwnedConfig() []string {
 	files := []string{
 		"kitty/user.conf",
 		"fastfetch/config.jsonc",
-		"fastfetch/ryoku-colors.json",
+		"fastfetch/redku-colors.json",
 		"starship.toml",
-		"starship/ryoku-colors.toml",
+		"starship/redku-colors.toml",
 		"kitty/current-theme.conf",
-		"fish/conf.d/ryoku-colors.fish",
-		"bash/ryoku-colors.bash",
-		"zsh/ryoku-colors.zsh",
-		"ghostty/ryoku-colors",
+		"fish/conf.d/redku-colors.fish",
+		"bash/redku-colors.bash",
+		"zsh/redku-colors.zsh",
+		"ghostty/redku-colors",
 		"vesktop/settings/settings.json",
 		"equibop/settings/settings.json",
 	}

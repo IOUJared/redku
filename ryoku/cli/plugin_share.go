@@ -12,19 +12,19 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// plugin_share.go is the way a widget leaves a desktop: `ryoku plugin export`
+// plugin_share.go is the way a widget leaves a desktop: `redku plugin export`
 // copies an installed plugin into a folder you can hand to someone or commit
 // to your own repo. It never executes anything from the plugin.
 
 // exportRoot is where exports land: the user's Documents dir when the desktop
-// names one, else the home dir, under ryoku-plugins/.
+// names one, else the home dir, under redku-plugins/.
 func exportRoot() string {
 	if out, err := sys.RunOut("xdg-user-dir", "DOCUMENTS"); err == nil {
 		if d := strings.TrimSpace(out); d != "" && d != sys.Home() && sys.Exists(d) {
-			return filepath.Join(d, "ryoku-plugins")
+			return filepath.Join(d, "redku-plugins")
 		}
 	}
-	return filepath.Join(sys.Home(), "ryoku-plugins")
+	return filepath.Join(sys.Home(), "redku-plugins")
 }
 
 // installedPluginDir is the directory an installed plugin loads from: a dev
@@ -35,7 +35,7 @@ func installedPluginDir(id string) (string, error) {
 			return r.Dir, nil
 		}
 	}
-	return "", fmt.Errorf(i18n.T("plugin %q is not installed (ryoku plugin list)"), id)
+	return "", fmt.Errorf(i18n.T("plugin %q is not installed (redku plugin list)"), id)
 }
 
 func cmdPluginExport(args []string) error {
@@ -58,7 +58,7 @@ func cmdPluginExport(args []string) error {
 		}
 	}
 	if id == "" {
-		return fmt.Errorf(i18n.T("usage: ryoku plugin export <id> [--to <dir>]"))
+		return fmt.Errorf(i18n.T("usage: redku plugin export <id> [--to <dir>]"))
 	}
 	dest, err := exportPlugin(id, to)
 	if err != nil {
@@ -138,7 +138,7 @@ func splitAuthor(author string) (string, string) {
 		name = strings.TrimSpace(name[:i])
 	}
 	if name == "" {
-		name = "ryoku"
+		name = "redku"
 	}
 	if mail == "" {
 		mail = strings.ToLower(strings.ReplaceAll(name, " ", "-")) + "@users.noreply.github.com"

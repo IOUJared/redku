@@ -1,11 +1,11 @@
 package main
 
-// The effects Ryoku paints itself, through a device's per-LED mode.
+// The effects Redku paints itself, through a device's per-LED mode.
 //
 // A keyboard often ignores half the effects its firmware advertises (an ASUS
 // N-KEY board runs Static, Breathing, Flashing and Spectrum Cycle and nothing
 // else), and OpenRGB's own client sends the same bytes, so drawing them is the
-// only way to make them work. `ryoku-hub lighting animate` renders until nothing
+// only way to make them work. `redku-hub lighting animate` renders until nothing
 // wants painting, then exits.
 
 import (
@@ -17,11 +17,11 @@ import (
 )
 
 const (
-	fxUnit = "ryoku-lighting-fx"
+	fxUnit = "redku-lighting-fx"
 	fxFPS  = 30
 )
 
-// fxEffect = one effect Ryoku can draw. `spatial` marks the ones that travel
+// fxEffect = one effect Redku can draw. `spatial` marks the ones that travel
 // across the device, so they are only offered where the LEDs have positions.
 type fxEffect struct {
 	ID    string
@@ -49,7 +49,7 @@ func fxByID(id string) (fxEffect, bool) {
 	return fxEffect{}, false
 }
 
-// paintMode: the mode to sit a device in while Ryoku paints it. Named the way
+// paintMode: the mode to sit a device in while Redku paints it. Named the way
 // OpenRGB names them, most direct first.
 func paintMode(d orgbDevice) (int, orgbMode, bool) {
 	for _, want := range []string{"Direct", "Custom", "Static"} {
@@ -65,7 +65,7 @@ func paintMode(d orgbDevice) (int, orgbMode, bool) {
 	return 0, orgbMode{}, false
 }
 
-// canPaint reports whether Ryoku's own effects are available on this device.
+// canPaint reports whether Redku's own effects are available on this device.
 func canPaint(d orgbDevice) bool {
 	_, _, ok := paintMode(d)
 	return ok
@@ -235,7 +235,7 @@ func packHSV(h, s, v float64) uint32 {
 
 // ── the animator ────────────────────────────────────────────────────────────
 
-// runAnimate paints every managed device that asked for a Ryoku effect, and
+// runAnimate paints every managed device that asked for a Redku effect, and
 // exits once none do (the user picked device effects again, handed the devices
 // back, or switched lighting off). One process for every device, so a keyboard
 // and a mouse stay in step.
@@ -334,7 +334,7 @@ func fxStamp() string {
 	return out
 }
 
-// ensureAnimator starts the painter when a device wants a Ryoku effect, and
+// ensureAnimator starts the painter when a device wants a Redku effect, and
 // leaves it alone otherwise: it exits by itself once nothing needs painting.
 func ensureAnimator(st lightingState) {
 	want := false
@@ -349,13 +349,13 @@ func ensureAnimator(st lightingState) {
 	}
 	self, err := os.Executable()
 	if err != nil {
-		self = "ryoku-hub"
+		self = "redku-hub"
 	}
-	_ = exec.Command("ryoku-host", "transient", "start", fxUnit,
-		"--prop", "Description=Ryoku lighting effects", "--",
+	_ = exec.Command("redku-host", "transient", "start", fxUnit,
+		"--prop", "Description=Redku lighting effects", "--",
 		self, "lighting", "animate").Run()
 }
 
 func animatorRunning() bool {
-	return exec.Command("ryoku-host", "transient", "is-active", fxUnit).Run() == nil
+	return exec.Command("redku-host", "transient", "is-active", fxUnit).Run() == nil
 }

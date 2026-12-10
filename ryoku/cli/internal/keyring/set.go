@@ -13,7 +13,7 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// setOpts is one `ryoku keyring set` invocation: the target mode and the two
+// setOpts is one `redku keyring set` invocation: the target mode and the two
 // escape hatches for an encrypted keyring -- convert (rekey it with a known
 // password) or reset (back it up and start fresh).
 type setOpts struct {
@@ -35,13 +35,13 @@ func runSet(args []string) error {
 			o.stdin = true
 		default:
 			if strings.HasPrefix(a, "-") || o.mode != "" || !validMode(a) {
-				return fmt.Errorf(i18n.T("usage: ryoku keyring set <unlock-on-login|never-ask|ask> [--convert|--reset] [--password-stdin]"))
+				return fmt.Errorf(i18n.T("usage: redku keyring set <unlock-on-login|never-ask|ask> [--convert|--reset] [--password-stdin]"))
 			}
 			o.mode = a
 		}
 	}
 	if o.mode == "" {
-		return fmt.Errorf(i18n.T("usage: ryoku keyring set <unlock-on-login|never-ask|ask> [--convert|--reset] [--password-stdin]"))
+		return fmt.Errorf(i18n.T("usage: redku keyring set <unlock-on-login|never-ask|ask> [--convert|--reset] [--password-stdin]"))
 	}
 	if o.convert && o.reset {
 		return fmt.Errorf(i18n.T("--convert and --reset are mutually exclusive"))
@@ -74,7 +74,7 @@ func setUnlockOnLogin(o setOpts) error {
 		return fmt.Errorf(i18n.T("point default keyring at login: %w"), err)
 	}
 	if changed {
-		fmt.Printf(i18n.T("backup: previous default pointer was %q (saved to keyrings/default.ryoku-bak)\n"), strings.TrimSpace(prev))
+		fmt.Printf(i18n.T("backup: previous default pointer was %q (saved to keyrings/default.redku-bak)\n"), strings.TrimSpace(prev))
 	}
 	f := probeFormat(keyringFile("login"))
 	switch f {
@@ -174,7 +174,7 @@ func withDaemon(fn func(*secretsClient) error) error {
 }
 
 // pointDefaultAt writes keyrings/default = name, backing up any previous pointer
-// to default.ryoku-bak. Returns the previous content and whether it changed.
+// to default.redku-bak. Returns the previous content and whether it changed.
 func pointDefaultAt(name string) (prev string, changed bool, err error) {
 	dir := keyringsDir()
 	p := filepath.Join(dir, "default")
@@ -186,7 +186,7 @@ func pointDefaultAt(name string) (prev string, changed bool, err error) {
 		return "", false, err
 	}
 	if len(old) > 0 {
-		if err := os.WriteFile(p+".ryoku-bak", old, 0o600); err != nil {
+		if err := os.WriteFile(p+".redku-bak", old, 0o600); err != nil {
 			return "", false, err
 		}
 	}
@@ -224,7 +224,7 @@ func fileExists(p string) bool {
 }
 
 // applyPAMHalf converges the SDDM PAM stack for mode. It skips silently when the
-// stack already matches, applies in place on the test path (RYOKU_PAM_FILE set
+// stack already matches, applies in place on the test path (REDKU_PAM_FILE set
 // and writable), and otherwise re-runs the privileged half under pkexec.
 func applyPAMHalf(mode string) error {
 	path := pamFilePath()
@@ -234,7 +234,7 @@ func applyPAMHalf(mode string) error {
 			return nil
 		}
 	}
-	if os.Getenv("RYOKU_PAM_FILE") != "" && pamWritable(path) {
+	if os.Getenv("REDKU_PAM_FILE") != "" && pamWritable(path) {
 		return applyPAMFile(path, mode)
 	}
 	return escalateApplyPAM(mode)
@@ -254,7 +254,7 @@ func selfExe() string {
 	if e, err := os.Executable(); err == nil {
 		return e
 	}
-	return "ryoku"
+	return "redku"
 }
 
 // readOnePassword reads a single password line from stdin (the current keyring

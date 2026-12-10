@@ -24,18 +24,18 @@ func PublishGreeterNumlock(on bool) {
 	_ = os.WriteFile(GreeterNumlockPath(), []byte(value), 0o666)
 }
 
-// GreeterNumlockPath is the hand-off file: RYOKU_GREETER_NUMLOCK_FILE for
+// GreeterNumlockPath is the hand-off file: REDKU_GREETER_NUMLOCK_FILE for
 // tests and nested sessions, the shared state dir otherwise.
 func GreeterNumlockPath() string {
-	if p := os.Getenv("RYOKU_GREETER_NUMLOCK_FILE"); p != "" {
+	if p := os.Getenv("REDKU_GREETER_NUMLOCK_FILE"); p != "" {
 		return p
 	}
 	return filepath.Join(greeterStateDir(), "greeter-numlock")
 }
 
 func greeterStateDir() string {
-	if st := os.Getenv("RYOKU_GREETER_STATE_DIR"); st != "" {
+	if st := os.Getenv("REDKU_GREETER_STATE_DIR"); st != "" {
 		return st
 	}
-	return "/var/lib/ryoku"
+	return "/var/lib/redku"
 }

@@ -304,7 +304,7 @@ type neutralStore struct {
 
 // defaultStore is the baseline the Hub overlays user values on and the values
 // apply writes when the store is silent. The frame, gaps and input numbers
-// match Ryoku's tiled desktop intent; Wayfire's simple-tile uses the gap values
+// match Redku's tiled desktop intent; Wayfire's simple-tile uses the gap values
 // while its own repeat rate and depthdeck card tuning retain their native
 // spelling.
 func defaultStore() wayfireStore {
@@ -459,7 +459,7 @@ func configHome() string {
 
 // storePath is the neutral settings store this provider reads.
 func storePath() string {
-	return filepath.Join(configHome(), "ryoku", "desktop.json")
+	return filepath.Join(configHome(), "redku", "desktop.json")
 }
 
 // borderPalettePath is where the border act records the live palette's active
@@ -472,7 +472,7 @@ func borderPalettePath() string {
 	if dir == "" {
 		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
-	return filepath.Join(dir, "ryoku", "wayfire-border-palette.json")
+	return filepath.Join(dir, "redku", "wayfire-border-palette.json")
 }
 
 // borderPaletteColors reads the active and inactive colours the border act last
@@ -502,15 +502,15 @@ func borderPaletteColors() (active, inactive string, ok bool) {
 // same bytes; its baseline mark distinguishes that mirror from a whole-file
 // fork.
 func userEditsWayfireDir() string {
-	return filepath.Join(configHome(), "ryoku", "user_edits", "wayfire")
+	return filepath.Join(configHome(), "redku", "user_edits", "wayfire")
 }
 
 // shareDefaultsPath resolves the baseline through the same config-base
 // override materialize uses. Packaged systems fall back to the installed tree.
 func shareDefaultsPath() string {
-	base := os.Getenv("RYOKU_CONFIG_BASE")
+	base := os.Getenv("REDKU_CONFIG_BASE")
 	if base == "" {
-		base = "/usr/share/ryoku/config"
+		base = "/usr/share/redku/config"
 	}
 	return filepath.Join(base, "wayfire", "wayfire.ini")
 }

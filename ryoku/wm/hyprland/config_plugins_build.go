@@ -33,7 +33,7 @@ type hyprpmPlugin struct {
 	Description string   `toml:"description"`
 	Output      string   `toml:"output"`
 	Build       []string `toml:"build"`
-	// Assets is a Ryoku extension for plugins authored in this repo: a directory
+	// Assets is a Redku extension for plugins authored in this repo: a directory
 	// the build fills, laid beside the .so as <userPluginDir>/<id>/.
 	Assets string `toml:"assets"`
 }
@@ -112,10 +112,10 @@ func tipManifest(dir string) (hyprpmManifest, error) {
 
 func srcCacheDir() string {
 	if d := os.Getenv("XDG_CACHE_HOME"); d != "" {
-		return filepath.Join(d, "ryoku", "hypr-plugins-src")
+		return filepath.Join(d, "redku", "hypr-plugins-src")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".cache", "ryoku", "hypr-plugins-src")
+	return filepath.Join(home, ".cache", "redku", "hypr-plugins-src")
 }
 
 // repoSlug names a clone dir after its URL: host and path, nothing else.
@@ -199,7 +199,7 @@ func checkoutRoot(flag string) string {
 	if flag != "" {
 		return flag
 	}
-	if r := os.Getenv("RYOKU_REPO"); r != "" {
+	if r := os.Getenv("REDKU_REPO"); r != "" {
 		return r
 	}
 	state := os.Getenv("XDG_STATE_HOME")
@@ -207,15 +207,15 @@ func checkoutRoot(flag string) string {
 		home, _ := os.UserHomeDir()
 		state = filepath.Join(home, ".local", "state")
 	}
-	b, err := os.ReadFile(filepath.Join(state, "ryoku", "repo"))
+	b, err := os.ReadFile(filepath.Join(state, "redku", "repo"))
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
 }
 
-// localSourceDir finds the source of a Ryoku-authored plugin: the checkout when
-// this box deploys from one, else the copy ryoku-desktop ships.
+// localSourceDir finds the source of a Redku-authored plugin: the checkout when
+// this box deploys from one, else the copy redku-desktop ships.
 func localSourceDir(d pluginDef, checkout string) (string, bool) {
 	if checkout != "" {
 		p := filepath.Join(checkout, d.Local)
@@ -488,7 +488,7 @@ func repoDirFor(url string, fetched map[string]string, log io.Writer) (string, e
 }
 
 // needsBuild says whether a plugin has no copy matching the installed headers. A
-// Ryoku-authored plugin is also stale once its source is newer than the build.
+// Redku-authored plugin is also stale once its source is newer than the build.
 func needsBuild(d pluginDef, hdr hyprABI, checkout string) (bool, string) {
 	copies := pluginCopies(d.ID)
 	for _, c := range copies {
@@ -671,7 +671,7 @@ func runPluginAdd(args []string) error {
 			continue
 		}
 		if _, bundled := bundledByID(id); bundled {
-			res.Failed[id] = "already bundled with Ryoku; rebuild it from its own row instead"
+			res.Failed[id] = "already bundled with Redku; rebuild it from its own row instead"
 			continue
 		}
 		jobs = append(jobs, buildJob{
@@ -696,7 +696,7 @@ func runPluginRemove(args []string) error {
 	}
 	id := args[0]
 	if _, bundled := bundledByID(id); bundled {
-		return fmt.Errorf("%s is bundled with Ryoku: turn it off instead of removing it", id)
+		return fmt.Errorf("%s is bundled with Redku: turn it off instead of removing it", id)
 	}
 	unloadPluginCopies(id)
 	so := filepath.Join(userPluginDir(), id+".so")

@@ -35,7 +35,7 @@ const (
 	clipMaxStarredBytes = 100 << 20 // total disk budget for starred entries
 	clipTextPreviewLen  = 200       // text preview length in characters
 	clipThumbnailSize   = 512       // image thumbnail bounding box in pixels
-	clipPersistEnv      = "RYOKU_CLIP_PERSIST"
+	clipPersistEnv      = "REDKU_CLIP_PERSIST"
 )
 
 type clipEntry struct {
@@ -137,7 +137,7 @@ func clipCacheDir() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".cache")
 	}
-	return filepath.Join(base, "ryoku", "clipboard")
+	return filepath.Join(base, "redku", "clipboard")
 }
 
 // clipStateDir holds the persisted history: the entry index and one file of
@@ -148,7 +148,7 @@ func clipStateDir() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
-	return filepath.Join(base, "ryoku", "clipboard")
+	return filepath.Join(base, "redku", "clipboard")
 }
 
 func (s *clipState) indexPath() string { return filepath.Join(s.stateDir, "index.json") }

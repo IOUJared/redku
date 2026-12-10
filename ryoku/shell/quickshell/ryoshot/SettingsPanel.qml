@@ -222,7 +222,7 @@ Item {
                     HoverHandler { id: recordingHover }
                     TapHandler {
                         onTapped: {
-                            Quickshell.execDetached(["ryoku-shell", "hub", "open", "recording"]);
+                            Quickshell.execDetached(["redku-shell", "hub", "open", "recording"]);
                             panel.closeRequested();
                         }
                     }

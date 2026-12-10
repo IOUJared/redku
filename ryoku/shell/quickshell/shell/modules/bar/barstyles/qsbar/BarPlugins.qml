@@ -24,7 +24,7 @@ Item {
     property var plugins: []
     property var pluginIds: []
 
-    readonly property string _shellDir: Quickshell.env("RYOKU_SHELL_DIR")
+    readonly property string _shellDir: Quickshell.env("REDKU_SHELL_DIR")
     readonly property string _script: (_shellDir && _shellDir.length > 0)
         ? _shellDir + "/quickshell/plugins/discover.sh"
         : (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config"))
@@ -94,7 +94,7 @@ Item {
 
     FileView {
         path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config"))
-            + "/ryoku/plugins.json"
+            + "/redku/plugins.json"
         watchChanges: true
         printErrors: false
         onFileChanged: root.reload()

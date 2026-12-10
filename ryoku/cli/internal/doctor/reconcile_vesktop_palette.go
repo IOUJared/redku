@@ -12,11 +12,11 @@ import (
 	i18n "ryoku-i18n"
 )
 
-var vesktopPaletteInstaller = "/usr/share/ryoku/palette-bridge/install-integrations.sh"
+var vesktopPaletteInstaller = "/usr/share/redku/palette-bridge/install-integrations.sh"
 
 func legacyVesktopPalette(config, state string) bool {
-	template := filepath.Join(config, "ryoku/user_edits/matugen/templates/vesktop-colors.css")
-	owned, err := os.ReadFile(filepath.Join(state, "ryoku/palette-bridge/owned-files.tsv"))
+	template := filepath.Join(config, "redku/user_edits/matugen/templates/vesktop-colors.css")
+	owned, err := os.ReadFile(filepath.Join(state, "redku/palette-bridge/owned-files.tsv"))
 	if err != nil || !bytes.Contains(owned, []byte("vesktop\t"+template+"\n")) {
 		return false
 	}
@@ -27,7 +27,7 @@ func legacyVesktopPalette(config, state string) bool {
 	if err != nil || json.Unmarshal(raw, &settings) != nil || !settings.UseQuickCSS {
 		return false
 	}
-	raw, err = os.ReadFile(filepath.Join(config, "ryoku/user_edits/matugen/apps.toml"))
+	raw, err = os.ReadFile(filepath.Join(config, "redku/user_edits/matugen/apps.toml"))
 	if err != nil {
 		return false
 	}
@@ -44,26 +44,26 @@ func reconcileVesktopPalette(checkOnly bool) recResult {
 		return okRes(i18n.T("no legacy Vesktop palette registration"))
 	}
 	if _, err := os.Stat(vesktopPaletteInstaller); err != nil {
-		return warnRes(i18n.T("Vesktop palette setup helper is unavailable; update ryoku-palette-bridge"))
+		return warnRes(i18n.T("Vesktop palette setup helper is unavailable; update redku-palette-bridge"))
 	}
 	capabilities, err := exec.Command("bash", vesktopPaletteInstaller, "--capabilities").Output()
 	if err != nil || strings.TrimSpace(string(capabilities)) != "palette-bridge-matugen-v2" {
-		return warnRes(i18n.T("Vesktop palette setup is outdated; update ryoku-palette-bridge before repairing its registration"))
+		return warnRes(i18n.T("Vesktop palette setup is outdated; update redku-palette-bridge before repairing its registration"))
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("Vesktop palette integration forks the shipped Matugen app roster")).withFix("ryoku doctor")
+		return wouldRes(i18n.T("Vesktop palette integration forks the shipped Matugen app roster")).withFix("redku doctor")
 	}
 	if out, err := exec.Command("bash", vesktopPaletteInstaller, "--vesktop").CombinedOutput(); err != nil {
 		return failRes(i18n.T("could not migrate Vesktop palette registration: %v (%s)"), err, strings.TrimSpace(string(out)))
 	}
 	if !preservingVesktopPalette(sys.ConfigHome(), sys.Xdg("XDG_DATA_HOME", ".local/share"), sys.Xdg("XDG_STATE_HOME", ".local/state")) {
-		return failRes(i18n.T("Vesktop palette setup did not move to the supplemental Matugen config; update ryoku-palette-bridge and rerun ryoku doctor"))
+		return failRes(i18n.T("Vesktop palette setup did not move to the supplemental Matugen config; update redku-palette-bridge and rerun redku doctor"))
 	}
 	return fixedRes(i18n.T("moved Vesktop palette rendering out of the shipped Matugen app roster"))
 }
 
 func preservingVesktopPalette(config, data, state string) bool {
-	root := filepath.Join(state, "ryoku/palette-bridge/vesktop")
+	root := filepath.Join(state, "redku/palette-bridge/vesktop")
 	installed, err := os.ReadFile(filepath.Join(root, "quickcss.sh"))
 	if err != nil || len(installed) == 0 {
 		return false
@@ -73,12 +73,12 @@ func preservingVesktopPalette(config, data, state string) bool {
 	if err != nil || !bytes.Equal(installed, packaged) {
 		return false
 	}
-	template, err := os.ReadFile(filepath.Join(data, "ryoku/palette-bridge/templates/vesktop-colors.css"))
+	template, err := os.ReadFile(filepath.Join(data, "redku/palette-bridge/templates/vesktop-colors.css"))
 	packagedTemplate, packagedErr := os.ReadFile(filepath.Join(packagedRoot, "templates/vesktop-colors.css"))
 	if err != nil || packagedErr != nil || !bytes.Equal(template, packagedTemplate) {
 		return false
 	}
-	raw, err := os.ReadFile(filepath.Join(config, "ryoku/palette-bridge/matugen.toml"))
+	raw, err := os.ReadFile(filepath.Join(config, "redku/palette-bridge/matugen.toml"))
 	if err != nil {
 		return false
 	}

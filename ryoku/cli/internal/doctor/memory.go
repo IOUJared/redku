@@ -179,7 +179,7 @@ func boundedMemoryCommand(name string, args ...string) (string, bool) {
 }
 
 func shellCgroupPath(root string) string {
-	out, ok := boundedMemoryCommand("systemctl", "--user", "show", "ryoku-shell.service", "--property=ControlGroup", "--value", "--no-pager")
+	out, ok := boundedMemoryCommand("systemctl", "--user", "show", "redku-shell.service", "--property=ControlGroup", "--value", "--no-pager")
 	if !ok {
 		return ""
 	}
@@ -314,12 +314,12 @@ func memoryReportLines(diagnostic memoryDiagnostics) []string {
 	if diagnostic.systemd {
 		lines = append(lines, "systemd-oomd: "+diagnostic.oomd)
 		if diagnostic.cgroupFound {
-			lines = append(lines, fmt.Sprintf("ryoku-shell.service: %d MiB current, %d MiB peak, %d OOM kill(s)", bytesMiB(diagnostic.cgroupCurrent), bytesMiB(diagnostic.cgroupPeak), diagnostic.cgroupOOMKills))
+			lines = append(lines, fmt.Sprintf("redku-shell.service: %d MiB current, %d MiB peak, %d OOM kill(s)", bytesMiB(diagnostic.cgroupCurrent), bytesMiB(diagnostic.cgroupPeak), diagnostic.cgroupOOMKills))
 			if len(diagnostic.processes) > 0 {
-				lines = append(lines, "top RSS in ryoku-shell.service: "+memoryProcessList(diagnostic.processes, 5))
+				lines = append(lines, "top RSS in redku-shell.service: "+memoryProcessList(diagnostic.processes, 5))
 			}
 		} else {
-			lines = append(lines, "ryoku-shell.service memory: unavailable")
+			lines = append(lines, "redku-shell.service memory: unavailable")
 		}
 		if diagnostic.kernelOOMKnown {
 			lines = append(lines, fmt.Sprintf("kernel OOM kills this boot: %d", diagnostic.kernelOOMKills))
@@ -332,10 +332,10 @@ func looksLikeUserApp(name string) bool {
 	name = strings.ToLower(name)
 	switch name {
 	case "qs", "adb", "cliphist", "flock", "bash", "sh", "dbus-monitor",
-		"ryoku", "lspci", "grep":
+		"redku", "lspci", "grep":
 		return false
 	}
-	return !strings.HasPrefix(name, "ryoku-") &&
+	return !strings.HasPrefix(name, "redku-") &&
 		!strings.HasPrefix(name, "wl-") && !strings.HasPrefix(name, "python3")
 }
 
@@ -347,14 +347,14 @@ func isShellMemoryHelper(cmdline string) bool {
 	switch filepath.Base(argv[0]) {
 	case "inotifywait":
 		for _, arg := range argv[1:] {
-			if strings.Contains(arg, "ryoku-python") || strings.Contains(arg, "ryoku/python") {
+			if strings.Contains(arg, "redku-python") || strings.Contains(arg, "redku/python") {
 				return true
 			}
 		}
 	case "python3", "python":
 		for _, arg := range argv[1:] {
 			if strings.Contains(arg, "keyboard_lock_state_daemon.py") ||
-				strings.Contains(arg, "ryoku-python") ||
+				strings.Contains(arg, "redku-python") ||
 				strings.Contains(arg, "/sys/class/leds/*capslock*") {
 				return true
 			}
@@ -367,7 +367,7 @@ func isShellMemoryHelper(cmdline string) bool {
 		}
 	case "cava":
 		for _, arg := range argv[1:] {
-			if strings.Contains(arg, "ryoku-cava") {
+			if strings.Contains(arg, "redku-cava") {
 				return true
 			}
 		}

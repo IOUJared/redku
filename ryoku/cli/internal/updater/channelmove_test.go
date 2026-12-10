@@ -20,9 +20,9 @@ func stubMoveRepoSync(t *testing.T, fn func(bool) error) {
 }
 
 // #291: reverting (or tracking) onto a channel that does not serve an installed
-// split meta -- ryoku-desktop-hyprland pins ryoku-desktop=<exact> -- must drop
+// split meta -- redku-desktop-hyprland pins redku-desktop=<exact> -- must drop
 // that meta first and then move the WHOLE set in one transaction. The old boot
-// guard ran `pacman -S ryoku-desktop` alone, so the meta's exact pin failed the
+// guard ran `pacman -S redku-desktop` alone, so the meta's exact pin failed the
 // downgrade; this test fails on that behaviour.
 func TestMoveRyokuSetDropsUnservedSplitMeta(t *testing.T) {
 	synced := false
@@ -38,11 +38,11 @@ func TestMoveRyokuSetDropsUnservedSplitMeta(t *testing.T) {
 
 	oldSet, oldServed, oldPkg := ryokuSetForMove, servedSetForMove, pkgInstalledForMove
 	ryokuSetForMove = func() ([]string, error) {
-		return []string{"ryoku/ryoku-desktop", "ryoku/ryoku-hub"}, nil
+		return []string{"redku/redku-desktop", "redku/redku-hub"}, nil
 	}
 	servedSetForMove = func() map[string]bool {
 		// the target channel serves the set but NOT the compositor split meta.
-		return map[string]bool{"ryoku-desktop": true, "ryoku-hub": true}
+		return map[string]bool{"redku-desktop": true, "redku-hub": true}
 	}
 	pkgInstalledForMove = func(string) bool { return true } // packaged box: no base add
 	t.Cleanup(func() {
@@ -51,7 +51,7 @@ func TestMoveRyokuSetDropsUnservedSplitMeta(t *testing.T) {
 
 	var dropped []string
 	oldInstalled, oldRemove := splitMetaInstalled, splitMetaRemove
-	splitMetaInstalled = func(name string) bool { return name == "ryoku-desktop-hyprland" }
+	splitMetaInstalled = func(name string) bool { return name == "redku-desktop-hyprland" }
 	splitMetaRemove = func(name string) error { dropped = append(dropped, name); return nil }
 	t.Cleanup(func() { splitMetaInstalled, splitMetaRemove = oldInstalled, oldRemove })
 
@@ -59,18 +59,18 @@ func TestMoveRyokuSetDropsUnservedSplitMeta(t *testing.T) {
 	if err != nil {
 		t.Fatalf("move: %v", err)
 	}
-	if want := []string{"ryoku-desktop-hyprland"}; !reflect.DeepEqual(dropped, want) {
+	if want := []string{"redku-desktop-hyprland"}; !reflect.DeepEqual(dropped, want) {
 		t.Fatalf("dropped split metas = %v, want %v", dropped, want)
 	}
-	if want := []string{"ryoku/ryoku-desktop", "ryoku/ryoku-hub"}; !reflect.DeepEqual(set, want) {
+	if want := []string{"redku/redku-desktop", "redku/redku-hub"}; !reflect.DeepEqual(set, want) {
 		t.Fatalf("moved set = %v, want %v", set, want)
 	}
 	if !synced {
 		t.Fatal("move did not force-refresh the target repository")
 	}
-	// the transaction moves the WHOLE set (the old revert moved ryoku-desktop
+	// the transaction moves the WHOLE set (the old revert moved redku-desktop
 	// alone, which is exactly what left the split meta's pin unsatisfiable).
-	if want := []string{"ryoku/ryoku-desktop", "ryoku/ryoku-hub"}; !reflect.DeepEqual(movedSet, want) {
+	if want := []string{"redku/redku-desktop", "redku/redku-hub"}; !reflect.DeepEqual(movedSet, want) {
 		t.Fatalf("move transaction set = %v, want %v", movedSet, want)
 	}
 }
@@ -89,7 +89,7 @@ func TestMoveRyokuSetUnreachableRefresh(t *testing.T) {
 
 // #291 follow-up (raised in review): the split-meta drop is a separate committed
 // -Rdd, so if the move transaction then fails, restoring the pin alone would
-// leave the box permanently missing ryoku-desktop-hyprland/niri (the ordinary
+// leave the box permanently missing redku-desktop-hyprland/niri (the ordinary
 // update only moves installed AND served names). A failed move must reinstall the
 // dropped metas from the restored channel. This fails on a revert that only
 // restores the pin.
@@ -104,15 +104,15 @@ func TestRetargetChannelReinstallsDroppedMetaOnFailure(t *testing.T) {
 	t.Cleanup(func() { privileged = oldPriv })
 
 	oldSet, oldServed, oldPkg := ryokuSetForMove, servedSetForMove, pkgInstalledForMove
-	ryokuSetForMove = func() ([]string, error) { return []string{"ryoku/ryoku-desktop"}, nil }
-	servedSetForMove = func() map[string]bool { return map[string]bool{"ryoku-desktop": true} } // target predates the split
+	ryokuSetForMove = func() ([]string, error) { return []string{"redku/redku-desktop"}, nil }
+	servedSetForMove = func() map[string]bool { return map[string]bool{"redku-desktop": true} } // target predates the split
 	pkgInstalledForMove = func(string) bool { return true }                                     // packaged box: no base add
 	t.Cleanup(func() {
 		ryokuSetForMove, servedSetForMove, pkgInstalledForMove = oldSet, oldServed, oldPkg
 	})
 
 	oldInstalled, oldRemove := splitMetaInstalled, splitMetaRemove
-	splitMetaInstalled = func(name string) bool { return name == "ryoku-desktop-hyprland" }
+	splitMetaInstalled = func(name string) bool { return name == "redku-desktop-hyprland" }
 	splitMetaRemove = func(string) error { return nil } // the drop commits
 	t.Cleanup(func() { splitMetaInstalled, splitMetaRemove = oldInstalled, oldRemove })
 
@@ -130,7 +130,7 @@ func TestRetargetChannelReinstallsDroppedMetaOnFailure(t *testing.T) {
 	reinstalled := false
 	for _, c := range priv {
 		joined := strings.Join(c, " ")
-		if strings.Contains(joined, " -S ") && strings.Contains(joined, ryokuRepo+"/ryoku-desktop-hyprland") {
+		if strings.Contains(joined, " -S ") && strings.Contains(joined, ryokuRepo+"/redku-desktop-hyprland") {
 			reinstalled = true
 		}
 	}
@@ -152,7 +152,7 @@ func TestRetargetChannelKeepsTargetWhenDNFTransactionApplied(t *testing.T) {
 	t.Cleanup(func() { channelMoveApplied = oldApplied })
 
 	err := retargetChannel(sys.ChannelTesting, func() error {
-		lastDroppedMetas = []string{"ryoku-desktop-hyprland"}
+		lastDroppedMetas = []string{"redku-desktop-hyprland"}
 		return fmt.Errorf("post-transaction scriptlet failed")
 	})
 	if err != nil {
@@ -210,13 +210,13 @@ func TestDNFMoveReachedTargetUsesInstalledState(t *testing.T) {
 	}
 }
 
-// A box migrating onto packages from a retired checkout has no ryoku-desktop
+// A box migrating onto packages from a retired checkout has no redku-desktop
 // installed, and the installed-only set would move nothing: the track message
 // promises the switch installs the base. The move must add the umbrella plus
 // the active compositor variant, or the box is left with its source lane gone
 // and no packaged base to update from.
 func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	stubMoveRepoSync(t, func(bool) error { return nil })
 	var movedSet []string
 	oldMove := runRyokuMove
@@ -229,9 +229,9 @@ func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
 
 	oldSet, oldServed, oldPkg, oldDetect :=
 		ryokuSetForMove, servedSetForMove, pkgInstalledForMove, detectCompositorForMove
-	ryokuSetForMove = func() ([]string, error) { return []string{"ryoku/ryoku-hub"}, nil }
+	ryokuSetForMove = func() ([]string, error) { return []string{"redku/redku-hub"}, nil }
 	servedSetForMove = func() map[string]bool {
-		return map[string]bool{"ryoku-desktop": true, "ryoku-desktop-niri": true, "ryoku-hub": true}
+		return map[string]bool{"redku-desktop": true, "redku-desktop-niri": true, "redku-hub": true}
 	}
 	pkgInstalledForMove = func(name string) bool { return name != ryokuDesktopPkg } // no base yet
 	detectCompositorForMove = func() string { return "niri" }
@@ -245,9 +245,9 @@ func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 	want := []string{
-		ryokuRepo + "/ryoku-desktop",
-		ryokuRepo + "/ryoku-desktop-niri",
-		ryokuRepo + "/ryoku-hub",
+		ryokuRepo + "/redku-desktop",
+		ryokuRepo + "/redku-desktop-niri",
+		ryokuRepo + "/redku-hub",
 	}
 	if !reflect.DeepEqual(movedSet, want) {
 		t.Fatalf("moved set = %v, want the base + detected variant first, then %v", movedSet, want)
@@ -258,7 +258,7 @@ func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
 }
 
 func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	stubMoveRepoSync(t, func(bool) error { return nil })
 	legacy := wm.RetiredCompositor()
 	var movedSet, dropped []string
@@ -277,13 +277,13 @@ func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
 	oldSet, oldServed, oldPkg, oldDetect :=
 		ryokuSetForMove, servedSetForMove, pkgInstalledForMove, detectCompositorForMove
 	ryokuSetForMove = func() ([]string, error) {
-		return []string{ryokuRepo + "/" + ryokuDesktopPkg, ryokuRepo + "/ryoku-hub"}, nil
+		return []string{ryokuRepo + "/" + ryokuDesktopPkg, ryokuRepo + "/redku-hub"}, nil
 	}
 	servedSetForMove = func() map[string]bool {
 		return map[string]bool{
 			ryokuDesktopPkg:                         true,
 			ryokuDesktopPkg + "-" + wm.ProviderNiri: true,
-			"ryoku-hub":                             true,
+			"redku-hub":                             true,
 		}
 	}
 	pkgInstalledForMove = func(name string) bool { return name == ryokuDesktopPkg }
@@ -308,7 +308,7 @@ func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
 	wantSet := []string{
 		ryokuRepo + "/" + ryokuDesktopPkg + "-" + wm.ProviderNiri,
 		ryokuRepo + "/" + ryokuDesktopPkg,
-		ryokuRepo + "/ryoku-hub",
+		ryokuRepo + "/redku-hub",
 	}
 	if !reflect.DeepEqual(set, wantSet) || !reflect.DeepEqual(movedSet, wantSet) {
 		t.Fatalf("moved set = %v, returned set = %v, want %v", movedSet, set, wantSet)

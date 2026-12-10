@@ -13,7 +13,7 @@ import "lib/displays.js" as Displays
 Singleton {
     id: root
 
-    readonly property string stateFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ryoku/nvibrant-value"
+    readonly property string stateFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/redku/nvibrant-value"
 
     property int vibrance: 40
 
@@ -276,7 +276,7 @@ Singleton {
     function setBacklight(pct) {
         var p = Math.max(1, Math.min(100, Math.round(pct)));
         root.backlightPct = p;
-        // Resolve the panel through ryoku-hw-backlight, the same selector the
+        // Resolve the panel through redku-hw-backlight, the same selector the
         // media keys and the OSD daemon use, so the fader drives the connected
         // internal panel. brightnessctl's own default pick lands on a phantom
         // nvidia_*/acpi_video device on a laptop with a discrete GPU, and the
@@ -284,7 +284,7 @@ Singleton {
         // With no backlight at all the selector prints nothing, and the class
         // keeps brightnessctl off its fallback pick, a keyboard LED.
         Quickshell.execDetached(["bash", "-c",
-            "BL=$(ryoku-hw-backlight 2>/dev/null); brightnessctl -c backlight ${BL:+-d \"$BL\"} set \"$1%\" >/dev/null 2>&1",
+            "BL=$(redku-hw-backlight 2>/dev/null); brightnessctl -c backlight ${BL:+-d \"$BL\"} set \"$1%\" >/dev/null 2>&1",
             "_", String(p)]);
     }
 
@@ -336,7 +336,7 @@ Singleton {
 
     Process {
         id: blRead
-        command: ["bash", "-c", "BL=$(ryoku-hw-backlight 2>/dev/null); brightnessctl -c backlight ${BL:+-d \"$BL\"} -m 2>/dev/null | awk -F, 'NR==1{print substr($4,1,length($4)-1)}'"]
+        command: ["bash", "-c", "BL=$(redku-hw-backlight 2>/dev/null); brightnessctl -c backlight ${BL:+-d \"$BL\"} -m 2>/dev/null | awk -F, 'NR==1{print substr($4,1,length($4)-1)}'"]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {

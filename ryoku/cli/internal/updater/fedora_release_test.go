@@ -9,7 +9,7 @@ import (
 	"ryoku-cli/internal/host"
 )
 
-const unpublishedFedoraNotice = "Ryoku has not published Fedora 46 yet; Ryoku packages stay at their current version until it does"
+const unpublishedFedoraNotice = "Redku has not published Fedora 46 yet; Redku packages stay at their current version until it does"
 
 func TestFedoraReleaseNotice(t *testing.T) {
 	oldStatus := updaterFedoraReleaseStatus
@@ -44,7 +44,7 @@ func TestFedoraReleaseNotice(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("RYOKU_HOST_PKGMGR", tc.manager)
+			t.Setenv("REDKU_HOST_PKGMGR", tc.manager)
 			updaterFedoraReleaseStatus = func() (host.FedoraReleaseStatus, error) { return tc.status, nil }
 			if got := fedoraReleaseNotice(); got != tc.want {
 				t.Fatalf("notice = %q, want %q", got, tc.want)
@@ -59,10 +59,10 @@ func TestStatusExplainsUnpublishedFedoraRelease(t *testing.T) {
 	updaterFedoraReleaseStatus = func() (host.FedoraReleaseStatus, error) {
 		return host.FedoraReleaseStatus{Version: "46", RepositoryChecked: true, Supported: []string{"44", "45"}}, nil
 	}
-	t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
+	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("RYOKU_REPO", "")
-	t.Setenv("RYOKU_CONFIG_BASE", t.TempDir())
+	t.Setenv("REDKU_REPO", "")
+	t.Setenv("REDKU_CONFIG_BASE", t.TempDir())
 
 	read, write, err := os.Pipe()
 	if err != nil {

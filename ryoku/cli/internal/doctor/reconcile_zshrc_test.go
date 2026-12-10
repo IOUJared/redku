@@ -20,7 +20,7 @@ func zshrcFixture(t *testing.T, shell string) (home, template string) {
 
 func TestReconcileZshrcSeedsMissingFile(t *testing.T) {
 	home, template := zshrcFixture(t, "/usr/bin/zsh")
-	want := "[ -r \"$HOME/.config/zsh/ryoku.zsh\" ] && . \"$HOME/.config/zsh/ryoku.zsh\"\n"
+	want := "[ -r \"$HOME/.config/zsh/redku.zsh\" ] && . \"$HOME/.config/zsh/redku.zsh\"\n"
 	if err := os.WriteFile(template, []byte(want), 0o644); err != nil {
 		t.Fatal(err)
 	}

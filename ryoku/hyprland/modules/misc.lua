@@ -15,7 +15,7 @@ hl.config({
         -- wedges the session on a black screen that eats every key. with this,
         -- Hyprland accepts a fresh locker instead of stranding the session.
         allow_session_lock_restore = true,
-        -- ryoku-monitor changes scale live during autoscale (login, hotplug,
+        -- redku-monitor changes scale live during autoscale (login, hotplug,
         -- undock); suppress Hyprland's own "scale changed" popup so a rescale
         -- does not flash a raw toast over the shell's OSD.
         disable_scale_notification = true,

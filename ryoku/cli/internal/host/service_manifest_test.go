@@ -44,7 +44,7 @@ func newSystemdManifestFixture(t *testing.T, rows string, extraEnv map[string]st
 	home := filepath.Join(root, "home")
 	state := filepath.Join(root, "state")
 	env := map[string]string{
-		"RYOKU_HOST_INIT": "systemd",
+		"REDKU_HOST_INIT": "systemd",
 		"HOME":            home,
 		"XDG_STATE_HOME":  state,
 	}
@@ -173,13 +173,13 @@ func TestSystemdManifestExistingUserBaselinePreservesChoices(t *testing.T) {
 		"idle\tuser\tsession\tidle.service\t-\tpreserve",
 		"bt-agent\tuser\tsession\tbt-agent.service\t-\tpreserve",
 	}, "\n")+"\n", map[string]string{"WAYLAND_DISPLAY": "wayland-1"})
-	touchFixture(t, filepath.Join(fixture.state, "ryoku", "welcome-seen"))
+	touchFixture(t, filepath.Join(fixture.state, "redku", "welcome-seen"))
 	touchFixture(t, filepath.Join(fixture.userUnits, "idle.service"))
 	touchFixture(t, filepath.Join(fixture.userUnits, "bt-agent.service"))
 	if code := fixture.app.Service([]string{"reconcile", "--user", "--check"}); code != ExitFalse {
 		t.Fatalf("baseline check exit = %d", code)
 	}
-	if fileExists(filepath.Join(fixture.state, "ryoku", "service-manifest")) {
+	if fileExists(filepath.Join(fixture.state, "redku", "service-manifest")) {
 		t.Fatal("check-only baseline mutated user state")
 	}
 
@@ -190,7 +190,7 @@ func TestSystemdManifestExistingUserBaselinePreservesChoices(t *testing.T) {
 		t.Fatalf("existing user's services were re-enabled: %q", manifestCommandLines(fixture.runner))
 	}
 	for _, id := range []string{"idle", "bt-agent"} {
-		if !fileExists(filepath.Join(fixture.state, "ryoku", "service-manifest", id+"-enabled")) {
+		if !fileExists(filepath.Join(fixture.state, "redku", "service-manifest", id+"-enabled")) {
 			t.Fatalf("baseline marker for %s was not written", id)
 		}
 	}
@@ -211,7 +211,7 @@ func TestSystemdManifestFreshUserEnablesWithoutWayland(t *testing.T) {
 func TestSystemdManifestBaselineWithoutSessionRowsSettles(t *testing.T) {
 	fixture := newSystemdManifestFixture(t,
 		"shell\tuser\tsession-global\tshell.service\t-\tnone\n", nil)
-	touchFixture(t, filepath.Join(fixture.state, "ryoku", "welcome-seen"))
+	touchFixture(t, filepath.Join(fixture.state, "redku", "welcome-seen"))
 	touchFixture(t, filepath.Join(fixture.userUnits, "shell.service"))
 
 	if code := fixture.app.Service([]string{"reconcile", "--user"}); code != ExitOK {
@@ -224,7 +224,7 @@ func TestSystemdManifestBaselineWithoutSessionRowsSettles(t *testing.T) {
 
 func TestSystemdManifestExistingBaselineEnablesLaterRows(t *testing.T) {
 	fixture := newSystemdManifestFixture(t, "idle\tuser\tsession\tidle.service\t-\tpreserve\n", nil)
-	touchFixture(t, filepath.Join(fixture.state, "ryoku", "welcome-seen"))
+	touchFixture(t, filepath.Join(fixture.state, "redku", "welcome-seen"))
 	touchFixture(t, filepath.Join(fixture.userUnits, "idle.service"))
 	if code := fixture.app.Service([]string{"reconcile", "--user"}); code != ExitOK {
 		t.Fatalf("baseline reconcile exit = %d", code)
@@ -273,19 +273,19 @@ func TestRunitManifestReconcileWritesRosterAndStartsOnlyNewSessionServices(t *te
 	}
 	touchFixture(t, filepath.Join(serviceRoot, "disabled", runitUserDisabledMarker))
 	touchFixture(t, filepath.Join(serviceRoot, "required", runitUserDisabledMarker))
-	touchFixture(t, filepath.Join(serviceRoot, ".ryoku-session-services"))
-	if err := os.WriteFile(filepath.Join(serviceRoot, ".ryoku-session-services"), []byte("existing\n"), 0o644); err != nil {
+	touchFixture(t, filepath.Join(serviceRoot, ".redku-session-services"))
+	if err := os.WriteFile(filepath.Join(serviceRoot, ".redku-session-services"), []byte("existing\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit", "HOME": filepath.Join(root, "home")})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit", "HOME": filepath.Join(root, "home")})
 	app.cfg.ServiceManifest = manifest
 	app.cfg.UserServiceDir = serviceRoot
 	if code := app.Service([]string{"reconcile", "--user"}); code != ExitOK {
 		t.Fatalf("reconcile exit = %d", code)
 	}
-	body, err := os.ReadFile(filepath.Join(serviceRoot, ".ryoku-session-services"))
+	body, err := os.ReadFile(filepath.Join(serviceRoot, ".redku-session-services"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestRunitSystemManifestReconcileLinksBootServicesOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app, _, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.UIDSet, app.cfg.UID = true, 0
 	app.cfg.ServiceManifest = manifest
 	app.cfg.SystemServiceDir = definitions

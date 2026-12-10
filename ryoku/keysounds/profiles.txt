@@ -1,6 +1,6 @@
 # The shipped keysounds profiles: <profile name>  <Mechvibes pack directory>
 # Packs come from the MIT-licensed Mechvibes repository (src/audio), real
-# recordings of each switch. `make sounds` runs ryoku-keysounds-import on each.
+# recordings of each switch. `make sounds` runs redku-keysounds-import on each.
 # A profile is named for the switch it records, nothing more.
 cherry-mx-blue      mxblue-travel
 cherry-mx-brown     mxbrown-travel

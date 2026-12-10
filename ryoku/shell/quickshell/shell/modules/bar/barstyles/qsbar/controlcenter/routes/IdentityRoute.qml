@@ -87,7 +87,7 @@ Item {
 
                         Repeater {
                             model: [
-                                { mode: "text", label: I18n.tr("Wordmark"), glyph: "RYOKU" },
+                                { mode: "text", label: I18n.tr("Wordmark"), glyph: "REDKU" },
                                 { mode: "icon", label: I18n.tr("Glyph"),    glyph: UiPreferences.brandMark("\u529b") }
                             ]
 

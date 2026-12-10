@@ -1,14 +1,14 @@
 # Key sounds
 
-A sound on every key press, in every app. Both Ryoku desktops have it: Hyprland
-through its `keysounds` plugin, niri through a small engine (`ryoku-keysounds`)
+A sound on every key press, in every app. Both Redku desktops have it: Hyprland
+through its `keysounds` plugin, niri through a small engine (`redku-keysounds`)
 that reads the keyboard directly.
 
 It is not installed by default. Turn it on when you want it.
 
 ## Turn it on (niri)
 
-1. Open **Ryoku Hub → Window Manager → Behaviour**.
+1. Open **Redku Hub → Window Manager → Behaviour**.
 2. Under **KEY SOUNDS**, press **Install engine**. The install runs in a terminal
    (it asks for your password) and the engine starts straight away, so keys sound
    before your next login.
@@ -35,13 +35,13 @@ Any pack from [mechvibes.com](https://mechvibes.com) (a folder with
 `config.json`) becomes a profile:
 
 ```
-ryoku-keysounds-import ~/Downloads/MyPack
+redku-keysounds-import ~/Downloads/MyPack
 ```
 
-It lands under `~/.local/share/ryoku/keysounds/` and shows up in the profile
+It lands under `~/.local/share/redku/keysounds/` and shows up in the profile
 list. Needs `ffmpeg`. A profile of yours shadows a shipped one of the same name.
 
 ## Turn it off
 
 The switch above silences it and keeps it installed. To remove the engine,
-uninstall its package (`ryoku-keysounds-niri`) with your package manager.
+uninstall its package (`redku-keysounds-niri`) with your package manager.

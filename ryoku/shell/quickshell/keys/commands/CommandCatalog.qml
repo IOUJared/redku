@@ -27,8 +27,8 @@ Scope {
         root._pending = 5;
         root._settled = ({});
         indexFile.path = Qt.resolvedUrl("catalog/index.json");
-        cliFile.path = Qt.resolvedUrl("catalog/ryoku-cli.json");
-        toolsFile.path = Qt.resolvedUrl("catalog/ryoku-tools.json");
+        cliFile.path = Qt.resolvedUrl("catalog/redku-cli.json");
+        toolsFile.path = Qt.resolvedUrl("catalog/redku-tools.json");
         linuxFile.path = Qt.resolvedUrl("catalog/linux.json");
         osReleaseFile.path = "/etc/os-release";
         indexFile.reload();
@@ -156,7 +156,7 @@ Scope {
             root._warn(fileName, "skipping " + value.id + " with invalid level");
             return null;
         }
-        if (value.level === "internal" && value.group !== "ryoku-internal") {
+        if (value.level === "internal" && value.group !== "redku-internal") {
             root._warn(fileName, "skipping " + value.id + " because internal entries need the internal group");
             return null;
         }
@@ -250,7 +250,7 @@ Scope {
             return;
         const result = [];
         const seen = ({});
-        const order = ["ryoku-cli.json", "ryoku-tools.json", "linux.json"];
+        const order = ["redku-cli.json", "redku-tools.json", "linux.json"];
         for (const fileName of order) {
             const source = root._sources[fileName] || { library: "", commands: [] };
             for (let i = 0; i < source.commands.length; i++) {
@@ -296,12 +296,12 @@ Scope {
         path: ""
         printErrors: false
         onLoaded: {
-            root._parseSource(cliFile.text(), "ryoku", "ryoku-cli.json");
+            root._parseSource(cliFile.text(), "redku", "redku-cli.json");
             root._finish("cli");
         }
         onLoadFailed: error => {
-            root._sources["ryoku-cli.json"] = { library: "ryoku", commands: [] };
-            root._warn("ryoku-cli.json", "unavailable (" + error + ")");
+            root._sources["redku-cli.json"] = { library: "redku", commands: [] };
+            root._warn("redku-cli.json", "unavailable (" + error + ")");
             root._finish("cli");
         }
     }
@@ -311,12 +311,12 @@ Scope {
         path: ""
         printErrors: false
         onLoaded: {
-            root._parseSource(toolsFile.text(), "ryoku", "ryoku-tools.json");
+            root._parseSource(toolsFile.text(), "redku", "redku-tools.json");
             root._finish("tools");
         }
         onLoadFailed: error => {
-            root._sources["ryoku-tools.json"] = { library: "ryoku", commands: [] };
-            root._warn("ryoku-tools.json", "unavailable (" + error + ")");
+            root._sources["redku-tools.json"] = { library: "redku", commands: [] };
+            root._warn("redku-tools.json", "unavailable (" + error + ")");
             root._finish("tools");
         }
     }

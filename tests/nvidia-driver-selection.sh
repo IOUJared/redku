@@ -4,14 +4,14 @@
 # Nouveau blacklisted with no driver able to bind the display or HDMI audio.
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 driver="$ROOT/system/hardware/drivers/nvidia.sh"
 
 [[ -x $driver ]] || { echo "missing driver policy: $driver" >&2; exit 1; }
 
-write_ryoku_host_fake() {
+write_redku_host_fake() {
   local bin=$1
-  cat >"$bin/ryoku-host" <<'EOF'
+  cat >"$bin/redku-host" <<'EOF'
 #!/usr/bin/env bash
 if [[ ${1:-} == pkgmgr ]]; then
   printf '%s\n' pacman
@@ -28,7 +28,7 @@ case $verb in
   *) exit 2 ;;
 esac
 EOF
-  chmod +x "$bin/ryoku-host"
+  chmod +x "$bin/redku-host"
 }
 
 work=$(mktemp -d)
@@ -50,10 +50,10 @@ cat >"$work/bin/pacman-conf" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-write_ryoku_host_fake "$work/bin"
+write_redku_host_fake "$work/bin"
 chmod +x "$work/bin"/*
 
-out=$(PATH="$work/bin:$PATH" RYOKU_DRYRUN=1 bash "$driver")
+out=$(PATH="$work/bin:$PATH" REDKU_DRYRUN=1 bash "$driver")
 [[ $out == *'Kepler GPU, using the legacy 470xx branch (nvidia-470xx-dkms).'* ]] || {
   printf 'expected 470xx for GK208/GT 710, got:\n%s\n' "$out" >&2
   exit 1
@@ -86,11 +86,11 @@ fi
 exit 1
 EOS
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/pacman-conf"
-  write_ryoku_host_fake "$bin"
+  write_redku_host_fake "$bin"
   chmod +x "$bin"/*
   local out
   # point the kernel enumeration at the fake module trees
-  out=$(PATH="$bin:$PATH" RYOKU_DRYRUN=1 RYOKU_MODULES_DIR="$work/mod" bash "$driver" 2>&1)
+  out=$(PATH="$bin:$PATH" REDKU_DRYRUN=1 REDKU_MODULES_DIR="$work/mod" bash "$driver" 2>&1)
   rm -rf "$work"
   [[ $out == *"$want"* ]] || {
     printf '%s: expected "%s", got:\n%s\n' "$label" "$want" "$out" >&2
@@ -132,10 +132,10 @@ esac
 exit 1
 EOS
   printf '#!/usr/bin/env bash\nprintf "%%s\\n" core extra multilib\n' >"$bin/pacman-conf"
-  write_ryoku_host_fake "$bin"
+  write_redku_host_fake "$bin"
   chmod +x "$bin"/*
   local out
-  out=$(PATH="$bin:$PATH" RYOKU_DRYRUN=1 RYOKU_MODULES_DIR="$work/mod" bash "$driver" 2>&1)
+  out=$(PATH="$bin:$PATH" REDKU_DRYRUN=1 REDKU_MODULES_DIR="$work/mod" bash "$driver" 2>&1)
   rm -rf "$work"
   [[ $out == *"$want"* ]] || {
     printf '%s: expected "%s", got:\n%s\n' "$label" "$want" "$out" >&2
@@ -152,7 +152,7 @@ kepler='01:00.0 VGA compatible controller: NVIDIA Corporation GK208B [GeForce GT
 legacy_case "pascal drops turing userspace" "$pascal" nvidia-utils \
   "pacman -Rdd --noconfirm nvidia-utils lib32-nvidia-utils" ""
 legacy_case "pascal installs 580xx" "$pascal" nvidia-utils \
-  "ryoku-host pkg install nvidia-580xx-dkms libva-nvidia-driver linux-cachyos-headers lib32-nvidia-580xx-utils" ""
+  "redku-host pkg install nvidia-580xx-dkms libva-nvidia-driver linux-cachyos-headers lib32-nvidia-580xx-utils" ""
 legacy_case "kepler drops turing userspace" "$kepler" nvidia-utils \
   "pacman -Rdd --noconfirm nvidia-utils lib32-nvidia-utils" ""
 legacy_case "legacy utils already present" "$pascal" nvidia-580xx-utils \

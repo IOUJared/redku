@@ -4,16 +4,16 @@ import Quickshell
 import Quickshell.Io
 import Ryoku.Ui.Singletons
 
-// Live view of the daemon "updates" topic (ryoku status --json). The background
+// Live view of the daemon "updates" topic (redku status --json). The background
 // check lives in the daemon; this just parses the streamed frame so the bar glyph
 // reflects it without polling.
 Singleton {
     id: root
 
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     property var frame: ({})
-    property string notificationScope: "ryoku"
+    property string notificationScope: "redku"
     readonly property bool notifyRyoku: root.notificationScope !== "system"
     readonly property bool notifySystem: root.notificationScope === "system" || root.notificationScope === "both"
     readonly property bool ryokuAvailable: root.frame.available === true
@@ -24,7 +24,7 @@ Singleton {
     readonly property string notificationSummary: {
         var lines = [];
         if (root.notifyRyoku && root.ryokuAvailable)
-            lines.push(I18n.tr("Ryoku updates: %1").arg(root.ryokuPending));
+            lines.push(I18n.tr("Redku updates: %1").arg(root.ryokuPending));
         if (root.notifySystem && root.systemPending > 0)
             lines.push(I18n.tr("System packages: %1").arg(root.systemPending));
         return lines.join("\n");
@@ -66,7 +66,7 @@ Singleton {
     }
 
     FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/hub.toml"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/hub.toml"
         watchChanges: true
         printErrors: false
         onFileChanged: root.loadNotificationScope()
@@ -75,12 +75,12 @@ Singleton {
     Process {
         id: notificationConfig
         property bool reloadPending: false
-        command: ["ryoku-hub", "config", "get", "update_notifications"]
+        command: ["redku-hub", "config", "get", "update_notifications"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
                 var scope = this.text.trim();
-                root.notificationScope = scope === "system" || scope === "both" ? scope : "ryoku";
+                root.notificationScope = scope === "system" || scope === "both" ? scope : "redku";
             }
         }
         onExited: {

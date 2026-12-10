@@ -1,4 +1,4 @@
-// The Spotlight launcher's Ryoku Settings preview. Visual only: the variant
+// The Spotlight launcher's Redku Settings preview. Visual only: the variant
 // takes no settings here; the frame's own settings overlay owns its knobs.
 
 pragma ComponentBehavior: Bound

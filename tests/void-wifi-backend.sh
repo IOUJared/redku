@@ -4,14 +4,14 @@
 # none, so the backend switch, the installer and the live medium must keep iwd
 # supervised themselves. Never touches the host's services.
 set -euo pipefail
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
-helper="$ROOT/system/hardware/network/ryoku-wifi-backend"
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+helper="$ROOT/system/hardware/network/redku-wifi-backend"
 [[ -x $helper ]] || { echo "missing executable helper: $helper" >&2; exit 1; }
 service_manifest="$ROOT/system/services/manifest.tsv"
 void_deploy="$ROOT/void/iso/backend/lib/deploy.sh"
 live_setup="$ROOT/void/iso/post-setup.sh"
 live_conf="$ROOT/void/iso/rootfs/etc/NetworkManager/conf.d/wifi-backend.conf"
-marker=/var/lib/ryoku/wifi-iwd.enabled
+marker=/var/lib/redku/wifi-iwd.enabled
 
 fail() { echo "void-wifi-backend: $*" >&2; exit 1; }
 
@@ -22,7 +22,7 @@ awk -F '\t' -v cond="condition:$marker" '
   END { exit !found }
 ' "$service_manifest" || fail "manifest lacks the conditional wifi-iwd row keyed on $marker"
 grep -qF "write_file /mnt$marker" "$void_deploy" || fail "the Void installer does not record $marker"
-grep -qF "$marker" "$helper" || fail "ryoku-wifi-backend does not maintain $marker"
+grep -qF "$marker" "$helper" || fail "redku-wifi-backend does not maintain $marker"
 # The live medium pins iwd and must supervise it: no activation file can.
 grep -qE '^wifi\.backend=iwd$' "$live_conf" || fail "the live medium does not pin iwd"
 grep -qE '^for service in .*\biwd\b' "$live_setup" || fail "post-setup.sh does not link iwd on the live medium"
@@ -33,18 +33,18 @@ mkdir -p "$work/bin" "$work/systemd"
 # Stopping iwd deletes the interfaces it made the way the kernel does, after
 # the stop returns and one radio at a time: phy1 at once, phy2 half a second
 # later. phy0's interface is not iwd's and stays; phy3 had none to begin with.
-cat >"$work/bin/ryoku-host" <<'EOF'
+cat >"$work/bin/redku-host" <<'EOF'
 #!/usr/bin/env bash
-printf 'ryoku-host %s\n' "$*" >>"$RYOKU_TEST_LOG"
+printf 'redku-host %s\n' "$*" >>"$REDKU_TEST_LOG"
 if [[ $* == "svc --system stop iwd" ]]; then
-  rm -rf "$RYOKU_TEST_PHYS/phy1/device/net/wlan1"
-  (sleep 0.5; rm -rf "$RYOKU_TEST_PHYS/phy2/device/net/wlan2") &
+  rm -rf "$REDKU_TEST_PHYS/phy1/device/net/wlan1"
+  (sleep 0.5; rm -rf "$REDKU_TEST_PHYS/phy2/device/net/wlan2") &
 fi
 EOF
-chmod +x "$work/bin/ryoku-host"
+chmod +x "$work/bin/redku-host"
 cat >"$work/bin/iw" <<'EOF'
 #!/usr/bin/env bash
-printf 'iw %s\n' "$*" >>"$RYOKU_TEST_LOG"
+printf 'iw %s\n' "$*" >>"$REDKU_TEST_LOG"
 EOF
 chmod +x "$work/bin/iw"
 reset_phys() {
@@ -57,14 +57,14 @@ reset_phys
 run_helper() {
   : >"$work/log"
   PATH="$work/bin:$PATH" \
-  RYOKU_WIFI_BACKEND_CONF="$work/conf.d/wifi-backend.conf" \
-  RYOKU_WIFI_IWD_STATE="$work/state/wifi-iwd.enabled" \
-  RYOKU_WIFI_BACKEND_HOST="$work/bin/ryoku-host" \
-  RYOKU_WIFI_BACKEND_SYSTEMD_DIR="$1" \
-  RYOKU_WIFI_BACKEND_PHYS="$work/phys" \
-  RYOKU_WIFI_BACKEND_IW="$work/bin/iw" \
-  RYOKU_TEST_LOG="$work/log" \
-  RYOKU_TEST_PHYS="$work/phys" \
+  REDKU_WIFI_BACKEND_CONF="$work/conf.d/wifi-backend.conf" \
+  REDKU_WIFI_IWD_STATE="$work/state/wifi-iwd.enabled" \
+  REDKU_WIFI_BACKEND_HOST="$work/bin/redku-host" \
+  REDKU_WIFI_BACKEND_SYSTEMD_DIR="$1" \
+  REDKU_WIFI_BACKEND_PHYS="$work/phys" \
+  REDKU_WIFI_BACKEND_IW="$work/bin/iw" \
+  REDKU_TEST_LOG="$work/log" \
+  REDKU_TEST_PHYS="$work/phys" \
     "$helper" "$2"
 }
 
@@ -74,10 +74,10 @@ logged() { grep -qxF "$1" "$work/log"; }
 # is what unlinks the service.
 run_helper "$work/absent" wpa_supplicant
 [[ ! -e $work/state/wifi-iwd.enabled ]] || fail "marker survives a switch to wpa_supplicant"
-logged "ryoku-host svc reconcile --system" || fail "no reconcile after switching to wpa_supplicant"
-logged "ryoku-host svc --system stop iwd" || fail "iwd not stopped when leaving it"
-logged "ryoku-host svc --system restart NetworkManager" || fail "NetworkManager not restarted"
-! logged "ryoku-host svc --system start iwd" || fail "iwd started while switching away from it"
+logged "redku-host svc reconcile --system" || fail "no reconcile after switching to wpa_supplicant"
+logged "redku-host svc --system stop iwd" || fail "iwd not stopped when leaving it"
+logged "redku-host svc --system restart NetworkManager" || fail "NetworkManager not restarted"
+! logged "redku-host svc --system start iwd" || fail "iwd started while switching away from it"
 # leaving iwd restores every radio iwd left bare, the late one too, and only those
 logged "iw phy phy1 interface add wlan1 type managed" || fail "no interface restored for a bare radio after leaving iwd"
 logged "iw phy phy2 interface add wlan2 type managed" || fail "a radio iwd left bare late was not restored"
@@ -88,9 +88,9 @@ logged "iw phy phy2 interface add wlan2 type managed" || fail "a radio iwd left 
 # runit: switching back to iwd records the marker, reconciles, and raises iwd.
 run_helper "$work/absent" iwd
 [[ -e $work/state/wifi-iwd.enabled ]] || fail "marker missing after switching to iwd"
-logged "ryoku-host svc reconcile --system" || fail "no reconcile after switching to iwd"
-logged "ryoku-host svc --system stop wpa_supplicant" || fail "wpa_supplicant not stopped when leaving it"
-logged "ryoku-host svc --system start iwd" || fail "iwd not started under runit"
+logged "redku-host svc reconcile --system" || fail "no reconcile after switching to iwd"
+logged "redku-host svc --system stop wpa_supplicant" || fail "wpa_supplicant not stopped when leaving it"
+logged "redku-host svc --system start iwd" || fail "iwd not started under runit"
 ! grep -q '^iw ' "$work/log" || fail "interfaces touched while switching to iwd"
 [[ $(run_helper "$work/absent" get) == iwd ]] || fail "get does not read the pinned iwd"
 
@@ -98,9 +98,9 @@ logged "ryoku-host svc --system start iwd" || fail "iwd not started under runit"
 rm -rf "$work/state"
 run_helper "$work/systemd" iwd
 [[ ! -e $work/state/wifi-iwd.enabled ]] || fail "marker written on a systemd host"
-! logged "ryoku-host svc reconcile --system" || fail "reconcile run on a systemd host"
-! logged "ryoku-host svc --system start iwd" || fail "iwd started by hand on a systemd host"
-logged "ryoku-host svc --system stop wpa_supplicant" || fail "wpa_supplicant not stopped on systemd"
-logged "ryoku-host svc --system restart NetworkManager" || fail "NetworkManager not restarted on systemd"
+! logged "redku-host svc reconcile --system" || fail "reconcile run on a systemd host"
+! logged "redku-host svc --system start iwd" || fail "iwd started by hand on a systemd host"
+logged "redku-host svc --system stop wpa_supplicant" || fail "wpa_supplicant not stopped on systemd"
+logged "redku-host svc --system restart NetworkManager" || fail "NetworkManager not restarted on systemd"
 
 echo "void-wifi-backend: ok"

@@ -9,9 +9,9 @@ export CARGO_INSTALL_ROOT="$HOME/.local"
 export EDITOR="${EDITOR:-nvim}"
 export VISUAL="${VISUAL:-nvim}"
 
-if [ -z "${RYOKU_BASE_OS+x}" ] && command -v ryoku-base-os >/dev/null 2>&1; then
-  RYOKU_BASE_OS=$(ryoku-base-os)
-  export RYOKU_BASE_OS
+if [ -z "${REDKU_BASE_OS+x}" ] && command -v redku-base-os >/dev/null 2>&1; then
+  REDKU_BASE_OS=$(redku-base-os)
+  export REDKU_BASE_OS
 fi
 
 if command -v fd >/dev/null 2>&1; then

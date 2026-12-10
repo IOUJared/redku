@@ -39,12 +39,12 @@ func TestReconcileZenUserChrome(t *testing.T) {
 		t.Fatalf("install: status=%s want fixed", r.status.label())
 	}
 
-	sheet, err := os.ReadFile(filepath.Join(chromeDir, "ryoku-animations.css"))
-	if err != nil || !strings.Contains(string(sheet), "ryoku-loadbar") {
+	sheet, err := os.ReadFile(filepath.Join(chromeDir, "redku-animations.css"))
+	if err != nil || !strings.Contains(string(sheet), "redku-loadbar") {
 		t.Fatalf("animation sheet missing or incomplete: %v", err)
 	}
 	uc, _ := os.ReadFile(userCSS)
-	if !strings.Contains(string(uc), `@import "ryoku-animations.css";`) {
+	if !strings.Contains(string(uc), `@import "redku-animations.css";`) {
 		t.Fatalf("userChrome.css missing import: %q", uc)
 	}
 	if !strings.Contains(string(uc), "#nav-bar") {

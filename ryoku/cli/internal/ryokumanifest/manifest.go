@@ -1,14 +1,14 @@
-// Package ryokumanifest is the control manifest: what a Ryoku release is made
+// Package ryokumanifest is the control manifest: what a Redku release is made
 // of, as data. build-repo.sh generates it at publish time and serves it beside
 // the channel's release.json, so a box can ask "what should I look like" and
 // compare. It is never hand-authored and never hand-edited: the generator is
 // the only writer, and the repo files it reads are the source of truth.
 //
 // The manifest states intent, not versions. First-party packages are pinned to
-// the release that built them (one shared RYOKU_PKGVER, as ryoku-desktop's
+// the release that built them (one shared REDKU_PKGVER, as redku-desktop's
 // depends already do); distribution and AUR packages are named only, because
-// the kernel and the AUR are not Ryoku's to move. That is the same two-lane
-// rule docs/updates.md states for `ryoku update`.
+// the kernel and the AUR are not Redku's to move. That is the same two-lane
+// rule docs/updates.md states for `redku update`.
 package ryokumanifest
 
 import "sort"
@@ -21,7 +21,7 @@ const Schema = 1
 type Manifest struct {
 	Schema      int                 `json:"schema"`
 	Release     string              `json:"release"` // release string, as release.json names it
-	Version     string              `json:"version"` // shared RYOKU_PKGVER the first-party set is pinned to
+	Version     string              `json:"version"` // shared REDKU_PKGVER the first-party set is pinned to
 	Commit      string              `json:"commit"`  // full SHA this manifest was generated from
 	Channel     string              `json:"channel"` // stable | testing | v<tag>
 	Date        string              `json:"date"`
@@ -41,7 +41,7 @@ type Manifest struct {
 // hardware and AUR lanes without the names its own layer replaces (the stock
 // kernel, the AUR yay-bin). The ISO keeps them off a CachyOS install through
 // the provisioned ledger, but a box converted in place has no such entries, so
-// without this `ryoku update` delivers them as "never delivered" names.
+// without this `redku update` delivers them as "never delivered" names.
 func (m Manifest) ForCachyOS() Manifest {
 	if len(m.CachyOSReplaces) == 0 {
 		return m
@@ -105,7 +105,7 @@ func (m Manifest) Names() []string {
 
 // provisionedByLane answers where a name belongs, and therefore what a missing
 // one means: base/dev/first-party/compositor names reach a packaged box through
-// `ryoku update`'s set or a hard depend (a miss there is a delivery bug), AUR
+// `redku update`'s set or a hard depend (a miss there is a delivery bug), AUR
 // names arrive best-effort post-install, and provisioned names are the doctor's
 // deliver-once list, where a removal is the user's and stands.
 const (
@@ -159,13 +159,13 @@ func (m Manifest) DeliverableOnce() []string { return m.Provisioned }
 // and the controller docs deliver them); pam-fprint-grosshack belongs to a
 // machine with a fingerprint reader (reconcileFingerprintModule);
 // limine-snapper-sync and limine-mkinitcpio-hook belong to a Limine box whose
-// boot Ryoku manages (the snapshot offer and the doctor's limine reconcilers);
-// ryoku-palette-bridge is a Ryogami setting the user turns on; prowl is an
+// boot Redku manages (the snapshot offer and the doctor's limine reconcilers);
+// redku-palette-bridge is a Ryogami setting the user turns on; prowl is an
 // optional code index the user installs on demand.
 // The hook is one of three conflicting builds of limine-entry-tool (CachyOS
 // ships the plain tool, dracut boxes carry limine-dracut-support), so pushing
 // it at a box that boots through another build fails the update every time.
-// Without this list the control manifest reads every [ryoku] PKGBUILD as a
+// Without this list the control manifest reads every [redku] PKGBUILD as a
 // requirement and offers to install all of them on every machine.
 var OptIn = []string{
 	"asusctl",
@@ -173,7 +173,7 @@ var OptIn = []string{
 	"pam-fprint-grosshack",
 	"limine-snapper-sync",
 	"limine-mkinitcpio-hook",
-	"ryoku-palette-bridge",
+	"redku-palette-bridge",
 	"prowl",
 }
 
@@ -213,7 +213,7 @@ func Apps() []App {
 		{"yazi", "terminal file manager"},
 		{"neovim", "the shipped editor"},
 		{"nautilus", "the graphical file manager"},
-		{"nautilus-python", "the Ryoku stash actions in Nautilus' right-click menu"},
+		{"nautilus-python", "the Redku stash actions in Nautilus' right-click menu"},
 		{"waifu2x-ncnn-vulkan", "AI upscale behind ryoshot Beautify HD and ryowalls Enhance"},
 		{"mpv", "playback for the launcher's radio"},
 		{"mpv-mpris", "media controls for the launcher's radio"},

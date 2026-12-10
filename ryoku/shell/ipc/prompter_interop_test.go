@@ -17,14 +17,14 @@ import (
 // real implementation.
 //
 // touches the live keyring daemon and creates (then deletes) a throwaway
-// collection, so it's gated behind RYOKU_KEYRING_INTEROP=1 and skipped in CI
+// collection, so it's gated behind REDKU_KEYRING_INTEROP=1 and skipped in CI
 // and plain `go test`.
 func TestPrompterInterop(t *testing.T) {
-	if os.Getenv("RYOKU_KEYRING_INTEROP") != "1" {
-		t.Skip("set RYOKU_KEYRING_INTEROP=1 to run the live gnome-keyring interop test")
+	if os.Getenv("REDKU_KEYRING_INTEROP") != "1" {
+		t.Skip("set REDKU_KEYRING_INTEROP=1 to run the live gnome-keyring interop test")
 	}
 
-	const pw = "ryoku-interop-pw-\U0001F510" // non-ASCII secret exercises utf-8
+	const pw = "redku-interop-pw-\U0001F510" // non-ASCII secret exercises utf-8
 
 	// prompter and Secret Service client must look like distinct peers, so they
 	// take separate bus connections.
@@ -66,7 +66,7 @@ func TestPrompterInterop(t *testing.T) {
 	// password-protected collection (a "new keyring password" prompt).
 	var collPath, promptPath dbus.ObjectPath
 	props := map[string]dbus.Variant{
-		"org.freedesktop.Secret.Collection.Label": dbus.MakeVariant("ryoku-interop-test"),
+		"org.freedesktop.Secret.Collection.Label": dbus.MakeVariant("redku-interop-test"),
 	}
 	if err := secrets.Call("org.freedesktop.Secret.Service.CreateCollection", 0, props, "").
 		Store(&collPath, &promptPath); err != nil {

@@ -15,16 +15,16 @@ import (
 
 // A restore runs from a look boot, the way limine-snapper-restore does on
 // Arch: the user boots the snapshot from the menu, sees that it is the one, and
-// runs `sudo ryoku boot-menu restore`. The current root subvolume is kept as
+// runs `sudo redku boot-menu restore`. The current root subvolume is kept as
 // <root>.broken-<time>, a writable snapshot of the booted one takes its name,
 // and the next boot (only that one) starts the restored root with the kernel
 // copy the look boot runs. /boot is not part of a snapshot, so that first boot
-// runs `ryoku boot-menu restored` (ryoku-snapshot-restored.service), which
+// runs `redku boot-menu restored` (redku-snapshot-restored.service), which
 // brings Fedora's boot entries in line with the kernels the restored root has.
 const (
-	restoredEntryID = "ryoku-restored"
+	restoredEntryID = "redku-restored"
 	// where the look boot's initramfs hook mounts the snapshot it shows.
-	previewLower = "/run/ryoku/preview/lower"
+	previewLower = "/run/redku/preview/lower"
 	// a set-aside root is deleted this long after a restore; the newest one
 	// is always kept.
 	brokenRootKeep = 14 * 24 * time.Hour
@@ -33,14 +33,14 @@ const (
 // restoredFlag lives inside the root subvolume, so only the restored root
 // sees it; the restore writes it there before that root ever boots. /etc, not
 // /var: Fedora Cloud mounts /var from its own subvolume, which would hide it.
-const restoredFlag = "/etc/ryoku/snapshot-restored"
+const restoredFlag = "/etc/redku/snapshot-restored"
 
 var fstabFile = "/etc/fstab"
 
 func restoreSnapshot() error {
-	snap := cmdlineValue(readText(procCmdline), "rd.ryoku.preview")
+	snap := cmdlineValue(readText(procCmdline), "rd.redku.preview")
 	if snap == "" {
-		return errors.New(i18n.T("this is not a snapshot boot: reboot, open Ryoku snapshots in the boot menu, pick the snapshot, then run this again"))
+		return errors.New(i18n.T("this is not a snapshot boot: reboot, open Redku snapshots in the boot menu, pick the snapshot, then run this again"))
 	}
 	if !safeSubvolPath(snap) || !strings.HasSuffix(snap, "/snapshot") {
 		return fmt.Errorf(i18n.T("refusing snapshot path %q"), snap)
@@ -110,7 +110,7 @@ func restoreSnapshot() error {
 	if err := sys.Run("grub2-reboot", restoredEntryID); err != nil {
 		err = undo(fmt.Errorf(i18n.T("pointing the next boot at the restored root: %w"), err))
 		if werr := sys.WriteFileAtomic(snapshotMenuCfg(), menu, 0o644); werr != nil {
-			return fmt.Errorf(i18n.T("%w; the boot menu still lists \"Ryoku: restored system\" (%v), which now boots the current root until the next snapshot removes it"), err, werr)
+			return fmt.Errorf(i18n.T("%w; the boot menu still lists \"Redku: restored system\" (%v), which now boots the current root until the next snapshot removes it"), err, werr)
 		}
 		return err
 	}
@@ -121,10 +121,10 @@ func restoreSnapshot() error {
 
 // renderRestoredEntry boots the restored root once, with the kernel copy the
 // look boot ran: the root's own kernels get their boot entries only once it
-// runs. `ryoku boot-menu sync` drops it again.
+// runs. `redku boot-menu sync` drops it again.
 func renderRestoredEntry(l menuLayout, rootSubvol, kver string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "menuentry 'Ryoku: restored system' --id %s {\n", restoredEntryID)
+	fmt.Fprintf(&b, "menuentry 'Redku: restored system' --id %s {\n", restoredEntryID)
 	writeKernelLines(&b, "  ", l, kver, l.entryOptions(rootSubvol, ""))
 	b.WriteString("}\n")
 	return b.String()

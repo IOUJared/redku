@@ -18,12 +18,12 @@ import (
 )
 
 // ---- reconciler: the in-session lockscreen -----------------------------------
-// `ryoku-shell lock` enters the stable ryoku-qylock-lock launcher, which selects
+// `redku-shell lock` enters the stable redku-qylock-lock launcher, which selects
 // ~/.local/share/quickshell-lockscreen/lock.sh. Only the ISO installer used to
 // lay that tree down. A box that predates the step, or where it failed, has a
 // dead lock button and, worse, cannot complete the shell daemon's
 // compositor-secure lock-before-suspend handshake. The bundle now
-// ships in ryoku-desktop (and lives in a checkout), so this can heal it anywhere.
+// ships in redku-desktop (and lives in a checkout), so this can heal it anywhere.
 //
 // It also converges an INSTALLED bundle onto the shipped one. The copy under
 // ~/.local/share is outside materialize's tree, so before this a lock fix (a
@@ -37,7 +37,7 @@ const defaultLockSkin = "clockwork/orbital"
 // lockBundle finds the shipped qylock bundle: the package payload first, the
 // checkout on a dev box.
 func lockBundle() string {
-	if p := "/usr/share/ryoku/lockscreen/qylock"; sys.Exists(p) {
+	if p := "/usr/share/redku/lockscreen/qylock"; sys.Exists(p) {
 		return p
 	}
 	if repo := sys.ResolveRepo(); repo != "" {
@@ -80,7 +80,7 @@ func lockscreenStale(bundle string) bool {
 }
 
 func greeterClock24h() bool {
-	b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "ryoku", "shell.json"))
+	b, err := os.ReadFile(filepath.Join(sys.ConfigHome(), "redku", "shell.json"))
 	if err != nil {
 		return false
 	}
@@ -143,13 +143,13 @@ func refreshGreeter(bundle string) error {
 }
 
 // greeterScriptSource is the shipped greeter compositor script. On a package box
-// the ryoku-desktop package owns and updates /usr/share/ryoku/lockscreen/ryoku-greeter
+// the redku-desktop package owns and updates /usr/share/redku/lockscreen/redku-greeter
 // itself, so there is nothing to reconcile; a dev checkout, whose deploy flow
 // never lays the script down, is the only place doctor must keep it current.
 // Return the checkout copy when a repo resolves, else "" to skip.
 func greeterScriptSource() string {
 	if repo := sys.ResolveRepo(); repo != "" {
-		if p := filepath.Join(repo, "ryoku", "lockscreen", "sddm", "ryoku-greeter"); sys.Exists(p) {
+		if p := filepath.Join(repo, "ryoku", "lockscreen", "sddm", "redku-greeter"); sys.Exists(p) {
 			return p
 		}
 	}
@@ -188,7 +188,7 @@ func lockerPath() string {
 }
 
 func stagedLockerPath() string {
-	return filepath.Join(os.Getenv("HOME"), ".local", "share", "ryoku", "qylock-next", "lockscreen", "lock.sh")
+	return filepath.Join(os.Getenv("HOME"), ".local", "share", "redku", "qylock-next", "lockscreen", "lock.sh")
 }
 
 func stageLockscreen(installer string) ([]byte, error) {
@@ -197,7 +197,7 @@ func stageLockscreen(installer string) ([]byte, error) {
 		runtimeDir = os.TempDir()
 	}
 	cutoverLock, err := os.OpenFile(
-		filepath.Join(runtimeDir, "ryoku-power-cutover.lock"),
+		filepath.Join(runtimeDir, "redku-power-cutover.lock"),
 		os.O_CREATE|os.O_RDWR, 0o600,
 	)
 	if err != nil {
@@ -209,7 +209,7 @@ func stageLockscreen(installer string) ([]byte, error) {
 	}
 
 	guarded := false
-	helper, helperErr := exec.LookPath("ryoku-power-cutover")
+	helper, helperErr := exec.LookPath("redku-power-cutover")
 	if helperErr == nil {
 		if out, err := exec.Command(helper, "generation-guard-start").CombinedOutput(); err != nil {
 			return out, err
@@ -220,11 +220,11 @@ func stageLockscreen(installer string) ([]byte, error) {
 
 	cmd := exec.Command(installer)
 	cmd.Env = append(os.Environ(),
-		"RYOKU_QYLOCK_USER_ONLY=1",
-		"RYOKU_QYLOCK_MODE=stage",
+		"REDKU_QYLOCK_USER_ONLY=1",
+		"REDKU_QYLOCK_MODE=stage",
 	)
 	if guarded {
-		cmd.Env = append(cmd.Env, "RYOKU_QYLOCK_GENERATION_GUARDED=1")
+		cmd.Env = append(cmd.Env, "REDKU_QYLOCK_GENERATION_GUARDED=1")
 	}
 	return cmd.CombinedOutput()
 }
@@ -282,7 +282,7 @@ func needsLockscreenInstaller(lockerPresent, legacyTape bool) bool {
 // lockscreenInstaller finds the shipped installer: the package payload first,
 // the checkout on a dev box.
 func lockscreenInstaller() string {
-	if p := "/usr/share/ryoku/lockscreen/install-qylock"; sys.Exists(p) {
+	if p := "/usr/share/redku/lockscreen/install-qylock"; sys.Exists(p) {
 		return p
 	}
 	if repo := sys.ResolveRepo(); repo != "" {
@@ -303,22 +303,22 @@ func reconcileLockscreen(checkOnly bool) recResult {
 	if installer == "" {
 		if legacyTape {
 			return warnRes(i18n.T("the legacy Tape lockscreen needs migration and no lockscreen bundle is available")).
-				withFix(i18n.T("ryoku update (ships the lockscreen bundle), then ryoku doctor"))
+				withFix(i18n.T("redku update (ships the lockscreen bundle), then redku doctor"))
 		}
 		return warnRes(i18n.T("the in-session lockscreen is missing and no bundle is available to install it; the lock button and lock-on-sleep do nothing")).
-			withFix(i18n.T("ryoku update (ships the lockscreen bundle), then ryoku doctor"))
+			withFix(i18n.T("redku update (ships the lockscreen bundle), then redku doctor"))
 	}
 	if checkOnly {
 		if legacyTape {
 			return wouldRes(i18n.T("the legacy Tape lockscreen needs one-time Store migration")).
-				withFix("ryoku doctor")
+				withFix("redku doctor")
 		}
 		return wouldRes(i18n.T("the in-session lockscreen is missing; the lock button and lock-on-sleep do nothing")).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	// A doctor run must not replace the lock client underneath a live daemon:
 	// the two share the proof/unlock protocol. Stage the whole generation for
-	// ryoku-shell.service to promote before its next matching daemon start.
+	// redku-shell.service to promote before its next matching daemon start.
 	out, err := stageLockscreen(installer)
 	if err != nil {
 		return failRes(i18n.T("lockscreen install failed: %v (%s)"), err, firstLine(string(out))).
@@ -355,14 +355,14 @@ func reconcileLockscreenDrift(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the installed lockscreen predates the shipped one; lock fixes have not reached this box")).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	var did []string
 	if lockStale {
 		installer := lockscreenInstaller()
 		if installer == "" {
 			return warnRes(i18n.T("the installed lockscreen predates the shipped one and no installer is available")).
-				withFix("ryoku update")
+				withFix("redku update")
 		}
 		out, err := stageLockscreen(installer)
 		if err != nil {
@@ -374,7 +374,7 @@ func reconcileLockscreenDrift(checkOnly bool) recResult {
 	if greeter || gscriptStale {
 		if exec.Command("sudo", "-n", "true").Run() != nil {
 			return noteRes(i18n.T("the SDDM greeter predates the shipped bundle; refreshing it needs sudo")).
-				withFix(i18n.T("ryoku doctor (or the next ryoku update)"))
+				withFix(i18n.T("redku doctor (or the next redku update)"))
 		}
 		if greeter {
 			if err := refreshGreeter(bundle); err != nil {
@@ -386,7 +386,7 @@ func reconcileLockscreenDrift(checkOnly bool) recResult {
 		if gscriptStale {
 			if err := refreshGreeterScript(gscriptSrc); err != nil {
 				return failRes(i18n.T("could not refresh the SDDM greeter compositor: %v"), err).
-					withFix(i18n.T("ryoku doctor"))
+					withFix(i18n.T("redku doctor"))
 			}
 			did = append(did, i18n.T("greeter compositor"))
 		}

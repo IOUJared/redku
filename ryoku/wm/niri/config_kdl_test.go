@@ -165,7 +165,7 @@ func TestBorderFollowsPalette(t *testing.T) {
 	}
 }
 
-// niri 26.04's forced window blur renders translucent windows opaque, so Ryoku
+// niri 26.04's forced window blur renders translucent windows opaque, so Redku
 // no longer models or emits global blur: the shipped config carries no top-level
 // blur block and no matchless background-effect rule, even once windows are made
 // translucent (the case that used to reveal the opaque-blur bug).
@@ -397,7 +397,7 @@ func TestAnimKindsRendered(t *testing.T) {
 func TestWelcomeBuiltinWindowRule(t *testing.T) {
 	out := string(genSettings(defaultStore()))
 	want := "window-rule {\n" +
-		"    match title=\"^Welcome to Ryoku$\"\n" +
+		"    match title=\"^Welcome to Redku$\"\n" +
 		"    open-floating true\n" +
 		"    default-column-width { fixed 1180; }\n" +
 		"    default-window-height { fixed 760; }\n" +
@@ -405,7 +405,7 @@ func TestWelcomeBuiltinWindowRule(t *testing.T) {
 	if !strings.Contains(out, want) {
 		t.Errorf("welcome must open as a centred 1180x760 floating window\n%s", out)
 	}
-	if strings.Count(out, `match title="^Welcome to Ryoku$"`) != 1 {
+	if strings.Count(out, `match title="^Welcome to Redku$"`) != 1 {
 		t.Errorf("welcome builtin rule must be emitted once\n%s", out)
 	}
 }

@@ -60,7 +60,7 @@ func cmdWm(args []string) {
 }
 
 func wmUsage() {
-	fmt.Print(i18n.T("Usage: ryoku wm <command>\n\n  status            print the detected provider, its capabilities and workspace model\n  caps              print the active provider's capability manifest (JSON)\n  compat <dir>      check a plugin directory against the active provider (JSON)\n  state             print the active provider's current state (JSON)\n  config [name]     print a provider's config dir and the files it owns (JSON)\n  reset-paths       print the config files a factory reset clears (one path per line)\n  handles           print the session IPC handle variables (one per line)\n  use <name>        preview and switch to another compositor (installs its package)\n  act <id> [args]   dispatch a window-manager action through the provider\n  session           print the provider's wayland-session desktop entry\n"))
+	fmt.Print(i18n.T("Usage: redku wm <command>\n\n  status            print the detected provider, its capabilities and workspace model\n  caps              print the active provider's capability manifest (JSON)\n  compat <dir>      check a plugin directory against the active provider (JSON)\n  state             print the active provider's current state (JSON)\n  config [name]     print a provider's config dir and the files it owns (JSON)\n  reset-paths       print the config files a factory reset clears (one path per line)\n  handles           print the session IPC handle variables (one per line)\n  use <name>        preview and switch to another compositor (installs its package)\n  act <id> [args]   dispatch a window-manager action through the provider\n  session           print the provider's wayland-session desktop entry\n"))
 	fmt.Print(i18n.T("  outputs <file>    apply and persist a neutral output layout (JSON)\n"))
 	// added after the usage text was translated; a separate string keeps the existing translations matching
 	fmt.Print(i18n.T("  watch <kind>...   stream state frames as JSON when outputs, workspaces, ... change\n"))
@@ -95,7 +95,7 @@ func cmdWmStatus() {
 }
 
 // cmdWmCaps prints the active provider's capability manifest as indented JSON,
-// so a script (ryoku-cmd-nightlight) reads nightLightProcess and the rest
+// so a script (redku-cmd-nightlight) reads nightLightProcess and the rest
 // through one verb instead of probing the provider a second way.
 func cmdWmCaps() {
 	caps, err := wm.Open().Caps()
@@ -111,7 +111,7 @@ func cmdWmCaps() {
 
 func cmdWmCompat(args []string) {
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
-		die("usage: ryoku wm compat <plugin-dir>")
+		die("usage: redku wm compat <plugin-dir>")
 	}
 	result, err := wm.Open().Compatibility(args[0])
 	if err != nil {
@@ -161,7 +161,7 @@ func cmdWmWatch(args []string) {
 // editor, so compatibility helpers never need to detect or invoke a provider.
 func cmdWmOutputs(args []string) {
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
-		die("usage: ryoku wm outputs <layout.json>")
+		die("usage: redku wm outputs <layout.json>")
 	}
 	report, err := wm.Open().ApplyOutputs(args[0])
 	if err != nil {
@@ -173,13 +173,13 @@ func cmdWmOutputs(args []string) {
 }
 
 func wmCallContext() (context.Context, context.CancelFunc) {
-	raw := strings.TrimSpace(os.Getenv("RYOKU_WM_CALL_TIMEOUT"))
+	raw := strings.TrimSpace(os.Getenv("REDKU_WM_CALL_TIMEOUT"))
 	if raw == "" {
 		return context.WithCancel(context.Background())
 	}
 	limit, err := time.ParseDuration(raw)
 	if err != nil || limit <= 0 {
-		die("invalid RYOKU_WM_CALL_TIMEOUT %q", raw)
+		die("invalid REDKU_WM_CALL_TIMEOUT %q", raw)
 		return context.WithCancel(context.Background())
 	}
 	return context.WithTimeout(context.Background(), limit)
@@ -190,7 +190,7 @@ func wmCallContext() (context.Context, context.CancelFunc) {
 // compositor cannot". Quiet on success: it runs on the idle and lock paths.
 func cmdWmAct(args []string) {
 	if len(args) == 0 {
-		die("usage: ryoku wm act <action> [args...]")
+		die("usage: redku wm act <action> [args...]")
 	}
 	// Actions that answer with a value (input.touchpad status prints on|off)
 	// reach stdout; silent actions return an empty string.
@@ -203,7 +203,7 @@ func cmdWmAct(args []string) {
 		}
 		return
 	}
-	fmt.Fprintf(os.Stderr, "ryoku: %v\n", err)
+	fmt.Fprintf(os.Stderr, "redku: %v\n", err)
 	switch {
 	case errors.Is(err, wm.ErrNoProvider):
 		os.Exit(3)
@@ -313,7 +313,7 @@ func cmdWmUse(args []string) {
 		}
 	}
 	if len(rest) == 0 {
-		die("usage: ryoku wm use <name> [--keep-previous|--remove-previous]")
+		die("usage: redku wm use <name> [--keep-previous|--remove-previous]")
 	}
 	name := rest[0]
 	if !knownProvider(name) {
@@ -324,11 +324,11 @@ func cmdWmUse(args []string) {
 		fmt.Printf(i18n.T("%s is already the compositor.\n"), name)
 		return
 	}
-	pkg := "ryoku-desktop-" + name
+	pkg := "redku-desktop-" + name
 	if err := targetPackageAvailability(name, pkg); err != nil {
 		die("%v", err)
 	}
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 
 	// A dry run, not an apply: asking the target what it cannot honour must not
 	// author its config as a side effect. Best-effort, since the provider may
@@ -346,14 +346,14 @@ func cmdWmUse(args []string) {
 	// and its snapshot hooks handle the switch.
 	if deployedProvider(name) {
 		// A checkout box runs deployed trees, so the switch installs no package,
-		// but the leaf scripts (ryoku-monitor and friends) the target's config
+		// but the leaf scripts (redku-monitor and friends) the target's config
 		// and autostart call by bare name live in ~/.local/bin, and deploy.sh
 		// lays only the LIVE provider's. Switching to a compositor whose scripts
 		// an earlier deploy deleted would leave the next session's bare-name
 		// calls falling through PATH to whatever stale copy sits there (or to
 		// nothing). Lay the target's current scripts before declaring it ready.
 		if err := syncLeafScripts(name); err != nil {
-			die(i18n.T("switched to %s but could not lay its desktop scripts (%v); run `ryoku deploy` before logging out"), name, err)
+			die(i18n.T("switched to %s but could not lay its desktop scripts (%v); run `redku deploy` before logging out"), name, err)
 		}
 		fmt.Printf(i18n.T("%s is ready. Log out and pick %s at the greeter.\n"), name, name)
 	} else {
@@ -362,11 +362,11 @@ func cmdWmUse(args []string) {
 		// still declare the shared virtual as a conflict; only then drop the
 		// outgoing package first.
 		if err := sys.Sudo(wmSwitchInstallArgs(pkg)...); err != nil {
-			out := "ryoku-desktop-" + active
+			out := "redku-desktop-" + active
 			if active == "" || active == name || !packageInstalled(out) {
 				die(i18n.T("could not install %s: %v"), pkg, err)
 			}
-			if err := sys.Sudo("ryoku-host", "pkg", "remove", out); err != nil {
+			if err := sys.Sudo("redku-host", "pkg", "remove", out); err != nil {
 				die(i18n.T("could not install %s, and could not remove %s first: %v"), pkg, out, err)
 			}
 			if err := sys.Sudo(wmSwitchInstallArgs(pkg)...); err != nil {
@@ -385,7 +385,7 @@ func cmdWmUse(args []string) {
 	// trees and has no packaged base to lay.
 	if sys.Exists(sys.BaseConfigDir()) {
 		if err := laySwitchConfig(); err != nil {
-			die(i18n.T("installed %s but could not lay its config down (%v); run `ryoku materialize` before logging out"), pkg, err)
+			die(i18n.T("installed %s but could not lay its config down (%v); run `redku materialize` before logging out"), pkg, err)
 		}
 		fmt.Printf(i18n.T("Laid down the %s config; log out and pick %s at the greeter.\n"), name, name)
 	}
@@ -401,7 +401,7 @@ func cmdWmUse(args []string) {
 
 // laySwitchConfig brings the target desktop up as a desktop: materialize lays
 // the shipped tree, the doctor reconciles the rest (session target, portal
-// routing, wallpaper). Running `ryoku doctor` by hand was the switch's own gap.
+// routing, wallpaper). Running `redku doctor` by hand was the switch's own gap.
 func laySwitchConfig() error {
 	if err := updater.Materialize(); err != nil {
 		return err
@@ -409,7 +409,7 @@ func laySwitchConfig() error {
 	if err := doctor.Run(nil); err != nil {
 		// The tree is down, so the desktop comes up; a reconciler that could not
 		// finish (a privileged fix with no terminal) is worth saying, not failing.
-		fmt.Printf(i18n.T("  Some post-switch checks did not finish (%v); run `ryoku doctor` after logging in.\n"), err)
+		fmt.Printf(i18n.T("  Some post-switch checks did not finish (%v); run `redku doctor` after logging in.\n"), err)
 	}
 	return nil
 }
@@ -435,8 +435,8 @@ func deployedProvider(name string) bool {
 }
 
 // syncLeafScripts lays a checkout box's target-compositor leaf scripts into
-// ~/.local/bin so the next session's bare-name calls (ryoku-monitor from the
-// display seam, ryoku-workspace from a keybind) resolve to the current copy
+// ~/.local/bin so the next session's bare-name calls (redku-monitor from the
+// display seam, redku-workspace from a keybind) resolve to the current copy
 // instead of falling through PATH to a stale one. It is additive on purpose: the
 // running session is still the outgoing compositor, so deleting its scripts here
 // would break its keybinds before logout; deploy.sh and the package own pruning.
@@ -459,7 +459,7 @@ func syncLeafScripts(name string) error {
 	}
 	bindir := filepath.Join(sys.Home(), ".local", "bin")
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), "ryoku-") {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "redku-") {
 			continue
 		}
 		if err := sys.CopyFile(filepath.Join(src, e.Name()), filepath.Join(bindir, e.Name())); err != nil {
@@ -506,7 +506,7 @@ func removePreviousCompositor(active, incoming string) {
 		fmt.Printf(i18n.T("Switched, but %s was kept: %v\n"), active, err)
 		return
 	}
-	rmArgs := append([]string{"ryoku-host", "pkg", "remove"}, rs.Targets...)
+	rmArgs := append([]string{"redku-host", "pkg", "remove"}, rs.Targets...)
 	if err := sys.Sudo(rmArgs...); err != nil {
 		fmt.Printf(i18n.T("Switched, but %s could not be removed: %v\n"), active, err)
 		return
@@ -539,7 +539,7 @@ func printWmSwitchPreview(name, active, store string, report wm.ApplyReport, app
 	fmt.Print(i18n.T("  Settings: every desktop.* setting carries over; the target honours what it can.\n"))
 	switch {
 	case applyErr != nil:
-		fmt.Printf(i18n.T("  Unavailable features: install %s to preview the exact list.\n"), "ryoku-desktop-"+name)
+		fmt.Printf(i18n.T("  Unavailable features: install %s to preview the exact list.\n"), "redku-desktop-"+name)
 	case len(report.Unhonored) == 0:
 		fmt.Printf(i18n.T("  Unavailable features: none; %s honours every current setting.\n"), name)
 	default:
@@ -591,7 +591,7 @@ func rawLen(raw json.RawMessage) int {
 // wmSwitchInstallArgs keeps the switch on the host package seam while preserving
 // the switch-safe overwrite used by Arch's non-interactive transaction.
 func wmSwitchInstallArgs(pkg string) []string {
-	return []string{"ryoku-host", "pkg", "install", "--overwrite", updater.RyokuOverwriteGlob, pkg}
+	return []string{"redku-host", "pkg", "install", "--overwrite", updater.RyokuOverwriteGlob, pkg}
 }
 
 func targetPackageAvailability(name, pkg string) error {
@@ -605,12 +605,12 @@ func targetPackageAvailability(name, pkg string) error {
 }
 
 func packageAvailable(pkg string) bool {
-	_, err := sys.RunOut("ryoku-host", "pkg", "available", pkg)
+	_, err := sys.RunOut("redku-host", "pkg", "available", pkg)
 	return err == nil
 }
 
 func packageUnavailableReason(pkg string) string {
-	out, err := sys.RunOut("ryoku-host", "pkg", "why", pkg)
+	out, err := sys.RunOut("redku-host", "pkg", "why", pkg)
 	if err != nil {
 		return ""
 	}
@@ -620,6 +620,6 @@ func packageUnavailableReason(pkg string) string {
 // packageInstalled reports whether pkg is installed here, which decides whether
 // a switch has an outgoing variant package to drop.
 func packageInstalled(pkg string) bool {
-	_, err := sys.RunOut("ryoku-host", "pkg", "installed", pkg)
+	_, err := sys.RunOut("redku-host", "pkg", "installed", pkg)
 	return err == nil
 }

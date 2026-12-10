@@ -34,9 +34,9 @@ func accountSeedHome(t *testing.T, pictures string) (home string, seeded map[str
 	} else {
 		pictures = "Pictures"
 	}
-	t.Setenv("RYOKU_REPO", repo)
-	t.Setenv("RYOKU_SHARE_ROOT", share)
-	t.Setenv("RYOKU_SYSTEM_RICES_DIR", "")
+	t.Setenv("REDKU_REPO", repo)
+	t.Setenv("REDKU_SHARE_ROOT", share)
+	t.Setenv("REDKU_SYSTEM_RICES_DIR", "")
 	writeSeedFixture(t, filepath.Join(repo, "ryoku/assets/ryodecors/a.png"), "decor-a")
 	writeSeedFixture(t, filepath.Join(repo, "ryoku/assets/ryodecors/b.gif"), "decor-b")
 	writeSeedFixture(t, filepath.Join(share, "brand/fastfetch-emblem.png"), "emblem")
@@ -45,13 +45,13 @@ func accountSeedHome(t *testing.T, pictures string) (home string, seeded map[str
 	return home, map[string]string{
 		filepath.Join(home, pictures, "ryodecors/a.png"):                            "decor-a",
 		filepath.Join(home, pictures, "ryodecors/b.gif"):                            "decor-b",
-		filepath.Join(home, ".local/share/ryoku/assets/brand/fastfetch-emblem.png"): "emblem",
+		filepath.Join(home, ".local/share/redku/assets/brand/fastfetch-emblem.png"): "emblem",
 		filepath.Join(home, ".npmrc"):                                               "prefix=${HOME}/.local\n",
 	}
 }
 
 func riceMarker(home string) string {
-	b, _ := os.ReadFile(filepath.Join(home, ".local/state/ryoku/default-rice-pending"))
+	b, _ := os.ReadFile(filepath.Join(home, ".local/state/redku/default-rice-pending"))
 	return string(b)
 }
 
@@ -100,7 +100,7 @@ func TestReconcileAccountSeedLeavesACustomisedAccountAlone(t *testing.T) {
 	for path := range seeded {
 		writeSeedFixture(t, path, "mine")
 	}
-	store := filepath.Join(home, ".config/ryoku/shell.json")
+	store := filepath.Join(home, ".config/redku/shell.json")
 	writeSeedFixture(t, store, `{"barStyle":"kairos"}`)
 
 	if r := reconcileAccountSeed(false); r.status != recOK {

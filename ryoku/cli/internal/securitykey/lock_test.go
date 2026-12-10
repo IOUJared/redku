@@ -48,7 +48,7 @@ func TestSetLockWritesUserPAMFile(t *testing.T) {
 	if err := runSet([]string{"lock", "on"}); err != nil {
 		t.Fatalf("set lock on: %v", err)
 	}
-	if want := filepath.Join(cfg, "qylock", "pam", "ryoku-lock-key"); lockPAMPath() != want {
+	if want := filepath.Join(cfg, "qylock", "pam", "redku-lock-key"); lockPAMPath() != want {
 		t.Fatalf("lock PAM path %q, want %q", lockPAMPath(), want)
 	}
 	text := readLockPAM(t)
@@ -92,7 +92,7 @@ func TestSetLockWritesUserPAMFile(t *testing.T) {
 
 func TestPolicyChangeRewritesLock(t *testing.T) {
 	lockFixture(t)
-	t.Setenv("RYOKU_SECURITY_KEY_PAM_ROOT", t.TempDir())
+	t.Setenv("REDKU_SECURITY_KEY_PAM_ROOT", t.TempDir())
 	if err := writeAuthFile(authFile{creds: []string{"cred-a"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestPolicyChangeRewritesLock(t *testing.T) {
 
 func TestMFAModeTurnsLockOffAndRefusesIt(t *testing.T) {
 	lockFixture(t)
-	t.Setenv("RYOKU_SECURITY_KEY_PAM_ROOT", t.TempDir())
+	t.Setenv("REDKU_SECURITY_KEY_PAM_ROOT", t.TempDir())
 	if err := writeAuthFile(authFile{creds: []string{"cred-a"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestMFAPolicyRejectsStaleLockPAM(t *testing.T) {
 
 func TestPolicyChangeRepairsAlteredLockPAM(t *testing.T) {
 	lockFixture(t)
-	t.Setenv("RYOKU_SECURITY_KEY_PAM_ROOT", t.TempDir())
+	t.Setenv("REDKU_SECURITY_KEY_PAM_ROOT", t.TempDir())
 	if err := writeAuthFile(authFile{creds: []string{"cred-a"}}); err != nil {
 		t.Fatal(err)
 	}

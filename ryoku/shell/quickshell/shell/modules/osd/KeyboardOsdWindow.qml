@@ -36,7 +36,7 @@ PanelWindow {
     exclusiveZone: 0
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    WlrLayershell.namespace: "ryoku-keyboard-osd"
+    WlrLayershell.namespace: "redku-keyboard-osd"
 
     anchors.top: true
     margins.top: 24 * win.us

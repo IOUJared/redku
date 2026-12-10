@@ -60,7 +60,7 @@ PanelWindow {
     exclusiveZone: 0
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    WlrLayershell.namespace: "ryoku-notifications"
+    WlrLayershell.namespace: "redku-notifications"
 
     anchors.top: position !== "BottomRight"
     anchors.bottom: position === "BottomRight"

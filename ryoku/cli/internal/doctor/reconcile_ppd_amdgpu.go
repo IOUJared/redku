@@ -12,7 +12,7 @@ import (
 // ---- reconciler: power-profiles-daemon vs the AMD compositor GPU ------------
 //
 // power-profiles-daemon 0.30 ships two optional actions aimed at amdgpu. Both
-// default off, and both are wrong for a Ryoku desktop whose compositor renders
+// default off, and both are wrong for a Redku desktop whose compositor renders
 // on the AMD iGPU (the default once no render pin exists):
 //
 //   amdgpu_dpm          forces the GPU's dynamic power management level down in

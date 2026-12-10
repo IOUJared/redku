@@ -1,9 +1,9 @@
 package main
 
-// gpumode.go: read + set which GPU Ryoku renders on. three modes:
+// gpumode.go: read + set which GPU Redku renders on. three modes:
 // Hybrid (no pin), Performance (pin the dGPU), Passthrough (pin the iGPU
 // alone so the dGPU is free for a VM). the actual gpu.lua write goes to
-// `ryoku-gpu mode`, the single owner of AQ_DRM_DEVICES; this layer reports
+// `redku-gpu mode`, the single owner of AQ_DRM_DEVICES; this layer reports
 // the current mode + the cost of a change (a relogin, or a reboot when a
 // laptop MUX has to flip).
 
@@ -83,7 +83,7 @@ func setGpuMode(mode string) error {
 		return fmt.Errorf("passthrough needs the discrete GPU free, but it is driving your screen right now. Switch the laptop to Hybrid GPU mode in the BIOS/firmware setup (often labelled GPU Mode, MUX, or Hybrid/Optimus) and reboot first, so the built-in GPU drives the display")
 	}
 	if out, err := exec.Command(ryokuGpuBin(), "mode", mode).CombinedOutput(); err != nil {
-		return fmt.Errorf("ryoku-gpu mode %s: %v: %s", mode, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("redku-gpu mode %s: %v: %s", mode, err, strings.TrimSpace(string(out)))
 	}
 	return printJSON(map[string]string{"mode": mode, "cost": gpuModeCost(mode, report)})
 }
@@ -164,7 +164,7 @@ func readAQValue(path string) string {
 }
 
 func gpuLuaPath() string {
-	if p := os.Getenv("RYOKU_GPU_CONF"); p != "" {
+	if p := os.Getenv("REDKU_GPU_CONF"); p != "" {
 		return p
 	}
 	base := os.Getenv("XDG_CONFIG_HOME")
@@ -175,8 +175,8 @@ func gpuLuaPath() string {
 }
 
 func ryokuGpuBin() string {
-	if b := os.Getenv("RYOKU_GPU_BIN"); b != "" {
+	if b := os.Getenv("REDKU_GPU_BIN"); b != "" {
 		return b
 	}
-	return "ryoku-gpu"
+	return "redku-gpu"
 }

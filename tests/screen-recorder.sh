@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behaviour of ryoku-cmd-record around GPU Screen Recorder (GSR), run against a
+# Behaviour of redku-cmd-record around GPU Screen Recorder (GSR), run against a
 # stand-in gpu-screen-recorder so no GPU or display is needed. It pins what users
 # hit: a machine without a hardware encoder must still record (CPU, or another
 # hardware codec), a failed GSR probe must never block a capture, region boxes go
@@ -16,8 +16,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 bin="$tmp/bin"
 mkdir -p "$bin" "$tmp/under-test" "$tmp/lib"
 # A copy, so the post-save hook resolves to the stand-in below, not its sibling.
-cp "$repo/ryoku/shell/scripts/ryoku-cmd-record" "$tmp/under-test/ryoku-cmd-record"
-recorder="$tmp/under-test/ryoku-cmd-record"
+cp "$repo/ryoku/shell/scripts/redku-cmd-record" "$tmp/under-test/redku-cmd-record"
+recorder="$tmp/under-test/redku-cmd-record"
 events="$tmp/events"
 argv_file="$tmp/gsr-argv"
 
@@ -51,11 +51,11 @@ cat >"$bin/logger" <<'EOF'
 #!/usr/bin/env bash
 printf 'logger %s\n' "$*" >>"$EVENTS"
 EOF
-cat >"$bin/ryoku-cmd-recording-saved" <<'EOF'
+cat >"$bin/redku-cmd-recording-saved" <<'EOF'
 #!/usr/bin/env bash
 printf 'saved %s\n' "$1" >>"$EVENTS"
 EOF
-cat >"$bin/ryoku-hub" <<'EOF'
+cat >"$bin/redku-hub" <<'EOF'
 #!/usr/bin/env bash
 [[ ${1:-} == outputs ]] && printf '[{"name":"DP-1","focused":true}]\n'
 EOF
@@ -72,18 +72,18 @@ info_with() {
   } >"$tmp/info"
 }
 
-# Runs one capture; GSR_MODE, GSR_STDERR, GSR_INFO_RC and RYOKU_RECORD_* pass through.
+# Runs one capture; GSR_MODE, GSR_STDERR, GSR_INFO_RC and REDKU_RECORD_* pass through.
 record() {
   rm -rf "$tmp/state" "$tmp/out" "$events" "$argv_file"
   env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp/home" \
     XDG_CONFIG_HOME="$tmp/config" XDG_RUNTIME_DIR="$tmp/run" \
-    RYOKU_STATE_PATH="$tmp/state" RYOKU_SHELL_RECORDINGS_DIR="$tmp/out" \
-    RYOKU_RECORD_NVIDIA_MODULE_VERSION="$tmp/nvidia-version" \
-    RYOKU_RECORD_NVIDIA_LIB_DIRS="$tmp/lib" \
+    REDKU_STATE_PATH="$tmp/state" REDKU_SHELL_RECORDINGS_DIR="$tmp/out" \
+    REDKU_RECORD_NVIDIA_MODULE_VERSION="$tmp/nvidia-version" \
+    REDKU_RECORD_NVIDIA_LIB_DIRS="$tmp/lib" \
     EVENTS="$events" GSR_ARGV="$argv_file" GSR_INFO="$tmp/info" \
     GSR_MODE="${GSR_MODE:-record}" GSR_STDERR="${GSR_STDERR:-}" GSR_INFO_RC="${GSR_INFO_RC:-0}" \
-    ${RYOKU_RECORD_ENCODER:+RYOKU_RECORD_ENCODER="$RYOKU_RECORD_ENCODER"} \
-    ${RYOKU_RECORD_CODEC:+RYOKU_RECORD_CODEC="$RYOKU_RECORD_CODEC"} \
+    ${REDKU_RECORD_ENCODER:+REDKU_RECORD_ENCODER="$REDKU_RECORD_ENCODER"} \
+    ${REDKU_RECORD_CODEC:+REDKU_RECORD_CODEC="$REDKU_RECORD_CODEC"} \
     bash "$recorder" start "$@" >/dev/null 2>"$tmp/stderr" || true
 }
 
@@ -139,7 +139,7 @@ notified "No video encoder is available" || fail "the missing encoder was not ex
 
 # 7. CPU encoding is H.264 only, whatever codec the settings name.
 info_with h264_software hevc
-RYOKU_RECORD_ENCODER=cpu RYOKU_RECORD_CODEC=hevc record --fullscreen
+REDKU_RECORD_ENCODER=cpu REDKU_RECORD_CODEC=hevc record --fullscreen
 has_args "-encoder cpu" "-k h264" || fail "CPU encoding was not given H.264: $(argv)"
 
 # 8. A region box goes straight to -w (GSR 6 deprecated -region).
@@ -163,7 +163,7 @@ info_with h264
 GSR_MODE=fail GSR_STDERR="$llvmpipe" record --fullscreen
 notified "The NVIDIA driver was updated. Restart the computer to record again." \
   || fail "a pending NVIDIA restart was not named: $(cat "$events" 2>/dev/null)"
-grep -q '^logger -t ryoku-cmd-record ' "$events" || fail "the failure was not journalled"
+grep -q '^logger -t redku-cmd-record ' "$events" || fail "the failure was not journalled"
 grep -qF "$llvmpipe" "$tmp/state/recorder.log" || fail "GSR's own error was not kept in recorder.log"
 
 # 10. The same failure with matching NVIDIA versions is no restart: the session

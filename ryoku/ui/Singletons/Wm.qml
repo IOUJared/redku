@@ -12,7 +12,7 @@ import Quickshell.Wayland
 Singleton {
     id: root
 
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     // Provider state is versioned by section. The ordinary topic carries
     // coalesced snapshots; focused-output changes use a compact topic because

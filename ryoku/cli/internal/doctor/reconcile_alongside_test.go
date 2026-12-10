@@ -48,8 +48,8 @@ func TestFstabHasMount(t *testing.T) {
 	}
 }
 
-// hasAlongsideBootEntry matches the LOADER PATH (\EFI\ryoku\BOOTX64.EFI), not the
-// "Ryoku" label, so a whole-disk Ryoku entry (\EFI\limine\limine_x64.efi) does
+// hasAlongsideBootEntry matches the LOADER PATH (\EFI\redku\BOOTX64.EFI), not the
+// "Redku" label, so a whole-disk Redku entry (\EFI\limine\limine_x64.efi) does
 // NOT satisfy it. only active (starred) entries count; case is ignored because
 // firmware may upcase the path. Fixtures mirror `efibootmgr -v`.
 func TestHasAlongsideBootEntry(t *testing.T) {
@@ -61,22 +61,22 @@ func TestHasAlongsideBootEntry(t *testing.T) {
 	}{
 		{
 			"active alongside entry",
-			header + `Boot0004* Ryoku	HD(1,GPT,abcd,0x800,0x40000)/File(\EFI\ryoku\BOOTX64.EFI)`,
+			header + `Boot0004* Redku	HD(1,GPT,abcd,0x800,0x40000)/File(\EFI\redku\BOOTX64.EFI)`,
 			true,
 		},
 		{
 			"upcased loader path still matches",
-			header + `Boot0004* Ryoku	HD(1,GPT,abcd,0x800,0x40000)/FILE(\EFI\RYOKU\BOOTX64.EFI)`,
+			header + `Boot0004* Redku	HD(1,GPT,abcd,0x800,0x40000)/FILE(\EFI\REDKU\BOOTX64.EFI)`,
 			true,
 		},
 		{
-			"whole-disk Ryoku (limine_x64) does not count",
-			header + `Boot0004* Ryoku	HD(1,GPT,abcd,0x800,0x40000)/File(\EFI\limine\limine_x64.efi)`,
+			"whole-disk Redku (limine_x64) does not count",
+			header + `Boot0004* Redku	HD(1,GPT,abcd,0x800,0x40000)/File(\EFI\limine\limine_x64.efi)`,
 			false,
 		},
 		{
 			"inactive alongside entry (no star) does not count",
-			header + `Boot0004  Ryoku	HD(1,GPT,abcd,0x800,0x40000)/File(\EFI\ryoku\BOOTX64.EFI)`,
+			header + `Boot0004  Redku	HD(1,GPT,abcd,0x800,0x40000)/File(\EFI\redku\BOOTX64.EFI)`,
 			false,
 		},
 		{"empty efibootmgr output", "", false},

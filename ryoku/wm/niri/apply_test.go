@@ -85,7 +85,7 @@ func TestWindowsHonoured(t *testing.T) {
 func TestApplyPublishesGreeterNumlock(t *testing.T) {
 	niriHome(t)
 	file := filepath.Join(t.TempDir(), "greeter-numlock")
-	t.Setenv("RYOKU_GREETER_NUMLOCK_FILE", file)
+	t.Setenv("REDKU_GREETER_NUMLOCK_FILE", file)
 	store := writeStore(t, `{"desktop":{"input":{"numlockByDefault":false}}}`)
 	capApply(t, store)
 	b, err := os.ReadFile(file)
@@ -194,7 +194,7 @@ func TestApplyEmitsValidKDL(t *testing.T) {
 	validateGen(t, dir, "settings.kdl", "rebinds.kdl")
 }
 
-// A near-empty store still boots Ryoku's look: both files are written, carry the
+// A near-empty store still boots Redku's look: both files are written, carry the
 // full baseline, validate, and two applies produce identical bytes.
 func TestApplyAlwaysWritesBothAndIsDeterministic(t *testing.T) {
 	dir := niriHome(t)
@@ -592,7 +592,7 @@ func TestOverviewBackdropAndSingleColumnCentring(t *testing.T) {
 	if strings.Contains(dis, "always-center-single-column") {
 		t.Errorf("single-column centring off must omit the node\n%s", dis)
 	}
-	if !strings.Contains(dis, `match namespace="ryoku-overview-backdrop"`) ||
+	if !strings.Contains(dis, `match namespace="redku-overview-backdrop"`) ||
 		!strings.Contains(dis, "place-within-backdrop true") {
 		t.Errorf("overview-backdrop layer-rule missing\n%s", dis)
 	}
@@ -668,7 +668,7 @@ func TestNewSurfaceValidatesThroughNiri(t *testing.T) {
 	validateGen(t, dir, "settings.kdl", "rebinds.kdl")
 }
 
-// niri 26.04's window blur renders translucent windows opaque, so Ryoku no
+// niri 26.04's window blur renders translucent windows opaque, so Redku no
 // longer models global blur: every desktop.appearance.blur* key is reported
 // unhonored, each naming the opaque-blur reason. Per-app blur stays honoured (a
 // deliberately targeted surface), so an appOverride blur is not a reported loss.
@@ -730,7 +730,7 @@ func TestApplySettingsWindowSize(t *testing.T) {
 		store := writeStore(t, `{}`)
 		capApply(t, store)
 		settings := readGen(t, dir, "settings.kdl")
-		if strings.Contains(settings, `match title="^Ryoku Settings$"`) {
+		if strings.Contains(settings, `match title="^Redku Settings$"`) {
 			t.Fatalf("default settings must keep niri's normal column:\n%s", settings)
 		}
 		validateGen(t, dir, "settings.kdl", "rebinds.kdl")
@@ -742,7 +742,7 @@ func TestApplySettingsWindowSize(t *testing.T) {
 		capApply(t, store)
 		settings := readGen(t, dir, "settings.kdl")
 		want := "window-rule {\n" +
-			"    match title=\"^Ryoku Settings$\"\n" +
+			"    match title=\"^Redku Settings$\"\n" +
 			"    open-floating true\n" +
 			"    default-column-width { proportion 0.5; }\n" +
 			"    default-window-height { proportion 0.5; }\n" +

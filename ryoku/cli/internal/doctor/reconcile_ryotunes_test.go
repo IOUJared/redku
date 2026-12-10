@@ -36,7 +36,7 @@ func TestRyotunesUsesNativeRepositoryOutsidePacman(t *testing.T) {
 			t.Setenv("RYOTUNES_SUDO_LOG", sudoLog)
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			doctorPackageManager = func() (host.PackageManager, error) { return manager, nil }
-			doctorPackageInstalled = func(name string) bool { return name == "ryoku-desktop" }
+			doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
 			doctorInstallAdvice = func(names ...string) string {
 				return fmt.Sprintf("native-%s-install %s", manager, strings.Join(names, " "))
 			}
@@ -51,7 +51,7 @@ func TestRyotunesUsesNativeRepositoryOutsidePacman(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if command := strings.TrimSpace(string(got)); command != "ryoku-host pkg install ryotunes" {
+			if command := strings.TrimSpace(string(got)); command != "redku-host pkg install ryotunes" {
 				t.Fatalf("sudo command = %q", command)
 			}
 			if result.status != recFixed {
@@ -79,7 +79,7 @@ func TestRyotunesNativeRepositoryCheckOnlyUsesHostAdvice(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	doctorPackageManager = func() (host.PackageManager, error) { return host.DNF, nil }
-	doctorPackageInstalled = func(name string) bool { return name == "ryoku-desktop" }
+	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
 	doctorPackageInstall = func(...string) int {
 		t.Fatal("check-only reconciliation installed a package")
 		return host.ExitFailure

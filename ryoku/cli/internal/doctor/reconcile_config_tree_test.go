@@ -69,7 +69,7 @@ func swapStartSession(t *testing.T, fn func() error) {
 	t.Cleanup(func() { startSession = prev })
 }
 
-// The reconciler must notice a compositor whose Ryoku tree is not laid down -- a
+// The reconciler must notice a compositor whose Redku tree is not laid down -- a
 // package install leaves it bare, and a switch to the other compositor used to
 // prune it -- lay it with the same materialize the installer runs, and start a
 // live session that already booted without it.
@@ -82,12 +82,12 @@ func configTreeFixture(t *testing.T, providers ...string) (home, base string) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
-	t.Setenv("RYOKU_CONFIG_BASE", base)
-	t.Setenv("RYOKU_SHARE_ROOT", t.TempDir())
+	t.Setenv("REDKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_SHARE_ROOT", t.TempDir())
 	t.Setenv("XDG_PICTURES_DIR", "")
-	// RYOKU_WM is the seam's own declaration and outranks a live socket in the
+	// REDKU_WM is the seam's own declaration and outranks a live socket in the
 	// environment (a developer's session), so each test names the one it means.
-	t.Setenv("RYOKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderNiri)
 	for _, name := range providers {
 		entry := wm.ConfigEntry(name)
 		if entry == "" {
@@ -114,8 +114,8 @@ func TestReconcileConfigTreeOnACheckoutBoxIsOK(t *testing.T) {
 	home, _ := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("RYOKU_CONFIG_BASE", filepath.Join(home, "no-such-base"))
-	t.Setenv("RYOKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_CONFIG_BASE", filepath.Join(home, "no-such-base"))
+	t.Setenv("REDKU_WM", wm.ProviderNiri)
 	called := false
 	swapMaterialize(t, func() error { called = true; return nil })
 
@@ -132,7 +132,7 @@ func TestReconcileConfigTreeOnACheckoutBoxIsOK(t *testing.T) {
 // session up.
 func TestReconcileConfigTreeBareLiveSessionIsFixed(t *testing.T) {
 	home, _ := configTreeFixture(t, wm.ProviderNiri, wm.ProviderHyprland)
-	t.Setenv("RYOKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderNiri)
 	restarts := 0
 	swapMaterialize(t, materializeComplete())
 	swapStartSession(t, func() error { restarts++; return nil })
@@ -162,7 +162,7 @@ func TestReconcileConfigTreeBareLiveSessionIsFixed(t *testing.T) {
 
 func TestReconcileConfigTreeReportsGuardedSessionStartFailure(t *testing.T) {
 	_, _ = configTreeFixture(t, wm.ProviderNiri)
-	t.Setenv("RYOKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderNiri)
 	swapMaterialize(t, materializeComplete())
 	swapStartSession(t, func() error { return errors.New("sleep guard unavailable") })
 	swapSessionLive(t, true)
@@ -180,7 +180,7 @@ func TestReconcileConfigTreeReportsGuardedSessionStartFailure(t *testing.T) {
 // alone (its shell is running).
 func TestReconcileConfigTreeHealsTheSwitchedAwayTreeOnly(t *testing.T) {
 	home, base := configTreeFixture(t, wm.ProviderNiri, wm.ProviderHyprland)
-	t.Setenv("RYOKU_WM", wm.ProviderHyprland)
+	t.Setenv("REDKU_WM", wm.ProviderHyprland)
 	if err := os.MkdirAll(filepath.Join(home, ".config", "hypr"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestReconcileConfigTreeHealsTheSwitchedAwayTreeOnly(t *testing.T) {
 // to lay and the seam knows it.
 func TestReconcileConfigTreeIgnoresAnUninstalledDesktop(t *testing.T) {
 	configTreeFixture(t, wm.ProviderNiri) // hyprland's variant is not installed
-	t.Setenv("RYOKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderNiri)
 	swapMaterialize(t, materializeComplete())
 	swapStartSession(t, func() error { return nil })
 
@@ -239,7 +239,7 @@ func TestReconcileConfigTreeIgnoresAnUninstalledDesktop(t *testing.T) {
 // "fixed": the entry point is what proves the layout.
 func TestReconcileConfigTreeEntryPointMissingAfterMaterializeFails(t *testing.T) {
 	_, base := configTreeFixture(t, wm.ProviderNiri)
-	t.Setenv("RYOKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderNiri)
 	// the base claims the dir but ships no entry point
 	if err := os.Remove(filepath.Join(base, "niri", "config.kdl")); err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestReconcileConfigTreeEntryPointMissingAfterMaterializeFails(t *testing.T)
 // and the fix must render the includes.
 func TestReconcileConfigTreeHealsALaidTreeMissingGeneratedIncludes(t *testing.T) {
 	home, _ := configTreeFixture(t, wm.ProviderNiri)
-	t.Setenv("RYOKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderNiri)
 	swapSessionLive(t, false)
 	if err := os.MkdirAll(filepath.Join(home, ".config", "niri"), 0o755); err != nil {
 		t.Fatal(err)

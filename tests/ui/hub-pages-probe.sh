@@ -6,7 +6,7 @@ repo="$here/../.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/Ryoku" "$work/bin" "$work/run"
+mkdir -p "$work/Redku" "$work/bin" "$work/run"
 chmod 700 "$work/run"
 ln -s "$repo/ryoku/ui" "$work/Ryoku/Ui"
 cp -a "$repo/ryoku/hub/quickshell" "$work/hub"
@@ -14,7 +14,7 @@ cp "$here/hub-pages-probe.qml" "$work/hub/probe.qml"
 
 # The Hub asks its backends for settings and remembers the last section; stub
 # them so the probe never reads or writes the real configuration.
-for tool in ryoku-hub ryoku ryoku-shell; do
+for tool in redku-hub redku redku-shell; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$work/bin/$tool"
     chmod +x "$work/bin/$tool"
 done

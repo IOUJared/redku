@@ -8,7 +8,7 @@ import (
 )
 
 func TestManagedFilesContent(t *testing.T) {
-	files := managedFiles("nero", "/usr/bin/ryoku-hub")
+	files := managedFiles("nero", "/usr/bin/redku-hub")
 	var hook *managedFile
 	for i := range files {
 		if files[i].rel == "etc/libvirt/hooks/qemu" {
@@ -18,20 +18,20 @@ func TestManagedFilesContent(t *testing.T) {
 	if hook == nil {
 		t.Fatal("no libvirt hook in managed files")
 	}
-	if !strings.Contains(hook.content, "ryoku") {
-		t.Error("hook must contain the ryoku marker (hookInstalled checks for it)")
+	if !strings.Contains(hook.content, "redku") {
+		t.Error("hook must contain the redku marker (hookInstalled checks for it)")
 	}
 	if hook.mode != 0o755 {
 		t.Errorf("hook mode = %o, want 0755", hook.mode)
 	}
-	if !containsFile(files, "etc/udev/rules.d/99-ryoku-kvmfr.rules", `OWNER="nero"`) {
+	if !containsFile(files, "etc/udev/rules.d/99-redku-kvmfr.rules", `OWNER="nero"`) {
 		t.Error("kvmfr udev rule must own the device to the invoking user")
 	}
 }
 
 func TestWriteManagedIdempotent(t *testing.T) {
 	root := t.TempDir()
-	f := managedFile{"etc/modules-load.d/ryoku-kvmfr.conf", "kvmfr\n", 0o644, true}
+	f := managedFile{"etc/modules-load.d/redku-kvmfr.conf", "kvmfr\n", 0o644, true}
 	if err := writeManaged(root, f); err != nil {
 		t.Fatal(err)
 	}
@@ -46,8 +46,8 @@ func TestWriteManagedIdempotent(t *testing.T) {
 
 func TestApplyPlanDryRunWritesNothing(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("RYOKU_ETC_ROOT", root)
-	if err := applyPlan("enable", "nero", "/usr/bin/ryoku-hub", true); err != nil {
+	t.Setenv("REDKU_ETC_ROOT", root)
+	if err := applyPlan("enable", "nero", "/usr/bin/redku-hub", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "etc/libvirt/hooks/qemu")); err == nil {
@@ -57,7 +57,7 @@ func TestApplyPlanDryRunWritesNothing(t *testing.T) {
 func TestSnapshotWritersSkipUnsupportedHost(t *testing.T) {
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "snapper-called")
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-host"), []byte("#!/bin/sh\nexit 5\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-host"), []byte("#!/bin/sh\nexit 5\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "snapper"), []byte("#!/bin/sh\nprintf called >> "+marker+"\n"), 0o755); err != nil {
@@ -93,7 +93,7 @@ func TestMissingPkgs(t *testing.T) {
 
 func TestPassthroughAvailabilityUsesAURGateOnArch(t *testing.T) {
 	bin := t.TempDir()
-	host := filepath.Join(bin, "ryoku-host")
+	host := filepath.Join(bin, "redku-host")
 	script := `#!/bin/sh
 if [ "$1" = pkgmgr ]; then
 	printf 'pacman\n'
@@ -124,7 +124,7 @@ exit 0
 
 func TestPassthroughAvailabilityReportsVoidPackageReason(t *testing.T) {
 	bin := t.TempDir()
-	host := filepath.Join(bin, "ryoku-host")
+	host := filepath.Join(bin, "redku-host")
 	script := `#!/bin/sh
 if [ "$1" = pkgmgr ]; then
 	printf 'xbps\n'

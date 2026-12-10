@@ -176,7 +176,7 @@ func (a *App) ensureRunitUserServices(serviceRoot string) int {
 
 		// Packaged down files park session services until the graphical
 		// environment is ready. User disables remain distinct in
-		// .ryoku-disabled and are never part of the managed source payload.
+		// .redku-disabled and are never part of the managed source payload.
 		sourceDown := filepath.Join(sourceRoot, name, "down")
 		if _, err := os.Lstat(sourceDown); err == nil {
 			entryChanged, err := syncRunitServiceEntry(sourceDown, filepath.Join(destination, "down"))
@@ -281,7 +281,7 @@ func syncRunitServiceEntry(source, destination string) (bool, error) {
 	} else if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(destination), ".ryoku-service-*")
+	temp, err := os.CreateTemp(filepath.Dir(destination), ".redku-service-*")
 	if err != nil {
 		return false, err
 	}
@@ -370,7 +370,7 @@ func ensureTurnstilePAM(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	backup := path + ".ryoku-bak"
+	backup := path + ".redku-bak"
 	if _, err := os.Stat(backup); os.IsNotExist(err) {
 		if err := os.WriteFile(backup, body, info.Mode().Perm()); err != nil {
 			return false, err
@@ -485,7 +485,7 @@ func (a *App) turnstileFindings() []TurnstileFinding {
 		link := turnstilePath(filepath.Join("/etc/runit/runsvdir/default", name))
 		want := turnstilePath(filepath.Join("/etc/sv", name))
 		if target, err := os.Readlink(link); err != nil || target != want {
-			add("turnstile-boot-"+name, name+" is not enabled at boot", "sudo ryoku-host session ensure --system")
+			add("turnstile-boot-"+name, name+" is not enabled at boot", "sudo redku-host session ensure --system")
 		}
 	}
 	if a.probe("pgrep", "-x", "turnstiled").Code != 0 {
@@ -501,27 +501,27 @@ func (a *App) turnstileFindings() []TurnstileFinding {
 	}
 	pam := turnstilePath("/etc/pam.d/system-login")
 	if body, err := os.ReadFile(pam); err != nil || !pamTurnstilePresent(body) {
-		add("turnstile-pam", "system-login does not open a Turnstile session", "sudo ryoku-host session ensure --system")
+		add("turnstile-pam", "system-login does not open a Turnstile session", "sudo redku-host session ensure --system")
 	}
 	service := filepath.Join(a.home(), ".config", "service")
 	for _, name := range []string{"run", "check"} {
 		want := turnstilePath(filepath.Join("/usr/share/examples/turnstile", "dbus."+name))
 		if target, err := os.Readlink(filepath.Join(service, "dbus", name)); err != nil || target != want {
-			add("turnstile-user-dbus-"+name, "the user D-Bus "+name+" link is missing", "ryoku-host session ensure --user")
+			add("turnstile-user-dbus-"+name, "the user D-Bus "+name+" link is missing", "redku-host session ensure --user")
 		}
 	}
 	ready := filepath.Join(service, "turnstile-ready", "conf")
 	if !coreServicePresent(ready, "dbus") {
-		add("turnstile-ready-dbus", "turnstile-ready does not wait for D-Bus", "ryoku-host session ensure --user")
+		add("turnstile-ready-dbus", "turnstile-ready does not wait for D-Bus", "redku-host session ensure --user")
 	}
 	if info, err := os.Stat(a.envDir()); err != nil || !info.IsDir() {
-		add("turnstile-user-env", "the Turnstile service environment directory is missing", "ryoku-host session ensure --user")
+		add("turnstile-user-env", "the Turnstile service environment directory is missing", "redku-host session ensure --user")
 	}
 	for _, path := range a.wrapperFiles(true) {
 		if !fileHasSessionWrapper(path) {
 			continue
 		}
-		fix := "ryoku-host session fix-wrappers"
+		fix := "redku-host session fix-wrappers"
 		if strings.HasPrefix(path, turnstilePath("/usr/share/wayland-sessions")+string(filepath.Separator)) {
 			fix = "replace the package-owned session file with an unwrapped entry"
 		}
@@ -731,7 +731,7 @@ func (a *App) SessionFixWrappers(args []string) int {
 		return ExitUsage
 	}
 	if backup == "" {
-		backup = filepath.Join(a.home(), ".local", "state", "ryoku", "session-backup", turnstileNow().UTC().Format("20060102T150405Z"))
+		backup = filepath.Join(a.home(), ".local", "state", "redku", "session-backup", turnstileNow().UTC().Format("20060102T150405Z"))
 	}
 	for _, path := range a.wrapperFiles(false) {
 		body, err := os.ReadFile(path)

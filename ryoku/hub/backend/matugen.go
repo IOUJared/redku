@@ -17,7 +17,7 @@ type matugenConfig struct {
 	Prefer           string          `json:"prefer"`           // "dominant" or "vibrant"
 	SchemeType       string          `json:"schemeType"`       // matugen -t variant
 	SourceColorIndex int             `json:"sourceColorIndex"` // 0..4
-	ThemeRyokuApps   bool            `json:"themeRyokuApps"`   // theme Ryoku's native shell & apps
+	ThemeRyokuApps   bool            `json:"themeRyokuApps"`   // theme Redku's native shell & apps
 	Templates        map[string]bool `json:"templates"`        // app -> bool
 }
 
@@ -180,7 +180,7 @@ func matugenConfigPath() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	return filepath.Join(base, "ryoku", "matugen.json")
+	return filepath.Join(base, "redku", "matugen.json")
 }
 
 func steamThemeReady() bool {
@@ -258,7 +258,7 @@ func expandMatugenHome(toml string) string {
 // renderActiveTemplates generates matugen configs for enabled templates
 func renderActiveTemplates(cfg matugenConfig, pal map[string]string) {
 	matugenDir := filepath.Join(configHome(), "matugen")
-	cacheDir := filepath.Join(cacheHome(), "ryoku")
+	cacheDir := filepath.Join(cacheHome(), "redku")
 	_ = os.MkdirAll(cacheDir, 0o755)
 
 	// Ensure all target output directories exist

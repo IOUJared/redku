@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # fixture test for the display-scale helpers in the live installer session
-# (installation/iso/airootfs/usr/local/bin/ryoku-installer-session).
+# (installation/iso/airootfs/usr/local/bin/redku-installer-session).
 #
 # The installer's usable size is a character grid, and a grid is panel pixels
 # divided by a font cell. Nothing in the terminal stack scales for you: bubbletea
@@ -18,11 +18,11 @@
 #     cannot measure.
 #
 # Pure arithmetic and sysfs reads: no display, no GPU, no root. The probes read
-# $RYOKU_SYSFS, so a fake tree stands in for /sys.
+# $REDKU_SYSFS, so a fake tree stands in for /sys.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-session="$here/../installation/iso/airootfs/usr/local/bin/ryoku-installer-session"
+session="$here/../installation/iso/airootfs/usr/local/bin/redku-installer-session"
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 [[ -r $session ]] || fail "session script not found at $session"

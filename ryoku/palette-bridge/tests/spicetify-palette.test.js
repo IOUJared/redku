@@ -39,7 +39,7 @@ const setTimeout = (callback, delay) => {
   return timers.length;
 };
 const source = fs.readFileSync(
-  path.join(__dirname, "..", "spicetify", "ryoku-wallpaper-colors.js"),
+  path.join(__dirname, "..", "spicetify", "redku-wallpaper-colors.js"),
   "utf8",
 );
 vm.runInNewContext(source, {
@@ -55,7 +55,7 @@ const defaults = { neutralStyle: false, accentStrength: 100, surfaceTint: 5, neu
 function preferences(values) {
   preferencesStream.onmessage({ data: JSON.stringify({ spotify: { ...defaults, ...values } }) });
 }
-assert.ok(elements.get("ryoku-wallpaper-token-bridge").textContent.includes("--encore-focus-outline-color"));
+assert.ok(elements.get("redku-wallpaper-token-bridge").textContent.includes("--encore-focus-outline-color"));
 
 const palette = {
   primary: "#112233", onSurface: "#eeeeee", onSurfaceVariant: "#cccccc",
@@ -70,9 +70,9 @@ paletteStream.onmessage({ data: JSON.stringify(palette) });
 assert.equal(properties.get("--spice-text"), palette.onSurface, "default keeps the original text mapping");
 assert.equal(properties.get("--spice-main"), palette.background, "default keeps the original palette surfaces");
 assert.equal(properties.get("--spice-button"), palette.primary);
-assert.ok(!elements.get("ryoku-wallpaper-token-bridge").textContent.includes(".main-home-homeHeader"));
+assert.ok(!elements.get("redku-wallpaper-token-bridge").textContent.includes(".main-home-homeHeader"));
 preferences({ neutralStyle: true });
-assert.ok(elements.get("ryoku-wallpaper-token-bridge").textContent.includes(".main-home-homeHeader"));
+assert.ok(elements.get("redku-wallpaper-token-bridge").textContent.includes(".main-home-homeHeader"));
 function luminance(hex) {
   const c = [1, 3, 5].map(i => {
     const v = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -91,7 +91,7 @@ assert.ok(contrast(properties.get("--spice-button"), properties.get("--spice-mai
 assert.ok(contrast(properties.get("--spice-text"), properties.get("--spice-card")) >= 7);
 assert.equal(properties.get("--spice-primary"), properties.get("--spice-button"));
 assert.equal(properties.get("--spice-progress-fg"), properties.get("--spice-button"));
-assert.equal(events.at(-1).type, "ryoku-palette-changed");
+assert.equal(events.at(-1).type, "redku-palette-changed");
 assert.deepEqual(events.at(-1).detail, palette, "the complete source palette remains available to integrations");
 const initialWrites = writes;
 paletteStream.onmessage({ data: JSON.stringify(palette) });
@@ -122,7 +122,7 @@ assert.equal(properties.get("--spice-main"), "#131416");
 assert.equal(properties.get("--spice-card"), "#222327");
 assert.equal(properties.get("--spice-button"), "#c7c9d1");
 assert.equal(properties.get("--spice-text"), palette.onSurface);
-assert.ok(!elements.get("ryoku-wallpaper-token-bridge").textContent.includes(".main-home-homeHeader"));
+assert.ok(!elements.get("redku-wallpaper-token-bridge").textContent.includes(".main-home-homeHeader"));
 preferences({ neutralStyle: true, surfaceTint: 20 });
 assert.notEqual(properties.get("--spice-main"), "#131416");
 // Surface controls and accent targets work independently, without palette events.
@@ -150,7 +150,7 @@ assert.equal(properties.get("--spice-progress-fg"), "#c7c9d1");
 assert.equal(properties.get("--spice-pagelink-active"), "#c7c9d1");
 assert.equal(properties.get("--spice-heart"), "#c7c9d1");
 for (const token of ["text-bright-accent", "essential-bright-accent"]) {
-  assert.ok(elements.get("ryoku-wallpaper-token-bridge").textContent.includes(`--${token}: var(--spice-pagelink-active)`));
+  assert.ok(elements.get("redku-wallpaper-token-bridge").textContent.includes(`--${token}: var(--spice-pagelink-active)`));
 }
 for (const invalid of [{surfaceBrightness: 101}, {sidebarTint: -1}, {playerTint: "50"}, {cardTint: null}, {accentButtons: 1}]) {
   const previousWrites = writes;
@@ -165,7 +165,7 @@ assert.equal(properties.get("--spice-main"), palette.background);
 assert.equal(properties.get("--spice-card"), palette.surfaceContainer);
 assert.equal(properties.get("--spice-text"), palette.onSurface);
 assert.equal(properties.get("--spice-button"), palette.primary);
-assert.ok(!elements.get("ryoku-wallpaper-token-bridge").textContent.includes('.Root__now-playing-bar { background:'));
+assert.ok(!elements.get("redku-wallpaper-token-bridge").textContent.includes('.Root__now-playing-bar { background:'));
 
 paletteStream.onerror();
 assert.equal(paletteStream.closed, true);

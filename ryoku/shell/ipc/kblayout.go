@@ -31,7 +31,7 @@ type kbLayoutMemory struct {
 }
 
 func kbLayoutPath() string {
-	return filepath.Join(stateDir(), "ryoku", "keyboard-layout.json")
+	return filepath.Join(stateDir(), "redku", "keyboard-layout.json")
 }
 
 func newKbLayoutMemory(path string, cycle func() error) *kbLayoutMemory {

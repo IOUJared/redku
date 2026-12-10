@@ -149,7 +149,7 @@ Item {
             exclusiveZone: 0
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
-            WlrLayershell.namespace: "ryoku-tray-menu"
+            WlrLayershell.namespace: "redku-tray-menu"
 
             anchors { top: true; bottom: true; left: true; right: true }
 

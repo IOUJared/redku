@@ -35,7 +35,7 @@ func requireEnrollment(target string) error {
 
 func runSet(args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf(i18n.T("usage: ryoku security-key set <sudo|polkit|login|lock> <on|off>|mode <either|mfa>|touch-required <on|off>|pin-verification <on|off>|user-verification <on|off>"))
+		return fmt.Errorf(i18n.T("usage: redku security-key set <sudo|polkit|login|lock> <on|off>|mode <either|mfa>|touch-required <on|off>|pin-verification <on|off>|user-verification <on|off>"))
 	}
 	subject := args[0]
 	if subject == "mode" {

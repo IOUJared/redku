@@ -2,7 +2,7 @@ package main
 
 import "os"
 
-// ryoku-shell runs qs for the desktop, the Hub and every surface, and is itself
+// redku-shell runs qs for the desktop, the Hub and every surface, and is itself
 // launched from the desktop, so it can inherit the desktop's Quickshell
 // crash-recovery handle. Left in place, `qs -c hub` relaunches the desktop config
 // instead of the Hub. Upstream reads __QUICKSHELL_CRASH_INFO_FD before it parses

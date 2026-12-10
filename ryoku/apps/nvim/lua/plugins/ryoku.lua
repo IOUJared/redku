@@ -1,11 +1,11 @@
--- Ryoku: the editor follows the live wallpaper palette.
+-- Redku: the editor follows the live wallpaper palette.
 --
--- The theme daemon writes the 16-colour base16 set to ~/.cache/ryoku/colors.json
+-- The theme daemon writes the 16-colour base16 set to ~/.cache/redku/colors.json
 -- on every palette change -- the same file kitty and the shell read. We feed it
 -- into tokyonight's on_colors so nvim matches the terminal, keep habamax as the
 -- safety net, and re-tint a running editor when the palette changes.
 local uv = vim.uv or vim.loop
-local COLORS = vim.fn.expand("~/.cache/ryoku/colors.json")
+local COLORS = vim.fn.expand("~/.cache/redku/colors.json")
 
 local function palette()
   local f = io.open(COLORS, "r")

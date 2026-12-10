@@ -1,11 +1,11 @@
 package doctor
 
-// Unfreeze the default-app map. Ryoku used to materialize its own map into
+// Unfreeze the default-app map. Redku used to materialize its own map into
 // ~/.config/mimeapps.list, the file every "Set as default" writes, so each update
 // overwrote the user's picks. The map ships to the site layer
 // (/usr/local/share/applications/mimeapps.list) now, below the user's file in
 // the XDG chain; this drops the entries left frozen in their file that are only
-// copies of Ryoku's values, and keeps whatever they chose.
+// copies of Redku's values, and keeps whatever they chose.
 
 import (
 	"errors"
@@ -22,7 +22,7 @@ import (
 const mimeDefaultsSection = "Default Applications"
 
 // vendorMimeLists: every mimeapps.list below the user's own file, nearest layer
-// first, as the XDG spec orders them. Ryoku ships the last one; the others are
+// first, as the XDG spec orders them. Redku ships the last one; the others are
 // read so a value the user set that matches any lower layer still counts as
 // redundant rather than a choice worth freezing.
 func vendorMimeLists() []string {
@@ -44,7 +44,7 @@ func vendorMimeLists() []string {
 
 func userMimeList() string { return filepath.Join(sys.ConfigHome(), "mimeapps.list") }
 
-// reconcileMimeDefaults drops the Ryoku-owned defaults from the user's
+// reconcileMimeDefaults drops the Redku-owned defaults from the user's
 // mimeapps.list so their own picks are the only thing left in it.
 func reconcileMimeDefaults(checkOnly bool) recResult {
 	path := userMimeList()
@@ -54,7 +54,7 @@ func reconcileMimeDefaults(checkOnly bool) recResult {
 	}
 	if err != nil {
 		return warnRes(i18n.T("could not read %s: %v"), path, err).
-			withFix(i18n.T("fix the file permissions, then run `ryoku doctor`"))
+			withFix(i18n.T("fix the file permissions, then run `redku doctor`"))
 	}
 
 	vendor := map[string]string{}
@@ -78,21 +78,21 @@ func reconcileMimeDefaults(checkOnly bool) recResult {
 		return okRes(i18n.T("mimeapps.list holds only the defaults you chose"))
 	}
 	if checkOnly {
-		return wouldRes(i18n.T("mimeapps.list still carries %d default(s) copied from Ryoku's map"), dropped).
-			withFix(i18n.T("ryoku doctor drops them, so your own picks are what remains and Ryoku's defaults come from the shipped map"))
+		return wouldRes(i18n.T("mimeapps.list still carries %d default(s) copied from Redku's map"), dropped).
+			withFix(i18n.T("redku doctor drops them, so your own picks are what remains and Redku's defaults come from the shipped map"))
 	}
 
 	if strings.TrimSpace(stripComments(next)) == "" {
 		if err := os.Remove(path); err != nil {
 			return failRes(i18n.T("could not remove the stale %s: %v"), path, err)
 		}
-		return fixedRes(i18n.T("removed a mimeapps.list that only copied Ryoku's map; default apps now follow the shipped one"))
+		return fixedRes(i18n.T("removed a mimeapps.list that only copied Redku's map; default apps now follow the shipped one"))
 	}
 	if err := replaceFileKeepingMode(path, []byte(next)); err != nil {
 		return failRes(i18n.T("could not rewrite %s: %v"), path, err).
-			withFix(i18n.T("fix the file permissions, then run `ryoku doctor`"))
+			withFix(i18n.T("fix the file permissions, then run `redku doctor`"))
 	}
-	return fixedRes(i18n.T("dropped %d default(s) copied from Ryoku's map; the apps you picked yourself are untouched"), dropped)
+	return fixedRes(i18n.T("dropped %d default(s) copied from Redku's map; the apps you picked yourself are untouched"), dropped)
 }
 
 // mimeDefaults reads the [Default Applications] table out of a mimeapps.list.
@@ -208,7 +208,7 @@ func replaceFileKeepingMode(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".ryoku-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".redku-*")
 	if err != nil {
 		return err
 	}

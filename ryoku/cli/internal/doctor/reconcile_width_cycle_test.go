@@ -14,7 +14,7 @@ func widthCycleHome(t *testing.T, value string) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	dir := filepath.Join(home, ".config", "ryoku")
+	dir := filepath.Join(home, ".config", "redku")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestWidthCycleSilentWithoutTheSetting(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	dir := filepath.Join(home, ".config", "ryoku")
+	dir := filepath.Join(home, ".config", "redku")
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "desktop.json"), []byte(`{"wm":{"niri":{}}}`), 0o644)
 	if r := reconcileWidthCycle(true); r.status != recOK {

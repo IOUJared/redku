@@ -30,8 +30,8 @@ var wmHyprlandRoots = map[string]bool{
 }
 
 func reconcileDesktopStore(checkOnly bool) recResult {
-	old := filepath.Join(sys.ConfigHome(), "ryoku", "hypr.json")
-	neu := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	old := filepath.Join(sys.ConfigHome(), "redku", "hypr.json")
+	neu := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	if !sys.Exists(old) {
 		return okRes(i18n.T("settings store is on the neutral desktop.json"))
 	}
@@ -42,7 +42,7 @@ func reconcileDesktopStore(checkOnly bool) recResult {
 	if sys.Exists(neu) {
 		if checkOnly {
 			return wouldRes(i18n.T("the retired hypr.json lingers beside desktop.json")).
-				withFix(i18n.T("ryoku doctor migrates it to desktop.json"))
+				withFix(i18n.T("redku doctor migrates it to desktop.json"))
 		}
 		raw, err := os.ReadFile(old)
 		if err != nil {
@@ -51,7 +51,7 @@ func reconcileDesktopStore(checkOnly bool) recResult {
 		merged, err := mergeDesktopStore(neu, raw)
 		if err != nil {
 			return failRes(i18n.T("hypr.json does not parse, so it cannot be migrated: %v"), err).
-				withFix(i18n.T("fix or delete %s, then re-run ryoku doctor"), old)
+				withFix(i18n.T("fix or delete %s, then re-run redku doctor"), old)
 		}
 		if err := writeStore(neu, merged); err != nil {
 			return failRes(i18n.T("could not write desktop.json: %v"), err)
@@ -64,7 +64,7 @@ func reconcileDesktopStore(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("settings live in the retired hypr.json; the Hub reads desktop.json now")).
-			withFix(i18n.T("ryoku doctor migrates it to desktop.json"))
+			withFix(i18n.T("redku doctor migrates it to desktop.json"))
 	}
 	raw, err := os.ReadFile(old)
 	if err != nil {
@@ -73,7 +73,7 @@ func reconcileDesktopStore(checkOnly bool) recResult {
 	migrated, err := migrateDesktopStore(raw)
 	if err != nil {
 		return failRes(i18n.T("hypr.json does not parse, so it cannot be migrated: %v"), err).
-			withFix(i18n.T("fix or delete %s, then re-run ryoku doctor"), old)
+			withFix(i18n.T("fix or delete %s, then re-run redku doctor"), old)
 	}
 	if err := writeStore(neu, migrated); err != nil {
 		return failRes(i18n.T("could not write desktop.json: %v"), err)
@@ -151,7 +151,7 @@ func mergeDesktopStore(storePath string, legacyRaw []byte) ([]byte, error) {
 
 // writeStore atomically replaces a settings store file.
 func writeStore(path string, data []byte) error {
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
@@ -168,7 +168,7 @@ func writeStore(path string, data []byte) error {
 // rides along in stores that saved a draft while the toggle existed, so it is
 // stripped once rather than shadowing the pick forever.
 func reconcileRetiredCursorLeaf(checkOnly bool) recResult {
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	if !sys.Exists(store) {
 		return okRes(i18n.T("no desktop settings store"))
 	}
@@ -179,14 +179,14 @@ func reconcileRetiredCursorLeaf(checkOnly bool) recResult {
 	out, changed, err := stripCursorMaterial(raw)
 	if err != nil {
 		return failRes(i18n.T("desktop.json does not parse, so the retired cursor key cannot be dropped: %v"), err).
-			withFix(i18n.T("fix or delete %s, then re-run ryoku doctor"), store)
+			withFix(i18n.T("fix or delete %s, then re-run redku doctor"), store)
 	}
 	if !changed {
 		return okRes(i18n.T("no retired cursor keys in the store"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("desktop.cursor.material is retired; would drop it from the store")).
-			withFix(i18n.T("ryoku doctor drops it"))
+			withFix(i18n.T("redku doctor drops it"))
 	}
 	if err := writeStore(store, out); err != nil {
 		return failRes(i18n.T("could not write desktop.json: %v"), err)

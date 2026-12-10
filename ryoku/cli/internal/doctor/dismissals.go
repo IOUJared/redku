@@ -123,7 +123,7 @@ func manageDismissals(action, name string, checks []reconciler, wantJSON bool) e
 			break
 		}
 		if !found {
-			return fmt.Errorf(i18n.T("unknown check %q; use ryoku doctor --check to list check names"), name)
+			return fmt.Errorf(i18n.T("unknown check %q; use redku doctor --check to list check names"), name)
 		}
 	}
 	if err := saveDismissals(saved); err != nil {

@@ -1,0 +1,585 @@
+#!/usr/bin/env bash
+#
+# Aquamarine can lose an internal panel after cross-GPU commits, so panel ownership gates pins.
+# stable device names: AQ_DRM_DEVICES uses ':' as separator, so the colon-laden
+# by-path names are out, and bare /dev/dri/cardN can shuffle across boots.
+# 90-redku-gpu.rules symlinks each GPU by PCI slot to a colon-free, boot-stable
+# /dev/dri/redku-gpu-<slot>. without that rule we fall back to current cardN.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=redku-gpu-detect
+source "$SCRIPT_DIR/redku-gpu-detect"
+
+# the Hyprland drop-in we write to (require()d by hyprland.lua).
+GPU_CONF_DEFAULT="${REDKU_GPU_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/gpu.lua}"
+# the niri drop-in we write to (included by niri's config.kdl).
+NIRI_CONF_DEFAULT="${REDKU_GPU_NIRI_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/niri/gpu.kdl}"
+# udev rule destination and source. In a checkout the rule lives beside this
+# script; packages put the script on PATH and the rule in udev's vendor dir.
+UDEV_RULE="${REDKU_GPU_UDEV_RULE:-/etc/udev/rules.d/90-redku-gpu.rules}"
+if [[ -n ${REDKU_GPU_RULE_SRC:-} ]]; then
+  RULE_SRC=$REDKU_GPU_RULE_SRC
+elif [[ -f $SCRIPT_DIR/90-redku-gpu.rules ]]; then
+  RULE_SRC=$SCRIPT_DIR/90-redku-gpu.rules
+else
+  RULE_SRC=/usr/lib/udev/rules.d/90-redku-gpu.rules
+fi
+
+# ── AQ_DRM_DEVICES value assembly ─────────────────────────────────────────────
+
+aq_value_symlinks() {
+  # boot-stable names, primary (strongest) first. _slots is strength-sorted.
+  local out="" slot
+  for slot in "${_slots[@]}"; do
+    out+="${out:+:}$(symlink_path "$slot")"
+  done
+  printf '%s' "$out"
+}
+
+aq_value_cardn() {
+  # fallback to the current cardN nodes when the stable symlinks aren't there.
+  local out="" slot node
+  for slot in "${_slots[@]}"; do
+    node="$(card_node_for_slot "$slot")" || return 1
+    out+="${out:+:}$node"
+  done
+  printf '%s' "$out"
+}
+
+symlinks_present() {
+  local slot
+  for slot in "${_slots[@]}"; do
+    [[ -e "$(symlink_path "$slot")" ]] || return 1
+  done
+  return 0
+}
+
+aq_value_effective() {
+  # value to write right now: stable symlinks if installed, else cardN nodes.
+  if symlinks_present; then aq_value_symlinks; else aq_value_cardn; fi
+}
+
+aq_value_for() {
+  # AQ_DRM_DEVICES value for an explicit, ordered slot list (boot-stable
+  # symlink when present, else the current cardN node).
+  local out="" slot node
+  for slot in "$@"; do
+    if [[ -e "$(symlink_path "$slot")" ]]; then
+      out+="${out:+:}$(symlink_path "$slot")"
+    else
+      node="$(card_node_for_slot "$slot")" || return 1
+      out+="${out:+:}$node"
+    fi
+  done
+  printf '%s' "$out"
+}
+
+# ── config snippet (Lua, hl API) ──────────────────────────────────────────────
+
+emit_snippet() {
+  local value="$1" primary="$2" mode="${3:-}" route="${4:-}" forced_marker=""
+  if [[ $route == "external" ]]; then
+    emit_route_snippet "$value" "$primary" "$mode"
+    return 0
+  fi
+  # A pin forced onto a laptop is deliberate: mark it so `check-pin` (and the
+  # redku doctor behind it) never reverts an override the user asked for.
+  if [[ ${REDKU_GPU_FORCE:-0} == "1" ]]; then
+    forced_marker="-- redku-gpu-forced: REDKU_GPU_FORCE=1 override; check-pin leaves this pin alone
+"
+  fi
+  cat <<EOF
+-- Managed by redku-gpu. Pins Hyprland's primary render device to the strongest
+-- GPU when that GPU also owns the laptop panel. The leftmost device is the
+-- primary renderer; the rest stay listed so monitors wired to them work through
+-- render offload. The env is read once at compositor start, so a change takes
+-- effect on the next Hyprland login.
+-- redku-gpu-primary: $primary
+${mode:+-- redku-gpu-mode: $mode
+}${forced_marker}hl.env("AQ_DRM_DEVICES", "$value")
+
+-- Reverse PRIME composites the cursor on the primary GPU but scans it out on the
+-- GPU the monitor is wired to. Hyprland's hardware cursor plane cannot reliably
+-- import that cross-GPU buffer, so the cursor shape can stick on the last image.
+-- Software cursors keep it correct.
+hl.config({ cursor = { no_hardware_cursors = true } })
+EOF
+}
+
+emit_route_snippet() {
+  local value="$1" primary="$2" mode="${3:-}"
+  cat <<EOF
+-- Managed by redku-gpu. Performance on a laptop whose panel is wired to another
+-- GPU: $primary renders the desktop only when a monitor is plugged into it at
+-- login. Without one, Hyprland keeps its own panel-safe selection. The env is
+-- read once at compositor start, so a change takes effect on the next login.
+-- redku-gpu-primary: $primary
+-- redku-gpu-route: external
+${mode:+-- redku-gpu-mode: $mode
+}
+-- A monitor wired to a GPU other than the renderer gets its cursor across GPUs
+-- either way, and the hardware cursor plane cannot reliably import that buffer.
+hl.config({ cursor = { no_hardware_cursors = true } })
+
+local probe = io.popen("redku-gpu drives-screen $primary 2>/dev/null")
+local screen = probe and probe:read("*l")
+if probe then probe:close() end
+if screen ~= "connected" then return end
+hl.env("AQ_DRM_DEVICES", "$value")
+EOF
+}
+
+emit_disabled() {
+  local mode="${1:-}"
+  cat <<'EOF'
+-- Managed by redku-gpu. Empty by default: Hyprland uses its own GPU selection.
+--
+-- On a multi-GPU machine, `redku-gpu persist` pins the strongest GPU only when
+-- doing so does not make a laptop panel cross GPUs. Reset to Hyprland's default
+-- selection with `redku-gpu disable`.
+--
+-- Changes take effect on the next Hyprland login (the env is read at start).
+EOF
+  if [[ -n $mode ]]; then printf -- '-- redku-gpu-mode: %s\n' "$mode"; fi
+}
+
+write_snippet() {
+  local dest="$1" value="$2" primary="$3" mode="${4:-}" route="${5:-}"
+  if [[ $dest == "-" ]]; then
+    emit_snippet "$value" "$primary" "$mode" "$route"
+    return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  emit_snippet "$value" "$primary" "$mode" "$route" >"$dest"
+}
+
+# ── niri drop-in ──────────────────────────────────────────────────────────────
+
+emit_niri_snippet() {
+  cat <<'EOF'
+// Managed by redku-gpu. niri picks its own render device, so nothing is pinned
+// here; a multi-GPU machine needs the cursor composited in software, because the
+// cross-GPU cursor plane fails niri's atomic commit (EINVAL) on some panels.
+debug {
+    disable-cursor-plane
+}
+EOF
+}
+
+emit_niri_disabled() {
+  cat <<'EOF'
+// Written at runtime by the GPU tooling, which pins the render device when a
+// machine has more than one and niri's own pick is wrong.
+//
+// Empty means niri chooses, which is right on a single-GPU box. Hand edits are
+// lost on the next GPU reset; put yours in user.kdl.
+EOF
+}
+
+write_niri_snippet() {
+  # Always written: niri includes this file unconditionally, and a missing
+  # include is a hard config error.
+  analyze
+  _niri_dir="$(dirname "$NIRI_CONF_DEFAULT")"
+  mkdir -p "$_niri_dir"
+  niri_snippet >"$NIRI_CONF_DEFAULT"
+}
+
+niri_snippet() {
+  _niri_dir="${_niri_dir:-$(dirname "$NIRI_CONF_DEFAULT")}"
+  if (( _ngpu >= 2 )); then
+    # niri rejects a duplicate `debug` node outright, so a box that already has
+    # the cursor route in user.kdl keeps its own and gets the template here.
+    if [[ -r $_niri_dir/user.kdl ]] && grep -q 'disable-cursor-plane' "$_niri_dir/user.kdl"; then
+      emit_niri_disabled
+      return 0
+    fi
+    emit_niri_snippet
+  else
+    emit_niri_disabled
+  fi
+}
+
+
+# ── subcommands ───────────────────────────────────────────────────────────────
+
+cmd_detect() {
+  analyze
+  printf '%-7s %-15s %-11s %-8s %9s %-10s %s\n' \
+    "CARD" "PCI" "CLASS" "DRIVER" "VRAM_MB" "DISPLAY" "MODEL"
+  local class slot card driver vram connected model
+  while IFS=$'\t' read -r _ class slot card driver vram connected model; do
+    [[ -n $slot ]] || continue
+    printf '%-7s %-15s %-11s %-8s %9s %-10s %s\n' \
+      "$card" "$slot" "$class" "$driver" "$((vram / 1024 / 1024))" \
+      "$([[ $connected == 1 ]] && printf 'connected' || printf '-')" "$model"
+  done < <(gpu_records)
+  echo
+  if (( _ngpu == 0 )); then
+    echo "No DRM GPUs found."
+    return 0
+  fi
+  echo "Strongest GPU: ${_slots[0]} (${_classes[0]})"
+  if beneficial && [[ ${REDKU_GPU_FORCE:-0} != "1" ]] && reverse_prime_panel_risk; then
+    echo "Chosen primary renderer: ${_slots[0]} (pinned only while a monitor is plugged into it at login)"
+    echo "Internal panel GPU: $(internal_panel_slot); without that monitor the compositor chooses."
+  elif beneficial; then
+    echo "Chosen primary renderer: ${_slots[0]} (pinned)"
+    echo "AQ_DRM_DEVICES = $(aq_value_symlinks)"
+  elif external_route; then
+    echo "Chosen primary renderer: left to the compositor"
+    echo "Internal panel GPU: $(internal_panel_slot) (a dGPU-first pin would use unsafe cross-GPU scanout)"
+    echo "redku-gpu mode performance renders on ${_slots[0]} while a monitor is plugged into its ports at login."
+  elif reverse_prime_panel_risk; then
+    echo "Chosen primary renderer: left to the compositor"
+    echo "Internal panel GPU: $(internal_panel_slot) (a dGPU-first pin would use unsafe cross-GPU scanout)"
+    echo "Performance mode becomes available after a hardware MUX routes the panel to the dGPU."
+  elif (( _ngpu >= 2 )); then
+    echo "Chosen primary renderer: left to the compositor (explicit hybrid/passthrough choice)"
+    echo "Pin the discrete GPU with: redku-gpu mode performance"
+    echo "Whether the dGPU can sleep is the MUX, not this pin: redku-gpu-mux status"
+  else
+    echo "Chosen primary renderer: ${_slots[0]} (only GPU, no pin needed)"
+  fi
+  return 0
+}
+
+cmd_order() {
+  local dest="${1:-}"
+  # --effective: the AQ_DRM_DEVICES value the compositor would actually read
+  # at its next start, straight out of the pin file, or exit 1 when there is
+  # none. Deliberately indifferent to the stored mode choice: a forced pin
+  # kept under a hybrid stamp, or a pin drifted in by an older release, is
+  # exactly what the doctor's render-pin-vs-panel guard (#270) has to see,
+  # and the plain order (the policy's recommendation) refuses to speak in
+  # those states.
+  if [[ $dest == "--effective" ]]; then
+    local conf="${2:-$GPU_CONF_DEFAULT}" value primary
+    value="$(sed -n 's/^hl\.env("AQ_DRM_DEVICES", *"\([^"]*\)")$/\1/p' "$conf" 2>/dev/null | head -n1)"
+    [[ -n $value ]] || return 1
+    # a route pin only applies while its GPU drives a screen, as gpu.lua checks
+    if grep -q '^-- redku-gpu-route: external' "$conf"; then
+      primary="$(sed -n 's/^-- redku-gpu-primary: //p' "$conf" | head -n1)"
+      slot_drives_screen "$primary" || return 1
+    fi
+    printf '%s\n' "$value"
+    return 0
+  fi
+  analyze
+  if ! beneficial; then
+    echo "redku-gpu: no discrete-GPU pin needed on this machine" >&2
+    return 1
+  fi
+  aq_value_effective || {
+    echo "redku-gpu: could not resolve GPU device nodes" >&2
+    return 1
+  }
+  echo
+}
+
+cmd_persist() {
+  local dest="${1:-$GPU_CONF_DEFAULT}"
+  local GPU_CONF_DEFAULT="$dest"
+  analyze
+  # The niri half of the policy is independent of the render pin: the cursor
+  # route is about the frame, not about which GPU renders it, so it is written
+  # on every machine, pin or no pin.
+  [[ $dest == "-" ]] || write_niri_snippet
+  if ! beneficial; then
+    if external_route; then
+      echo "redku-gpu: ${_slots[0]} is not pinned because the internal panel is wired to" \
+        "$(internal_panel_slot); redku-gpu mode performance renders on it while a monitor" \
+        "is plugged into its ports at login." >&2
+    elif reverse_prime_panel_risk; then
+      echo "redku-gpu: ${_slots[0]} is not pinned because the internal panel is wired to" \
+        "$(internal_panel_slot); dGPU-first cross-GPU scanout is unsafe." >&2
+    elif (( _ngpu >= 2 )); then
+      echo "redku-gpu: strongest GPU is ${_slots[0]} but it is not pinned" \
+        "(an explicit hybrid/passthrough mode choice, or no discrete GPU to pin;" \
+        "switch with: redku-gpu mode performance)." >&2
+    else
+      echo "redku-gpu: single GPU detected, nothing to pin." >&2
+    fi
+    return 0
+  fi
+  local primary="${_slots[0]}" value style mode route=""
+  if [[ ${REDKU_GPU_FORCE:-0} != "1" ]] && reverse_prime_panel_risk; then
+    route="external"
+  fi
+  # The stamp records the mode this write realizes: the one being applied now
+  # (mode performance), else the choice already stored, else nothing.
+  mode="${REDKU_GPU_MODE_SET:-$(gpu_mode_choice "$dest")}"
+  if symlinks_present; then
+    value="$(aq_value_symlinks)"
+    style="stable udev symlinks"
+  elif value="$(aq_value_cardn)"; then
+    style="card nodes (run 'redku-gpu install-udev' for boot-stable names)"
+  else
+    echo "redku-gpu: could not resolve GPU device nodes; aborting" >&2
+    return 1
+  fi
+  write_snippet "$dest" "$value" "$primary" "$mode" "$route"
+  [[ $dest == "-" ]] && return 0
+  echo "redku-gpu: pinned primary render GPU $primary via $style"
+  echo "  AQ_DRM_DEVICES=$value"
+  if [[ $route == "external" ]]; then
+    echo "  applies only while a monitor is plugged into $primary at login"
+  fi
+  echo "  wrote $dest (active on next Hyprland login)"
+}
+
+cmd_install_udev() {
+  analyze
+  if (( _ngpu < 2 )); then
+    echo "redku-gpu: only one GPU present; not installing a udev rule" >&2
+    return 0
+  fi
+  [[ -f $RULE_SRC ]] || {
+    echo "redku-gpu: udev rule source not found at $RULE_SRC" >&2
+    return 1
+  }
+  local rule_dir
+  rule_dir="$(dirname "$UDEV_RULE")"
+  if [[ -w $rule_dir || $EUID -eq 0 ]]; then
+    install -Dm0644 "$RULE_SRC" "$UDEV_RULE"
+  else
+    sudo install -Dm0644 "$RULE_SRC" "$UDEV_RULE"
+  fi
+
+  # reload the rules so they apply on the next boot regardless (best-effort).
+  if [[ ${REDKU_GPU_SKIP_UDEVADM:-0} != "1" ]] && command -v udevadm >/dev/null 2>&1; then
+    if [[ $EUID -eq 0 ]]; then
+      udevadm control --reload-rules || true
+    else
+      sudo udevadm control --reload-rules || true
+    fi
+  fi
+
+  # materialise the symlinks for the current session by hand instead of via
+  # `udevadm trigger`: triggering re-emits DRM hotplug events and can perturb
+  # a live Hyprland session. udev recreates these identically on next boot.
+  local slot node base tok
+  for slot in "${_slots[@]}"; do
+    node="$(card_node_for_slot "$slot")" || continue
+    base="$(basename "$node")"
+    tok="$(slot_token "$slot")"
+    if [[ -w $DRI_DIR || $EUID -eq 0 ]]; then
+      ln -sfn "$base" "$DRI_DIR/${SYMLINK_PREFIX}${tok}"
+    else
+      sudo ln -sfn "$base" "$DRI_DIR/${SYMLINK_PREFIX}${tok}"
+    fi
+  done
+  echo "redku-gpu: installed stable GPU symlinks via $UDEV_RULE"
+}
+
+# check-pin audits the written pin against today's policy, for `redku doctor`.
+# Prints exactly one verdict line:
+#   ok               pin matches the policy and the stored mode choice
+#   forced           pin carries the REDKU_GPU_FORCE marker; user intent, kept
+#   unsafe-pin SLOT  unconditional strongest-first pin crosses GPUs to the panel
+#   stale-pin SLOT   policy says unpinned; `redku-gpu disable` clears it
+#   missing-pin      policy says pinned; `redku-gpu persist` writes it
+cmd_check_pin() {
+  local dest="${1:-$GPU_CONF_DEFAULT}"
+  local GPU_CONF_DEFAULT="$dest"
+  if [[ ! -r $dest ]] || ! grep -Eq '^[[:space:]]*hl\.env\("AQ_DRM_DEVICES"' "$dest"; then
+    analyze
+    if beneficial; then echo "missing-pin"; else echo ok; fi
+    return 0
+  fi
+  if grep -q -- '-- redku-gpu-forced' "$dest"; then
+    echo forced
+    return 0
+  fi
+  # A stored passthrough owns its own solo pin: beneficial() deliberately says
+  # no for it, so compare against the mode, not the default policy.
+  if [[ "$(gpu_mode_choice "$dest")" == "passthrough" ]]; then
+    echo ok
+    return 0
+  fi
+  analyze
+  local slot route
+  slot="$(sed -n 's/^-- redku-gpu-primary: //p' "$dest" | head -n1)"
+  route="$(sed -n 's/^-- redku-gpu-route: //p' "$dest" | head -n1)"
+  if [[ -z $route ]] && reverse_prime_panel_risk && [[ $slot == "${_slots[0]}" ]]; then
+    echo "unsafe-pin ${slot:-unknown}"
+    return 0
+  fi
+  if beneficial; then
+    echo ok
+    return 0
+  fi
+  echo "stale-pin ${slot:-unknown}"
+}
+
+cmd_status_json() {
+  analyze
+  if external_route; then
+    printf '%s\n' '{"performance_available":true,"performance_reason":"","performance_route":"external"}'
+    return 0
+  fi
+  if reverse_prime_panel_risk; then
+    printf '%s\n' "{\"performance_available\":false,\"performance_reason\":\"Switch the laptop's graphics MUX to discrete first.\",\"performance_route\":\"\"}"
+    return 0
+  fi
+  printf '%s\n' '{"performance_available":true,"performance_reason":"","performance_route":""}'
+}
+
+cmd_drives_screen() {
+  if [[ -n ${1:-} ]] && slot_drives_screen "$1"; then
+    echo connected
+    return 0
+  fi
+  echo disconnected
+  return 1
+}
+
+cmd_status() {
+  if [[ ${1:-} == "--json" ]]; then
+    cmd_status_json
+    return 0
+  fi
+  cmd_detect
+  echo
+  if [[ -f $GPU_CONF_DEFAULT ]] && grep -q 'hl\.env("AQ_DRM_DEVICES"' "$GPU_CONF_DEFAULT"; then
+    echo "Configured ($GPU_CONF_DEFAULT):"
+    grep -E 'redku-gpu-primary:|redku-gpu-route:|AQ_DRM_DEVICES' "$GPU_CONF_DEFAULT" | sed 's/^/  /'
+  else
+    echo "Not configured: $GPU_CONF_DEFAULT has no AQ_DRM_DEVICES pin."
+  fi
+  if [[ -f $UDEV_RULE ]]; then
+    echo "udev rule installed: $UDEV_RULE"
+  else
+    echo "udev rule not installed (run as root: redku-gpu install-udev)."
+  fi
+}
+
+cmd_disable() {
+  local dest="${1:-$GPU_CONF_DEFAULT}" mode="${2:-}"
+  # With no explicit mode, keep the stored choice: a bare disable (the doctor's
+  # stale-pin repair) clears the pin, not the user's decision.
+  [[ -n $mode || ! -r $dest ]] || mode="$(gpu_mode_choice "$dest")"
+  if [[ $dest == "-" ]]; then
+    emit_disabled "$mode"
+    return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  emit_disabled "$mode" >"$dest"
+  # Clearing the pin says nothing about the cursor route: recompute the niri
+  # file from the hardware instead of resetting it, so a multi-GPU box keeps
+  # the route.
+  local GPU_CONF_DEFAULT="$dest"
+  write_niri_snippet
+  echo "redku-gpu: reset $dest to Hyprland's default GPU selection (active on next login)"
+}
+
+cmd_persist_solo() {
+  # pin one GPU as the sole render device. used by passthrough mode: Redku
+  # renders on the iGPU, the dGPU is dropped from AQ_DRM_DEVICES so it can
+  # bind vfio-pci for a VM.
+  local slot="$1" dest="${2:-$GPU_CONF_DEFAULT}" value
+  value="$(aq_value_for "$slot")" || {
+    echo "redku-gpu: could not resolve a device node for $slot" >&2
+    return 1
+  }
+  write_snippet "$dest" "$value" "$slot" passthrough
+  [[ $dest == "-" ]] && return 0
+  echo "redku-gpu: pinned $slot as the sole render GPU (active on next Hyprland login)"
+}
+
+cmd_mode() {
+  # host graphics mode (which GPU Redku renders on):
+  #   hybrid       = no pin; the compositor picks (battery). the hardware MUX,
+  #                  not this pin, gates whether the dGPU sleeps: redku-gpu-mux
+  #   performance  = pin the strongest GPU (the dGPU) as primary
+  #   passthrough  = pin the iGPU alone, freeing the dGPU for a VM
+  # The chosen mode is stamped into the pin file (`-- redku-gpu-mode:`), so the
+  # login-time `redku-gpu persist` honours it instead of overwriting it.
+  local mode="${1:-}" dest="${2:-$GPU_CONF_DEFAULT}" i igpu=""
+  analyze
+  case "$mode" in
+    hybrid)
+      cmd_disable "$dest" hybrid
+      ;;
+    performance)
+      if [[ ${REDKU_GPU_FORCE:-0} != "1" ]] && reverse_prime_panel_risk && ! external_route; then
+        echo "redku-gpu: Performance is unavailable while the internal panel is wired to" \
+          "$(internal_panel_slot) instead of ${_slots[0]}." >&2
+        echo "redku-gpu: switch the hardware MUX to discrete, reboot, then retry;" \
+          "keeping the compositor's safe GPU selection." >&2
+        return 1
+      fi
+      # REDKU_GPU_MODE_SET overrides the stored choice for this call; the
+      # stamp written below becomes the stored choice from here on.
+      ( export REDKU_GPU_MODE_SET=performance; cmd_persist "$dest" )
+      ;;
+    passthrough)
+      for i in "${!_classes[@]}"; do
+        [[ ${_classes[$i]} == "integrated" ]] || continue
+        igpu="${_slots[$i]}"
+        break
+      done
+      if [[ -z $igpu ]]; then
+        echo "redku-gpu: no integrated GPU to fall back to; cannot enter passthrough mode" >&2
+        return 1
+      fi
+      cmd_persist_solo "$igpu" "$dest"
+      ;;
+    *)
+      echo "redku-gpu: mode must be hybrid|performance|passthrough" >&2
+      return 1
+      ;;
+  esac
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: redku-gpu <command>
+
+Pin the strongest safe GPU as Hyprland's primary render device.
+
+Commands:
+  detect [--json]  Show detected GPUs (strongest first) and the chosen primary.
+  order [--effective [PATH]]
+                  Print the recommended AQ_DRM_DEVICES value (exit 1 if none);
+                  with --effective, print the pin file's own value instead
+                  (what the compositor would read), exit 1 when unpinned or
+                  when a monitor-route pin has no monitor on its GPU.
+  persist [PATH]  Write the Hyprland pin (Lua) to PATH, to ~/.config/hypr/gpu.lua
+                  by default, or to stdout when PATH is '-'.
+  disable [PATH]  Reset the pin file to a managed comment-only placeholder.
+  check-pin [PATH] Audit the pin against policy: ok | forced | unsafe-pin SLOT |
+                 stale-pin SLOT | missing-pin.
+  status [--json] Show the current policy; JSON reports Performance availability.
+  mode <m> [PATH]  Set host graphics mode: hybrid | performance | passthrough.
+  drives-screen SLOT
+                  Print connected (exit 0) when a monitor is plugged into that GPU.
+
+The pin takes effect on the next Hyprland login (AQ_DRM_DEVICES is read at start).
+
+Env: REDKU_GPU_FORCE=1 pins the discrete GPU regardless of any stored mode choice.
+USAGE
+}
+
+case "${1:-status}" in
+  detect)
+    if [[ "${2:-}" == "--json" ]]; then gpu_records_json; else cmd_detect; fi
+    ;;
+  order) cmd_order "${2:-}" ;;
+  persist) cmd_persist "${2:-}" ;;
+  install-udev) cmd_install_udev ;;
+  status) cmd_status "${2:-}" ;;
+  disable | clear) cmd_disable "${2:-}" ;;
+  check-pin) cmd_check_pin "${2:-}" ;;
+  mode) cmd_mode "${2:-}" "${3:-}" ;;
+  drives-screen) cmd_drives_screen "${2:-}" ;;
+  -h | --help | help) usage ;;
+  *)
+    echo "redku-gpu: unknown command: $1" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

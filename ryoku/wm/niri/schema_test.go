@@ -8,12 +8,12 @@ import (
 )
 
 // The sound-profile picker lists what is installed, so a profile a user imports
-// with ryoku-keysounds-import can be chosen; the shipped names stay and nothing
+// with redku-keysounds-import can be chosen; the shipped names stay and nothing
 // is listed twice.
 func TestSchemaListInstalledProfiles(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
-	if err := os.MkdirAll(filepath.Join(data, "ryoku", "keysounds", "zz-imported"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(data, "redku", "keysounds", "zz-imported"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

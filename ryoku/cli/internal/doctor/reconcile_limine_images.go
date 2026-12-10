@@ -40,7 +40,7 @@ type limineBootKernel struct {
 	imageOlder        bool
 	imageInaccessible bool
 	// Why the image could not be read. A root-only /boot denies every one of
-	// them on a normal `ryoku update`, which is nothing the user has to act on;
+	// them on a normal `redku update`, which is nothing the user has to act on;
 	// anything else is a real finding. Without the distinction both read as a
 	// warning and every update ends on one.
 	imagePermissionDenied bool
@@ -306,7 +306,7 @@ func withoutKernelNames(names []string, blocked map[string]bool) []string {
 // and regenerates the menu so their entries drop out.
 func pruneLimineStrayImages(names []string) error {
 	if xbpsHost() {
-		const hook = "/etc/kernel.d/post-install/50-ryoku-limine"
+		const hook = "/etc/kernel.d/post-install/50-redku-limine"
 		if !sys.Exists(hook) {
 			return fmt.Errorf(i18n.T("Void Limine kernel hook is missing"))
 		}
@@ -361,7 +361,7 @@ func reconcileLimineKernelImages(checkOnly bool) recResult {
 	if err != nil {
 		return inspectionRes(errors.Is(err, os.ErrPermission),
 			i18n.T("cannot inspect installed kernel metadata: %v"), err).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	}
 	entries := gatherLimineBootKernels(string(b), "/boot", installed)
 	if len(entries) == 0 {
@@ -382,7 +382,7 @@ func reconcileLimineKernelImages(checkOnly bool) recResult {
 	if len(inaccessible) > 0 {
 		return inspectionRes(permissionOnly,
 			i18n.T("cannot inspect kernel boot images on /boot to verify versions: %s"), strings.Join(inaccessible, ", ")).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	}
 	stale, stray := planLimineKernelImages(installed, entries)
 	blockedSet := map[string]bool{}
@@ -397,7 +397,7 @@ func reconcileLimineKernelImages(checkOnly bool) recResult {
 	}
 	if len(stale) == 0 && len(stray) == 0 {
 		if blockedProblem != "" {
-			return warnRes("%s", blockedProblem).withFix("sudo ryoku doctor --check")
+			return warnRes("%s", blockedProblem).withFix("sudo redku doctor --check")
 		}
 		return okRes(i18n.T("every installed kernel has a current boot image"))
 	}
@@ -413,7 +413,7 @@ func reconcileLimineKernelImages(checkOnly bool) recResult {
 			parts = append(parts, fmt.Sprintf(i18n.T("boot entry for a kernel that is not installed: %s (a dead menu item)"), strings.Join(stray, ", ")))
 		}
 		detail := strings.Join(parts, "; ")
-		remedy := i18n.T("ryoku doctor rebuilds the stale image(s) and prunes the stray entry")
+		remedy := i18n.T("redku doctor rebuilds the stale image(s) and prunes the stray entry")
 		if blockedProblem != "" {
 			return warnRes("%s", detail).withFix(remedy)
 		}
@@ -440,7 +440,7 @@ func reconcileLimineKernelImages(checkOnly bool) recResult {
 	}
 	if len(problems) > 0 {
 		return warnRes("%s", strings.Join(append(done, problems...), "; ")).
-			withFix(i18n.T("check the ESP and rerun ryoku doctor"))
+			withFix(i18n.T("check the ESP and rerun redku doctor"))
 	}
 	return fixedRes("%s", strings.Join(done, "; "))
 }

@@ -46,8 +46,8 @@ func TestIncomingCommitsParsesNewestFirst(t *testing.T) {
 		{"middle subject", "bbbbbbb111"},
 		{"newest subject\n\nlong body here", "ccccccc222"},
 	})
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	ups, behind := incomingCommits("aaaaaaa", "ccccccc")
@@ -77,8 +77,8 @@ func TestIncomingCommitsParsesNewestFirst(t *testing.T) {
 
 func TestIncomingCommitsCaches(t *testing.T) {
 	srv, hits := stubCompare(t, 1, [][2]string{{"only commit", "ddddddd333"}})
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	if _, b := incomingCommits("base111", "head222"); b != 1 {
@@ -101,8 +101,8 @@ func TestIncomingCommitsCaches(t *testing.T) {
 
 func TestIncomingCommitsNoUpdateSkipsFetch(t *testing.T) {
 	srv, hits := stubCompare(t, 5, [][2]string{{"unused", "eeeeeee444"}})
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	for _, tc := range [][2]string{{"same", "same"}, {"", "head"}, {"base", ""}} {
@@ -123,8 +123,8 @@ func TestIncomingCommitsFailureIsBestEffort(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 
@@ -133,7 +133,7 @@ func TestIncomingCommitsFailureIsBestEffort(t *testing.T) {
 		t.Errorf("on API error want (nil,0) so the caller degrades, got (%v,%d)", ups, behind)
 	}
 	// A failed lookup must not poison the cache: the next release still resolves.
-	if _, err := os.Stat(filepath.Join(cache, "ryoku", "commits.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(cache, "redku", "commits.json")); !os.IsNotExist(err) {
 		t.Errorf("a failed fetch must not write a cache file (stat err = %v)", err)
 	}
 }
@@ -173,8 +173,8 @@ func TestRecentCommitsParsesNewestFirst(t *testing.T) {
 		{"middle subject", "bbbbbbb222"},
 		{"oldest subject", "ccccccc333"},
 	})
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	ups := recentCommits("aaaaaaa")
@@ -202,8 +202,8 @@ func TestRecentCommitsParsesNewestFirst(t *testing.T) {
 
 func TestRecentCommitsCaches(t *testing.T) {
 	srv, hits := stubRecent(t, [][2]string{{"only commit", "ddddddd444"}})
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	if got := recentCommits("head111"); len(got) != 1 {
@@ -226,8 +226,8 @@ func TestRecentCommitsCaches(t *testing.T) {
 
 func TestRecentCommitsEmptyHeadSkipsFetch(t *testing.T) {
 	srv, hits := stubRecent(t, [][2]string{{"unused", "eeeeeee555"}})
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	if got := recentCommits(""); got != nil {
@@ -243,8 +243,8 @@ func TestRecentCommitsFailureIsBestEffort(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 
@@ -252,7 +252,7 @@ func TestRecentCommitsFailureIsBestEffort(t *testing.T) {
 		t.Errorf("on API error want nil so the caller degrades, got %v", got)
 	}
 	// A failed lookup must not poison the cache: the next release still resolves.
-	if _, err := os.Stat(filepath.Join(cache, "ryoku", "recent.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(cache, "redku", "recent.json")); !os.IsNotExist(err) {
 		t.Errorf("a failed fetch must not write a cache file (stat err = %v)", err)
 	}
 }

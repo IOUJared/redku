@@ -44,7 +44,7 @@ Item {
     Process {
         id: idp
         running: true
-        command: ["sh", "-c", "id=$(cat /etc/machine-id 2>/dev/null); echo $id; b=$(stat -c %W / 2>/dev/null); if [ ${b:-0} -gt 0 ]; then date -d @$b +%Y%m%d; else ryoku-host pkg installed-at ryoku-desktop 2>/dev/null; fi"]
+        command: ["sh", "-c", "id=$(cat /etc/machine-id 2>/dev/null); echo $id; b=$(stat -c %W / 2>/dev/null); if [ ${b:-0} -gt 0 ]; then date -d @$b +%Y%m%d; else redku-host pkg installed-at redku-desktop 2>/dev/null; fi"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const l = text.split("\n");
@@ -100,7 +100,7 @@ Item {
     }
 
     readonly property var paletteModel: SysInfo.sysPalette.length > 0 ? SysInfo.sysPalette.split(",") : Scheme.ramp
-    readonly property string barcodeText: I18n.tr("RYOKU-") + SysInfo.codename.toUpperCase() + "-" + (pg.installDate.length > 0 ? pg.installDate : I18n.tr("UNKNOWN"))
+    readonly property string barcodeText: I18n.tr("REDKU-") + SysInfo.codename.toUpperCase() + "-" + (pg.installDate.length > 0 ? pg.installDate : I18n.tr("UNKNOWN"))
 
     // customization: read from ProfileStore with the plate's built-in default, so
     // an absent/empty profile.json renders exactly the stock marble plate.
@@ -546,7 +546,7 @@ Item {
                 height: hero.height * pg.f("hero.zoom", 1.0)
                 x: (hero.width - width) * pg.f("hero.focalX", 0.5)
                 y: (hero.height - height) * pg.f("hero.focalY", 0.4)
-                source: hero.src.length > 0 ? ("file://" + (Quickshell.env("HOME") || "") + "/.config/ryoku/profile/" + hero.src) : ""
+                source: hero.src.length > 0 ? ("file://" + (Quickshell.env("HOME") || "") + "/.config/redku/profile/" + hero.src) : ""
                 dotScale: pg.f("hero.dither", 1.0)
                 invert: pg.f("hero.invert", false)
                 fillMode: Image.PreserveAspectCrop
@@ -625,7 +625,7 @@ Item {
         Text {
             anchors.centerIn: parent
             rotation: -90
-            text: pg.f("text.marginalia", I18n.tr("RYOKU · %1 · KERNEL %2 · SHOT ON BLACK").arg(pg.fv(SysInfo.codename)).arg(pg.fv(SysInfo.sysKernel)))
+            text: pg.f("text.marginalia", I18n.tr("REDKU · %1 · KERNEL %2 · SHOT ON BLACK").arg(pg.fv(SysInfo.codename)).arg(pg.fv(SysInfo.sysKernel)))
             color: Tokens.inkFaint
             font.family: Tokens.mono
             font.pixelSize: Tokens.fTiny
@@ -1028,7 +1028,7 @@ Item {
         id: grabTimer
         interval: 60
         onTriggered: {
-            const path = Paths.picturesDir + "/ryoku-profile-" + Qt.formatDate(new Date(), "yyyyMMdd") + ".png";
+            const path = Paths.picturesDir + "/redku-profile-" + Qt.formatDate(new Date(), "yyyyMMdd") + ".png";
             pg.grabToImage(function (res) { res.saveToFile(path); pg.grabbing = false; }, Qt.size(pg.width * 2, pg.height * 2));
         }
     }
@@ -1039,7 +1039,7 @@ Item {
         foldersOnly: true
         startFolder: "file://" + (Quickshell.env("HOME") || "")
         onPicked: (p) => {
-            profileProc.command = ["ryoku-hub", "profile", "export", ("" + p).replace("file://", "") + "/ryoku-" + pg.fv(SysInfo.sysUser) + ".ryoprofile"];
+            profileProc.command = ["redku-hub", "profile", "export", ("" + p).replace("file://", "") + "/redku-" + pg.fv(SysInfo.sysUser) + ".ryoprofile"];
             profileProc.running = true;
             exportDlg.active = false;
         }
@@ -1047,11 +1047,11 @@ Item {
     }
     PickFile {
         id: importDlg
-        title: I18n.tr("Open a Ryoku profile")
+        title: I18n.tr("Open a Redku profile")
         fileFilters: ["*.ryoprofile"]
         startFolder: "file://" + (Quickshell.env("HOME") || "")
         onPicked: (p) => {
-            profileProc.command = ["ryoku-hub", "profile", "import", ("" + p).replace("file://", "")];
+            profileProc.command = ["redku-hub", "profile", "import", ("" + p).replace("file://", "")];
             profileProc.running = true;
             importDlg.active = false;
         }

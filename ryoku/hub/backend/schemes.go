@@ -70,8 +70,8 @@ func gtkThemeChoice(s themeState) string {
 func gnomeAccentOn(s themeState) bool { return s.GnomeAccent == nil || *s.GnomeAccent }
 
 // gtkOff is written to the generated GTK stylesheets when app theming is off, so
-// GTK / libadwaita apps drop the Ryoku palette and use their own stock colours.
-const gtkOff = "/* Ryoku: app theming is off; apps use their own colours. */\n"
+// GTK / libadwaita apps drop the Redku palette and use their own stock colours.
+const gtkOff = "/* Redku: app theming is off; apps use their own colours. */\n"
 
 func blankGtk() {
 	for _, rel := range []string{"gtk-3.0/gtk.css", "gtk-4.0/gtk.css"} {
@@ -105,14 +105,14 @@ func currentScheme() string {
 // theme.json write below still persists the choice and the daemon syncs at
 // its next load.
 func selectShellTheme(name string) {
-	_ = exec.Command("ryoku-shell", "theme", name).Run()
+	_ = exec.Command("redku-shell", "theme", name).Run()
 }
 
 // applyScheme sets the desktop palette mode. follow re-derives from the current
 // wallpaper (the reset); light/dark lock a curated preset that survives wallpaper
 // changes (themePaletteLocked keeps it). Reused by the Appearance control.
 func applyScheme(mode string) error {
-	// Mono and the Ryoku-default brand palette are retired as fixed looks: the
+	// Mono and the Redku-default brand palette are retired as fixed looks: the
 	// desktop follows the wallpaper by default now, so a mono request lands on
 	// the follow path instead of pinning a palette that never tracks the wall.
 	if mode == "mono" {
@@ -158,7 +158,7 @@ func applyScheme(mode string) error {
 		if mode == "light" {
 			gtkMode = "light"
 		}
-		_ = exec.Command("ryoku-shell", "gtk", "apply", gtkMode).Run()
+		_ = exec.Command("redku-shell", "gtk", "apply", gtkMode).Run()
 	default:
 		return fmt.Errorf("unknown scheme %q (want follow|light|dark)", mode)
 	}
@@ -229,13 +229,13 @@ func applyGnomeAccent(on bool) error {
 
 // repaintPalette re-lands the toolkit settings the daemon derives from the
 // current palette -- gtk-theme, color-scheme and the GNOME accent -- without
-// re-deriving the palette itself. `ryoku-shell gtk apply` is the daemon seam
+// re-deriving the palette itself. `redku-shell gtk apply` is the daemon seam
 // that owns those writes. It used to ask ryogami to repaint; with that daemon
 // gone, the palette is re-derived by a wallpaper set or the next login, and
 // this only re-lands the toolkit side. Best-effort: the persisted theme.json is
 // the durable truth, and a box with no live daemon picks the choice up later.
 func repaintPalette() {
-	_ = exec.Command("ryoku-shell", "gtk", "apply", toolkitMode()).Run()
+	_ = exec.Command("redku-shell", "gtk", "apply", toolkitMode()).Run()
 }
 
 // toolkitMode reports light or dark for the palette on screen: a locked curated
@@ -258,14 +258,14 @@ func toolkitMode() string {
 
 // themeState persists the palette master: whether colours follow the wallpaper
 // and, when they don't, which curated scheme is locked. Lives at
-// ~/.config/ryoku/theme.json.
+// ~/.config/redku/theme.json.
 type themeState struct {
 	FollowWallpaper bool   `json:"followWallpaper"`
 	Scheme          string `json:"scheme"`
 	ThemeApps       *bool  `json:"themeApps,omitempty"`
 	// GtkTheme is the GTK base-theme choice: "adw" (default; the
 	// libadwaita-consistent GTK3 theme that follows the palette), "adwaita" (the
-	// stock GNOME look) or "system" (Ryoku never writes gtk-theme). Absent reads
+	// stock GNOME look) or "system" (Redku never writes gtk-theme). Absent reads
 	// as "adw".
 	GtkTheme string `json:"gtkTheme,omitempty"`
 	// GnomeAccent, when on (the default), syncs org.gnome.desktop.interface
@@ -279,7 +279,7 @@ func themeStatePath() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	return filepath.Join(base, "ryoku", "theme.json")
+	return filepath.Join(base, "redku", "theme.json")
 }
 
 // loadThemeState defaults to following the wallpaper on a missing or blank file
@@ -302,7 +302,7 @@ func ryokuCacheDir() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".cache")
 	}
-	return filepath.Join(base, "ryoku")
+	return filepath.Join(base, "redku")
 }
 
 func kittyThemePath() string {
@@ -328,7 +328,7 @@ func mustJSON(v any) []byte {
 	return b
 }
 
-// applyRyokuTheme resets the desktop to the Ryoku signature in one move: the
+// applyRyokuTheme resets the desktop to the Redku signature in one move: the
 // frame-bars style, square corners everywhere, Space Grotesk type across the
 // shell and apps, and the grainy-mono palette. Wired to the Appearance and Rices pages.
 func applyRyokuTheme() error {
@@ -358,8 +358,8 @@ func applyRyokuTheme() error {
 	// clear any active-rice marker: the signature is a fresh look, not a rice,
 	// so the Rices page must not keep showing the last rice as applied.
 	setActiveRice("")
-	// the Ryoku mark: the 力 glyph, no custom logo, tinted to the accent, so the
-	// signature brand reads as Ryoku (the desktop name is left as the user set it).
+	// the Redku mark: the 力 glyph, no custom logo, tinted to the accent, so the
+	// signature brand reads as Redku (the desktop name is left as the user set it).
 	mergeBrandJSON(map[string]any{"markText": "力", "markImage": "", "markTint": true})
 	// colours follow the wallpaper (mono is retired) + regen the border lua,
 	// reload hypr and kitty.
@@ -371,7 +371,7 @@ func applyRyokuTheme() error {
 func mergeShellJSON(keys map[string]any) { mergeStore("shell.json", keys) }
 func mergeBrandJSON(keys map[string]any) { mergeStore("brand.json", keys) }
 func mergeStore(name string, keys map[string]any) {
-	p := filepath.Join(configHome(), "ryoku", name)
+	p := filepath.Join(configHome(), "redku", name)
 	m := map[string]any{}
 	if b, err := os.ReadFile(p); err == nil {
 		_ = json.Unmarshal(b, &m)

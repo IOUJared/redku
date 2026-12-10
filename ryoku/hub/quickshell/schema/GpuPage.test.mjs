@@ -15,7 +15,7 @@ const modeRow = context.rows.find(row => row.label === "Graphics mode");
 
 test("Performance is absent when the GPU policy marks it unavailable", () => {
     assert.deepEqual(options(false), ["Hybrid", "Passthrough"]);
-    assert.match(modeRow.gate, /ryoku-gpu status --json/);
+    assert.match(modeRow.gate, /redku-gpu status --json/);
     assert.match(modeRow.unavailable, /MUX.+discrete/i);
 });
 

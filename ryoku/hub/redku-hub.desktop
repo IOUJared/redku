@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Redku Hub
+GenericName=Redku Settings
+Comment=Configure the Redku desktop: appearance, bar, inputs, keybinds and more
+Exec=redku-shell hub open
+Terminal=false
+Icon=redku-hub
+Categories=Settings;DesktopSettings;
+Keywords=hub;settings;preferences;redku;configure;appearance;keybinds;bar;input;

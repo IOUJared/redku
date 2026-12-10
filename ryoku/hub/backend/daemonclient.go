@@ -4,7 +4,7 @@ package main
 // Anything the daemon owns (clipboard history, the live power profile, and
 // whatever else moves behind the socket) must be read and written THROUGH the
 // daemon, never by a second writer beside it: the daemon banks the user's
-// profile pick, restores it across reboots, and re-applies the Ryoku CPU
+// profile pick, restores it across reboots, and re-applies the Redku CPU
 // definition after the active provider settles. A second direct D-Bus writer
 // from the Hub would skip all of that.
 
@@ -34,7 +34,7 @@ func daemonCall(method string, args any, out any) error {
 
 // errDaemonDown is the daemon not answering at all, as opposed to a call it
 // answered with an error.
-var errDaemonDown = errors.New("the shell daemon is not answering; is the Ryoku session running?")
+var errDaemonDown = errors.New("the shell daemon is not answering; is the Redku session running?")
 
 // dialDaemon opens the control socket. A caller that must not act unless the
 // daemon is up dials first and sends its call on the open connection.
@@ -43,7 +43,7 @@ func dialDaemon() (net.Conn, error) {
 	if base == "" {
 		base = os.TempDir()
 	}
-	conn, err := net.DialTimeout("unix", filepath.Join(base, "ryoku-shell.sock"), 3*time.Second)
+	conn, err := net.DialTimeout("unix", filepath.Join(base, "redku-shell.sock"), 3*time.Second)
 	if err != nil {
 		return nil, errDaemonDown
 	}

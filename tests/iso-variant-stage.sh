@@ -24,15 +24,15 @@ fail() {
 }
 
 copy_profile "$tmp/plain"
-ryoku_stage_variant plain "$tmp/plain"
+redku_stage_variant plain "$tmp/plain"
 for item in "${items[@]}"; do
   diff --no-dereference -qr "$PROFILE/$item" "$tmp/plain/$item" >/dev/null \
     || fail "plain staged $item differs from the committed profile"
 done
 
 cp -a "$tmp/plain" "$tmp/cachyos"
-unset RYOKU_CACHYOS_MIRROR
-ryoku_stage_variant cachyos "$tmp/cachyos"
+unset REDKU_CACHYOS_MIRROR
+redku_stage_variant cachyos "$tmp/cachyos"
 
 packages=$tmp/cachyos/packages.x86_64
 grep -qx 'linux-cachyos' "$packages" || fail 'linux-cachyos is absent from the live package set'
@@ -80,19 +80,19 @@ core_line=$(grep -n '^\[core\]$' "$pacman_conf" | cut -d: -f1)
 grep -qxF 'Server = https://mirror.cachyos.org/repo/$arch/$repo' "$pacman_conf" \
   || fail '[cachyos] does not use the configured TLS mirror'
 
-grep -qx 'iso_application="Ryoku Linux Installer (CachyOS)"' \
+grep -qx 'iso_application="Redku Linux Installer (CachyOS)"' \
   "$tmp/cachyos/profiledef.sh" || fail 'CachyOS iso_application is absent'
 grep -q 'installer (CachyOS edition, live)' "$tmp/cachyos/airootfs/etc/motd" \
   || fail 'CachyOS edition is absent from the motd'
 for config in "${boot_configs[@]}"; do
   while IFS= read -r title; do
-    [[ $title == *'Ryoku Linux installer (CachyOS)'* ]] \
+    [[ $title == *'Redku Linux installer (CachyOS)'* ]] \
       || fail "unbranded boot menu title in ${config#$tmp/cachyos/}: $title"
-  done < <(grep -E '^[[:space:]]*(title|menuentry|MENU (TITLE|LABEL))[[:space:]].*Ryoku Linux installer' "$config" || true)
+  done < <(grep -E '^[[:space:]]*(title|menuentry|MENU (TITLE|LABEL))[[:space:]].*Redku Linux installer' "$config" || true)
 done
 
 cp -a "$tmp/cachyos" "$tmp/once"
-ryoku_stage_variant cachyos "$tmp/cachyos"
+redku_stage_variant cachyos "$tmp/cachyos"
 diff --no-dereference -qr "$tmp/once" "$tmp/cachyos" >/dev/null \
   || fail 'running the CachyOS transform twice changes its output'
 

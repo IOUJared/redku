@@ -27,34 +27,34 @@ ok(validate([{ id: "y", name: "Y", category: "Nope", exec: ["a"] }]).some(p => p
 
 const execFor = id => CATALOG.find(action => action.id === id)?.exec;
 ok(
-    JSON.stringify(execFor("open-clipboard")) === JSON.stringify(["ryoku-shell", "clipboard"]),
+    JSON.stringify(execFor("open-clipboard")) === JSON.stringify(["redku-shell", "clipboard"]),
     "Clipboard History uses the dedicated clipboard surface"
 );
 ok(
-    JSON.stringify(execFor("open-sysinfo")) === JSON.stringify(["ryoku-shell", "quicksettings"]),
+    JSON.stringify(execFor("open-sysinfo")) === JSON.stringify(["redku-shell", "quicksettings"]),
     "System Info opens quick settings"
 );
 ok(
-    JSON.stringify(execFor("open-toolkit")) === JSON.stringify(["ryoku-shell", "quicksettings"]),
+    JSON.stringify(execFor("open-toolkit")) === JSON.stringify(["redku-shell", "quicksettings"]),
     "Control Deck opens quick settings"
 );
 ok(
-    CATALOG.filter(action => String(action.exec?.[0] || "").startsWith("ryoku-cmd-"))
+    CATALOG.filter(action => String(action.exec?.[0] || "").startsWith("redku-cmd-"))
         .every(action => !String(action.exec[0]).includes("/")),
-    "Ryoku command helpers resolve through the packaged PATH"
+    "Redku command helpers resolve through the packaged PATH"
 );
 
 // Helpers run by bare name must live in the shared shell scripts tree rather
 // than a compositor-specific directory.
 const repoRoot = new URL("../../../../../../../../../", import.meta.url);
 const cmdHelpers = [...new Set(
-    CATALOG.map(a => String(a.exec?.[0] || "")).filter(n => n.startsWith("ryoku-cmd-"))
+    CATALOG.map(a => String(a.exec?.[0] || "")).filter(n => n.startsWith("redku-cmd-"))
 )];
 const missingHelpers = cmdHelpers.filter(
     name => !existsSync(new URL("ryoku/shell/scripts/" + name, repoRoot)));
 ok(
     missingHelpers.length === 0,
-    "every ryoku-cmd-* the catalog fires is shared by every compositor: "
+    "every redku-cmd-* the catalog fires is shared by every compositor: "
         + (missingHelpers.join(", ") || "all present")
 );
 

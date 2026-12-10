@@ -28,7 +28,7 @@ func TestClassifyCapturedKeepsSignalOnly(t *testing.T) {
 		{"packages", "warning: zstd: local (1.5.7-3) is newer than cachyos-v3 (1.5.7-2)", want{}},
 		{"snapshot", "note: snapper not installed; skipping pre-update snapshot", want{noteInfo, "snapper not installed; skipping pre-update snapshot", true}},
 		{"deploy", "CMake Warning at /usr/lib/cmake/Qt6/QtPublicDependencyHelpers.cmake:339 (message):", want{}},
-		{"deploy", "installed /home/u/.local/bin/ryoku-shell", want{}},
+		{"deploy", "installed /home/u/.local/bin/redku-shell", want{}},
 		{"packages", "core is up to date", want{}},
 		// pacman's --noconfirm conflict, verbatim from a CachyOS run: the
 		// question shares its line with the next error, then the pair repeats

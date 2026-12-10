@@ -4,10 +4,10 @@ set -euo pipefail
 script_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 config_root="${XDG_CONFIG_HOME:-$HOME/.config}"
 data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
-state_root="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/palette-bridge"
+state_root="${XDG_STATE_HOME:-$HOME/.local/state}/redku/palette-bridge"
 ownership_file="$state_root/owned-files.tsv"
-bridge_apps="$config_root/ryoku/palette-bridge/matugen.toml"
-legacy_apps="$config_root/ryoku/user_edits/matugen/apps.toml"
+bridge_apps="$config_root/redku/palette-bridge/matugen.toml"
+legacy_apps="$config_root/redku/user_edits/matugen/apps.toml"
 live_apps="$config_root/matugen/apps.toml"
 want=
 
@@ -49,7 +49,7 @@ remove_legacy_matugen_section() {
     /^\[/ && skip { skip=0 }
     !skip { print }
   ' "$legacy_apps" > "$temporary"
-  base=/usr/share/ryoku/config/matugen/apps.toml
+  base=/usr/share/redku/config/matugen/apps.toml
   if [[ -f "$script_root/../shell/matugen/apps.toml" ]]; then
     base="$script_root/../shell/matugen/apps.toml"
   fi
@@ -67,7 +67,7 @@ remove_legacy_matugen_section() {
 
 helper="$script_root/vesktop/quickcss.sh"
 if [[ ! -f "$helper" ]]; then
-  helper="$script_root/../share/ryoku/palette-bridge/vesktop/quickcss.sh"
+  helper="$script_root/../share/redku/palette-bridge/vesktop/quickcss.sh"
 fi
 # shellcheck source=ryoku/palette-bridge/vesktop/quickcss.sh
 source "$helper"
@@ -75,7 +75,7 @@ source "$helper"
 case "$want" in
   spotify)
     if command -v spicetify >/dev/null; then
-      spicetify config extensions ryoku-wallpaper-colors.js- || true
+      spicetify config extensions redku-wallpaper-colors.js- || true
       spicetify apply || true
     fi
     ;;
@@ -102,23 +102,23 @@ if [[ -f "$ownership_file" ]]; then
   while IFS=$'\t' read -r integration path; do
     [[ "$integration" == "$want" ]] || continue
     case "$want:$path" in
-      spotify:"$config_root"/spicetify/Extensions/ryoku-wallpaper-colors.js|\
-      vesktop:"$data_root"/ryoku/palette-bridge/templates/vesktop-colors.css|\
-      vesktop:"$config_root"/ryoku/user_edits/matugen/templates/vesktop-colors.css|\
+      spotify:"$config_root"/spicetify/Extensions/redku-wallpaper-colors.js|\
+      vesktop:"$data_root"/redku/palette-bridge/templates/vesktop-colors.css|\
+      vesktop:"$config_root"/redku/user_edits/matugen/templates/vesktop-colors.css|\
       vesktop:"$config_root"/vesktop/themes/midnight-ryoku.theme.css|\
       vesktop:"$(vesktop_flatpak_root)"/themes/midnight-ryoku.theme.css|\
       vesktop:"$state_root"/vesktop/quickcss.sh|\
       vesktop:"$state_root"/vesktop/palette.css|\
-      zen:"$data_root"/ryoku/palette-bridge/templates/zen.css|\
-      zen:"$config_root"/ryoku/user_edits/matugen/templates/zen.css)
+      zen:"$data_root"/redku/palette-bridge/templates/zen.css|\
+      zen:"$config_root"/redku/user_edits/matugen/templates/zen.css)
         remove_owned_file "$path"
         ;;
-      zen:*/chrome/ryoku-colors.css)
+      zen:*/chrome/redku-colors.css)
         remove_owned_file "$path"
         ;;
       zen:*/chrome/userChrome.css)
         temporary=$(mktemp)
-        grep -Fvx '@import "ryoku-colors.css";' "$path" > "$temporary" || true
+        grep -Fvx '@import "redku-colors.css";' "$path" > "$temporary" || true
         install -m 0644 "$temporary" "$path"
         rm -f "$temporary"
         ;;
@@ -136,4 +136,4 @@ if [[ -f "$ownership_file" ]]; then
   rm -f "$temporary"
 fi
 
-printf 'Removed the %s integration files owned by Ryoku Palette Bridge.\n' "$want"
+printf 'Removed the %s integration files owned by Redku Palette Bridge.\n' "$want"

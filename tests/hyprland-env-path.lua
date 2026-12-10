@@ -1,5 +1,5 @@
 local source = "ryoku/hyprland/modules/env.lua"
-local home = "/home/ryoku-test"
+local home = "/home/redku-test"
 local local_bin = home .. "/.local/bin"
 
 local function apply(path)

@@ -26,7 +26,7 @@ func TestDetectionAndOverrides(t *testing.T) {
 		t.Fatalf("PackageManager = %q", got)
 	}
 
-	override, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit", "RYOKU_HOST_PKGMGR": "xbps"})
+	override, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit", "REDKU_HOST_PKGMGR": "xbps"})
 	if got, _ := override.Init(); got != Runit {
 		t.Fatalf("override Init = %q", got)
 	}
@@ -40,7 +40,7 @@ func TestSystemdServiceArgv(t *testing.T) {
 	for _, verb := range verbs {
 		t.Run(verb, func(t *testing.T) {
 			runner := &fakeRunner{}
-			app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+			app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 			args := []string{"--user", verb}
 			if verb == "enable" {
 				args = append(args, "--now")
@@ -63,7 +63,7 @@ func TestSystemdServiceArgv(t *testing.T) {
 		})
 	}
 	runner := &fakeRunner{}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.Service([]string{"--system", "daemon-reload"}); code != ExitOK {
 		t.Fatal(code)
 	}
@@ -74,7 +74,7 @@ func TestSystemdServiceArgv(t *testing.T) {
 
 func TestSystemdIsFailedExitCodes(t *testing.T) {
 	runner := &fakeRunner{results: []Result{{Code: 1}, {Code: 4}}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := app.Service([]string{"--user", "is-failed", "idle"}); code != ExitFalse {
 		t.Fatalf("inactive unit exit = %d, want false", code)
 	}
@@ -98,7 +98,7 @@ func TestRunitUserServiceStateAndReload(t *testing.T) {
 		}
 		return Result{}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.UserServiceDir = filepath.Join(dir, "service")
 	if code := app.Service([]string{"--user", "is-active", "bluetooth"}); code != ExitOK {
 		t.Fatal(code)
@@ -158,7 +158,7 @@ func TestRunitSystemEnableAndInactive(t *testing.T) {
 		}
 		return Result{}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.SystemServiceDir = filepath.Join(dir, "sv")
 	app.cfg.SystemBootDir = filepath.Join(dir, "boot")
 	app.cfg.SystemLiveDir = filepath.Join(dir, "live")
@@ -234,7 +234,7 @@ func TestRunitFailedServiceVerbKeepsScopesSeparate(t *testing.T) {
 	writeSuperviseState(t, filepath.Join(system, "system-broken"), "down", 'u', now, 0)
 	writeSuperviseState(t, filepath.Join(user, "user-broken"), "down", 'u', now, 0)
 
-	app, stdout, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_INIT": "runit"})
+	app, stdout, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_INIT": "runit"})
 	app.cfg.SystemLiveDir = system
 	app.cfg.UserServiceDir = user
 	if code := app.Service([]string{"--system", "failed"}); code != ExitOK {
@@ -254,7 +254,7 @@ func TestRunitFailedServiceVerbKeepsScopesSeparate(t *testing.T) {
 		t.Fatalf("failed with arguments exit = %d", code)
 	}
 
-	systemd, _, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_INIT": "systemd"})
+	systemd, _, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_INIT": "systemd"})
 	if code := systemd.Service([]string{"--system", "failed"}); code != ExitNotProvided {
 		t.Fatalf("systemd failed exit = %d", code)
 	}

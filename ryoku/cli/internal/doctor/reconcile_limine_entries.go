@@ -11,7 +11,7 @@ import (
 //
 // The boot menu must list what this box can actually boot, and nothing else.
 // Two things write it: limine-entry-tool regenerates the kernel sub-entries
-// from the installed kernels, and Ryoku's installer writes one flat entry so a
+// from the installed kernels, and Redku's installer writes one flat entry so a
 // fresh install boots before that tool ever runs. When the tool later adopts
 // the flat entry as its tree root, any OTHER flat entry an earlier installer
 // left behind is stranded: it names a kernel image by path, nothing regenerates
@@ -20,7 +20,7 @@ import (
 // which every current box runs) they survive forever.
 //
 // A box installed as plain Arch that was once touched by a CachyOS-variant
-// installer therefore keeps offering "Ryoku Linux (CachyOS)", pointing at a
+// installer therefore keeps offering "Redku Linux (CachyOS)", pointing at a
 // vmlinuz that does not exist: a menu item that fails to boot, naming a kernel
 // the user does not have. Selecting it drops to the Limine console.
 //
@@ -165,7 +165,7 @@ func reconcileLimineDeadEntries(checkOnly bool) recResult {
 	dead, inaccessible := planLimineDeadEntries(limineTopEntries(conf, "/boot"), limineDeadEntriesProbe)
 	if len(inaccessible) > 0 {
 		return warnRes(i18n.T("cannot inspect boot images on /boot to verify boot menu entries: %s"), strings.Join(inaccessible, ", ")).
-			withFix("sudo ryoku doctor --check")
+			withFix("sudo redku doctor --check")
 	}
 	if len(dead) == 0 {
 		return okRes(i18n.T("every boot menu entry points at an image that is there"))
@@ -173,7 +173,7 @@ func reconcileLimineDeadEntries(checkOnly bool) recResult {
 	list := strings.Join(dead, ", ")
 	if checkOnly {
 		return wouldRes(i18n.T("boot menu entr(ies) that boot nothing: %s (the image they name is not on the boot partition, so picking one drops to the Limine console)"), list).
-			withFix(i18n.T("ryoku doctor removes them and keeps the countdown on a kernel that exists"))
+			withFix(i18n.T("redku doctor removes them and keeps the countdown on a kernel that exists"))
 	}
 	next, changed := limineDropEntries(conf, "/boot", dead)
 	if !changed {

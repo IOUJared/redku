@@ -100,14 +100,14 @@ func readPackageTableFor(path, distribution string) (packageTable, error) {
 func (a *App) packageTable(path, distribution string) (packageTable, error) {
 	table, err := readPackageTableFor(path, distribution)
 	if os.IsNotExist(err) {
-		fmt.Fprintf(a.cfg.Stderr, "ryoku-host: warning: %s missing; using identity package names\n", path)
+		fmt.Fprintf(a.cfg.Stderr, "redku-host: warning: %s missing; using identity package names\n", path)
 		return packageTable{}, nil
 	}
 	return table, err
 }
 
 func (a *App) xbpsTable() (packageTable, error) {
-	path := a.getenv("RYOKU_HOST_PKG_TABLE")
+	path := a.getenv("REDKU_HOST_PKG_TABLE")
 	if path == "" {
 		path = a.cfg.PackageTable
 	}

@@ -7,7 +7,7 @@ import (
 // pageTitles are the full-page windows fitted to the work area on open, as
 // Hyprland's window.open hook fits them. Their window rule maximizes them
 // first, so without this verb they still open inside the work area.
-var pageTitles = map[string]bool{"Ryoku Settings": true}
+var pageTitles = map[string]bool{"Redku Settings": true}
 
 // runPages fits each page window once when it maps or takes its title, then
 // exits with the compositor that autostarted it.

@@ -20,10 +20,10 @@ ShellRoot {
     function fail(msg) { console.error("FAIL: " + msg); Qt.quit(); }
     Component.onCompleted: {
         for (var i = 0; i < shim.data.length; i++) {
-            if (shim.data[i] && shim.data[i].config === "ryoku-lock-pw")
+            if (shim.data[i] && shim.data[i].config === "redku-lock-pw")
                 root.pw = shim.data[i];
         }
-        if (!root.pw) { root.fail("no ryoku-lock-pw conversation in the shim"); return; }
+        if (!root.pw) { root.fail("no redku-lock-pw conversation in the shim"); return; }
         root.pw.completed.connect(() => root.ends++);
         root.pw.responseRequiredChanged.connect(() => { if (root.pw.responseRequired) root.prompts++; });
         shim.armWhenReady = true;

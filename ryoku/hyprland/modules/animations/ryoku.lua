@@ -1,4 +1,4 @@
--- Ryoku default: a calm settle with a slight bloom on window open.
+-- Redku default: a calm settle with a slight bloom on window open.
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })
 hl.curve("quick", { type = "bezier", points = { { 0.15, 0 }, { 0.1, 1 } } })
 hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1 } } })

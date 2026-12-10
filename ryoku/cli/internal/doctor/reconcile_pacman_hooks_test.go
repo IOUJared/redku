@@ -53,13 +53,13 @@ func TestReconcileInstallerPacmanHooksRestoresEveryArtifact(t *testing.T) {
 	writeInstallerMask(t, dir, "05-snap-pac-pre.hook")
 	writeInstallerMask(t, dir, "60-mkinitcpio-remove.hook")
 	writeInstallerMask(t, dir, "90-mkinitcpio-install.hook")
-	if err := os.WriteFile(filepath.Join(dir, "90-mkinitcpio-install.hook.ryoku-off"), []byte("parked hook\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "90-mkinitcpio-install.hook.redku-off"), []byte("parked hook\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "80-limine-efi-deploy.hook"), []byte("new package hook\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "80-limine-efi-deploy.hook.ryoku-off"), []byte("old package hook\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "80-limine-efi-deploy.hook.redku-off"), []byte("old package hook\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	bootRebuilt := 0
@@ -91,7 +91,7 @@ func TestReconcileInstallerPacmanHooksRestoresEveryArtifact(t *testing.T) {
 	if err != nil || string(got) != "new package hook\n" {
 		t.Fatalf("current package hook was replaced: %q, %v", got, err)
 	}
-	for _, name := range []string{"80-limine-efi-deploy.hook.ryoku-off", "90-mkinitcpio-install.hook.ryoku-off"} {
+	for _, name := range []string{"80-limine-efi-deploy.hook.redku-off", "90-mkinitcpio-install.hook.redku-off"} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s remains after repair", name)
 		}
@@ -134,14 +134,14 @@ func TestReconcileInstallerPacmanHooksIsNeutralOffPacman(t *testing.T) {
 
 func TestInstallerCommandRecognizesDirectAndShellLaunches(t *testing.T) {
 	for _, cmdline := range [][]byte{
-		[]byte("/usr/local/bin/ryoku-install\x00"),
-		[]byte("/usr/bin/bash\x00/usr/local/lib/ryoku/backend/ryoku-install\x00"),
+		[]byte("/usr/local/bin/redku-install\x00"),
+		[]byte("/usr/bin/bash\x00/usr/local/lib/redku/backend/redku-install\x00"),
 	} {
 		if !installerCommand(cmdline) {
 			t.Fatalf("installerCommand(%q) = false", cmdline)
 		}
 	}
-	if installerCommand([]byte("/usr/bin/ryoku\x00doctor\x00ryoku-install\x00")) {
+	if installerCommand([]byte("/usr/bin/redku\x00doctor\x00redku-install\x00")) {
 		t.Fatal("an installer name outside argv[0:2] must not block doctor")
 	}
 }

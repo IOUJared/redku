@@ -58,7 +58,7 @@ func TestDgpuPanelReconcile(t *testing.T) {
 			name:      "laptop with the panel on an awake, never-suspended dGPU fires",
 			state:     dgpuState{laptop: true, present: true, slot: "0000:01:00.0", panelOnDgpu: true, dgpuOutputs: []string{"eDP-1"}, status: "active", suspended: 0, watts: 10.4},
 			fires:     true,
-			remedyHas: "ryoku-gpu-mux set hybrid",
+			remedyHas: "redku-gpu-mux set hybrid",
 		},
 		{
 			// The regression this branch exists for: the MUX was switched, the
@@ -146,7 +146,7 @@ func TestDgpuExternalOutputExplainsNeverSuspendedCard(t *testing.T) {
 
 func TestDgpuRtd3OffFixMatchesHost(t *testing.T) {
 	t.Run("Arch keeps mkinitcpio advice", func(t *testing.T) {
-		t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+		t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 
 		want := "the NVIDIA driver reports runtime D3 power management off for this card, so it can never power down. Enable fine-grained control with `NVreg_DynamicPowerManagement=0x02` in a /etc/modprobe.d/nvidia.conf `options nvidia` line, rebuild the initramfs (`sudo mkinitcpio -P`), and reboot."
 		if got := dgpuRtd3OffFix(); got != want {
@@ -155,7 +155,7 @@ func TestDgpuRtd3OffFixMatchesHost(t *testing.T) {
 	})
 
 	t.Run("Void uses XBPS and dracut advice", func(t *testing.T) {
-		t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+		t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 
 		got := dgpuRtd3OffFix()
 		for _, want := range []string{"XBPS", "xbps-reconfigure", "dracut"} {
@@ -199,7 +199,7 @@ func TestDgpuPanelDetailTranslatesAsOneSentence(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
-	t.Setenv("RYOKU_I18N_DIR", root)
+	t.Setenv("REDKU_I18N_DIR", root)
 	key := "the discrete GPU does not drive the panel yet has never runtime-suspended and is drawing %.1f W, with the card open in %s"
 	body := `{"` + key + `":"ayrık GPU paneli sürmüyor, %.1f W tüketiyor; işlemler: %s"}`
 	if err := os.WriteFile(filepath.Join(root, "tr.json"), []byte(body), 0o644); err != nil {

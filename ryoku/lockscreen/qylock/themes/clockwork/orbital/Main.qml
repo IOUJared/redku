@@ -615,7 +615,7 @@ Rectangle {
             if (!it)
                 continue
             var low = (it.sName || "").toLowerCase()
-            // uwsm-managed is a duplicate entry Ryoku's logout path does not drive.
+            // uwsm-managed is a duplicate entry Redku's logout path does not drive.
             if (low.indexOf("uwsm") >= 0)
                 continue
             if (want !== "" && low === want)

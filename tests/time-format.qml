@@ -48,7 +48,7 @@ Item {
     }
     FileView {
         id: fixture
-        path: Quickshell.env("RYOKU_TIME_TEST_FILE")
+        path: Quickshell.env("REDKU_TIME_TEST_FILE")
         atomicWrites: true
     }
     Timer {

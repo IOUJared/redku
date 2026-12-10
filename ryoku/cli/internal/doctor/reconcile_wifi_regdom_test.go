@@ -49,7 +49,7 @@ func TestRegdomWorldDomainWouldSetFromLocale(t *testing.T) {
 	if got.status != recWouldFix {
 		t.Fatalf("domain 00 with a locale country should be would-fix, got %v (%s)", got.status, got.detail)
 	}
-	if !strings.Contains(got.remedy, "ryoku-wifi-regdom set DE") {
+	if !strings.Contains(got.remedy, "redku-wifi-regdom set DE") {
 		t.Errorf("fix should name the locale country, got %q", got.remedy)
 	}
 }
@@ -77,7 +77,7 @@ func TestRegdomWorldDomainNoLocaleWarns(t *testing.T) {
 	if got.status != recWarn {
 		t.Fatalf("domain 00 with no locale country should warn, got %v (%s)", got.status, got.detail)
 	}
-	if !strings.Contains(got.remedy, "ryoku-wifi-regdom set <CC>") {
+	if !strings.Contains(got.remedy, "redku-wifi-regdom set <CC>") {
 		t.Errorf("fix should tell the user to set a country, got %q", got.remedy)
 	}
 }

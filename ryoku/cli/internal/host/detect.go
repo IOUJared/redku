@@ -21,12 +21,12 @@ const (
 )
 
 func (a *App) Init() (InitSystem, error) {
-	if override := a.getenv("RYOKU_HOST_INIT"); override != "" {
+	if override := a.getenv("REDKU_HOST_INIT"); override != "" {
 		switch InitSystem(override) {
 		case Systemd, Runit:
 			return InitSystem(override), nil
 		default:
-			return "", fmt.Errorf("invalid RYOKU_HOST_INIT %q", override)
+			return "", fmt.Errorf("invalid REDKU_HOST_INIT %q", override)
 		}
 	}
 	info, err := os.Stat(a.cfg.SystemdRuntimeDir)
@@ -37,12 +37,12 @@ func (a *App) Init() (InitSystem, error) {
 }
 
 func (a *App) PackageManager() (PackageManager, error) {
-	if override := a.getenv("RYOKU_HOST_PKGMGR"); override != "" {
+	if override := a.getenv("REDKU_HOST_PKGMGR"); override != "" {
 		switch PackageManager(override) {
 		case Pacman, XBPS, DNF:
 			return PackageManager(override), nil
 		default:
-			return "", fmt.Errorf("invalid RYOKU_HOST_PKGMGR %q", override)
+			return "", fmt.Errorf("invalid REDKU_HOST_PKGMGR %q", override)
 		}
 	}
 	if a.cfg.Runner.LookPath("pacman") {

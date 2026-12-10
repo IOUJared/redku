@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Real loop-device coverage for alongside partitioning. Shared mode creates an
-# EA00 XBOOTLDR; dedicated mode creates an EF00 Ryoku ESP. Both place boot + root
+# EA00 XBOOTLDR; dedicated mode creates an EF00 Redku ESP. Both place boot + root
 # in verified free sectors and must leave every existing partition intact.
 # Fixtures also cover leftover reclamation, stale mounts, insufficient space,
 # fragmented layouts, and 4Kn sector math.
@@ -23,7 +23,7 @@ source "$root/installation/backend/lib/common.sh"
 
 # loop devices must actually work: a container or a locked-down runner can have
 # the tools yet no usable loop device. probe once and skip if attaching fails.
-probe_img="$(mktemp --suffix=.ryoku-probe.img)"
+probe_img="$(mktemp --suffix=.redku-probe.img)"
 truncate -s 8M "$probe_img" 2>/dev/null || { rm -f "$probe_img"; skip "cannot create a sparse file"; }
 probe_loop="$(losetup -f --show "$probe_img" 2>/dev/null || true)"
 [[ -n $probe_loop ]] || { rm -f "$probe_img"; skip "loop devices unavailable"; }
@@ -44,7 +44,7 @@ trap cleanup EXIT
 # and set $DISK to the loop device. tracked for cleanup.
 make_disk() {
   local img bs=${2:-512}
-  img="$(mktemp --suffix=.ryoku-test.img)"
+  img="$(mktemp --suffix=.redku-test.img)"
   truncate -s "$1" "$img"
   DISK="$(losetup -f --show -P -b "$bs" "$img")"
   imgs+=("$img"); loops+=("$DISK")
@@ -70,11 +70,11 @@ run_alongside() {
   out="$(ROOT="$root" DISK="$1" ACK="${2:-}" MODE="${3:-shared}" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
-    export RYOKU_DISK="$DISK" RYOKU_ESP_GIB=1 RYOKU_SWAP_GIB=0
-    export RYOKU_RESOLVED_ESP_MODE="$MODE"
-    [[ -n $ACK ]] && export RYOKU_RECLAIM_LEFTOVERS=$ACK
+    export REDKU_DISK="$DISK" REDKU_ESP_GIB=1 REDKU_SWAP_GIB=0
+    export REDKU_RESOLVED_ESP_MODE="$MODE"
+    [[ -n $ACK ]] && export REDKU_RECLAIM_LEFTOVERS=$ACK
     set -euo pipefail
-    ryoku_partition_alongside
+    redku_partition_alongside
     printf "RESULT_ESP=%s\n" "${ESP_DEV:-}"
     printf "RESULT_ROOT=%s\n" "${ROOT_PART:-}"
   ' 2>&1)" || rc=$?
@@ -82,7 +82,7 @@ run_alongside() {
   root_part="$(sed -n 's/^RESULT_ROOT=//p' <<<"$out" | tail -n1)"
 }
 
-# run_partition <loop> [ack]: run the FULL ryoku_partition dispatcher (which
+# run_partition <loop> [ack]: run the FULL redku_partition dispatcher (which
 # first releases a leftover /mnt from a prior attempt) for the alongside
 # strategy. same capture as run_alongside.
 run_partition() {
@@ -90,10 +90,10 @@ run_partition() {
   out="$(ROOT="$root" DISK="$1" ACK="${2:-}" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
-    export RYOKU_DISK="$DISK" RYOKU_ESP_GIB=1 RYOKU_SWAP_GIB=0 RYOKU_DISK_STRATEGY=alongside
-    [[ -n $ACK ]] && export RYOKU_RECLAIM_LEFTOVERS=$ACK
+    export REDKU_DISK="$DISK" REDKU_ESP_GIB=1 REDKU_SWAP_GIB=0 REDKU_DISK_STRATEGY=alongside
+    [[ -n $ACK ]] && export REDKU_RECLAIM_LEFTOVERS=$ACK
     set -euo pipefail
-    ryoku_partition
+    redku_partition
     printf "RESULT_ESP=%s\n" "${ESP_DEV:-}"
     printf "RESULT_ROOT=%s\n" "${ROOT_PART:-}"
   ' 2>&1)" || rc=$?
@@ -136,7 +136,7 @@ fill_win_esp() {
 }
 
 # region_top <loop>: the probe's largest free region as "START END MIB".
-region_top() { "$root/installation/backend/ryoku-install" probe alongside "$1" 2>/dev/null | sort -k4,4 -nr | awk '$1=="region" && ++n==1{print $2,$3,$4}'; }
+region_top() { "$root/installation/backend/redku-install" probe alongside "$1" 2>/dev/null | sort -k4,4 -nr | awk '$1=="region" && ++n==1{print $2,$3,$4}'; }
 
 # edge_sha <dev>: sha256 of the first + last 1 MiB of a partition. a shifted or
 # overwritten neighbor changes this even if the middle is untouched.
@@ -153,15 +153,15 @@ type_guid() { sgdisk -i "$2" "$1" | sed -n 's/^Partition GUID code: \([0-9A-Fa-f
 ef00_count() { sgdisk -p "$1" 2>/dev/null | awk '$6=="EF00"' | wc -l; }
 
 # create_in_region <loop> <start> <end>: run alongside creation at explicit
-# region sectors (the RYOKU_REGION_* contract the TUI hands the backend).
+# region sectors (the REDKU_REGION_* contract the TUI hands the backend).
 create_in_region() {
   rc=0
   out="$(ROOT="$root" DISK="$1" RS="$2" RE="$3" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
-    export RYOKU_DISK="$DISK" RYOKU_SWAP_GIB=0 RYOKU_REGION_START="$RS" RYOKU_REGION_END="$RE"
+    export REDKU_DISK="$DISK" REDKU_SWAP_GIB=0 REDKU_REGION_START="$RS" REDKU_REGION_END="$RE"
     set -euo pipefail
-    ryoku_partition_alongside
+    redku_partition_alongside
     printf "RESULT_ESP=%s\n" "${ESP_DEV:-}"
     printf "RESULT_ROOT=%s\n" "${ROOT_PART:-}"
   ' 2>&1)" || rc=$?
@@ -185,9 +185,9 @@ check_fixture() {
   create_in_region "$loop" "$exp_start" "$exp_end"
   [[ $rc -eq 0 ]] || fail "$name: alongside creation failed (rc=$rc): $out"
   [[ "$(lsblk -dno PARTLABEL "$esp")" == ryokuboot ]] || fail "$name: boot not labeled ryokuboot"
-  [[ "$(lsblk -dno PARTLABEL "$root_part")" == ryoku ]] || fail "$name: root not labeled ryoku"
+  [[ "$(lsblk -dno PARTLABEL "$root_part")" == redku ]] || fail "$name: root not labeled redku"
   [[ "$(type_guid "$loop" "$(part_num "$esp")")" == "$XBOOTLDR_GUID" ]] \
-    || fail "$name: ryoku-boot type is $(type_guid "$loop" "$(part_num "$esp")"), want XBOOTLDR $XBOOTLDR_GUID"
+    || fail "$name: redku-boot type is $(type_guid "$loop" "$(part_num "$esp")"), want XBOOTLDR $XBOOTLDR_GUID"
   [[ "$(ef00_count "$loop")" -eq 1 ]] || fail "$name: expected exactly one EF00, got $(ef00_count "$loop")"
   local bs re
   bs="$(sgdisk -i "$(part_num "$esp")" "$loop" | awk '/First sector/{print $3}')"
@@ -201,53 +201,53 @@ check_fixture() {
   echo "   $name: byte-exact region, sector-exact creation, XBOOTLDR + one EF00, neighbors intact"
 }
 
-# fmt_ryoku_esp <part>: format a bare ESP vfat labeled BOOT with NO /EFI tree --
-# the shape of a whole-disk Ryoku's shared ESP as it looks to the probe (an empty
+# fmt_redku_esp <part>: format a bare ESP vfat labeled BOOT with NO /EFI tree --
+# the shape of a whole-disk Redku's shared ESP as it looks to the probe (an empty
 # ESP that must be classified by the disk's living root fs, not by ESP content).
-fmt_ryoku_esp() { mkfs.vfat -F 32 -n BOOT "$1" >/dev/null 2>&1 || fail "could not format Ryoku ESP $1"; }
+fmt_redku_esp() { mkfs.vfat -F 32 -n BOOT "$1" >/dev/null 2>&1 || fail "could not format Redku ESP $1"; }
 
-# mk_living_ryoku <part>: a LIVING Ryoku btrfs -- fslabel ryoku, the @/@home/
+# mk_living_ryoku <part>: a LIVING Redku btrfs -- fslabel redku, the @/@home/
 # @snapshots subvols, an @/etc holding a file, plus a data blob whose checksum we
-# track. sets $RYOKU_SEED_SUM. this is the disk carve exists for, never a leftover.
+# track. sets $REDKU_SEED_SUM. this is the disk carve exists for, never a leftover.
 mk_living_ryoku() {
   local part=$1 mp
-  mkfs.btrfs -q -f -L ryoku "$part" >/dev/null 2>&1 || fail "could not mkfs.btrfs a living Ryoku root on $part"
+  mkfs.btrfs -q -f -L redku "$part" >/dev/null 2>&1 || fail "could not mkfs.btrfs a living Redku root on $part"
   mp="$(mktemp -d)"
-  mount "$part" "$mp" || fail "could not mount $part to seed a living Ryoku install"
+  mount "$part" "$mp" || fail "could not mount $part to seed a living Redku install"
   btrfs subvolume create "$mp/@" >/dev/null || fail "could not create @ subvolume"
   btrfs subvolume create "$mp/@home" >/dev/null || fail "could not create @home subvolume"
   btrfs subvolume create "$mp/@snapshots" >/dev/null || fail "could not create @snapshots subvolume"
-  mkdir -p "$mp/@/etc"; echo ryoku-host >"$mp/@/etc/hostname"
+  mkdir -p "$mp/@/etc"; echo redku-host >"$mp/@/etc/hostname"
   dd if=/dev/urandom of="$mp/@/blob" bs=1M count=64 status=none; sync
-  RYOKU_SEED_SUM="$(sha256sum "$mp/@/blob" | awk '{print $1}')"
+  REDKU_SEED_SUM="$(sha256sum "$mp/@/blob" | awk '{print $1}')"
   umount "$mp"; rmdir "$mp"
 }
 
-# check_living_ryoku <part> <want-sum>: prove the living Ryoku btrfs still mounts,
+# check_living_ryoku <part> <want-sum>: prove the living Redku btrfs still mounts,
 # still has @/etc, and its data blob checksum is unchanged after an alongside run.
 check_living_ryoku() {
   local part=$1 want=$2 mp got
   mp="$(mktemp -d)"
-  mount -o subvolid=5 "$part" "$mp" || fail "living Ryoku root no longer mounts after alongside"
-  [[ -f "$mp/@/etc/hostname" ]] || fail "living Ryoku @/etc was lost after alongside"
+  mount -o subvolid=5 "$part" "$mp" || fail "living Redku root no longer mounts after alongside"
+  [[ -f "$mp/@/etc/hostname" ]] || fail "living Redku @/etc was lost after alongside"
   got="$(sha256sum "$mp/@/blob" 2>/dev/null | awk '{print $1}')"
   umount "$mp"; rmdir "$mp"
-  [[ $got == "$want" ]] || fail "living Ryoku data checksum changed after alongside ($want -> ${got:-gone})"
+  [[ $got == "$want" ]] || fail "living Redku data checksum changed after alongside ($want -> ${got:-gone})"
 }
 
 # probe_alongside <loop>: the machine report the TUI consumes.
-probe_alongside() { "$root/installation/backend/ryoku-install" probe alongside "$1" 2>/dev/null; }
+probe_alongside() { "$root/installation/backend/redku-install" probe alongside "$1" 2>/dev/null; }
 
-# run_reclaim <loop> [ack]: call ryoku_reclaim_leftovers directly in a subshell so
-# a die can't kill the test. [ack] non-empty sets RYOKU_RECLAIM_LEFTOVERS.
+# run_reclaim <loop> [ack]: call redku_reclaim_leftovers directly in a subshell so
+# a die can't kill the test. [ack] non-empty sets REDKU_RECLAIM_LEFTOVERS.
 run_reclaim() {
   rc=0
   out="$(ROOT="$root" DISK="$1" ACK="${2:-}" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
-    [[ -n $ACK ]] && export RYOKU_RECLAIM_LEFTOVERS=$ACK
+    [[ -n $ACK ]] && export REDKU_RECLAIM_LEFTOVERS=$ACK
     set -euo pipefail
-    ryoku_reclaim_leftovers "$DISK"
+    redku_reclaim_leftovers "$DISK"
   ' 2>&1)" || rc=$?
 }
 
@@ -269,7 +269,7 @@ grep -qF 'alongside region' <<<"$out" || fail "free-space math did not accept th
 # the two new partitions carry OUR partlabels.
 [[ -n $esp && -n $root_part ]] || fail "alongside did not set ESP_DEV/ROOT_PART: $out"
 [[ "$(lsblk -dno PARTLABEL "$esp")" == ryokuboot ]] || fail "new ESP $esp is not labeled ryokuboot"
-[[ "$(lsblk -dno PARTLABEL "$root_part")" == ryoku ]] || fail "new root $root_part is not labeled ryoku"
+[[ "$(lsblk -dno PARTLABEL "$root_part")" == redku ]] || fail "new root $root_part is not labeled redku"
 [[ $esp != "$root_part" ]] || fail "ESP and root resolved to the same device"
 
 # every pre-existing partition is byte-identical (type GUID, unique GUID,
@@ -286,12 +286,12 @@ vfat_uuid_after="$(blkid -s UUID -o value "${disk}p1")"
   || fail "expected $(( pre_count + 2 )) partitions, got $(part_count "$disk")"
 
 # Dedicated mode uses the same free-space footprint. The Windows ESP stays
-# byte-identical and a second EF00 partition is added for Ryoku.
+# byte-identical and a second EF00 partition is added for Redku.
 make_disk 40G; dedicated=$DISK
 fake_windows "$dedicated" 12G
 fmt_win_esp "${dedicated}p1"
 fill_win_esp "${dedicated}p1" 92
-esp_free=$("$root/installation/backend/ryoku-install" probe alongside "$dedicated" |
+esp_free=$("$root/installation/backend/redku-install" probe alongside "$dedicated" |
   awk '$1=="esp_free_kib"{print $2}')
 [[ $esp_free =~ ^[0-9]+$ && $esp_free -lt 8192 ]] ||
   fail "full Windows ESP fixture has ${esp_free:-unknown} KiB free, expected less than 8192"
@@ -299,9 +299,9 @@ mode_out=$(ROOT="$root" DISK="$dedicated" bash -c '
   source "$ROOT/installation/backend/lib/common.sh"
   source "$ROOT/installation/backend/lib/disk.sh"
   source "$ROOT/installation/backend/lib/preflight.sh"
-  export RYOKU_DISK="$DISK" RYOKU_ESP_MODE=auto
-  ryoku_require_existing_esp
-  printf "RESOLVED=%s\n" "$RYOKU_RESOLVED_ESP_MODE"
+  export REDKU_DISK="$DISK" REDKU_ESP_MODE=auto
+  redku_require_existing_esp
+  printf "RESOLVED=%s\n" "$REDKU_RESOLVED_ESP_MODE"
 ')
 auto_mode=$(sed -n 's/^RESOLVED=//p' <<<"$mode_out")
 [[ $auto_mode == dedicated ]] ||
@@ -316,7 +316,7 @@ run_alongside "$dedicated" "" "$auto_mode"
 [[ "$(type_guid "$dedicated" "$(part_num "$esp")")" == "$ESP_GUID" ]] ||
   fail "dedicated boot partition is not EF00"
 [[ "$(ef00_count "$dedicated")" -eq 2 ]] ||
-  fail "dedicated mode must keep Windows ESP and add one Ryoku ESP"
+  fail "dedicated mode must keep Windows ESP and add one Redku ESP"
 [[ "$(blkid -s UUID -o value "${dedicated}p1")" == "$win_uuid_before" ]] ||
   fail "dedicated mode changed the Windows ESP"
 [[ "$(edge_sha "${dedicated}p1")" == "$win_edge_before" ]] ||
@@ -325,41 +325,41 @@ run_alongside "$dedicated" "" "$auto_mode"
 # ==========================================================================
 # 2. leftovers present, NO reclaim ack: refuse, list them, touch nothing
 # ==========================================================================
-# section 1 left our unmounted ryoku/ryokuboot partitions in place. without
-# RYOKU_RECLAIM_LEFTOVERS=1 alongside must NOT delete them (they could be a
+# section 1 left our unmounted redku/ryokuboot partitions in place. without
+# REDKU_RECLAIM_LEFTOVERS=1 alongside must NOT delete them (they could be a
 # working install); it dies naming them, and the table is unchanged.
 before_refuse="$(snap_parts "$disk")"
 count_refuse="$(part_count "$disk")"
 run_alongside "$disk"                    # no ack
-[[ $rc -ne 0 ]] || fail "alongside reclaimed leftovers WITHOUT the RYOKU_RECLAIM_LEFTOVERS ack (rc=$rc): $out"
-grep -qF 'RYOKU_RECLAIM_LEFTOVERS' <<<"$out" || fail "refusal did not point at the RYOKU_RECLAIM_LEFTOVERS ack"
-grep -qF "$root_part" <<<"$out" || fail "refusal did not list the leftover ryoku root partition"
+[[ $rc -ne 0 ]] || fail "alongside reclaimed leftovers WITHOUT the REDKU_RECLAIM_LEFTOVERS ack (rc=$rc): $out"
+grep -qF 'REDKU_RECLAIM_LEFTOVERS' <<<"$out" || fail "refusal did not point at the REDKU_RECLAIM_LEFTOVERS ack"
+grep -qF "$root_part" <<<"$out" || fail "refusal did not list the leftover redku root partition"
 [[ "$(part_count "$disk")" -eq $count_refuse ]] || fail "refused run still changed the partition count"
 [[ "$before_refuse" == "$(snap_parts "$disk")" ]] || fail "refused run altered the partition table"
 
 # ==========================================================================
 # 3. leftovers present, reclaim ack set: reclaim + recreate, do not stack
 # ==========================================================================
-run_alongside "$disk" 1                  # RYOKU_RECLAIM_LEFTOVERS=1
+run_alongside "$disk" 1                  # REDKU_RECLAIM_LEFTOVERS=1
 [[ $rc -eq 0 ]] || fail "retry with the reclaim ack failed (rc=$rc): $out"
-grep -qF 'reclaiming leftover' <<<"$out" || fail "acked retry did not reclaim the prior ryoku/ryokuboot partitions"
+grep -qF 'reclaiming leftover' <<<"$out" || fail "acked retry did not reclaim the prior redku/ryokuboot partitions"
 [[ "$(part_count "$disk")" -eq $(( pre_count + 2 )) ]] \
   || fail "acked retry stacked partitions: expected $(( pre_count + 2 )), got $(part_count "$disk")"
 [[ "$(lsblk -dno PARTLABEL "$esp")" == ryokuboot ]] || fail "acked retry ESP $esp mislabeled"
-[[ "$(lsblk -dno PARTLABEL "$root_part")" == ryoku ]] || fail "acked retry root $root_part mislabeled"
+[[ "$(lsblk -dno PARTLABEL "$root_part")" == redku ]] || fail "acked retry root $root_part mislabeled"
 [[ "$parts_before" == "$(snap_parts "$disk")" ]] || fail "acked retry disturbed an existing partition"
 
 # ==========================================================================
 # 4. retry with /mnt still mounted from a failed attempt: release + reclaim
 # ==========================================================================
 # the failure EXIT trap leaves /mnt mounted; the TUI retry re-runs the backend.
-# ryoku_partition (the dispatcher) must release /mnt (swapoff + umount -R) BEFORE
+# redku_partition (the dispatcher) must release /mnt (swapoff + umount -R) BEFORE
 # touching the disk, then reclaim the now-unmounted leftover and recreate. mount
-# the just-created ryoku root at /mnt to stand in for that leftover.
+# the just-created redku root at /mnt to stand in for that leftover.
 if mountpoint -q /mnt; then
   echo "install-partition-alongside: NOTE /mnt busy, skipping the mounted-retry case"
 else
-  mkfs.btrfs -f -q -L ryoku "$root_part" >/dev/null 2>&1 || fail "could not format the root for the mounted-retry case"
+  mkfs.btrfs -f -q -L redku "$root_part" >/dev/null 2>&1 || fail "could not format the root for the mounted-retry case"
   mount "$root_part" /mnt || fail "could not mount the created root at /mnt"
   mnt_ours=1
   run_partition "$disk" 1                # dispatcher, ack set
@@ -438,16 +438,16 @@ else
 fi
 
 # ==========================================================================
-# R1. pure-Ryoku disk: empty ESP + a LIVING ryoku btrfs, free region to spare.
-# probe classifies it esp_kind ryoku with NO leftover lines; an alongside layout
+# R1. pure-Redku disk: empty ESP + a LIVING redku btrfs, free region to spare.
+# probe classifies it esp_kind redku with NO leftover lines; an alongside layout
 # placed in the free region touches neither the ESP nor the living btrfs.
 # ==========================================================================
-echo "-- ryoku disk: esp_kind + living-install preservation --"
+echo "-- redku disk: esp_kind + living-install preservation --"
 make_disk 60G; rdisk=$DISK
 sgdisk -n 1:2048:+1G -t 1:ef00 -c 1:"EFI system partition" \
        -n 2:0:+20G   -t 2:8300 -c 2:"Basic data partition" "$rdisk" >/dev/null
 settle "$rdisk" 2
-fmt_ryoku_esp "${rdisk}p1"
+fmt_redku_esp "${rdisk}p1"
 mk_living_ryoku "${rdisk}p2"
 esp_edge_before="$(edge_sha "${rdisk}p1")"
 root_edge_before="$(edge_sha "${rdisk}p2")"
@@ -455,26 +455,26 @@ rparts_before="$(for n in 1 2; do echo "== p$n =="; sgdisk -i "$n" "$rdisk"; don
 rpre_count="$(part_count "$rdisk")"
 
 rprobe="$(probe_alongside "$rdisk")"
-grep -qx 'esp_kind ryoku' <<<"$rprobe" || fail "ryoku disk: probe did not classify esp_kind ryoku: $rprobe"
-grep -qx 'verdict ok' <<<"$rprobe" || fail "ryoku disk: verdict not ok: $rprobe"
-grep -qE '^leftover ' <<<"$rprobe" && fail "ryoku disk: a living install was wrongly reported as a leftover: $rprobe"
-grep -qx 'existing_boot none' <<<"$rprobe" || fail "ryoku disk: empty ESP should report existing_boot none: $rprobe"
+grep -qx 'esp_kind redku' <<<"$rprobe" || fail "redku disk: probe did not classify esp_kind redku: $rprobe"
+grep -qx 'verdict ok' <<<"$rprobe" || fail "redku disk: verdict not ok: $rprobe"
+grep -qE '^leftover ' <<<"$rprobe" && fail "redku disk: a living install was wrongly reported as a leftover: $rprobe"
+grep -qx 'existing_boot none' <<<"$rprobe" || fail "redku disk: empty ESP should report existing_boot none: $rprobe"
 
 read -r r_start r_end _ < <(region_top "$rdisk")
-[[ -n $r_start && -n $r_end ]] || fail "ryoku disk: probe reported no free region to place alongside in"
+[[ -n $r_start && -n $r_end ]] || fail "redku disk: probe reported no free region to place alongside in"
 create_in_region "$rdisk" "$r_start" "$r_end"
-[[ $rc -eq 0 ]] || fail "ryoku disk: alongside creation in the free region failed (rc=$rc): $out"
-[[ "$(lsblk -dno PARTLABEL "$esp")" == ryokuboot ]] || fail "ryoku disk: new boot not labeled ryokuboot"
-[[ "$(lsblk -dno PARTLABEL "$root_part")" == ryoku ]] || fail "ryoku disk: new root not labeled ryoku"
-[[ "$(part_count "$rdisk")" -eq $(( rpre_count + 2 )) ]] || fail "ryoku disk: expected $(( rpre_count + 2 )) partitions"
-[[ "$rparts_before" == "$(for n in 1 2; do echo "== p$n =="; sgdisk -i "$n" "$rdisk"; done)" ]] || fail "ryoku disk: an existing partition (p1/p2) changed after alongside"
-[[ "$(edge_sha "${rdisk}p1")" == "$esp_edge_before" ]] || fail "ryoku disk: the existing ESP changed after alongside"
-[[ "$(edge_sha "${rdisk}p2")" == "$root_edge_before" ]] || fail "ryoku disk: the living btrfs edges changed after alongside"
-check_living_ryoku "${rdisk}p2" "$RYOKU_SEED_SUM"
-echo "   ryoku disk: esp_kind ryoku, no leftover, alongside landed only in free space, living btrfs byte-identical + data intact"
+[[ $rc -eq 0 ]] || fail "redku disk: alongside creation in the free region failed (rc=$rc): $out"
+[[ "$(lsblk -dno PARTLABEL "$esp")" == ryokuboot ]] || fail "redku disk: new boot not labeled ryokuboot"
+[[ "$(lsblk -dno PARTLABEL "$root_part")" == redku ]] || fail "redku disk: new root not labeled redku"
+[[ "$(part_count "$rdisk")" -eq $(( rpre_count + 2 )) ]] || fail "redku disk: expected $(( rpre_count + 2 )) partitions"
+[[ "$rparts_before" == "$(for n in 1 2; do echo "== p$n =="; sgdisk -i "$n" "$rdisk"; done)" ]] || fail "redku disk: an existing partition (p1/p2) changed after alongside"
+[[ "$(edge_sha "${rdisk}p1")" == "$esp_edge_before" ]] || fail "redku disk: the existing ESP changed after alongside"
+[[ "$(edge_sha "${rdisk}p2")" == "$root_edge_before" ]] || fail "redku disk: the living btrfs edges changed after alongside"
+check_living_ryoku "${rdisk}p2" "$REDKU_SEED_SUM"
+echo "   redku disk: esp_kind redku, no leftover, alongside landed only in free space, living btrfs byte-identical + data intact"
 
 # ==========================================================================
-# R2. true leftovers (empty ryoku/ryokuboot partitions from a failed run):
+# R2. true leftovers (empty redku/ryokuboot partitions from a failed run):
 # probe emits leftover lines; reclaim deletes them ONLY with the ack.
 # ==========================================================================
 echo "-- true leftovers: probe emits leftover lines, reclaim gated --"
@@ -482,17 +482,17 @@ make_disk 40G; ldisk=$DISK
 fake_windows "$ldisk" 12G
 fmt_win_esp "${ldisk}p1"
 sgdisk -n 4:0:+2G  -t 4:ea00 -c 4:ryokuboot \
-       -n 5:0:+20G -t 5:8300 -c 5:ryoku "$ldisk" >/dev/null
+       -n 5:0:+20G -t 5:8300 -c 5:redku "$ldisk" >/dev/null
 settle "$ldisk" 5
 wipefs -a "${ldisk}p4" "${ldisk}p5" >/dev/null 2>&1   # empty fs = genuine debris
 lprobe="$(probe_alongside "$ldisk")"
 grep -qx 'esp_kind windows' <<<"$lprobe" || fail "leftovers: seeded Windows ESP not classified windows: $lprobe"
 grep -qE "^leftover ${ldisk}p4 ryokuboot [0-9]+$" <<<"$lprobe" || fail "leftovers: no leftover line for the empty ryokuboot debris: $lprobe"
-grep -qE "^leftover ${ldisk}p5 ryoku [0-9]+$" <<<"$lprobe" || fail "leftovers: no leftover line for the empty ryoku debris: $lprobe"
+grep -qE "^leftover ${ldisk}p5 redku [0-9]+$" <<<"$lprobe" || fail "leftovers: no leftover line for the empty redku debris: $lprobe"
 lcount_before="$(part_count "$ldisk")"
 run_reclaim "$ldisk"                     # no ack
 [[ $rc -ne 0 ]] || fail "leftovers: reclaim deleted debris WITHOUT the ack (rc=$rc): $out"
-grep -qF 'RYOKU_RECLAIM_LEFTOVERS' <<<"$out" || fail "leftovers: unacked refusal did not point at the ack env"
+grep -qF 'REDKU_RECLAIM_LEFTOVERS' <<<"$out" || fail "leftovers: unacked refusal did not point at the ack env"
 [[ "$(part_count "$ldisk")" -eq $lcount_before ]] || fail "leftovers: unacked reclaim still changed the partition count"
 run_reclaim "$ldisk" 1                    # ack
 [[ $rc -eq 0 ]] || fail "leftovers: acked reclaim failed (rc=$rc): $out"
@@ -501,27 +501,27 @@ grep -qF 'reclaiming leftover' <<<"$out" || fail "leftovers: acked reclaim did n
 echo "   true leftovers: probe emitted leftover lines, reclaim deleted them only with the ack"
 
 # ==========================================================================
-# R3. living-install protection: a partition labeled EXACTLY ryoku that holds a
+# R3. living-install protection: a partition labeled EXACTLY redku that holds a
 # LIVING @/etc btrfs is NEVER a leftover and is NEVER reclaimed -- not even with
-# the RYOKU_RECLAIM_LEFTOVERS ack. this is the "erase my old Ryoku" hazard.
+# the REDKU_RECLAIM_LEFTOVERS ack. this is the "erase my old Redku" hazard.
 # ==========================================================================
-echo "-- living-install protection: partlabel ryoku + @/etc btrfs, ack set --"
+echo "-- living-install protection: partlabel redku + @/etc btrfs, ack set --"
 make_disk 40G; pdisk=$DISK
 sgdisk -n 1:2048:+1G -t 1:ef00 -c 1:"EFI system partition" \
-       -n 2:0:+20G   -t 2:8300 -c 2:ryoku "$pdisk" >/dev/null
+       -n 2:0:+20G   -t 2:8300 -c 2:redku "$pdisk" >/dev/null
 settle "$pdisk" 2
-fmt_ryoku_esp "${pdisk}p1"
-mk_living_ryoku "${pdisk}p2"          # partlabel ryoku AND a living @/etc btrfs
-[[ "$(lsblk -dno PARTLABEL "${pdisk}p2")" == ryoku ]] || fail "protection: fixture p2 is not partlabel ryoku"
+fmt_redku_esp "${pdisk}p1"
+mk_living_ryoku "${pdisk}p2"          # partlabel redku AND a living @/etc btrfs
+[[ "$(lsblk -dno PARTLABEL "${pdisk}p2")" == redku ]] || fail "protection: fixture p2 is not partlabel redku"
 pprobe="$(probe_alongside "$pdisk")"
 grep -qE '^leftover ' <<<"$pprobe" && fail "protection: living install reported as a leftover: $pprobe"
 pbefore="$(sgdisk -i 2 "$pdisk")"
 run_reclaim "$pdisk" 1                 # ACK set -- must still refuse to delete a living install
 [[ $rc -eq 0 ]] || fail "protection: reclaim aborted on a living install instead of leaving it alone (rc=$rc): $out"
 grep -qF 'living install' <<<"$out" || fail "protection: reclaim did not name the living-install guard: $out"
-[[ -b "${pdisk}p2" ]] || fail "protection: the living Ryoku partition was DELETED despite the guard"
-[[ "$(sgdisk -i 2 "$pdisk")" == "$pbefore" ]] || fail "protection: the living Ryoku partition table entry changed"
-check_living_ryoku "${pdisk}p2" "$RYOKU_SEED_SUM"
+[[ -b "${pdisk}p2" ]] || fail "protection: the living Redku partition was DELETED despite the guard"
+[[ "$(sgdisk -i 2 "$pdisk")" == "$pbefore" ]] || fail "protection: the living Redku partition table entry changed"
+check_living_ryoku "${pdisk}p2" "$REDKU_SEED_SUM"
 echo "   living-install protection: partlabel-ryoku living btrfs never reclaimed even with the ack"
 
 # ==========================================================================
@@ -546,12 +546,12 @@ plumb="$(ROOT="$root" TGT="$tgt" ESP="${bdisk}p1" bash -c '
   source "$ROOT/installation/backend/lib/common.sh"
   source "$ROOT/installation/backend/lib/disk.sh"
   source "$ROOT/installation/backend/lib/bootloader.sh"
-  export RYOKU_REPO="$ROOT" CMDLINE="root=UUID=deadbeef rootflags=subvol=@ rw"
-  ryoku_alongside_kernel_cmdline "$CMDLINE quiet splash" "$TGT"
-  ryoku_alongside_fstab_efi "$ESP" "$TGT/etc/fstab"
+  export REDKU_REPO="$ROOT" CMDLINE="root=UUID=deadbeef rootflags=subvol=@ rw"
+  redku_alongside_kernel_cmdline "$CMDLINE quiet splash" "$TGT"
+  redku_alongside_fstab_efi "$ESP" "$TGT/etc/fstab"
   cp "$ROOT/system/boot/limine/default.conf" "$TGT/etc/default/limine"
-  ryoku_limine_conf_set "$TGT/etc/default/limine" FIND_BOOTLOADERS no
-  ryoku_limine_conf_set "$TGT/etc/default/limine" TARGET_OS_NAME "\"Ryoku Linux\""
+  redku_limine_conf_set "$TGT/etc/default/limine" FIND_BOOTLOADERS no
+  redku_limine_conf_set "$TGT/etc/default/limine" TARGET_OS_NAME "\"Redku Linux\""
 ' 2>&1)" || fail "plumbing: writers failed: $plumb"
 
 [[ -s "$tgt/etc/kernel/cmdline" ]] || fail "plumbing: /etc/kernel/cmdline is empty (the in-chroot limine-update would fail)"
@@ -563,14 +563,14 @@ grep -qE '^UUID=[^[:space:]]+[[:space:]]+/efi[[:space:]]+vfat' "$tgt/etc/fstab" 
   || fail "plumbing: /efi fstab line is malformed: $(grep -F /efi "$tgt/etc/fstab")"
 
 grep -qxF 'FIND_BOOTLOADERS=no' "$tgt/etc/default/limine" || fail "plumbing: finalize did not set FIND_BOOTLOADERS=no (would re-add duplicate fallback entries)"
-grep -qxF 'TARGET_OS_NAME="Ryoku Linux"' "$tgt/etc/default/limine" || fail "plumbing: TARGET_OS_NAME not pinned to \"Ryoku Linux\""
+grep -qxF 'TARGET_OS_NAME="Redku Linux"' "$tgt/etc/default/limine" || fail "plumbing: TARGET_OS_NAME not pinned to \"Redku Linux\""
 
 # fail-closed: an empty-UUID device (the unformatted MSR p2) must ABORT, never write.
 : >"$tgt/etc/fstab2"
 prc=0
 ( source "$root/installation/backend/lib/common.sh"
   source "$root/installation/backend/lib/bootloader.sh"
-  ryoku_alongside_fstab_efi "${bdisk}p2" "$tgt/etc/fstab2" ) >/dev/null 2>&1 || prc=$?
+  redku_alongside_fstab_efi "${bdisk}p2" "$tgt/etc/fstab2" ) >/dev/null 2>&1 || prc=$?
 [[ $prc -ne 0 ]] || fail "plumbing: fstab /efi seeding did NOT fail-close on an empty-UUID device"
 [[ -s "$tgt/etc/fstab2" ]] && fail "plumbing: fail-closed path still wrote an fstab line"
 rm -rf "$tgt"

@@ -10,9 +10,9 @@
 # whose signal is `picked`; qmllint had said so.
 #
 # Types resolve against the installed Qt import path (Quickshell, Ryoku.Ui,
-# Ryoku.FrameBars, ...), so run this where those modules are installed: the
-# container-install gate after `pacman -S ryoku-desktop`, or a dev box after
-# `ryoku deploy`. Extra import roots come from RYOKU_QML_IMPORTS (colon-separated).
+# Redku.FrameBars, ...), so run this where those modules are installed: the
+# container-install gate after `pacman -S redku-desktop`, or a dev box after
+# `redku deploy`. Extra import roots come from REDKU_QML_IMPORTS (colon-separated).
 #
 # Usage: ryoku-dev-lint-qml <config-root>...
 set -euo pipefail
@@ -26,7 +26,7 @@ fi
 (( $# )) || { echo "usage: ryoku-dev-lint-qml <config-root>..." >&2; exit 2; }
 
 imports=(-I /usr/lib/qt6/qml)
-IFS=':' read -r -a extra <<< "${RYOKU_QML_IMPORTS:-}"
+IFS=':' read -r -a extra <<< "${REDKU_QML_IMPORTS:-}"
 for p in "${extra[@]}"; do
   [[ -n $p ]] && imports+=(-I "$p")
 done
@@ -34,7 +34,7 @@ done
 # the findings that mean "this file will not load". the token classes catch a
 # stray backtick inside a QML template string: the first one closes the string
 # and the parser dies on the next word, so a file that cannot parse at all
-# fails the gate instead of shipping and killing `ryoku reload`.
+# fails the gate instead of shipping and killing `redku reload`.
 fatal='no matching signal found for handler|Cannot assign to non-existent property|is not a type\b|Could not compile binding|Duplicate signal name|Duplicate method name|Syntax error|Expected token|Unexpected token'
 
 # Quickshell resolves `qs.X` against the running config's root, which qmllint

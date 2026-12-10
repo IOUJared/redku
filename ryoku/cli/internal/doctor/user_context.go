@@ -35,7 +35,7 @@ func configureDoctorUser(readOnly bool) error {
 	}
 	name := os.Getenv("SUDO_USER")
 	if name == "" || name == "root" {
-		return errors.New(i18n.T("run `ryoku doctor` from the desktop user account, not a root shell; it asks for sudo when a system repair needs it"))
+		return errors.New(i18n.T("run `redku doctor` from the desktop user account, not a root shell; it asks for sudo when a system repair needs it"))
 	}
 	account, err := doctorLookupUser(name)
 	if err != nil {
@@ -45,7 +45,7 @@ func configureDoctorUser(readOnly bool) error {
 		return fmt.Errorf("sudo user %q has no usable home or uid", name)
 	}
 	if !readOnly {
-		return errors.New(fmt.Sprintf(i18n.T("run `ryoku doctor` without sudo so user repairs stay owned by %s; it asks for sudo when a system repair needs it"), name))
+		return errors.New(fmt.Sprintf(i18n.T("run `redku doctor` without sudo so user repairs stay owned by %s; it asks for sudo when a system repair needs it"), name))
 	}
 	resolved := *account
 	resolvedDoctorUser = &resolved

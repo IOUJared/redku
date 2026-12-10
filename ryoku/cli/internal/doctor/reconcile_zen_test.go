@@ -45,7 +45,7 @@ func TestReconcileZen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Apply merges the Ryoku policy onto the packager's file.
+	// Apply merges the Redku policy onto the packager's file.
 	if r := reconcileZenInto([]string{root}, false); r.status != recFixed {
 		t.Fatalf("apply: status %v, want fixed", r.status)
 	}
@@ -69,9 +69,9 @@ func TestReconcileZen(t *testing.T) {
 	if !doc.Policies.DisableAppUpdate || doc.Policies.DefaultSerialGuardSetting != 3 {
 		t.Fatal("merge discarded the Zen packager's own policies")
 	}
-	// Ryoku's own prefs are applied.
+	// Redku's own prefs are applied.
 	if !doc.Policies.DisableTelemetry || len(doc.Policies.Preferences) == 0 {
-		t.Fatal("Ryoku policy keys were not applied")
+		t.Fatal("Redku policy keys were not applied")
 	}
 	// No signed theme xpi here, so no extensions are installed at all: the two
 	// privacy extensions are gone, and the theme is only added with its xpi.
@@ -142,7 +142,7 @@ func TestZenPolicyThemeExtension(t *testing.T) {
 	if e.InstallURL != "file://"+xpi {
 		t.Fatalf("theme install_url = %q, want file://%s", e.InstallURL, xpi)
 	}
-	// The theme is the only extension Ryoku installs; the two privacy extensions
+	// The theme is the only extension Redku installs; the two privacy extensions
 	// that used to ship here are gone.
 	if len(doc.Policies.ExtensionSettings) != 1 {
 		t.Fatalf("unexpected extensions alongside the theme: %v", doc.Policies.ExtensionSettings)

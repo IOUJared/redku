@@ -19,9 +19,9 @@ func TestSwitchedDiscordThemes(t *testing.T) {
 	}{
 		{"no theme gains the default", nil, []string{ours}, true},
 		{"Midnight gives way", []string{"matugen.css"}, []string{ours}, true},
-		{"the first Ryoku theme's place is kept", []string{"tweak.css", "matugen.css", "midnight-ryoku.theme.css"}, []string{"tweak.css", ours}, true},
+		{"the first Redku theme's place is kept", []string{"tweak.css", "matugen.css", "midnight-ryoku.theme.css"}, []string{"tweak.css", ours}, true},
 		{"a theme from elsewhere stays", []string{"ClearVision.theme.css"}, []string{"ClearVision.theme.css"}, false},
-		{"a hand-installed Ryoku theme stays", []string{"Ryoku.theme.css"}, []string{"Ryoku.theme.css"}, false},
+		{"a hand-installed upstream theme stays", []string{"Ryoku.theme.css"}, []string{"Ryoku.theme.css"}, false},
 		{"the shipped theme stays beside Midnight", []string{ours, "matugen.css"}, []string{ours, "matugen.css"}, false},
 	}
 	for _, c := range cases {
@@ -49,10 +49,10 @@ func newDiscordFixture(t *testing.T, settings string) *discordFixture {
 		home:            home,
 		shipped:         filepath.Join(config, "vesktop", "themes", ryokuDiscordTheme),
 		settings:        filepath.Join(config, "vesktop", "settings", "settings.json"),
-		marker:          filepath.Join(state, "ryoku", "migrations", "vesktop-ryoku-discord-theme"),
+		marker:          filepath.Join(state, "redku", "migrations", "vesktop-ryoku-discord-theme"),
 		flatpakSettings: filepath.Join(flatpak, "settings", "settings.json"),
 		flatpakTheme:    filepath.Join(flatpak, "themes", ryokuDiscordTheme),
-		flatpakMark:     filepath.Join(state, "ryoku", "migrations", "vesktop-flathub-ryoku-discord-theme"),
+		flatpakMark:     filepath.Join(state, "redku", "migrations", "vesktop-flathub-ryoku-discord-theme"),
 	}
 	writeFile(t, f.shipped, "/* shipped */\n")
 	writeFile(t, f.settings, settings)

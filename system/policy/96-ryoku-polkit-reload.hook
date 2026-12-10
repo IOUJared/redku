@@ -2,9 +2,9 @@
 Operation = Install
 Operation = Upgrade
 Type = Path
-Target = usr/share/polkit-1/rules.d/*-ryoku-*.rules
+Target = usr/share/polkit-1/rules.d/*-redku-*.rules
 
 [Action]
-Description = Reloading Ryoku authorization rules...
+Description = Reloading Redku authorization rules...
 When = PostTransaction
-Exec = /usr/bin/ryoku-polkit-reload
+Exec = /usr/bin/redku-polkit-reload

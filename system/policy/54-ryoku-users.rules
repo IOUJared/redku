@@ -2,7 +2,7 @@
 // helper validates every later argument again after crossing the root boundary.
 polkit.addRule(function (action, subject) {
     if (action.id === "dev.ryoku.users.manage" &&
-        action.lookup("program") === "/usr/bin/ryoku-host" &&
+        action.lookup("program") === "/usr/bin/redku-host" &&
         subject.local && subject.active) {
         return polkit.Result.AUTH_ADMIN_KEEP;
     }

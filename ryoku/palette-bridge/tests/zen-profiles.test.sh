@@ -2,7 +2,7 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-test_root=$(mktemp -d "${TMPDIR:-/tmp}/ryoku-zen-profiles.XXXXXX")
+test_root=$(mktemp -d "${TMPDIR:-/tmp}/redku-zen-profiles.XXXXXX")
 trap 'rm -rf "$test_root"' EXIT
 mkdir -p "$test_root/bin"
 for tool in ryogami matugen; do
@@ -16,8 +16,8 @@ for scenario in relative absolute install-relative install-absolute crlf quoted 
   cache="$test_root/$scenario/cache"
   zen="$config/zen"
   profile="$zen/default.profile"
-  mkdir -p "$zen" "$config/matugen" "$cache/ryoku"
-  printf '{}\n' > "$cache/ryoku/matugen-carrier.json"
+  mkdir -p "$zen" "$config/matugen" "$cache/redku"
+  printf '{}\n' > "$cache/redku/matugen-carrier.json"
   printf '[config]\n' > "$config/matugen/apps.toml"
   override=
   case "$scenario" in
@@ -67,9 +67,9 @@ for scenario in relative absolute install-relative install-absolute crlf quoted 
       printf 'FAIL: Zen profile selection: %s\n' "$scenario" >&2
       exit 1
     }
-  grep -Fxq '@import "ryoku-colors.css";' "$profile/chrome/userChrome.css"
-  expected_output="output_path = $(jq -Rn --arg path "$profile/chrome/ryoku-colors.css" '$path')"
-  grep -Fxq "$expected_output" "$config/ryoku/palette-bridge/matugen.toml"
+  grep -Fxq '@import "redku-colors.css";' "$profile/chrome/userChrome.css"
+  expected_output="output_path = $(jq -Rn --arg path "$profile/chrome/redku-colors.css" '$path')"
+  grep -Fxq "$expected_output" "$config/redku/palette-bridge/matugen.toml"
   [[ ! -e "$zen/ignored.profile/chrome/userChrome.css" ]]
 done
 
@@ -85,8 +85,8 @@ fi
 for flatpak_root in .var/app/app.zen_browser.zen/.zen .var/app/app.zen_browser.zen/config/zen; do
   home="$test_root/flatpak-${flatpak_root//\//-}"
   zen="$home/$flatpak_root"
-  mkdir -p "$zen/flat.default" "$home/.config/matugen" "$home/cache/ryoku"
-  printf '{}\n' > "$home/cache/ryoku/matugen-carrier.json"
+  mkdir -p "$zen/flat.default" "$home/.config/matugen" "$home/cache/redku"
+  printf '{}\n' > "$home/cache/redku/matugen-carrier.json"
   printf '[config]\n' > "$home/.config/matugen/apps.toml"
   printf '[Profile0]\nPath=flat.default\nIsRelative=1\nDefault=1\n' > "$zen/profiles.ini"
   HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/data" \
@@ -96,8 +96,8 @@ for flatpak_root in .var/app/app.zen_browser.zen/.zen .var/app/app.zen_browser.z
       printf 'FAIL: Flathub Zen profile: %s\n' "$flatpak_root" >&2
       exit 1
     }
-  grep -Fxq '@import "ryoku-colors.css";' "$zen/flat.default/chrome/userChrome.css"
-  grep -Fxq "output_path = \"~/$flatpak_root/flat.default/chrome/ryoku-colors.css\"" \
-    "$home/.config/ryoku/palette-bridge/matugen.toml"
+  grep -Fxq '@import "redku-colors.css";' "$zen/flat.default/chrome/userChrome.css"
+  grep -Fxq "output_path = \"~/$flatpak_root/flat.default/chrome/redku-colors.css\"" \
+    "$home/.config/redku/palette-bridge/matugen.toml"
 done
 printf 'PASS: Zen profile defaults, absolute paths, and explicit/running precedence\n'

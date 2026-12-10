@@ -30,8 +30,8 @@ func TestXBPSPackageTranslationAndMissingOnlyInstall(t *testing.T) {
 		}
 		return Result{}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": table})
-	if code := app.Package([]string{"install", "--aur", "--overwrite", "usr/lib/ryoku/*", "combo", "identity"}); code != ExitOK {
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": table})
+	if code := app.Package([]string{"install", "--aur", "--overwrite", "usr/lib/redku/*", "combo", "identity"}); code != ExitOK {
 		t.Fatal(code)
 	}
 	if got := argv(runner.commands[len(runner.commands)-1]); got != "xbps-install -Sy void-b identity" {
@@ -62,7 +62,7 @@ func TestXBPSRepoMappingsAndUnavailablePackages(t *testing.T) {
 			return Result{}
 		}
 	}}
-	app, stdout, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": table})
+	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": table})
 	if code := app.Package([]string{"installed", "repo-pkg"}); code != ExitOK {
 		t.Fatalf("repo package installed exit = %d", code)
 	}
@@ -110,12 +110,12 @@ func TestXBPSRepoMappingsAndUnavailablePackages(t *testing.T) {
 	if len(runner.commands) != 0 {
 		t.Fatalf("unavailable package executed commands: %v", runner.commands)
 	}
-	if got := stderr.String(); got != "ryoku-host: missing-pkg is unavailable: covered elsewhere\n" {
+	if got := stderr.String(); got != "redku-host: missing-pkg is unavailable: covered elsewhere\n" {
 		t.Fatalf("unavailable package reason = %q", got)
 	}
 
 	runner = &fakeRunner{}
-	app, _, stderr = testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": filepath.Join(t.TempDir(), "absent")})
+	app, _, stderr = testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": filepath.Join(t.TempDir(), "absent")})
 	if code := app.Package([]string{"local", "unlisted"}); code != ExitOK {
 		t.Fatal(code)
 	}
@@ -138,7 +138,7 @@ func TestPackageTableRejectsRetiredFetchMappings(t *testing.T) {
 func TestPackageWhyExplainsOnlyVoidDashMappings(t *testing.T) {
 	table := packageFixture(t)
 	runner := &fakeRunner{}
-	app, stdout, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_INIT": "runit", "RYOKU_HOST_PKG_TABLE": table})
+	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_INIT": "runit", "REDKU_HOST_PKG_TABLE": table})
 	cases := []struct {
 		name string
 		code int
@@ -163,7 +163,7 @@ func TestPackageWhyExplainsOnlyVoidDashMappings(t *testing.T) {
 		t.Fatalf("why wrote stderr=%q or ran commands=%v", stderr.String(), runner.commands)
 	}
 
-	app, stdout, stderr = testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "pacman", "RYOKU_HOST_INIT": "systemd"})
+	app, stdout, stderr = testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "pacman", "REDKU_HOST_INIT": "systemd"})
 	if code := app.Package([]string{"why", "missing-pkg"}); code != ExitFalse {
 		t.Fatalf("pacman why exit = %d", code)
 	}
@@ -182,8 +182,8 @@ func TestPackageAdviceUsesHostInstallCommand(t *testing.T) {
 		env     map[string]string
 		want    string
 	}{
-		{"pacman", map[string]string{"RYOKU_HOST_PKGMGR": "pacman", "RYOKU_HOST_INIT": "systemd"}, "sudo pacman -S combo identity\n"},
-		{"xbps", map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_INIT": "runit", "RYOKU_HOST_PKG_TABLE": table}, "sudo xbps-install -S void-a void-b identity\n"},
+		{"pacman", map[string]string{"REDKU_HOST_PKGMGR": "pacman", "REDKU_HOST_INIT": "systemd"}, "sudo pacman -S combo identity\n"},
+		{"xbps", map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_INIT": "runit", "REDKU_HOST_PKG_TABLE": table}, "sudo xbps-install -S void-a void-b identity\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.manager, func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestPackageAdviceUsesHostInstallCommand(t *testing.T) {
 
 func TestPackageAvailableAURUsesHostPolicy(t *testing.T) {
 	pacmanRunner := &fakeRunner{}
-	app, _, _ := testApp(pacmanRunner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman", "RYOKU_HOST_INIT": "systemd"})
+	app, _, _ := testApp(pacmanRunner, map[string]string{"REDKU_HOST_PKGMGR": "pacman", "REDKU_HOST_INIT": "systemd"})
 	if code := app.Package([]string{"available", "--aur", "voxtype"}); code != ExitOK {
 		t.Fatalf("pacman AUR availability exit = %d", code)
 	}
@@ -213,7 +213,7 @@ func TestPackageAvailableAURUsesHostPolicy(t *testing.T) {
 
 	table := packageFixture(t)
 	xbpsRunner := &fakeRunner{}
-	app, _, _ = testApp(xbpsRunner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_INIT": "runit", "RYOKU_HOST_PKG_TABLE": table})
+	app, _, _ = testApp(xbpsRunner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_INIT": "runit", "REDKU_HOST_PKG_TABLE": table})
 	if code := app.Package([]string{"available", "--aur", "combo"}); code != ExitOK {
 		t.Fatalf("XBPS mapped AUR availability exit = %d", code)
 	}
@@ -235,7 +235,7 @@ func TestPacmanConfigUpgradeAndAURSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := &fakeRunner{paths: map[string]bool{"pacman": true, "yay": true, "paru": true}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman", "RYOKU_PACMAN_CONF": conf})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman", "REDKU_PACMAN_CONF": conf})
 	cases := []struct {
 		args []string
 		want string
@@ -245,8 +245,8 @@ func TestPacmanConfigUpgradeAndAURSelection(t *testing.T) {
 		{[]string{"install", "foo"}, "pacman --config " + conf + " -S --needed --noconfirm foo"},
 		{[]string{"install", "--upgrade", "foo"}, "pacman --config " + conf + " -Syu --needed --noconfirm foo"},
 		{[]string{"install", "--aur", "foo"}, "yay -S --needed --noconfirm foo"},
-		{[]string{"install", "--overwrite", "usr/lib/ryoku/*", "--overwrite", "etc/ryoku/*", "foo"}, "pacman --config " + conf + " -S --needed --noconfirm --overwrite usr/lib/ryoku/* --overwrite etc/ryoku/* foo"},
-		{[]string{"install", "--aur", "--overwrite", "usr/lib/ryoku/*", "foo"}, "yay -S --needed --noconfirm --overwrite usr/lib/ryoku/* foo"},
+		{[]string{"install", "--overwrite", "usr/lib/redku/*", "--overwrite", "etc/redku/*", "foo"}, "pacman --config " + conf + " -S --needed --noconfirm --overwrite usr/lib/redku/* --overwrite etc/redku/* foo"},
+		{[]string{"install", "--aur", "--overwrite", "usr/lib/redku/*", "foo"}, "yay -S --needed --noconfirm --overwrite usr/lib/redku/* foo"},
 	}
 	for _, tc := range cases {
 		runner.commands = nil
@@ -259,7 +259,7 @@ func TestPacmanConfigUpgradeAndAURSelection(t *testing.T) {
 	}
 
 	runner = &fakeRunner{paths: map[string]bool{"paru": true}}
-	app, _, _ = testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, _ = testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	if code := app.Package([]string{"install", "--aur", "foo"}); code != ExitOK {
 		t.Fatal(code)
 	}
@@ -268,7 +268,7 @@ func TestPacmanConfigUpgradeAndAURSelection(t *testing.T) {
 	}
 
 	runner = &fakeRunner{}
-	app, _, _ = testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, _ = testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	if code := app.Package([]string{"install", "--aur", "foo"}); code != ExitAbsent {
 		t.Fatalf("no helper exit = %d", code)
 	}
@@ -281,7 +281,7 @@ func TestAURInstallDropsToInvokingUserUnderSudo(t *testing.T) {
 	t.Cleanup(func() { lookupUser = user.Lookup })
 	runner := &fakeRunner{paths: map[string]bool{"yay": true}}
 	app, _, _ := testApp(runner, map[string]string{
-		"RYOKU_HOST_PKGMGR": "pacman", "SUDO_USER": "hilda",
+		"REDKU_HOST_PKGMGR": "pacman", "SUDO_USER": "hilda",
 	})
 	app.cfg.UID = 0
 	if code := app.Package([]string{"install", "--aur", "apple_cursor"}); code != ExitOK {
@@ -315,7 +315,7 @@ func TestPacmanConditionsAreSilentAndVersionIsBare(t *testing.T) {
 			return Result{}
 		}
 	}}
-	app, stdout, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 
 	if code := app.Package([]string{"installed", "niri"}); code != ExitOK {
 		t.Fatalf("installed exit = %d", code)
@@ -355,7 +355,7 @@ func TestXBPSVersionIsBare(t *testing.T) {
 		}
 		return Result{Code: 1}
 	}}
-	app, stdout, stderr := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": table})
+	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": table})
 	if code := app.Package([]string{"version", "niri"}); code != ExitOK {
 		t.Fatalf("version exit = %d", code)
 	}
@@ -375,7 +375,7 @@ func TestXBPSOwnershipAndExplicitStateUseNativeTools(t *testing.T) {
 		}
 		return Result{}
 	}}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": table})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": table})
 	if owner, err := app.PackageOwner("/usr/bin/ryogami"); err != nil || owner != "ryogami" {
 		t.Fatalf("owner = %q, %v", owner, err)
 	}
@@ -408,7 +408,7 @@ func TestOrphansUsesHostPackageManager(t *testing.T) {
 			runner := &fakeRunner{answer: func(command Command) Result {
 				return Result{Output: tc.output}
 			}}
-			app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": tc.manager})
+			app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": tc.manager})
 			got, err := app.Orphans()
 			if err != nil {
 				t.Fatal(err)
@@ -432,7 +432,7 @@ func TestOrphansTreatsEmptyQueryAsNone(t *testing.T) {
 	runner := &fakeRunner{answer: func(command Command) Result {
 		return Result{Code: 1}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	got, err := app.Orphans()
 	if err != nil || len(got) != 0 {
 		t.Fatalf("orphans = %v, err = %v", got, err)
@@ -443,7 +443,7 @@ func TestOrphansReportsQueryFailure(t *testing.T) {
 	runner := &fakeRunner{answer: func(command Command) Result {
 		return Result{Code: 2}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps"})
 	if _, err := app.Orphans(); err == nil {
 		t.Fatal("query failure returned no error")
 	}

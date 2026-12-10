@@ -16,15 +16,15 @@ import (
 // stack that loads pam_fprintd_grosshack.so -- a fork of pam_fprintd that starts
 // fprintd-verify at the beginning of the conversation, so the sensor scans while
 // the password field is live and the first success (touch OR type) wins. The
-// lock's PAM service (ryoku/lockscreen/.../assets/pam/ryoku-lock) names that
+// lock's PAM service (ryoku/lockscreen/.../assets/pam/redku-lock) names that
 // module unconditionally, and the Hub's Lockscreen page only offers the sddm/sudo
 // fingerprint toggles when it is present.
 //
 // The module is AUR-only (pam-fprint-grosshack) and ships in aur.packages, but
 // that set is installed once at post-install and never revisited by
-// `ryoku update`, so a box that predates the entry -- or that skipped the AUR
+// `redku update`, so a box that predates the entry -- or that skipped the AUR
 // step -- has the whole fingerprint-unlock feature wired up with the module
-// missing: fprintd's own enroll/verify (Ryoku Settings) still works, but the
+// missing: fprintd's own enroll/verify (Redku Settings) still works, but the
 // lock and greeter silently do nothing on a touch, and PAM logs a "cannot open
 // pam_fprintd_grosshack.so / faulty module" line on every unlock attempt.
 //
@@ -80,7 +80,7 @@ var (
 	fingerprintFailureAdvice = func() string {
 		manager, _ := host.Default().PackageManager()
 		if manager == host.Pacman {
-			return i18n.T("ryoku-pkg-aur-add pam-fprint-grosshack, then ryoku doctor")
+			return i18n.T("redku-pkg-aur-add pam-fprint-grosshack, then redku doctor")
 		}
 		return host.Default().InstallAdvice("pam-fprint-grosshack")
 	}
@@ -97,7 +97,7 @@ func planFingerprintModule(readerPresent, moduleInstalled, checkOnly bool) (recR
 		return okRes(i18n.T("fingerprint unlock module (pam-fprint-grosshack) present")), false
 	case checkOnly:
 		return wouldRes(i18n.T("install the fingerprint unlock module so touch-to-unlock works at the lock and login screens")).
-			withFix(i18n.T("ryoku doctor installs pam-fprint-grosshack (AUR)")), false
+			withFix(i18n.T("redku doctor installs pam-fprint-grosshack (AUR)")), false
 	default:
 		return recResult{}, true // caller performs the install
 	}
@@ -112,7 +112,7 @@ func reconcileFingerprintModule(checkOnly bool) recResult {
 	}
 	res, install := planFingerprintModule(readerPresent, moduleInstalled, checkOnly)
 	if dnfHost() && res.status == recWouldFix {
-		res.remedy = i18n.T("ryoku doctor installs pam-fprint-grosshack from the configured Fedora repositories")
+		res.remedy = i18n.T("redku doctor installs pam-fprint-grosshack from the configured Fedora repositories")
 	}
 	if !install {
 		return res

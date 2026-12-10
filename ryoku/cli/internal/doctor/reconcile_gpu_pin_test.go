@@ -28,7 +28,7 @@ func TestPlanGpuPin(t *testing.T) {
 
 	t.Run("forced pin is kept", func(t *testing.T) {
 		r := planGpuPin("forced", nil, false, noDisable, noPersist)
-		if r.status != recOK || !strings.Contains(r.detail, "RYOKU_GPU_FORCE") {
+		if r.status != recOK || !strings.Contains(r.detail, "REDKU_GPU_FORCE") {
 			t.Fatalf("result = %v %q", r.status, r.detail)
 		}
 	})
@@ -38,7 +38,7 @@ func TestPlanGpuPin(t *testing.T) {
 		if r.status != recWouldFix {
 			t.Fatalf("status = %v, want would-fix", r.status)
 		}
-		for _, want := range []string{"0000:02:00.0", "cross-GPU", "ryoku-gpu disable", "next Hyprland login"} {
+		for _, want := range []string{"0000:02:00.0", "cross-GPU", "redku-gpu disable", "next Hyprland login"} {
 			if !strings.Contains(r.detail, want) {
 				t.Fatalf("detail %q missing %q", r.detail, want)
 			}
@@ -61,7 +61,7 @@ func TestPlanGpuPin(t *testing.T) {
 		if r.status != recWouldFix {
 			t.Fatalf("status = %v, want would-fix", r.status)
 		}
-		for _, want := range []string{"0000:01:00.0", "ryoku-gpu disable", "next Hyprland login"} {
+		for _, want := range []string{"0000:01:00.0", "redku-gpu disable", "next Hyprland login"} {
 			if !strings.Contains(r.detail, want) {
 				t.Fatalf("detail %q missing %q", r.detail, want)
 			}
@@ -78,14 +78,14 @@ func TestPlanGpuPin(t *testing.T) {
 
 	t.Run("failed repair says so", func(t *testing.T) {
 		r := planGpuPin("stale-pin 0000:01:00.0", nil, false, func() error { return errors.New("denied") }, noPersist)
-		if r.status != recFailed || !strings.Contains(r.detail, "ryoku-gpu disable") {
+		if r.status != recFailed || !strings.Contains(r.detail, "redku-gpu disable") {
 			t.Fatalf("result = %v %q", r.status, r.detail)
 		}
 	})
 
 	t.Run("missing pin reports in check mode", func(t *testing.T) {
 		r := planGpuPin("missing-pin", nil, true, noDisable, noPersist)
-		if r.status != recWouldFix || !strings.Contains(r.detail, "ryoku-gpu persist") {
+		if r.status != recWouldFix || !strings.Contains(r.detail, "redku-gpu persist") {
 			t.Fatalf("result = %v %q", r.status, r.detail)
 		}
 	})
@@ -100,7 +100,7 @@ func TestPlanGpuPin(t *testing.T) {
 
 	t.Run("failed persist says so", func(t *testing.T) {
 		r := planGpuPin("missing-pin", nil, false, noDisable, func() error { return errors.New("denied") })
-		if r.status != recFailed || !strings.Contains(r.detail, "ryoku-gpu persist") {
+		if r.status != recFailed || !strings.Contains(r.detail, "redku-gpu persist") {
 			t.Fatalf("result = %v %q", r.status, r.detail)
 		}
 	})

@@ -104,7 +104,7 @@ func planWifiBssidPins(pinned []pinnedBssidProfile, err error, checkOnly bool, u
 	if checkOnly {
 		return wouldRes(i18n.T("%d Wi-Fi profile(s) are pinned to one access point and cannot roam: %s"),
 			len(pinned), joined).
-			withFix(i18n.T("ryoku doctor drops the pin so the network roams again"))
+			withFix(i18n.T("redku doctor drops the pin so the network roams again"))
 	}
 	var failed []string
 	for _, p := range pinned {
@@ -115,7 +115,7 @@ func planWifiBssidPins(pinned []pinnedBssidProfile, err error, checkOnly bool, u
 	if len(failed) > 0 {
 		return failRes(i18n.T("could not unpin %d access-point-pinned profile(s): %s"),
 			len(failed), strings.Join(failed, ", ")).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	return fixedRes(i18n.T("dropped the access-point pin from %d Wi-Fi profile(s): %s; they roam again"),
 		len(pinned), joined)

@@ -219,7 +219,7 @@ Item {
             if (page.reloadCoverImportBusy || !page.pendingReloadCoverRow) return;
             page.reloadCoverImportGeneration++;
             reloadCoverImport.requestGeneration = page.reloadCoverImportGeneration;
-            reloadCoverImport.command = ["ryoku-hub", "reload-cover", "import", "" + p];
+            reloadCoverImport.command = ["redku-hub", "reload-cover", "import", "" + p];
             page.reloadCoverImportBusy = true;
             reloadCoverImport.running = true;
         }

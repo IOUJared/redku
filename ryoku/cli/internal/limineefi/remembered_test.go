@@ -28,7 +28,7 @@ func fakeEFIVars(t *testing.T, present []string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, name := range append([]string{unrelatedVar}, present...) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("Ryoku Linux"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("Redku Linux"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

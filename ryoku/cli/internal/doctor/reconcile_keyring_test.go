@@ -14,13 +14,13 @@ func kySetup(t *testing.T, pamBody string) (data, pam string) {
 	data = t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("RYOKU_SDDM_CONF_ROOT", t.TempDir())
+	t.Setenv("REDKU_SDDM_CONF_ROOT", t.TempDir())
 	os.MkdirAll(filepath.Join(data, "keyrings"), 0o700)
 	pam = filepath.Join(t.TempDir(), "sddm")
 	if err := os.WriteFile(pam, []byte(pamBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_PAM_FILE", pam)
+	t.Setenv("REDKU_PAM_FILE", pam)
 	return data, pam
 }
 
@@ -69,7 +69,7 @@ func TestReconcileKeyringWarnsOnPamDrift(t *testing.T) {
 	if r.status != recWarn {
 		t.Fatalf("PAM drift must warn, got %s (%s)", r.status.label(), r.detail)
 	}
-	if r.remedy != "sudo ryoku keyring apply-pam unlock-on-login" {
+	if r.remedy != "sudo redku keyring apply-pam unlock-on-login" {
 		t.Fatalf("warning must carry the apply-pam fix, got %q", r.remedy)
 	}
 	// the reconciler must not have touched the root file.
@@ -136,7 +136,7 @@ func TestReconcileKeyringHealsSetupDuplicatesAfterUpgrade(t *testing.T) {
 		t.Fatalf("check-only rewrote the PAM stack:\n%s", got)
 	}
 	if r := reconcileKeyring(false); r.status != recFixed {
-		t.Fatalf("duplicates Ryoku wrote must heal, got %s (%s)", r.status.label(), r.detail)
+		t.Fatalf("duplicates Redku wrote must heal, got %s (%s)", r.status.label(), r.detail)
 	}
 	if got := readPAM(t, pam); got != archStockSDDM {
 		t.Fatalf("healed stack is not the stock stack:\n%s", got)
@@ -172,7 +172,7 @@ func TestReconcileKeyringLeavesHandEditedDuplicates(t *testing.T) {
 			if r.status != recWarn {
 				t.Fatalf("a stack doctor did not write must only warn, got %s (%s)", r.status.label(), r.detail)
 			}
-			if r.remedy != "sudo ryoku keyring apply-pam unlock-on-login" {
+			if r.remedy != "sudo redku keyring apply-pam unlock-on-login" {
 				t.Fatalf("warning must carry the deduplication command, got %q", r.remedy)
 			}
 			if got := readPAM(t, pam); got != body {
@@ -194,7 +194,7 @@ func TestReconcileKeyringWarnsOnPartialPamWiring(t *testing.T) {
 // autologin + unlock-on-login is a conflict the reconciler flags.
 func TestReconcileKeyringWarnsAutologinConflict(t *testing.T) {
 	kySetup(t, stockSDDM+"auth optional pam_gnome_keyring.so\nsession optional pam_gnome_keyring.so auto_start\n")
-	confd := filepath.Join(os.Getenv("RYOKU_SDDM_CONF_ROOT"), "sddm.conf.d")
+	confd := filepath.Join(os.Getenv("REDKU_SDDM_CONF_ROOT"), "sddm.conf.d")
 	os.MkdirAll(confd, 0o755)
 	os.WriteFile(filepath.Join(confd, "autologin.conf"), []byte("[Autologin]\nUser=nero\n"), 0o644)
 	writeKeyringConfig(t, "unlock-on-login")
@@ -206,7 +206,7 @@ func TestReconcileKeyringWarnsAutologinConflict(t *testing.T) {
 
 func writeKeyringConfig(t *testing.T, mode string) {
 	t.Helper()
-	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "ryoku")
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "redku")
 	os.MkdirAll(dir, 0o755)
 	if err := os.WriteFile(filepath.Join(dir, "keyring.json"), []byte(`{"mode":"`+mode+`"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)

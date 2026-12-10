@@ -1,0 +1,901 @@
+#!/usr/bin/env bash
+#
+# redku-power: the two real, verified laptop power levers power-profiles-daemon
+# does NOT touch -- battery charge limit and PCIe ASPM policy.
+#
+# ppd already owns platform_profile, throttle_thermal_policy, EPP, the governor
+# and the frequency ceiling per profile, and on this hardware CPU boost, the
+# thermal policy and the PPT/TDP knobs are firmware-governed placebos (measured:
+# writes are accepted but the package still pins the same wattage and 95 C). So
+# this helper deliberately owns only two knobs that DO move on a live write:
+#
+#   charge-limit  the kernel battery threshold or supported vendor battery-care
+#                 control, so the pack is not held at 100% (battery wear).
+#   aspm          /sys/module/pcie_aspm/parameters/policy
+#                 lets PCIe links enter deeper low-power states at idle.
+#
+# Both sysfs paths are root-owned; a write we cannot do directly re-execs the
+# whole command once under pkexec, and 47-redku-power.rules grants exactly the
+# packaged /usr/bin helper to the active wheel user without a password. A dev
+# deploy also puts this helper in ~/.local/bin, but that user-writable copy must
+# hand privileged work to /usr/bin so the rule still matches and mutable code is
+# never run as root. The desired state lives in ~/.config/redku/power.json (keys
+# `chargeLimit`, `aspm`) so a user edit survives updates; `apply` is the
+# idempotent convergent entry point that reads it back. A missing file or missing
+# key means "leave the hardware alone", never a forced default.
+# Laptop-only, like redku-idle: `apply` on a desktop does nothing.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+# the original argv, captured before any shift, so priv_write can re-exec the
+# exact command under pkexec.
+ORIG_ARGV=("$@")
+
+SYSFS_ROOT="${REDKU_SYSFS_ROOT:-/sys}"
+PS_DIR="${REDKU_POWER_SUPPLY_DIR:-$SYSFS_ROOT/class/power_supply}"
+ASPM_FILE="${REDKU_ASPM_POLICY_FILE:-$SYSFS_ROOT/module/pcie_aspm/parameters/policy}"
+CONFIG="${REDKU_POWER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/redku/power.json}"
+CPU_DIR="${REDKU_CPU_DIR:-$SYSFS_ROOT/devices/system/cpu}"
+PLATFORM_PROFILE_FILE="${REDKU_PLATFORM_PROFILE_FILE:-$SYSFS_ROOT/firmware/acpi/platform_profile}"
+SHELL_HELPER="${REDKU_SHELL_BIN-$(command -v redku-shell || true)}"
+PRIVILEGED_HELPER="/usr/bin/redku-power"
+
+# pkexec resets HOME to root's and strips our environment, so a pkexec re-run of
+# `apply` would read /root's power.json instead of the caller's. Resolve the
+# invoking user from PKEXEC_UID (the uid that called pkexec) so the escalated
+# pass converges the same stored state the login session wrote. A test seam
+# (REDKU_POWER_CONFIG) overrides this entirely.
+if [[ -z ${REDKU_POWER_CONFIG:-} && -n ${PKEXEC_UID:-} ]]; then
+  caller_home="$(getent passwd "$PKEXEC_UID" 2>/dev/null | cut -d: -f6 || true)"
+  [[ -n ${caller_home:-} ]] && CONFIG="$caller_home/.config/redku/power.json"
+fi
+
+# One lock per caller, shared with our own pkexec re-run: the ppd hook and an
+# interactive `profile set` otherwise interleave their write-verify rounds and
+# settle on a mixture of two definitions.
+APPLY_LOCK="${TMPDIR:-/tmp}/.redku-power-apply-${PKEXEC_UID:-$(id -u)}.lock"
+
+log() { printf 'redku-power: %s\n' "$*" >&2; }
+powerprofiles_state() {
+  [[ -n $SHELL_HELPER && -x $SHELL_HELPER ]] || return 1
+  local runtime="${XDG_RUNTIME_DIR:-/tmp}"
+  [[ -z ${PKEXEC_UID:-} ]] || runtime="/run/user/$PKEXEC_UID"
+  XDG_RUNTIME_DIR="$runtime" "$SHELL_HELPER" powerprofiles state 2>/dev/null |
+    jq -e .
+}
+
+active_power_profile() {
+  powerprofiles_state | jq -er '.active_profile | select(type == "string" and length > 0)'
+}
+
+hw_laptop() {
+  if command -v redku-hw-laptop >/dev/null 2>&1; then
+    redku-hw-laptop is-laptop
+  elif [[ -x $SCRIPT_DIR/redku-hw-laptop ]]; then
+    "$SCRIPT_DIR/redku-hw-laptop" is-laptop
+  else
+    log "redku-hw-laptop not found"
+    return 1
+  fi
+}
+
+# True only in the pkexec re-run of ourselves: pkexec sets PKEXEC_UID to the uid
+# that invoked it. The caller's own session owns power.json, so the escalated
+# re-run performs only the privileged sysfs write and never rewrites the config.
+escalated() { [[ -n ${PKEXEC_UID:-} ]]; }
+
+# root-owned sysfs write: write directly when the target is already writable (the
+# test seams point at a tmp dir we own) or we are already root; otherwise run the
+# packaged helper under pkexec. A dev deploy's ~/.local/bin copy shadows the
+# package on PATH, but polkit deliberately grants only the root-owned /usr/bin
+# helper. Always crossing the privilege boundary through that exact path keeps
+# the narrow rule effective and never runs a user-writable script as root.
+priv_write() {
+  local path="$1" value="$2"
+  # Convergent: an already-correct value needs no write, and skipping it skips
+  # the escalation it would have needed. `apply` runs at every login, so without
+  # this a settled machine would pkexec on each one for nothing.
+  [[ "$(cat "$path" 2>/dev/null || true)" == "$value" ]] && return
+  if [[ -w $path || $EUID -eq 0 ]]; then
+    printf '%s\n' "$value" >"$path"
+    return
+  fi
+  if ! command -v pkexec >/dev/null 2>&1; then
+    log "cannot write $path: not writable and pkexec is unavailable"
+    exit 1
+  fi
+  exec pkexec "$PRIVILEGED_HELPER" "${ORIG_ARGV[@]}"
+}
+
+# ── config (~/.config/redku/power.json, parsed with jq, a desktop dependency) ──
+
+cfg_get() { # key -> value, empty when file/key absent or null
+  local key="$1"
+  [[ -f $CONFIG ]] || return 0
+  jq -r --arg k "$key" 'if has($k) and .[$k] != null then .[$k] else empty end' \
+    "$CONFIG" 2>/dev/null || true
+}
+
+cfg_set_num() { # key number -- merge, preserving other keys
+  escalated && return 0
+  local key="$1" val="$2" tmp
+  mkdir -p "$(dirname "$CONFIG")"
+  tmp="$(mktemp "${CONFIG}.XXXXXX")"
+  if [[ -f $CONFIG ]]; then
+    jq --arg k "$key" --argjson v "$val" '.[$k] = $v' "$CONFIG" >"$tmp"
+  else
+    jq -n --arg k "$key" --argjson v "$val" '{($k): $v}' >"$tmp"
+  fi
+  mv -f "$tmp" "$CONFIG"
+}
+
+cfg_set_str() { # key string -- merge, preserving other keys
+  escalated && return 0
+  local key="$1" val="$2" tmp
+  mkdir -p "$(dirname "$CONFIG")"
+  tmp="$(mktemp "${CONFIG}.XXXXXX")"
+  if [[ -f $CONFIG ]]; then
+    jq --arg k "$key" --arg v "$val" '.[$k] = $v' "$CONFIG" >"$tmp"
+  else
+    jq -n --arg k "$key" --arg v "$val" '{($k): $v}' >"$tmp"
+  fi
+  mv -f "$tmp" "$CONFIG"
+}
+
+cfg_del() { # key -- drop it, leaving the hardware to its firmware default
+  escalated && return 0
+  local key="$1" tmp
+  [[ -f $CONFIG ]] || return 0
+  tmp="$(mktemp "${CONFIG}.XXXXXX")"
+  jq --arg k "$key" 'del(.[$k])' "$CONFIG" >"$tmp"
+  mv -f "$tmp" "$CONFIG"
+}
+
+# ── battery charge limit ──────────────────────────────────────────────────────
+
+charge_probe() { # backend|path for the first supported battery control
+  local dir f attr
+  for dir in "$PS_DIR"/*; do
+    [[ -d $dir ]] || continue
+    if [[ -r $dir/type ]] && [[ "$(cat "$dir/type" 2>/dev/null || true)" != Battery ]]; then
+      continue
+    fi
+    [[ ! -r $dir/present || "$(cat "$dir/present" 2>/dev/null || true)" != 0 ]] || continue
+    for attr in charge_control_end_threshold charge_stop_threshold; do
+      f="$dir/$attr"
+      [[ -e $f ]] && { printf 'threshold|%s\n' "$f"; return 0; }
+    done
+  done
+  for f in "$SYSFS_ROOT"/devices/platform/smapi/BAT*/stop_charge_thresh; do
+    [[ -e $f ]] && { printf 'smapi|%s\n' "$f"; return 0; }
+  done
+  for f in "$SYSFS_ROOT"/bus/platform/drivers/ideapad_acpi/*/conservation_mode; do
+    [[ -e $f ]] && { printf 'ideapad|%s\n' "$f"; return 0; }
+  done
+  f="$SYSFS_ROOT/devices/platform/lg-laptop/battery_care_limit"
+  [[ -e $f ]] && { printf 'lg-legacy|%s\n' "$f"; return 0; }
+  f="$SYSFS_ROOT/devices/platform/samsung/battery_life_extender"
+  [[ -e $f ]] && { printf 'samsung|%s\n' "$f"; return 0; }
+  f="$SYSFS_ROOT/devices/platform/sony-laptop/battery_care_limiter"
+  [[ -e $f ]] && { printf 'sony|%s\n' "$f"; return 0; }
+  f="$SYSFS_ROOT/devices/platform/huawei-wmi/charge_control_thresholds"
+  [[ -e $f ]] && { printf 'huawei|%s\n' "$f"; return 0; }
+  return 1
+}
+
+charge_backend() {
+  local probe
+  probe="$(charge_probe)" || return 1
+  printf '%s\n' "${probe%%|*}"
+}
+
+charge_file() {
+  local probe
+  probe="$(charge_probe)" || return 1
+  printf '%s\n' "${probe#*|}"
+}
+
+charge_supported() { charge_probe >/dev/null 2>&1; }
+
+charge_read() { # normalized percentage, or nothing when the driver is unset
+  local probe backend f raw value
+  probe="$(charge_probe)" || return 0
+  backend="${probe%%|*}"; f="${probe#*|}"
+  raw="$(cat "$f" 2>/dev/null || true)"
+  [[ -n $raw ]] || return 0
+  case "$backend" in
+    huawei) value="${raw##* }" ;;
+    ideapad) [[ $raw == 1 ]] && value=60 || value=100 ;;
+    samsung) [[ $raw == 1 ]] && value=80 || value=100 ;;
+    *) value="${raw%%[[:space:]]*}" ;;
+  esac
+  [[ $value =~ ^[0-9]+$ ]] || return 0
+  (( value > 0 && value <= 100 )) || value=100
+  printf '%s\n' "$value"
+}
+
+charge_normalize() { # requested percentage -> value this firmware can represent
+  local n="$1" backend
+  backend="$(charge_backend)" || return 1
+  (( n == 100 )) && { printf '100\n'; return; }
+  case "$backend" in
+    ideapad) printf '60\n' ;;
+    lg-legacy|samsung) printf '80\n' ;;
+    sony)
+      if (( n <= 65 )); then printf '50\n'
+      elif (( n <= 90 )); then printf '80\n'
+      else printf '100\n'
+      fi
+      ;;
+    *) printf '%s\n' "$n" ;;
+  esac
+}
+
+charge_write_value() { # normalized percentage -> raw driver value
+  local n="$1" backend
+  backend="$(charge_backend)" || return 1
+  case "$backend" in
+    ideapad|samsung) (( n < 100 )) && printf '1\n' || printf '0\n' ;;
+    huawei) printf '0 %s\n' "$n" ;;
+    *) printf '%s\n' "$n" ;;
+  esac
+}
+
+charge_options() {
+  case "$(charge_backend 2>/dev/null || true)" in
+    ideapad) printf '60 100\n' ;;
+    lg-legacy|samsung) printf '80 100\n' ;;
+    sony) printf '50 80 100\n' ;;
+  esac
+}
+
+cmd_charge_limit() {
+  local action="${1:-get}"
+  case "$action" in
+    get)
+      charge_supported || { log "battery charge limit not supported on this machine"; exit 1; }
+      local v
+      v="$(charge_read)"
+      [[ -n $v ]] && printf '%s\n' "$v" || printf 'unset\n'
+      ;;
+    set)
+      local n="${2:-}" normalized
+      charge_supported || { log "battery charge limit not supported on this machine"; exit 1; }
+      if ! [[ $n =~ ^[0-9]+$ ]] || (( n < 50 || n > 100 )); then
+        log "charge limit must be an integer 50-100"; exit 2
+      fi
+      normalized="$(charge_normalize "$n")"
+      cfg_set_num chargeLimit "$normalized"
+      priv_write "$(charge_file)" "$(charge_write_value "$normalized")"
+      ;;
+    clear)
+      charge_supported || { log "battery charge limit not supported on this machine"; exit 1; }
+      cfg_del chargeLimit
+      priv_write "$(charge_file)" "$(charge_write_value 100)"
+      ;;
+    *)
+      log "charge-limit needs get|set <50-100>|clear"; exit 2 ;;
+  esac
+}
+
+# ── PCIe ASPM policy ──────────────────────────────────────────────────────────
+
+aspm_supported() { [[ -r $ASPM_FILE ]]; }
+
+# the file lists every policy and wraps the active one in [brackets]:
+#   [default] performance powersave powersupersave
+aspm_read() { # echoes the selected policy, unwrapped
+  local raw tok
+  raw="$(cat "$ASPM_FILE" 2>/dev/null || true)"
+  for tok in $raw; do
+    if [[ $tok == \[*\] ]]; then
+      tok="${tok#\[}"; tok="${tok%\]}"
+      printf '%s\n' "$tok"; return 0
+    fi
+  done
+  return 1
+}
+
+aspm_options() { # space-separated list of every offered policy
+  local raw tok out=""
+  raw="$(cat "$ASPM_FILE" 2>/dev/null || true)"
+  for tok in $raw; do
+    tok="${tok#\[}"; tok="${tok%\]}"
+    out+="${out:+ }$tok"
+  done
+  printf '%s\n' "$out"
+}
+
+aspm_valid() { # policy is one the kernel currently offers
+  local want="$1" opt
+  for opt in $(aspm_options); do
+    [[ $opt == "$want" ]] && return 0
+  done
+  return 1
+}
+
+aspm_set() { # validate against the offered list, then the privileged write
+  local want="$1"
+  aspm_supported || { log "ASPM policy control not available on this machine"; return 1; }
+  aspm_valid "$want" || { log "unknown ASPM policy: $want (valid: $(aspm_options))"; return 1; }
+  # priv_write's own convergence check cannot help here: this file reads back as
+  # "[default] performance powersave ...", never a bare policy name.
+  [[ "$(aspm_read 2>/dev/null || true)" == "$want" ]] && return 0
+  priv_write "$ASPM_FILE" "$want"
+}
+
+cmd_aspm() {
+  local action="${1:-get}"
+  case "$action" in
+    get)
+      aspm_supported || { log "ASPM policy control not available on this machine"; exit 1; }
+      aspm_read || { log "no ASPM policy selected"; exit 1; }
+      ;;
+    set)
+      local want="${2:-}"
+      aspm_supported || { log "ASPM policy control not available on this machine"; exit 1; }
+      aspm_valid "$want" || { log "unknown ASPM policy: $want (valid: $(aspm_options))"; exit 1; }
+      cfg_set_str aspm "$want"
+      priv_write "$ASPM_FILE" "$want"
+      ;;
+    *)
+      log "aspm needs get|set <policy>"; exit 2 ;;
+  esac
+}
+
+# ── CPU power profiles (governor, EPP, max-freq %, platform profile) ──────────
+#
+# ppd writes these four per profile on every switch; a saved definition here is
+# re-applied on top so the user's choice wins. maxFreqPct is stored as a percent
+# of the boost ceiling and converted on apply, so it survives a CPU swap.
+
+PROFILES="power-saver balanced performance"
+valid_profile() { local w="$1" p; for p in $PROFILES; do [[ $p == "$w" ]] && return 0; done; return 1; }
+
+pp_choices_file() { printf '%s_choices' "$PLATFORM_PROFILE_FILE"; }
+pp_read() { cat "$PLATFORM_PROFILE_FILE" 2>/dev/null || true; }
+
+governor_options() {
+  local f="$CPU_DIR/cpu0/cpufreq/scaling_available_governors"
+  [[ -r $f ]] && cat "$f" || true
+}
+# 'custom' is a raw energy-bias mode, not a segment-selectable preference: ppd
+# never uses it and it needs a separate raw value, so the profile knob omits it.
+# amd-pstate narrows this list to just "performance" while the performance
+# governor is in force, but a profile definition is edited independently of
+# whatever governor happens to be selected now. Fall back to the driver's
+# documented set when the list collapses, so any EPP can be named regardless of
+# the machine's current state; the kernel still rejects one it cannot take.
+EPP_KNOWN="default performance balance_performance balance_power power"
+
+epp_options() {
+  local f="$CPU_DIR/cpu0/cpufreq/energy_performance_available_preferences" w out="" n=0
+  [[ -r $f ]] || return 0
+  # the attribute is one space-separated line, so read it as words directly
+  local -a words=()
+  read -r -a words <"$f" || true
+  for w in "${words[@]}"; do
+    [[ $w == custom ]] && continue
+    out+="${out:+ }$w"
+    n=$((n + 1))
+  done
+  (( n > 1 )) || out="$EPP_KNOWN"
+  printf '%s\n' "$out"
+}
+pp_options() { local f; f="$(pp_choices_file)"; [[ -r $f ]] && cat "$f" || true; }
+
+governor_valid() { local w="$1" o; for o in $(governor_options); do [[ $o == "$w" ]] && return 0; done; return 1; }
+epp_valid()      { local w="$1" o; for o in $(epp_options);      do [[ $o == "$w" ]] && return 0; done; return 1; }
+pp_valid()       { local w="$1" o; for o in $(pp_options);       do [[ $o == "$w" ]] && return 0; done; return 1; }
+
+# The ceiling is highest_perf * nominal_freq(MHz) * 1000 / nominal_perf from
+# acpi_cppc -- the real boost clock. cpuinfo_max_freq is only the nominal clock
+# here (below boost), so using it as 100% would silently cap boost away; it is
+# the fallback only when acpi_cppc is absent.
+boost_ceiling_khz() {
+  local c="$CPU_DIR/cpu0/acpi_cppc" hp np nf
+  if [[ -r $c/highest_perf && -r $c/nominal_perf && -r $c/nominal_freq ]]; then
+    hp="$(cat "$c/highest_perf")"; np="$(cat "$c/nominal_perf")"; nf="$(cat "$c/nominal_freq")"
+    if [[ $hp =~ ^[0-9]+$ && $np =~ ^[0-9]+$ && $nf =~ ^[0-9]+$ ]] && (( np > 0 && nf > 0 )); then
+      printf '%s\n' $(( hp * nf * 1000 / np )); return 0
+    fi
+  fi
+  local m="$CPU_DIR/cpu0/cpufreq/cpuinfo_max_freq"
+  [[ -r $m ]] && { cat "$m"; return 0; }
+  return 1
+}
+
+profile_json() { # <profile> -> its definition object, or {} when unset
+  local p="$1"
+  [[ -f $CONFIG ]] || { printf '{}\n'; return 0; }
+  jq -c --arg p "$p" '.profiles[$p] // {}' "$CONFIG" 2>/dev/null || printf '{}\n'
+}
+
+cfg_profile_set_str() { # profile key strval -- merge, preserving every sibling
+  local p="$1" key="$2" val="$3" tmp
+  # The user's session owns power.json; a pkexec re-run must not rewrite it as
+  # root. The parent already persisted before escalating.
+  escalated && return 0
+  mkdir -p "$(dirname "$CONFIG")"
+  tmp="$(mktemp "${CONFIG}.XXXXXX")"
+  if [[ -f $CONFIG ]]; then
+    jq --arg p "$p" --arg k "$key" --arg v "$val" '.profiles[$p][$k] = $v' "$CONFIG" >"$tmp"
+  else
+    jq -n --arg p "$p" --arg k "$key" --arg v "$val" '{profiles: {($p): {($k): $v}}}' >"$tmp"
+  fi
+  mv -f "$tmp" "$CONFIG"
+}
+cfg_profile_set_num() { # profile key number -- merge, preserving every sibling
+  local p="$1" key="$2" val="$3" tmp
+  escalated && return 0
+  mkdir -p "$(dirname "$CONFIG")"
+  tmp="$(mktemp "${CONFIG}.XXXXXX")"
+  if [[ -f $CONFIG ]]; then
+    jq --arg p "$p" --arg k "$key" --argjson v "$val" '.profiles[$p][$k] = $v' "$CONFIG" >"$tmp"
+  else
+    jq -n --arg p "$p" --arg k "$key" --argjson v "$val" '{profiles: {($p): {($k): $v}}}' >"$tmp"
+  fi
+  mv -f "$tmp" "$CONFIG"
+}
+
+# kHz for a maxFreqPct against the boost ceiling, clamped at the floor. Empty when
+# the percent is unset or the ceiling cannot be read. Shared by the writer and the
+# convergence check so the conversion lives in one place.
+target_max_khz() {
+  local maxpct="$1" ceiling khz minf
+  [[ $maxpct =~ ^[0-9]+$ ]] || return 0
+  ceiling="$(boost_ceiling_khz || true)"
+  [[ -n $ceiling ]] && (( ceiling > 0 )) || return 0
+  khz=$(( ceiling * maxpct / 100 ))
+  minf="$(cat "$CPU_DIR/cpu0/cpufreq/cpuinfo_min_freq" 2>/dev/null || true)"
+  if [[ $minf =~ ^[0-9]+$ ]] && (( khz < minf )); then khz="$minf"; fi
+  printf '%s' "$khz"
+}
+
+# Write a saved definition's present keys to sysfs; an absent key or absent knob
+# is skipped silently.
+#
+# Order matters twice over. The platform profile goes first because it gates the
+# hardware envelope: cpuinfo_max_freq is dynamic on amd-pstate and a quiet
+# profile clamps it, so writing the frequency before it widens gets the value
+# silently truncated. Then the governor pass must finish for every cpu before the
+# EPP pass starts, because writing scaling_governor resets EPP to the driver's
+# default for that governor.
+write_cpu_profile() {
+  local def="$1" gov epp khz pp
+  gov="$(jq -r '.governor // empty' <<<"$def")"
+  epp="$(jq -r '.epp // empty' <<<"$def")"
+  khz="$(target_max_khz "$(jq -r '.maxFreqPct // empty' <<<"$def")")"
+  pp="$(jq -r '.platformProfile // empty' <<<"$def")"
+
+  if [[ -n $pp && -e $PLATFORM_PROFILE_FILE ]]; then
+    priv_write "$PLATFORM_PROFILE_FILE" "$pp"
+  fi
+  write_every_cpu scaling_governor "$gov"
+  write_every_cpu energy_performance_preference "$epp"
+  write_every_cpu scaling_max_freq "$khz"
+}
+
+write_every_cpu() { # cpufreq-attribute value -- no-op on an empty value
+  local attr="$1" value="$2" d target
+  [[ -n $value ]] || return 0
+  for d in "$CPU_DIR"/cpu[0-9]*; do
+    target="$d/cpufreq/$attr"
+    [[ -e $target ]] && priv_write "$target" "$value"
+  done
+}
+
+# cpu0 stands for every cpu here: the writer gives them all the same value.
+cpu_profile_converged() {
+  local def="$1" c0="$CPU_DIR/cpu0/cpufreq" want
+  want="$(jq -r '.governor // empty' <<<"$def")"
+  if [[ -n $want && "$(cat "$c0/scaling_governor" 2>/dev/null || true)" != "$want" ]]; then return 1; fi
+  want="$(jq -r '.epp // empty' <<<"$def")"
+  if [[ -n $want && "$(cat "$c0/energy_performance_preference" 2>/dev/null || true)" != "$want" ]]; then return 1; fi
+  want="$(target_max_khz "$(jq -r '.maxFreqPct // empty' <<<"$def")")"
+  if [[ -n $want && "$(cat "$c0/scaling_max_freq" 2>/dev/null || true)" != "$want" ]]; then return 1; fi
+  want="$(jq -r '.platformProfile // empty' <<<"$def")"
+  if [[ -n $want && -e $PLATFORM_PROFILE_FILE && "$(cat "$PLATFORM_PROFILE_FILE")" != "$want" ]]; then return 1; fi
+  return 0
+}
+
+# ppd writes its own governor/EPP/platform_profile asynchronously after the
+# profile-changed signal, and measurably sometimes later than our debounce -- a
+# single write loses that race. Write, verify, and rewrite whatever drifted so the
+# user's definition wins regardless of ppd's timing.
+apply_cpu_profile() {
+  local p="$1" def
+  def="$(profile_json "$p")"
+  [[ -z $def || $def == "{}" || $def == null ]] && return 0
+
+  # Serialise against any other applier; the last one in wins outright instead of
+  # both converging onto a blend of their definitions.
+  if exec 9>"$APPLY_LOCK" 2>/dev/null; then
+    flock -w 15 9 2>/dev/null || true
+  fi
+
+  for _ in 1 2 3 4; do
+    write_cpu_profile "$def"
+    cpu_profile_converged "$def" && return 0
+    sleep 0.4
+  done
+  write_cpu_profile "$def"
+}
+
+# SAFETY: no profiles block => no CPU write and no escalation. The config guard
+# runs before the active provider or sysfs is touched, so an unconfigured user
+# never sees a pkexec prompt on a profile switch.
+apply_active_cpu() {
+  [[ -f $CONFIG ]] || return 0
+  jq -e '(.profiles // {}) | length > 0' "$CONFIG" >/dev/null 2>&1 || return 0
+  local active
+  active="$(active_power_profile 2>/dev/null || true)"
+  [[ -n $active ]] && apply_cpu_profile "$active"
+}
+
+# ── idle policy (dim / lock / screen-off / suspend timeouts) ──────────────────
+#
+# hypridle reads these; redku-idle renders its config from them and reaches the
+# display through `redku wm act output.power`, so the policy is neutral across
+# compositors. Seconds are the stored unit (the Hub shows minutes); a stage at 0
+# is off, `onDesktops` opts a non-laptop in, and `enabled` false stops idle
+# entirely. Defaults are the numbers Redku has shipped since idle existed.
+idle_defaults() {
+  jq -n '{
+    enabled: true,
+    onDesktops: false,
+    battery: {dimSec: 120, lockSec: 300, screenOffSec: 330, suspendSec: 900},
+    ac:      {dimSec: 300, lockSec: 600, screenOffSec: 660, suspendSec: 1800}
+  }'
+}
+
+# the stored idle object overlaid on the defaults, so a partial power.json still
+# yields every key. Booleans merge by presence: jq `//` treats false as empty and
+# would flip a stored `false` back to the default.
+idle_merged() {
+  local stored="{}"
+  [[ -f $CONFIG ]] && stored="$(jq -c '.idle // {}' "$CONFIG" 2>/dev/null || printf '{}')"
+  idle_defaults | jq -c --argjson s "$stored" '
+    . as $d
+    | .enabled    = (if ($s | has("enabled"))    then $s.enabled    else $d.enabled    end)
+    | .onDesktops = (if ($s | has("onDesktops")) then $s.onDesktops else $d.onDesktops end)
+    | .battery = ($d.battery + ($s.battery // {}))
+    | .ac      = ($d.ac      + ($s.ac      // {}))
+  '
+}
+
+# merge one idle key into power.json, preserving every sibling. --argjson keeps a
+# bare integer a number and true/false a bool.
+idle_cfg_set() {
+  escalated && return 0
+  local path="$1" val="$2" tmp
+  mkdir -p "$(dirname "$CONFIG")"
+  tmp="$(mktemp "${CONFIG}.XXXXXX")"
+  if [[ -f $CONFIG ]]; then
+    jq --argjson v "$val" --arg p "$path" 'setpath(["idle"] + ($p | split(".")); $v)' "$CONFIG" >"$tmp"
+  else
+    jq -n --argjson v "$val" --arg p "$path" 'setpath(["idle"] + ($p | split(".")); $v)' >"$tmp"
+  fi
+  mv -f "$tmp" "$CONFIG"
+}
+
+cmd_idle() {
+  local action="${1:-get}"
+  case "$action" in
+    get)
+      local path="${2:-}"
+      if [[ -z $path ]]; then
+        idle_merged
+      else
+        idle_merged | jq -r --arg p "$path" 'getpath($p | split("."))'
+      fi
+      ;;
+    set)
+      local path="${2:-}" val="${3:-}"
+      [[ -n $path ]] || { log "idle set needs <path> <value>"; exit 2; }
+      case "$path" in
+        enabled|onDesktops)
+          case "$val" in
+            true|false) ;;
+            *) log "idle $path must be true or false"; exit 2 ;;
+          esac
+          idle_cfg_set "$path" "$val" ;;
+        battery.dimSec|battery.lockSec|battery.screenOffSec|battery.suspendSec|\
+        ac.dimSec|ac.lockSec|ac.screenOffSec|ac.suspendSec)
+          [[ $val =~ ^[0-9]+$ ]] || { log "idle $path must be a whole number of seconds"; exit 2; }
+          idle_cfg_set "$path" "$val" ;;
+        *)
+          log "unknown idle path: $path (enabled|onDesktops|{battery,ac}.{dimSec,lockSec,screenOffSec,suspendSec})"; exit 2 ;;
+      esac
+      ;;
+    *)
+      log "idle needs get [<path>] | set <path> <value>"; exit 2 ;;
+  esac
+}
+
+cmd_capabilities() {
+  [[ -z ${1:-} || ${1:-} == --json ]] || { log "capabilities takes only --json"; exit 2; }
+
+  local gov_opts gov_cur epp_opts epp_cur pp_opts pp_cur
+  local maxpct="" charge_cur="" charge_opts="" aspm_opts="" aspm_cur="" active="" idle_cur=""
+  local power_state="" profiles='["power-saver","balanced","performance"]'
+
+  gov_opts="$(governor_options)"; gov_cur=""
+  [[ -n $gov_opts ]] && gov_cur="$(cat "$CPU_DIR/cpu0/cpufreq/scaling_governor" 2>/dev/null || true)"
+  epp_opts="$(epp_options)"; epp_cur=""
+  [[ -n $epp_opts ]] && epp_cur="$(cat "$CPU_DIR/cpu0/cpufreq/energy_performance_preference" 2>/dev/null || true)"
+  pp_opts="$(pp_options)"; pp_cur=""
+  [[ -n $pp_opts ]] && pp_cur="$(pp_read)"
+
+  # The frequency knob reports what someone actually asked for, never a number
+  # inferred from the driver's resting state.
+  #
+  # It used to be scaling_max_freq / boost_ceiling, and on amd-pstate-epp that is
+  # not a cap at all: scaling_max_freq sits at the nominal clock and boost is
+  # delivered through the CPPC perf request, so an entirely unconstrained machine
+  # reported 76%. The page then showed the slider three quarters of the way down,
+  # which invites the one interaction that turns the fiction into fact -- once a
+  # maxFreqPct is stored, write_cpu_profile pins scaling_max_freq on every core at
+  # every login and every profile switch, in a retry loop built to outlast ppd, and
+  # the slider floor is 20%.
+  #
+  # An unset knob is therefore 100: uncapped, which is the truth on a machine
+  # nobody has capped. A cap set outside Redku is not guessed at here, because
+  # there is no way to tell one from the driver idling at nominal.
+  power_state="$(powerprofiles_state 2>/dev/null || true)"
+  if [[ -n $power_state ]]; then
+    active="$(jq -r '.active_profile // empty' <<<"$power_state")"
+    profiles="$(jq -c '.profiles // []' <<<"$power_state")"
+  fi
+  if [[ -n "$(governor_options)" ]]; then
+    maxpct="$(jq -r '.maxFreqPct // empty' <<<"$(profile_json "$active")" 2>/dev/null || true)"
+    [[ $maxpct =~ ^[0-9]+$ ]] || maxpct=100
+  fi
+
+  if charge_supported; then
+    charge_cur="$(charge_read)"; [[ -z $charge_cur ]] && charge_cur=100
+    charge_opts="$(charge_options)"
+  fi
+  if aspm_supported; then
+    aspm_opts="$(aspm_options)"; aspm_cur="$(aspm_read || true)"
+  fi
+  idle_cur="$(idle_merged)"
+
+  jq -n \
+    --arg gov_opts "$gov_opts" --arg gov_cur "$gov_cur" \
+    --arg epp_opts "$epp_opts" --arg epp_cur "$epp_cur" \
+    --arg pp_opts "$pp_opts" --arg pp_cur "$pp_cur" \
+    --arg maxpct "$maxpct" \
+    --arg charge "$charge_cur" --arg charge_opts "$charge_opts" \
+    --arg aspm_opts "$aspm_opts" --arg aspm_cur "$aspm_cur" \
+    --arg active "$active" \
+    --argjson profiles "$profiles" \
+    --argjson idle "$idle_cur" '
+    def words($s): ($s | split(" ") | map(select(length > 0)));
+    def seg($o; $c): {options: words($o), current: $c};
+    {}
+    | (if $active   != "" then .activeProfile = $active else . end)
+    | .profiles = $profiles
+    | .cpu = ( {}
+        | (if $gov_opts != "" then .governor        = seg($gov_opts; $gov_cur) else . end)
+        | (if $epp_opts != "" then .epp             = seg($epp_opts; $epp_cur) else . end)
+        | (if $maxpct   != "" then .maxFreqPct      = {min: 20, max: 100, current: ($maxpct | tonumber)} else . end)
+        | (if $pp_opts  != "" then .platformProfile = seg($pp_opts; $pp_cur) else . end) )
+    | (if $charge != "" then .battery = {chargeLimit:
+        ({min: 50, max: 100, current: ($charge | tonumber)}
+         + (if $charge_opts != "" then {options: words($charge_opts)} else {} end))}
+       else . end)
+    | (if $aspm_opts != "" then .aspm = seg($aspm_opts; $aspm_cur) else . end)
+    | .idle = $idle
+  '
+}
+
+cmd_profile() {
+  local sub="${1:-}"
+  case "$sub" in
+    get) shift; profile_get "$@" ;;
+    set) shift; profile_set "$@" ;;
+    clear) shift; profile_clear "$@" ;;
+    *) log "profile needs get [<profile>] | set <profile> <key> <value> | clear <profile> [<key>]"; exit 2 ;;
+  esac
+}
+
+# Un-define a knob, or a whole profile, so the hardware goes back to whatever ppd
+# and the firmware do on their own. `charge-limit` has always had this and
+# profiles did not, which meant a knob set once could only be removed by hand
+# editing power.json: `set <p> <key> ""` is rejected by the validators, and there
+# was no other verb. A definition that cannot be undone is a trap, because these
+# are re-applied at every login and every profile switch.
+profile_clear() {
+  local p="${1:-}" key="${2:-}"
+  [[ -n $p ]] || { log "profile clear needs a profile name"; exit 2; }
+  valid_profile "$p" || { log "unknown profile: $p (valid: $PROFILES)"; exit 2; }
+  [[ -f $CONFIG ]] || return 0
+
+  if [[ -n $key ]]; then
+    case "$key" in
+      governor|epp|maxFreqPct|platformProfile) ;;
+      *) log "unknown key: $key (governor|epp|maxFreqPct|platformProfile)"; exit 2 ;;
+    esac
+  fi
+
+  # The user's session owns power.json; a pkexec re-run must not rewrite it as
+  # root, exactly as the setters guard.
+  escalated && return 0
+
+  local tmp
+  tmp="$(mktemp "${CONFIG}.XXXXXX")" || { log "cannot write $CONFIG"; exit 1; }
+  if [[ -n $key ]]; then
+    jq --arg p "$p" --arg k "$key" 'del(.profiles[$p][$k])' "$CONFIG" >"$tmp"
+  else
+    jq --arg p "$p" 'del(.profiles[$p])' "$CONFIG" >"$tmp"
+  fi
+  mv -f "$tmp" "$CONFIG"
+}
+
+profile_get() {
+  local p="${1:-}"
+  if [[ -z $p ]]; then
+    [[ -f $CONFIG ]] && jq '.profiles // {}' "$CONFIG" 2>/dev/null || printf '{}\n'
+  else
+    valid_profile "$p" || { log "unknown profile: $p (valid: $PROFILES)"; exit 2; }
+    [[ -f $CONFIG ]] && jq --arg p "$p" '.profiles[$p] // {}' "$CONFIG" 2>/dev/null || printf '{}\n'
+  fi
+}
+
+profile_set() {
+  (( $# >= 3 )) || { log "profile set needs <profile> <key> <value>"; exit 2; }
+  local p="$1" key="$2" val="$3"
+  valid_profile "$p" || { log "unknown profile: $p (valid: $PROFILES)"; exit 2; }
+  case "$key" in
+    governor)
+      governor_valid "$val" || { log "governor not available: $val (valid: $(governor_options))"; exit 2; }
+      cfg_profile_set_str "$p" governor "$val" ;;
+    epp)
+      epp_valid "$val" || { log "epp not available: $val (valid: $(epp_options))"; exit 2; }
+      cfg_profile_set_str "$p" epp "$val" ;;
+    maxFreqPct)
+      if ! [[ $val =~ ^[0-9]+$ ]] || (( val < 20 || val > 100 )); then
+        log "maxFreqPct must be an integer 20-100"; exit 2
+      fi
+      cfg_profile_set_num "$p" maxFreqPct "$val" ;;
+    platformProfile)
+      pp_valid "$val" || { log "platformProfile not available: $val (valid: $(pp_options))"; exit 2; }
+      cfg_profile_set_str "$p" platformProfile "$val" ;;
+    *)
+      log "unknown key: $key (valid: governor epp maxFreqPct platformProfile)"; exit 2 ;;
+  esac
+
+  # Editing the profile that is already active produces no provider switch, so
+  # nothing would trigger the hook and the change would look ignored until the
+  # next switch. Apply it here so a slider takes effect where the user expects.
+  if [[ "$(active_power_profile 2>/dev/null || true)" == "$p" ]]; then
+    apply_cpu_profile "$p"
+  fi
+}
+
+cmd_apply_profile() {
+  local p="${1:-}"
+  [[ -n $p ]] || { log "apply-profile needs a profile name"; exit 2; }
+  apply_cpu_profile "$p"
+  exit 0
+}
+
+# ── status ────────────────────────────────────────────────────────────────────
+
+cmd_status() {
+  local json=0
+  [[ ${1:-} == --json ]] && json=1
+
+  local cl_sup cl asp_sup asp
+  if charge_supported; then cl_sup=true; cl="$(charge_read)"; else cl_sup=false; cl=""; fi
+  if aspm_supported; then asp_sup=true; asp="$(aspm_read || true)"; else asp_sup=false; asp=""; fi
+
+  if (( json )); then
+    local cl_json=-1
+    [[ -n $cl ]] && cl_json="$cl"
+    jq -n \
+      --argjson charge_limit "$cl_json" \
+      --argjson charge_limit_supported "$cl_sup" \
+      --arg aspm "$asp" \
+      --argjson aspm_supported "$asp_sup" \
+      '{charge_limit: $charge_limit, charge_limit_supported: $charge_limit_supported, aspm: $aspm, aspm_supported: $aspm_supported}'
+    return 0
+  fi
+
+  if [[ $cl_sup == true ]]; then
+    printf 'charge_limit=%s\n' "${cl:-unset}"
+  else
+    printf 'charge_limit=unsupported\n'
+  fi
+  if [[ $asp_sup == true ]]; then
+    printf 'aspm=%s\n' "${asp:-unknown}"
+  else
+    printf 'aspm=unsupported\n'
+  fi
+}
+
+# ── apply: converge the hardware to power.json (idempotent, any machine) ───────
+
+cmd_apply() {
+  # CPU half first: re-apply the active profile's knobs on top of the provider's
+  # defaults at boot. Inert without a profiles block or a reachable shell daemon,
+  # and unlike the battery/link half it is not laptop-gated.
+  apply_active_cpu
+
+  # laptop-only battery/link policy; a desktop is a no-op success, like redku-idle.
+  hw_laptop || exit 0
+  # neither knob present (a stripped-down machine): nothing to converge.
+  charge_supported || aspm_supported || exit 0
+
+  local cl asp
+  cl="$(cfg_get chargeLimit)"
+  asp="$(cfg_get aspm)"
+
+  if [[ -n $cl ]] && charge_supported; then
+    if [[ $cl =~ ^[0-9]+$ ]] && (( cl >= 50 && cl <= 100 )); then
+      cl="$(charge_normalize "$cl")"
+      priv_write "$(charge_file)" "$(charge_write_value "$cl")"
+    else
+      log "ignoring invalid chargeLimit in $CONFIG: $cl"
+    fi
+  fi
+  if [[ -n $asp ]] && aspm_supported; then
+    aspm_set "$asp" || true
+  fi
+  exit 0
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: redku-power <command>
+
+status [--json]              battery charge limit + ASPM policy and support
+charge-limit get             print the end threshold, or "unset" (never written)
+charge-limit set <50-100>    cap charging at N% (persists to power.json)
+charge-limit clear           restore 100% and drop the persisted limit
+aspm get                     print the selected PCIe ASPM policy
+aspm set <policy>            set the policy (default|powersave|powersupersave)
+capabilities --json          what CPU/power knobs this machine exposes (JSON)
+profile get [<profile>]      read a saved profile definition (all when omitted)
+profile set <p> <key> <val>  define a knob for a profile (governor|epp|
+                             maxFreqPct|platformProfile)
+profile clear <p> [<key>]    un-define one knob, or the whole profile, so ppd
+                             and the firmware decide again
+apply-profile <profile>      write a saved definition to sysfs (ppd hook path)
+idle get [<path>]            print the idle policy, or one dotted key (seconds)
+idle set <path> <value>      set an idle key: enabled|onDesktops (true|false) or
+                             {battery,ac}.{dimSec,lockSec,screenOffSec,suspendSec}
+                             in seconds; redku-idle renders hypridle from these
+apply                        converge the hardware to ~/.config/redku/power.json
+                             (globals are laptop-only; CPU profile applies anywhere)
+
+Env:
+  REDKU_SYSFS_ROOT=/path/to/fake/sys
+  REDKU_POWER_CONFIG=/path/to/power.json
+  REDKU_POWER_SUPPLY_DIR=/path/to/power_supply
+  REDKU_ASPM_POLICY_FILE=/path/to/pcie_aspm/parameters/policy
+  REDKU_CPU_DIR=/path/to/sys/devices/system/cpu
+  REDKU_PLATFORM_PROFILE_FILE=/path/to/acpi/platform_profile
+USAGE
+}
+
+cmd="${1:-status}"
+case "$cmd" in
+  status)       shift; cmd_status "$@" ;;
+  charge-limit) shift; cmd_charge_limit "$@" ;;
+  aspm)         shift; cmd_aspm "$@" ;;
+  capabilities) shift; cmd_capabilities "$@" ;;
+  profile)      shift; cmd_profile "$@" ;;
+  apply-profile) shift; cmd_apply_profile "$@" ;;
+  idle)         shift; cmd_idle "$@" ;;
+  apply)        cmd_apply ;;
+  -h|--help|help) usage ;;
+  *)
+    log "unknown command: $cmd"
+    usage >&2
+    exit 2
+    ;;
+esac

@@ -32,13 +32,13 @@ type FedoraReleaseStatus struct {
 
 func (s FedoraReleaseStatus) UnpublishedNotice() string {
 	if s.AwaitingFirstRelease {
-		return i18n.Tf("the stable channel has no Fedora %s packages until Ryoku's first Fedora release; the shell installer's --ref unstable-dev sets up the testing packages", s.Version)
+		return i18n.Tf("the stable channel has no Fedora %s packages until Redku's first Fedora release; the shell installer's --ref unstable-dev sets up the testing packages", s.Version)
 	}
-	return i18n.Tf("Ryoku has not published Fedora %s yet; Ryoku packages stay at their current version until it does", s.Version)
+	return i18n.Tf("Redku has not published Fedora %s yet; Redku packages stay at their current version until it does", s.Version)
 }
 
 func (a *App) FedoraReleaseStatus() (FedoraReleaseStatus, error) {
-	path := a.getenv("RYOKU_OS_RELEASE")
+	path := a.getenv("REDKU_OS_RELEASE")
 	if path == "" {
 		path = "/etc/os-release"
 	}
@@ -53,7 +53,7 @@ func (a *App) FedoraReleaseStatus() (FedoraReleaseStatus, error) {
 	repoURL, err := a.RepoURL()
 	if errors.Is(err, ErrRepoAbsent) {
 		if _, statErr := os.Stat(a.dnfRepoPath()); statErr == nil {
-			return status, fmt.Errorf("configured Fedora repository has no [ryoku] baseurl")
+			return status, fmt.Errorf("configured Fedora repository has no [redku] baseurl")
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return status, fmt.Errorf("inspect configured Fedora repository: %w", statErr)
 		}

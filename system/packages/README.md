@@ -1,8 +1,8 @@
 # system/packages/
 
-The package lists that make up a Ryoku machine. One package per line; blank lines
+The package lists that make up a Redku machine. One package per line; blank lines
 and lines starting with `#` are ignored. The installer reads these at install
-time (`RYOKU_REPO/system/packages/`), filtered through `RYOKU_DROP_PACKAGES`.
+time (`REDKU_REPO/system/packages/`), filtered through `REDKU_DROP_PACKAGES`.
 The app checklist and the browser and login-shell picks remove their deselections
 from the transaction, so a removed package is never installed or put back by the
 update manifest, which reads the same removal from the doctor's ledger.
@@ -14,11 +14,11 @@ update manifest, which reads the same removal from the doctor's ledger.
   dependencies, laptop idle/battery support (`hypridle`, `upower`), OpenRGB for
   wallpaper-driven keyboard/LED color, terminal apps, browsers, shell stacks,
   and fonts. The installer keeps exactly one browser and one login-shell stack;
-  Firefox and Fish are the recommended choices. Inter supplies Ryoku UI text,
+  Firefox and Fish are the recommended choices. Inter supplies Redku UI text,
   while Noto Emoji and Noto CJK cover symbols and Japanese labels.
 - `hardware.packages` Per-profile microcode and GPU drivers, grouped into
   `[amd]`, `[intel]`, `[nvidia]`, and `[vm]` sections. The installer picks the
-  section(s) for the chosen `RYOKU_PROFILE` (`amd-nvidia` takes `[amd]` and
+  section(s) for the chosen `REDKU_PROFILE` (`amd-nvidia` takes `[amd]` and
   `[nvidia]`) and adds them to the pacstrap set. Base `mesa` and the Vulkan
   loader live in `base.packages`, so these sections hold only the vendor extras.
 - `aur.packages` Things that come from the AUR. These are not installed by

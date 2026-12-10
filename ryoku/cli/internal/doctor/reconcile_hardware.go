@@ -60,13 +60,13 @@ func reconcileBacklight(_ bool) recResult {
 		// More than one backlight means one of them is a phantom on this
 		// hardware, and a brightness control that "only has off and full" is
 		// exactly what writing percentages to the wrong one looks like. Name
-		// the device every Ryoku writer targets and each candidate's current
+		// the device every Redku writer targets and each candidate's current
 		// level, so the next report from such a box pinpoints it in one line.
 		pick := backlightPick()
 		if pick == "" {
 			pick = "-"
 		}
-		return noteRes(i18n.T("backlight: %s; Ryoku writes to %s (%s)"),
+		return noteRes(i18n.T("backlight: %s; Redku writes to %s (%s)"),
 			strings.Join(devs, ", "), pick, backlightLevels(devs))
 	}
 	return okRes(i18n.T("backlight: %s"), strings.Join(devs, ", "))
@@ -76,11 +76,11 @@ func reconcileBacklight(_ bool) recResult {
 // level formatter is unit-tested against a fixture tree.
 var backlightSysRoot = "/sys/class/backlight"
 
-// backlightPick is the device every Ryoku brightness writer targets (the media
+// backlightPick is the device every Redku brightness writer targets (the media
 // keys, the OSD daemon and the bar slider all call the same helper). Empty when
 // the helper is absent or cannot decide.
 var backlightPick = func() string {
-	out, err := sys.RunOut("ryoku-hw-backlight")
+	out, err := sys.RunOut("redku-hw-backlight")
 	if err != nil {
 		return ""
 	}
@@ -205,10 +205,10 @@ options nouveau modeset=0
 const (
 	nvidiaMkinitcpioConf       = "MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)\n"
 	nvidiaDracutConf           = "force_drivers+=\" nvidia nvidia_modeset nvidia_drm \"\nadd_drivers+=\" nvidia_uvm \"\n"
-	nvidiaVoidSafeModprobeConf = `# Ryoku keeps this file so it shadows the NVIDIA package default.
+	nvidiaVoidSafeModprobeConf = `# Redku keeps this file so it shadows the NVIDIA package default.
 # Nouveau remains available until DKMS produces a loadable nvidia module.
 `
-	nvidiaVoidSafeDracutConf = "# Ryoku leaves NVIDIA out of the initramfs until its kernel module exists.\n"
+	nvidiaVoidSafeDracutConf = "# Redku leaves NVIDIA out of the initramfs until its kernel module exists.\n"
 )
 
 var (
@@ -288,7 +288,7 @@ func reconcileKeplerNvidia(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("Kepler hardware has %s, which cannot bind this GPU and leaves Nouveau blacklisted"), pkg).
-			withFix(i18n.T("ryoku doctor  (removes 580xx and restores Nouveau)"))
+			withFix(i18n.T("redku doctor  (removes 580xx and restores Nouveau)"))
 	}
 	if err := removeKepler580(); err != nil {
 		remedy := "sudo pacman -R --noconfirm nvidia-580xx-dkms"
@@ -433,7 +433,7 @@ func reconcileNvidiaModeset(checkOnly bool) recResult {
 			return okRes(i18n.T("no NVIDIA GPU detected"))
 		}
 		if sys.Exists(nvidiaModuleDir) {
-			return okRes(i18n.T("the proprietary NVIDIA driver is loaded; Ryoku leaves its setup on Fedora to you"))
+			return okRes(i18n.T("the proprietary NVIDIA driver is loaded; Redku leaves its setup on Fedora to you"))
 		}
 		return noteRes(i18n.T("Fedora keeps Nouveau active for NVIDIA graphics in this release; proprietary driver installation is a manual step")).
 			withFix(i18n.T("enable RPM Fusion, install its `akmod-nvidia` package, wait for the kernel module build, then run `sudo dracut --regenerate-all --force` and reboot"))
@@ -449,7 +449,7 @@ func reconcileNvidiaModeset(checkOnly bool) recResult {
 	if moduleMissing && (blacklist || manager == host.XBPS) {
 		if checkOnly {
 			return wouldRes(i18n.T("nouveau is blacklisted but no nvidia module exists for any installed kernel; the session cannot start (the SDDM login loop)")).
-				withFix(i18n.T("ryoku doctor  (restores nouveau, rebuilds the initramfs)"))
+				withFix(i18n.T("redku doctor  (restores nouveau, rebuilds the initramfs)"))
 		}
 		if err := restoreNouveauConfig(); err != nil {
 			if manager == host.Pacman {
@@ -471,7 +471,7 @@ func reconcileNvidiaModeset(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("NVIDIA driver in use but nouveau is not blacklisted / DRM modeset + fbdev not set; the GPU or an external display can fail to come up on some boots")).
-			withFix(i18n.T("ryoku doctor  (writes /etc/modprobe.d/nvidia.conf and rebuilds the initramfs)"))
+			withFix(i18n.T("redku doctor  (writes /etc/modprobe.d/nvidia.conf and rebuilds the initramfs)"))
 	}
 	if err := writeRootFile(modprobePath, nvidiaHostModprobeConf(), "0644"); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), modprobePath, err).
@@ -566,12 +566,12 @@ func nvidiaMissingModuleDetail(manager host.PackageManager) string {
 	if manager == host.XBPS {
 		pkg = nvidiaRecommendedVoidPackage()
 	}
-	return fmt.Sprintf(i18n.T(restored+" %s, then run ryoku doctor again to switch back"), host.Default().InstallAdvice(pkg))
+	return fmt.Sprintf(i18n.T(restored+" %s, then run redku doctor again to switch back"), host.Default().InstallAdvice(pkg))
 }
 
 // ---- reconciler: NVIDIA update guard hook ------------------------------------
 
-const nvidiaGuardHookPath = "/etc/pacman.d/hooks/ryoku-nvidia.hook"
+const nvidiaGuardHookPath = "/etc/pacman.d/hooks/redku-nvidia.hook"
 
 const nvidiaGuardHook = `[Trigger]
 Operation=Install
@@ -591,14 +591,14 @@ Target=libva-nvidia-driver
 Target=linux-*-nvidia*
 
 [Action]
-Description=Ryoku: reconciling NVIDIA modules and the initramfs (guards the login loop)...
+Description=Redku: reconciling NVIDIA modules and the initramfs (guards the login loop)...
 When=PostTransaction
 NeedsTargets
-Exec=/usr/bin/ryoku-nvidia-guard
+Exec=/usr/bin/redku-nvidia-guard
 `
 
 const (
-	voidNvidiaGuardHookPath = "/etc/kernel.d/post-install/15-ryoku-nvidia"
+	voidNvidiaGuardHookPath = "/etc/kernel.d/post-install/15-redku-nvidia"
 	voidNvidiaGuardHook     = `#!/bin/sh
 # Runs after 10-dkms and before 20-initramfs. The latter builds the image from
 # the policy this hook writes, so a failed DKMS build cannot hide nouveau.
@@ -608,10 +608,10 @@ set -eu
 kernel=${2:-}
 [ -n "$kernel" ] || exit 0
 
-modprobe_conf=${RYOKU_MODPROBE_CONF:-/etc/modprobe.d/nvidia.conf}
-dracut_conf=${RYOKU_DRACUT_CONF:-/etc/dracut.conf.d/nvidia.conf}
+modprobe_conf=${REDKU_MODPROBE_CONF:-/etc/modprobe.d/nvidia.conf}
+dracut_conf=${REDKU_DRACUT_CONF:-/etc/dracut.conf.d/nvidia.conf}
 mkdir -p "$(dirname "$modprobe_conf")" "$(dirname "$dracut_conf")"
-modules_dir=${RYOKU_MODULES_DIR:-/usr/lib/modules}
+modules_dir=${REDKU_MODULES_DIR:-/usr/lib/modules}
 
 modules_ready() {
   modinfo -k "$kernel" nvidia >/dev/null 2>&1 || return 1
@@ -639,13 +639,13 @@ add_drivers+=" nvidia_uvm "
 EOF
 else
   cat >"$modprobe_conf" <<'EOF'
-# Ryoku keeps this file so it shadows the NVIDIA package default.
+# Redku keeps this file so it shadows the NVIDIA package default.
 # Nouveau remains available until DKMS produces a loadable nvidia module.
 EOF
   cat >"$dracut_conf" <<'EOF'
-# Ryoku leaves NVIDIA out of the initramfs until its kernel module exists.
+# Redku leaves NVIDIA out of the initramfs until its kernel module exists.
 EOF
-  logger -t ryoku-nvidia "nvidia module missing for $kernel after DKMS; leaving nouveau available" || true
+  logger -t redku-nvidia "nvidia module missing for $kernel after DKMS; leaving nouveau available" || true
 fi
 `
 )
@@ -688,10 +688,10 @@ func reconcileNvidiaGuardHook(checkOnly bool) recResult {
 	if checkOnly {
 		if manager == host.XBPS {
 			return wouldRes(i18n.T("the NVIDIA post-install kernel hook is missing, stale, or not executable; a failed DKMS rebuild could leave nouveau blacklisted for the new kernel")).
-				withFix(i18n.T("ryoku doctor  (installs /etc/kernel.d/post-install/15-ryoku-nvidia)"))
+				withFix(i18n.T("redku doctor  (installs /etc/kernel.d/post-install/15-redku-nvidia)"))
 		}
 		return wouldRes(i18n.T("the NVIDIA update guard pacman hook is missing or stale; a failed DKMS rebuild on a kernel update could strand the box at the SDDM login (the login loop)")).
-			withFix(i18n.T("ryoku doctor  (installs /etc/pacman.d/hooks/ryoku-nvidia.hook)"))
+			withFix(i18n.T("redku doctor  (installs /etc/pacman.d/hooks/redku-nvidia.hook)"))
 	}
 	if err := writeRootFile(path, content, mode); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), path, err).
@@ -793,7 +793,7 @@ func reconcileNvidiaSleepUnits(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the NVIDIA sleep units (%s) are disabled, so VRAM is not saved across suspend the way the installer sets up; a box with the kernel suspend notifier off wakes to a corrupted session"), strings.Join(missing, ", ")).
-			withFix(i18n.T("ryoku doctor  (enables them with sudo systemctl)"))
+			withFix(i18n.T("redku doctor  (enables them with sudo systemctl)"))
 	}
 	args := append([]string{"systemctl", "enable"}, missing...)
 	if err := sys.Sudo(args...); err != nil {

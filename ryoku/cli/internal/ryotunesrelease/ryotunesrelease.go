@@ -1,6 +1,6 @@
 // Package ryotunesrelease consumes official Ryotunes Arch release packages.
-// Ryoku's pacman repository mirrors and signs the same packages independently.
-// Fedora and Void install and update Ryotunes through their native Ryoku
+// Redku's pacman repository mirrors and signs the same packages independently.
+// Fedora and Void install and update Ryotunes through their native Redku
 // repositories and never use this package.
 //
 // Check reports availability without installing. Upgrade updates an existing
@@ -10,7 +10,7 @@
 // All operations are context-bounded. Installation resolves the release fresh,
 // verifies its checksum and package metadata, and never downgrades. Only the
 // Ryotunes 1.x line is followed; Ryotunes 2 releases in the same repo are not
-// for this Ryoku line, and with no 1.x release listed the installed build stays
+// for this Redku line, and with no 1.x release listed the installed build stays
 // and ErrNoRelease is returned.
 package ryotunesrelease
 
@@ -41,7 +41,7 @@ type Status struct {
 // pkgName is the pacman package (and the GitHub asset prefix) this client tracks.
 const pkgName = "ryotunes"
 
-// wantArch is the only architecture Ryoku publishes and installs Ryotunes for.
+// wantArch is the only architecture Redku publishes and installs Ryotunes for.
 // A package file that reports any other architecture is refused before pacman
 // ever sees it.
 const wantArch = "x86_64"
@@ -51,14 +51,14 @@ const wantArch = "x86_64"
 // (ryotunes-<pkgver>-<pkgrel>-x86_64.pkg.tar.zst, the published contract), but
 // the package's real version is 1:<pkgver>-<pkgrel>. The epoch is what lets a
 // current build outrank the retired, divergently high-versioned build the
-// [ryoku] repo used to ship (2.5.1-1): under pacman ordering 1:x-y beats any
+// [redku] repo used to ship (2.5.1-1): under pacman ordering 1:x-y beats any
 // epoch-0 version, so an old box moves forward instead of seeing a "downgrade".
 // It is a fixed part of the publishing contract, not read from the (untrusted)
 // asset name; the downloaded package's own .PKGINFO is verified to carry exactly
 // this epoch before pacman installs it.
 const wantEpoch = "1"
 
-// checkCacheTTL bounds how often Check re-reads the GitHub release. `ryoku
+// checkCacheTTL bounds how often Check re-reads the GitHub release. `redku
 // doctor` (and anything else polling availability) can run repeatedly; a cache
 // this side of an hour keeps that off the network and well under GitHub's
 // unauthenticated rate limit while staying fresh enough to notice a new release
@@ -107,7 +107,7 @@ func Ensure(ctx context.Context) (Status, error) {
 func (c *Client) Check(ctx context.Context) (Status, error) {
 	installed := c.installedVersion(pkgName)
 	if installed == "" {
-		// Not installed: Ryoku only tracks an app the box already has, so there
+		// Not installed: Redku only tracks an app the box already has, so there
 		// is nothing to compare and no reason to touch the network.
 		return Status{}, nil
 	}
@@ -163,11 +163,11 @@ func (c *Client) Upgrade(ctx context.Context) (Status, error) {
 // to have it but does not (a fresh install, or a reconcile after the user
 // removed it), and moves an older installed build forward. Unlike Upgrade it
 // installs when the package is absent -- that is the whole point: it is the
-// install path, called by `ryoku doctor` when a desktop box is missing the app.
+// install path, called by `redku doctor` when a desktop box is missing the app.
 // It is still safe: it fetches the release fresh, verifies the candidate by
 // sha256 and by its own pacman metadata, refuses a downgrade when a newer build
 // is already installed, and pulls only from the official GitHub release (never
-// the stale [ryoku] repo copy), so it delivers the current native build even
+// the stale [redku] repo copy), so it delivers the current native build even
 // before a repo re-import has propagated.
 func (c *Client) Ensure(ctx context.Context) (Status, error) {
 	installed := c.installedVersion(pkgName)

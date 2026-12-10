@@ -87,7 +87,7 @@ func TestNightlightScheduleRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	n := &nightlightState{
 		stateDir:       dir,
-		schedFile:      filepath.Join(dir, "ryoku-nightlight-schedule.json"),
+		schedFile:      filepath.Join(dir, "redku-nightlight-schedule.json"),
 		schedMode:      nlSchedOff,
 		schedMarginMin: nlDefaultMarginMin,
 	}
@@ -124,7 +124,7 @@ func TestNightlightTickFailsSafeWithoutSun(t *testing.T) {
 	}
 	n := &nightlightState{
 		topic:          topic,
-		schedFile:      filepath.Join(dir, "ryoku-nightlight-schedule.json"),
+		schedFile:      filepath.Join(dir, "redku-nightlight-schedule.json"),
 		schedMode:      nlSchedSun,
 		schedMarginMin: 0,
 	}
@@ -143,8 +143,8 @@ func TestNightlightScheduleFrameShape(t *testing.T) {
 	defer topic.unsubscribe(sub)
 	n := &nightlightState{
 		topic:          topic,
-		tempFile:       filepath.Join(dir, "ryoku-nightlight"),
-		schedFile:      filepath.Join(dir, "ryoku-nightlight-schedule.json"),
+		tempFile:       filepath.Join(dir, "redku-nightlight"),
+		schedFile:      filepath.Join(dir, "redku-nightlight-schedule.json"),
 		schedMode:      nlSchedSun,
 		schedMarginMin: 45,
 	}
@@ -214,7 +214,7 @@ func TestNightlightClockScheduleRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	n := &nightlightState{
 		stateDir:       dir,
-		schedFile:      filepath.Join(dir, "ryoku-nightlight-schedule.json"),
+		schedFile:      filepath.Join(dir, "redku-nightlight-schedule.json"),
 		schedMode:      nlSchedOff,
 		schedMarginMin: nlDefaultMarginMin,
 		schedStartMin:  nlDefaultClockStart,
@@ -250,7 +250,7 @@ func TestNightlightClockTickEdges(t *testing.T) {
 	n := &nightlightState{
 		topic: topic, wmc: wm.OpenNamed("testwm"),
 		stateDir: f.state, tempFile: f.temp,
-		schedFile:      filepath.Join(f.state, "ryoku-nightlight-schedule.json"),
+		schedFile:      filepath.Join(f.state, "redku-nightlight-schedule.json"),
 		schedMode:      nlSchedOff,
 		schedMarginMin: nlDefaultMarginMin,
 		schedStartMin:  nlDefaultClockStart,
@@ -285,8 +285,8 @@ func TestNightlightScheduleFrameCarriesClock(t *testing.T) {
 	sub := topic.subscribe()
 	defer topic.unsubscribe(sub)
 	n := &nightlightState{
-		topic: topic, tempFile: filepath.Join(dir, "ryoku-nightlight"),
-		schedFile: filepath.Join(dir, "ryoku-nightlight-schedule.json"),
+		topic: topic, tempFile: filepath.Join(dir, "redku-nightlight"),
+		schedFile: filepath.Join(dir, "redku-nightlight-schedule.json"),
 		schedMode: nlSchedClock, schedStartMin: 21*60 + 15, schedStopMin: 6*60 + 30,
 	}
 	n.publish(false)

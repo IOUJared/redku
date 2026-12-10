@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$here/../.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/Ryoku"
+mkdir -p "$work/Redku"
 ln -s "$repo/ryoku/ui" "$work/Ryoku/Ui"
 
 QT_QPA_PLATFORM=offscreen QML2_IMPORT_PATH="$work:${QML2_IMPORT_PATH:-$HOME/.local/lib/qt6/qml}" timeout 20 qs -p "$here/bar-studio-keyboard-probe.qml" >"$work/log" 2>&1 || true

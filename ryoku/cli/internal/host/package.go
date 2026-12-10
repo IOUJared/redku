@@ -287,7 +287,7 @@ func (a *App) pacman(args []string) int {
 
 func (a *App) pacmanTransactionArgs(action string, rest ...string) []string {
 	args := []string{}
-	if path := a.getenv("RYOKU_PACMAN_CONF"); path != "" {
+	if path := a.getenv("REDKU_PACMAN_CONF"); path != "" {
 		if info, err := os.Stat(path); err == nil && !info.IsDir() {
 			args = append(args, "--config", path)
 		}
@@ -301,7 +301,7 @@ func (a *App) pacmanTransactionArgs(action string, rest ...string) []string {
 var lookupUser = user.Lookup
 
 // dropForAUR rebuilds the helper command to run as the invoking user when
-// ryoku-host was called through sudo: makepkg refuses to run as root, so a
+// redku-host was called through sudo: makepkg refuses to run as root, so a
 // root-side AUR build always fails. The helper escalates the final pacman
 // transaction itself. Returns nil when no invoking user can be attributed.
 func (a *App) dropForAUR(helper string, args []string) []string {
@@ -497,7 +497,7 @@ func (a *App) reportUnavailablePackages(table packageTable, names []string) {
 		if note == "" {
 			note = "not packaged for this host"
 		}
-		fmt.Fprintf(a.cfg.Stderr, "ryoku-host: %s is unavailable: %s\n", name, note)
+		fmt.Fprintf(a.cfg.Stderr, "redku-host: %s is unavailable: %s\n", name, note)
 	}
 }
 

@@ -9,7 +9,7 @@ import (
 
 // ---- reconciler: phantom Wayland output --------------------------------------
 //
-// Ryoku's monitors.lua ends in a catch-all monitor rule so a freshly plugged
+// Redku's monitors.lua ends in a catch-all monitor rule so a freshly plugged
 // display comes up without a hand-written rule. The cost is the compositor
 // enables EVERY connector it reports as connected, and on some machines that
 // includes a connector with no display on it: a port routed through the discrete

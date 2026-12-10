@@ -39,7 +39,7 @@ func TestFingerprintAuthStatusAndSet(t *testing.T) {
 	if !strings.HasPrefix(string(body), fingerprintPAMLine+"\n") {
 		t.Fatalf("enabled PAM = %q", body)
 	}
-	backup, err := os.ReadFile(filepath.Join(pam, "sudo") + ".ryoku-fp-bak")
+	backup, err := os.ReadFile(filepath.Join(pam, "sudo") + ".redku-fp-bak")
 	if err != nil || strings.Contains(string(backup), "pam_fprintd_grosshack") {
 		t.Fatalf("backup = %q, err = %v", backup, err)
 	}
@@ -73,7 +73,7 @@ func TestFingerprintAuthSetEscalatesWholeOperation(t *testing.T) {
 	if code := app.Auth([]string{"fingerprint", "set", "polkit-1", "on"}); code != ExitOK {
 		t.Fatalf("set exit = %d", code)
 	}
-	if got := argv(runner.commands[0]); got != "pkexec ryoku-host auth fingerprint set polkit-1 on" {
+	if got := argv(runner.commands[0]); got != "pkexec redku-host auth fingerprint set polkit-1 on" {
 		t.Fatalf("escalation = %q", got)
 	}
 }

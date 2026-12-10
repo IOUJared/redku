@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Io
 
 // User-added colour schemes, read from the daemon's theme catalog so the Hub
-// Appearance picker lists them beside the built-ins. `ryoku-shell theme catalog` prints every card; only library schemes
+// Appearance picker lists them beside the built-ins. `redku-shell theme catalog` prints every card; only library schemes
 // carry a provider, so filtering to provider-tagged cards yields the user set.
 // A card is { id, label, provider, dark, sw:[7] } -- the SchemeCard shape -- and
 // selecting one writes theme.theme through the same settings seam as a built-in.
@@ -21,7 +21,7 @@ Singleton {
 
     Process {
         id: catalogProc
-        command: ["ryoku-shell", "theme", "catalog"]
+        command: ["redku-shell", "theme", "catalog"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

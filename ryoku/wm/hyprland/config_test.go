@@ -155,13 +155,13 @@ func TestGenAppOverrideTranslucentBlur(t *testing.T) {
 	base := AppOverride{
 		Class: "kitty", Opacity: 0.9, Rounding: -1, BorderSize: -1, Blur: "inherit",
 	}
-	want := `hl.window_rule({ name = "ryoku-app-1", match = { class = "kitty" }, opacity = 0.9, no_blur = false })` + "\n"
+	want := `hl.window_rule({ name = "redku-app-1", match = { class = "kitty" }, opacity = 0.9, no_blur = false })` + "\n"
 	if got := genAppOverride(0, base); got != want {
 		t.Fatalf("inherited blur:\n got %q\nwant %q", got, want)
 	}
 
 	base.Blur = "off"
-	want = `hl.window_rule({ name = "ryoku-app-1", match = { class = "kitty" }, opacity = 0.9, no_blur = true })` + "\n"
+	want = `hl.window_rule({ name = "redku-app-1", match = { class = "kitty" }, opacity = 0.9, no_blur = true })` + "\n"
 	if got := genAppOverride(0, base); got != want {
 		t.Fatalf("disabled blur:\n got %q\nwant %q", got, want)
 	}
@@ -202,8 +202,8 @@ func TestAutoHDROffByDefaultAndUserOverlayCanEnable(t *testing.T) {
 
 	config := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", config)
-	t.Setenv("RYOKU_GREETER_NUMLOCK_FILE", filepath.Join(t.TempDir(), "greeter-numlock"))
-	store := filepath.Join(config, "ryoku", "desktop.json")
+	t.Setenv("REDKU_GREETER_NUMLOCK_FILE", filepath.Join(t.TempDir(), "greeter-numlock"))
+	store := filepath.Join(config, "redku", "desktop.json")
 	if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestAutoHDROffByDefaultAndUserOverlayCanEnable(t *testing.T) {
 	stdout.Flush()
 	for _, path := range []string{
 		filepath.Join(config, "hypr", "settings.lua"),
-		filepath.Join(config, "ryoku", "user_edits", "hypr", "settings.lua"),
+		filepath.Join(config, "redku", "user_edits", "hypr", "settings.lua"),
 	} {
 		body, err := os.ReadFile(path)
 		if err != nil {
@@ -238,11 +238,11 @@ func TestAutoHDROffByDefaultAndUserOverlayCanEnable(t *testing.T) {
 // setting is on and its absence when off.
 func TestGenTameMaximizeOnOpen(t *testing.T) {
 	on := defaultOverrides() // TameMaximizeOnOpen defaults on
-	want := `hl.window_rule({ name = "ryoku-tame-maximize-on-open", match = { class = ".*" }, suppress_event = "maximize" })` + "\n"
+	want := `hl.window_rule({ name = "redku-tame-maximize-on-open", match = { class = ".*" }, suppress_event = "maximize" })` + "\n"
 	if got := genTameMaximizeOnOpen(on); got != want {
 		t.Fatalf("rule on:\n got %q\nwant %q", got, want)
 	}
-	if !strings.Contains(genLua(on, false), "ryoku-tame-maximize-on-open") {
+	if !strings.Contains(genLua(on, false), "redku-tame-maximize-on-open") {
 		t.Fatal("the full config must carry the tame rule when the setting is on")
 	}
 
@@ -284,12 +284,12 @@ func TestBorderFollowsPaletteGatesConfigAndAct(t *testing.T) {
 	writeStore := func(t *testing.T, followBorder bool) {
 		home := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", home)
-		ryoku := filepath.Join(home, "ryoku")
-		if err := os.MkdirAll(ryoku, 0o755); err != nil {
+		redku := filepath.Join(home, "redku")
+		if err := os.MkdirAll(redku, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		store := fmt.Sprintf(`{"desktop":{"appearance":{"borderFollowsPalette":%t}}}`, followBorder)
-		if err := os.WriteFile(filepath.Join(ryoku, "desktop.json"), []byte(store), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(redku, "desktop.json"), []byte(store), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -338,8 +338,8 @@ func TestBorderFollowsPaletteGatesConfigAndAct(t *testing.T) {
 func TestApplyWritesSettingsWindowModule(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
-	t.Setenv("RYOKU_GREETER_NUMLOCK_FILE", filepath.Join(t.TempDir(), "greeter-numlock"))
-	store := filepath.Join(home, "ryoku", "desktop.json")
+	t.Setenv("REDKU_GREETER_NUMLOCK_FILE", filepath.Join(t.TempDir(), "greeter-numlock"))
+	store := filepath.Join(home, "redku", "desktop.json")
 	if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
 		t.Fatal(err)
 	}

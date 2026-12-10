@@ -87,7 +87,7 @@ func (i *login1Inhibitor) acquire(ctx context.Context) error {
 	).Store(&fd); err != nil {
 		return err
 	}
-	i.fd = os.NewFile(uintptr(fd), "ryoku-shell-sleep-"+i.mode)
+	i.fd = os.NewFile(uintptr(fd), "redku-shell-sleep-"+i.mode)
 	if i.fd == nil {
 		return os.ErrInvalid
 	}
@@ -348,11 +348,11 @@ func (s *sleepCycle) protect() bool {
 func (s *sleepCycle) protectLocked() bool {
 	active := s.sessionActive()
 	if err := acquireSleepInhibitor(s.block); err != nil {
-		s.logf("ryoku-shell: sleep block inhibitor unavailable: %v", err)
+		s.logf("redku-shell: sleep block inhibitor unavailable: %v", err)
 		return false
 	}
 	if err := acquireSleepInhibitor(s.delay); err != nil {
-		s.logf("ryoku-shell: sleep delay inhibitor unavailable: %v", err)
+		s.logf("redku-shell: sleep delay inhibitor unavailable: %v", err)
 		return false
 	}
 	if s.sessionActive() != active {
@@ -362,7 +362,7 @@ func (s *sleepCycle) protectLocked() bool {
 		return s.protected()
 	}
 	if err := s.secureLock(s.now().Add(lockBudget(s.delay.limit()))); err != nil {
-		s.logf("ryoku-shell: inactive session lock is not compositor-secure; retaining sleep block: %v", err)
+		s.logf("redku-shell: inactive session lock is not compositor-secure; retaining sleep block: %v", err)
 		return false
 	}
 
@@ -404,14 +404,14 @@ func (s *sleepCycle) handleLocked(sleeping bool) bool {
 			// A delay inhibitor has a finite ceiling. Recover the hard block as
 			// well, so failed re-verification cannot authorize insecure sleep.
 			if blockErr := acquireSleepInhibitor(s.block); blockErr != nil {
-				s.logf("ryoku-shell: suspend lock was not compositor-secure and sleep block recovery failed: %v (block: %v)", err, blockErr)
+				s.logf("redku-shell: suspend lock was not compositor-secure and sleep block recovery failed: %v (block: %v)", err, blockErr)
 			} else {
-				s.logf("ryoku-shell: suspend lock was not compositor-secure; retaining delay and block inhibitors: %v", err)
+				s.logf("redku-shell: suspend lock was not compositor-secure; retaining delay and block inhibitors: %v", err)
 			}
 			return false
 		}
 		s.delay.release()
-		s.logf("ryoku-shell: suspend lock is compositor-secure")
+		s.logf("redku-shell: suspend lock is compositor-secure")
 		return true
 	}
 	s.setSleeping(false)
@@ -543,7 +543,7 @@ func (s *sleepCycle) requestSuspendContext(requestCtx context.Context) error {
 	defer cancel()
 	if err := s.suspend(ctx); err != nil {
 		if !s.protectLocked() {
-			s.logf("ryoku-shell: suspend failed and sleep protection could not be restored")
+			s.logf("redku-shell: suspend failed and sleep protection could not be restored")
 			s.requestProtectionRetry()
 		}
 		return fmt.Errorf("request suspend: %w", err)
@@ -555,7 +555,7 @@ func (s *sleepCycle) requestSuspendContext(requestCtx context.Context) error {
 // transaction and reports failure through the retry channel.
 func (s *sleepCycle) restoreProtectionLocked() {
 	if !s.protectLocked() {
-		s.logf("ryoku-shell: aborted suspend and sleep protection could not be restored")
+		s.logf("redku-shell: aborted suspend and sleep protection could not be restored")
 		s.requestProtectionRetry()
 	}
 }
@@ -573,7 +573,7 @@ func (s *sleepCycle) awaitBlockCleared(ctx context.Context) bool {
 			if ctx.Err() != nil {
 				return false
 			}
-			s.logf("ryoku-shell: reading login1 inhibitors: %v", err)
+			s.logf("redku-shell: reading login1 inhibitors: %v", err)
 			cleared = true // a list we cannot read must not stall the suspend
 		}
 		if cleared {
@@ -799,7 +799,7 @@ func runSleepSignals(
 				retryC = retry.C
 				continue
 			}
-			cycle.logf("ryoku-shell: sleep protection restored")
+			cycle.logf("redku-shell: sleep protection restored")
 			if cycle.guardKick != nil {
 				cycle.guardKick()
 			}
@@ -933,13 +933,13 @@ func (d *daemon) connectSleepGuard() (_ *connectedSleepGuard, err error) {
 	block := &login1Inhibitor{
 		conn: conn,
 		mode: "block",
-		name: "ryoku-shell",
+		name: "redku-shell",
 		why:  "route suspend through a compositor-secure session lock",
 	}
 	delay := &login1SleepDelay{login1Inhibitor: &login1Inhibitor{
 		conn: conn,
 		mode: "delay",
-		name: "ryoku-shell",
+		name: "redku-shell",
 		why:  "finish securing the session lock before suspend",
 	}}
 	cycle := &sleepCycle{
@@ -1066,7 +1066,7 @@ func (d *daemon) superviseSleepWake() {
 				guard.release()
 			}
 			if time.Since(lastFailureLog) >= 2*time.Second {
-				log.Printf("ryoku-shell: sleep guard reconnect pending: %v", err)
+				log.Printf("redku-shell: sleep guard reconnect pending: %v", err)
 				lastFailureLog = time.Now()
 			}
 			timer := time.NewTimer(sleepReconnectStep)
@@ -1096,7 +1096,7 @@ func (d *daemon) superviseSleepWake() {
 			guard.release()
 			return
 		}
-		log.Printf("ryoku-shell: sleep guard reconnecting: %v", err)
+		log.Printf("redku-shell: sleep guard reconnecting: %v", err)
 		if errors.Is(err, errLogin1OwnerRestart) {
 			// The old FDs died with logind, but its phase and suspend-clock
 			// baseline still identify a missed resume on the replacement.
@@ -1157,11 +1157,11 @@ func qylockGuardTransientName(unit string) string {
 }
 
 func qylockGuardHostActive(unit string) bool {
-	return exec.Command("ryoku-host", "transient", "is-active", qylockGuardTransientName(unit)).Run() == nil
+	return exec.Command("redku-host", "transient", "is-active", qylockGuardTransientName(unit)).Run() == nil
 }
 
 func stopQylockGuardHost(unit string) error {
-	err := exec.Command("ryoku-host", "transient", "stop", qylockGuardTransientName(unit)).Run()
+	err := exec.Command("redku-host", "transient", "stop", qylockGuardTransientName(unit)).Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && (exitErr.ExitCode() == 3 || exitErr.ExitCode() == 4) {
 		return nil
@@ -1270,7 +1270,7 @@ func (d *daemon) qylockGuardWakeFD() (int, func(), error) {
 func (d *daemon) releaseQylockUnlockGuardWhenReady() {
 	wakeFD, stopWake, err := d.qylockGuardWakeFD()
 	if err != nil {
-		log.Printf("ryoku-shell: qylock guard events unavailable, using slow reconciliation: %v", err)
+		log.Printf("redku-shell: qylock guard events unavailable, using slow reconciliation: %v", err)
 		d.releaseQylockUnlockGuardFallback()
 		return
 	}
@@ -1296,14 +1296,14 @@ func (d *daemon) releaseQylockUnlockGuardWhenReady() {
 		if cycle != nil && cycle.ready() && cycle.sessionActive() {
 			session := lockSessionID()
 			if session != "" {
-				unit := "ryoku-qylock-unlock-guard-" + session + ".service"
+				unit := "redku-qylock-unlock-guard-" + session + ".service"
 				if !qylockUnlockGuardActive(unit) {
 					knownReleased = true
 				} else {
 					pid = lockProcessPID()
 					if pid == 0 {
 						if err := qylockUnlockGuardStop(unit); err != nil {
-							log.Printf("ryoku-shell: release qylock unlock sleep guard: %v", err)
+							log.Printf("redku-shell: release qylock unlock sleep guard: %v", err)
 						} else {
 							knownReleased = true
 						}
@@ -1335,7 +1335,7 @@ func (d *daemon) releaseQylockUnlockGuardWhenReady() {
 			if err == unix.EINTR {
 				continue
 			}
-			log.Printf("ryoku-shell: qylock guard event wait failed, using slow reconciliation: %v", err)
+			log.Printf("redku-shell: qylock guard event wait failed, using slow reconciliation: %v", err)
 			closeWake()
 			d.releaseQylockUnlockGuardFallback()
 			return
@@ -1361,10 +1361,10 @@ func (d *daemon) releaseQylockUnlockGuardFallback() {
 		if cycle != nil && cycle.ready() && cycle.sessionActive() {
 			session := lockSessionID()
 			if session != "" {
-				unit := "ryoku-qylock-unlock-guard-" + session + ".service"
+				unit := "redku-qylock-unlock-guard-" + session + ".service"
 				if qylockUnlockGuardActive(unit) && !lockProcessRunning() {
 					if err := qylockUnlockGuardStop(unit); err != nil {
-						log.Printf("ryoku-shell: release qylock unlock sleep guard: %v", err)
+						log.Printf("redku-shell: release qylock unlock sleep guard: %v", err)
 					}
 				}
 			}
@@ -1382,12 +1382,12 @@ func (d *daemon) startSleepWake() {
 }
 
 func applyWakeLighting(ctx context.Context) {
-	if _, err := exec.LookPath("ryoku-hub"); err != nil {
+	if _, err := exec.LookPath("redku-hub"); err != nil {
 		return
 	}
-	if err := exec.CommandContext(ctx, "ryoku-hub", "lighting", "apply").Run(); err != nil &&
+	if err := exec.CommandContext(ctx, "redku-hub", "lighting", "apply").Run(); err != nil &&
 		ctx.Err() == nil {
-		log.Printf("ryoku-shell: restore lighting after wake: %v", err)
+		log.Printf("redku-shell: restore lighting after wake: %v", err)
 	}
 }
 
@@ -1424,7 +1424,7 @@ func readOutputGeneration(path string) string {
 	return strings.TrimSpace(string(value))
 }
 
-// holdAwake shares ryoku-idle's lock and generation token. A newer idle-off
+// holdAwake shares redku-idle's lock and generation token. A newer idle-off
 // edge waits out at most one provider call, replaces the token, and cancels
 // every remaining resume retry before any stale output-on can run.
 func (d *daemon) holdAwake(ctx context.Context) {
@@ -1433,7 +1433,7 @@ func (d *daemon) holdAwake(ctx context.Context) {
 		generation = readOutputGeneration(path)
 		return nil
 	}); err != nil {
-		log.Printf("ryoku-shell: open output transition state: %v", err)
+		log.Printf("redku-shell: open output transition state: %v", err)
 		return
 	}
 
@@ -1475,7 +1475,7 @@ func (d *daemon) holdAwake(ctx context.Context) {
 			return
 		}
 		if err != nil {
-			log.Printf("ryoku-shell: wake output power: %v", err)
+			log.Printf("redku-shell: wake output power: %v", err)
 		}
 		remaining = time.Until(deadline)
 		if remaining <= 0 {
@@ -1506,6 +1506,6 @@ func (d *daemon) holdAwake(ctx context.Context) {
 		}
 		return nil
 	}); err != nil {
-		log.Printf("ryoku-shell: finish output transition: %v", err)
+		log.Printf("redku-shell: finish output transition: %v", err)
 	}
 }

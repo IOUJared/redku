@@ -35,7 +35,7 @@ func setupStarshipTest(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", config)
-	t.Setenv("RYOKU_STARSHIP_LAYOUTS", layouts)
+	t.Setenv("REDKU_STARSHIP_LAYOUTS", layouts)
 	return config
 }
 
@@ -60,7 +60,7 @@ func TestStarshipFixedLayoutIsCopiedExactly(t *testing.T) {
 
 func TestStarshipWallpaperPaletteComposesWithoutChangingLayout(t *testing.T) {
 	config := setupStarshipTest(t)
-	palettePath := filepath.Join(config, "starship", "ryoku-colors.toml")
+	palettePath := filepath.Join(config, "starship", "redku-colors.toml")
 	if err := os.MkdirAll(filepath.Dir(palettePath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ crimson = "#fedcba"
 	if strings.Contains(text, `[palettes.mythos]`) || strings.Contains(text, `#111111`) {
 		t.Errorf("fixed palette leaked into wallpaper config:\n%s", text)
 	}
-	original, err := os.ReadFile(filepath.Join(os.Getenv("RYOKU_STARSHIP_LAYOUTS"), "pill.toml"))
+	original, err := os.ReadFile(filepath.Join(os.Getenv("REDKU_STARSHIP_LAYOUTS"), "pill.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestStarshipRejectsUnknownAndTraversalLayouts(t *testing.T) {
 
 func TestListStarshipLayoutsIsSortedAndFiltersOtherFiles(t *testing.T) {
 	setupStarshipTest(t)
-	dir := os.Getenv("RYOKU_STARSHIP_LAYOUTS")
+	dir := os.Getenv("REDKU_STARSHIP_LAYOUTS")
 	if err := os.WriteFile(filepath.Join(dir, "lean.toml"), []byte(starshipTestLayout), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestListStarshipLayoutsIsSortedAndFiltersOtherFiles(t *testing.T) {
 
 func TestStarshipRefreshTracksWallpaperOnlyInWallpaperMode(t *testing.T) {
 	config := setupStarshipTest(t)
-	palettePath := filepath.Join(config, "starship", "ryoku-colors.toml")
+	palettePath := filepath.Join(config, "starship", "redku-colors.toml")
 	if err := os.MkdirAll(filepath.Dir(palettePath), 0o755); err != nil {
 		t.Fatal(err)
 	}

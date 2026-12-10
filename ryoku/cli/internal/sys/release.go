@@ -12,7 +12,7 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// Package channels. A packaged box takes its Ryoku set from one [ryoku] repo
+// Package channels. A packaged box takes its Redku set from one [redku] repo
 // directory, and which directory is the channel:
 //
 //	stable      x86_64/                              moving stable head
@@ -23,7 +23,7 @@ import (
 // All of them live under RepoBase, the one bucket mount the repo domain
 // serves (repo.ryoku.dev/stable/<key> is bucket object <key>; the "stable"
 // segment is the mount, not the channel). publish-repo.yml writes them. The
-// channel a box is on is nothing but the Server line of its [ryoku] stanza,
+// channel a box is on is nothing but the Server line of its [redku] stanza,
 // so there is no second state to drift from it.
 const (
 	RepoBase     = "https://repo.ryoku.dev/stable"
@@ -35,18 +35,18 @@ const (
 	ChannelTesting = "testing"
 	// ChannelUnstable is the user-facing name of the testing channel. The
 	// command line and every message the CLI prints use it; ChannelTesting
-	// stays the internal key -- the repo path, the [ryoku] Server, and the
+	// stays the internal key -- the repo path, the [redku] Server, and the
 	// channel-intent value on disk.
 	ChannelUnstable = "unstable"
 )
 
-// PacmanConf is where the [ryoku] stanza lives; a var so tests point it at a
+// PacmanConf is where the [redku] stanza lives; a var so tests point it at a
 // fixture.
 var PacmanConf = "/etc/pacman.conf"
 
-// ReleaseFile is the pacman-owned marker ryoku-desktop ships naming the
+// ReleaseFile is the pacman-owned marker redku-desktop ships naming the
 // release a box runs; a var for tests.
-var ReleaseFile = "/etc/ryoku-release"
+var ReleaseFile = "/etc/redku-release"
 
 // releaseTagRe matches the stable-release.yml tag shape: a core version with
 // an optional alpha, beta, or rc counter.
@@ -172,7 +172,7 @@ func CompareFrozenVersions(a, b string) (int, bool) {
 	}
 }
 
-// ChannelServer is the [ryoku] Server line for a channel or frozen version, or
+// ChannelServer is the [redku] Server line for a channel or frozen version, or
 // "" for a name that is neither.
 func ChannelServer(channel string) string {
 	switch {
@@ -229,7 +229,7 @@ func ChannelOfVoidURL(repository string) string {
 }
 
 // ChannelOfServer maps a Server line back to its channel name: stable,
-// testing, a stable release tag, an unstable build, or "" for a mirror Ryoku
+// testing, a stable release tag, an unstable build, or "" for a mirror Redku
 // does not publish (a local build-repo.sh out/ tree or a private mirror).
 func ChannelOfServer(server string) string {
 	s := strings.TrimSpace(server)
@@ -272,7 +272,7 @@ func DisplayChannel(channel string) string {
 	return channel
 }
 
-// TrackName is the `ryoku track` argument a user runs to follow a channel or a
+// TrackName is the `redku track` argument a user runs to follow a channel or a
 // source branch, so a hint the CLI prints always names a command that still
 // works: the testing channel and the unstable-dev branch are both reached with
 // "unstable", the main branch with "stable". A package channel otherwise maps
@@ -287,7 +287,7 @@ func TrackName(channel string) string {
 	return DisplayChannel(channel)
 }
 
-// RyokuServer returns the Server line of the [ryoku] stanza in pacman.conf, or
+// RyokuServer returns the Server line of the [redku] stanza in pacman.conf, or
 // "" when the stanza is absent.
 func RyokuServer() string {
 	b, err := os.ReadFile(PacmanConf)
@@ -299,7 +299,7 @@ func RyokuServer() string {
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if strings.HasPrefix(line, "[") {
-			in = line == "[ryoku]"
+			in = line == "[redku]"
 			continue
 		}
 		if in && strings.HasPrefix(line, "Server") {
@@ -312,11 +312,11 @@ func RyokuServer() string {
 }
 
 // PackagedChannel is the channel a packaged box follows: the channel its
-// [ryoku] Server names, "" when there is no stanza or it points at a mirror
-// Ryoku does not publish.
+// [redku] Server names, "" when there is no stanza or it points at a mirror
+// Redku does not publish.
 func PackagedChannel() string { return ChannelOfServer(RyokuServer()) }
 
-// SetPackagedChannel rewrites the [ryoku] Server line to a channel or frozen
+// SetPackagedChannel rewrites the [redku] Server line to a channel or frozen
 // version. It needs a stanza to rewrite; the doctor adds a missing one.
 func SetPackagedChannel(channel string) error {
 	server := ChannelServer(channel)
@@ -326,7 +326,7 @@ func SetPackagedChannel(channel string) error {
 	return SetRyokuServer(server)
 }
 
-// SetRyokuServer rewrites the [ryoku] Server line to the exact server string and
+// SetRyokuServer rewrites the [redku] Server line to the exact server string and
 // drops the cached sync db so the next refresh pulls a matched pair. Unlike
 // SetPackagedChannel it takes the raw line, so a caller can put a previously
 // recorded Server back byte-for-byte after a failed channel move (the
@@ -342,7 +342,7 @@ func SetRyokuServer(server string) error {
 	for i, raw := range lines {
 		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "[") {
-			in = line == "[ryoku]"
+			in = line == "[redku]"
 			continue
 		}
 		if in && strings.HasPrefix(line, "Server") && strings.Contains(line, "=") {
@@ -351,7 +351,7 @@ func SetRyokuServer(server string) error {
 		}
 	}
 	if !done {
-		return fmt.Errorf(i18n.T("no [ryoku] repo in %s; run `ryoku doctor` to add it"), PacmanConf)
+		return fmt.Errorf(i18n.T("no [redku] repo in %s; run `redku doctor` to add it"), PacmanConf)
 	}
 	if err := WriteRootFile(PacmanConf, strings.Join(lines, "\n"), "0644"); err != nil {
 		return err
@@ -362,13 +362,13 @@ func SetRyokuServer(server string) error {
 	return DropRyokuSyncDB()
 }
 
-// DropRyokuSyncDB removes the cached [ryoku] sync db, its signature, and the
+// DropRyokuSyncDB removes the cached [redku] sync db, its signature, and the
 // files db. pacman refetches a db only when it thinks the server's is newer, so
-// a cached db whose bytes no longer match its ryoku.db.sig wedges every
+// a cached db whose bytes no longer match its redku.db.sig wedges every
 // transaction on "invalid or corrupted database (PGP signature)"; dropping it
 // lets the next -Sy pull a matched pair. Callers refresh afterwards.
 func DropRyokuSyncDB() error {
-	names := []string{"ryoku.db", "ryoku.db.sig", "ryoku.files", "ryoku.files.sig"}
+	names := []string{"redku.db", "redku.db.sig", "redku.files", "redku.files.sig"}
 	paths := make([]string, len(names))
 	for i, n := range names {
 		paths[i] = filepath.Join(PacmanSyncDir, n)
@@ -399,7 +399,7 @@ func WriteRootFile(path, contents, mode string) error {
 	if writableDir(filepath.Dir(path)) {
 		return WriteFileAtomic(path, contents, fileMode(mode))
 	}
-	tmp, err := os.CreateTemp("", "ryoku-root-*")
+	tmp, err := os.CreateTemp("", "redku-root-*")
 	if err != nil {
 		return err
 	}
@@ -418,7 +418,7 @@ func WriteRootFile(path, contents, mode string) error {
 // user-owned config dir or a test temp dir); a root-owned dir like /etc returns
 // false so the caller escalates.
 func writableDir(dir string) bool {
-	f, err := os.CreateTemp(dir, ".ryoku-probe-*")
+	f, err := os.CreateTemp(dir, ".redku-probe-*")
 	if err != nil {
 		return false
 	}
@@ -437,8 +437,8 @@ func fileMode(mode string) os.FileMode {
 	return 0o644
 }
 
-// Release is /etc/ryoku-release: the named state a packaged box runs, written
-// by the ryoku-desktop package from what build-repo.sh was told at publish.
+// Release is /etc/redku-release: the named state a packaged box runs, written
+// by the redku-desktop package from what build-repo.sh was told at publish.
 type Release struct {
 	Release string // v0.55.7-beta.19 on stable, v0.55.9.dev.412+gabc1234 on testing, local-* for a hand build
 	Name    string // the line's name (CODENAME at the build, see release/names.md)
@@ -480,12 +480,12 @@ func ReadRelease() Release {
 	return r
 }
 
-// ChannelIntentFile records the channel the user deliberately chose with `ryoku
+// ChannelIntentFile records the channel the user deliberately chose with `redku
 // track` or by picking the stable or unstable shell installer (root-owned). It
 // is the only signal that separates a pin the user asked for from one a failed
 // boot-guard revert or a hand-edit left behind, so nothing else writes it. A
 // var so tests point it at a fixture.
-var ChannelIntentFile = "/var/lib/ryoku/channel-intent"
+var ChannelIntentFile = "/var/lib/redku/channel-intent"
 
 // ReadChannelIntent returns the channel Track recorded, or "" when none is on
 // disk (a box that never tracked; the caller defaults to stable).

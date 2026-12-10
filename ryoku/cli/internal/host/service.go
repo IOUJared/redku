@@ -16,7 +16,7 @@ var serviceVerbs = map[string]bool{
 	"daemon-reload": true, "failed": true,
 }
 
-const runitUserDisabledMarker = ".ryoku-disabled"
+const runitUserDisabledMarker = ".redku-disabled"
 
 const (
 	runitTAI64Offset   = uint64(0x400000000000000a)

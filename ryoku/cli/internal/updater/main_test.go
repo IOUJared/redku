@@ -10,16 +10,16 @@ import (
 // there, and a test reaching the developer's real ones leaves the Hub showing
 // a phantom update.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "ryoku-updater-test-")
+	dir, err := os.MkdirTemp("", "redku-updater-test-")
 	if err != nil {
 		panic(err)
 	}
 	os.Setenv("XDG_RUNTIME_DIR", dir)
 	os.Setenv("XDG_STATE_HOME", dir)
-	os.Setenv("RYOKU_UPDATE_UI", "")
+	os.Setenv("REDKU_UPDATE_UI", "")
 	// Materialize also seeds the account, and HOME is the developer's here
-	os.Setenv("RYOKU_SHARE_ROOT", dir)
-	os.Unsetenv("RYOKU_SYSTEM_RICES_DIR")
+	os.Setenv("REDKU_SHARE_ROOT", dir)
+	os.Unsetenv("REDKU_SYSTEM_RICES_DIR")
 	accountRepo = func() string { return "" }
 	code := m.Run()
 	os.RemoveAll(dir)

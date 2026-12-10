@@ -8,7 +8,7 @@ import "lib/screens.js" as Screens
 
 // Shared per-monitor open/close state for every shell surface: the single source
 // of truth the CustomShortcut handlers flip and each resident surface binds its
-// visibility to, replacing the old per-surface process plus `ryoku-shell state`
+// visibility to, replacing the old per-surface process plus `redku-shell state`
 // round-trip. One PersistentProperties object per screen (built by Variants over
 // Quickshell.screens, the caelestia ScreenState pattern) so a flag set on one
 // monitor never leaks to another; a hotplugged monitor gains its own state on the
@@ -134,7 +134,7 @@ Singleton {
 
     // Open a surface on the focused monitor: the menu global-shortcut handlers
     // call this so a keybind lands on the active screen, matching the old
-    // `ryoku-shell menu <id>` which routed to the daemon's activeMonitor.
+    // `redku-shell menu <id>` which routed to the daemon's activeMonitor.
     //
     // context travels to the surface untouched, the way requestSurface already
     // carries the keyring's prompt id. A caller that has a trigger on screen

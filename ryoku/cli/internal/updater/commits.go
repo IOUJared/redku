@@ -12,37 +12,37 @@ import (
 )
 
 // A packaged install has no checkout, so it cannot run gitLog to list what is
-// incoming. It still knows the commit it runs (the installed ryoku-desktop) and
-// the commit the [ryoku] repo offers (the latest), so it asks the public GitHub
+// incoming. It still knows the commit it runs (the installed redku-desktop) and
+// the commit the [redku] repo offers (the latest), so it asks the public GitHub
 // repo for the commits between them: the same origin/main history a dev box
 // reads locally, so the Hub's Updates list is the real commit subjects on both,
 // not bare package names.
 //
 // The lookup is cached by the base..head pair (both shas move only across an
-// actual release, so a polled `ryoku status` fetches once and reuses it) and is
+// actual release, so a polled `redku status` fetches once and reuses it) and is
 // best-effort: any failure returns nil so the caller degrades to a single
 // package row, and a status poll never hangs or errors.
 
 // ryokuRepoSlug is the canonical GitHub repo (owner/name) the update channel
-// tracks. Every Ryoku machine follows it; RYOKU_REPO_SLUG overrides it for a
+// tracks. Every Redku machine follows it; REDKU_REPO_SLUG overrides it for a
 // fork or a test.
 func ryokuRepoSlug() string {
-	if s := strings.TrimSpace(os.Getenv("RYOKU_REPO_SLUG")); s != "" {
+	if s := strings.TrimSpace(os.Getenv("REDKU_REPO_SLUG")); s != "" {
 		return s
 	}
 	return "ryoku-dev/ryoku"
 }
 
-// githubAPI is the API root. RYOKU_GITHUB_API points a test at a stub server.
+// githubAPI is the API root. REDKU_GITHUB_API points a test at a stub server.
 func githubAPI() string {
-	if s := strings.TrimSpace(os.Getenv("RYOKU_GITHUB_API")); s != "" {
+	if s := strings.TrimSpace(os.Getenv("REDKU_GITHUB_API")); s != "" {
 		return s
 	}
 	return "https://api.github.com"
 }
 
 func commitCacheFile() string {
-	return filepath.Join(sys.Xdg("XDG_CACHE_HOME", ".cache"), "ryoku", "commits.json")
+	return filepath.Join(sys.Xdg("XDG_CACHE_HOME", ".cache"), "redku", "commits.json")
 }
 
 // commitCache is the last resolved compare, keyed by the sha pair it was fetched
@@ -127,7 +127,7 @@ func fetchCompare(base, head string) ([]updateItem, int, bool) {
 	}
 	// GitHub 403s an API request with no User-Agent; the media type pins the
 	// response shape.
-	req.Header.Set("User-Agent", "ryoku-cli")
+	req.Header.Set("User-Agent", "redku-cli")
 	req.Header.Set("Accept", "application/vnd.github+json")
 
 	resp, err := http.DefaultClient.Do(req)
@@ -165,7 +165,7 @@ func fetchCompare(base, head string) ([]updateItem, int, bool) {
 }
 
 // An up-to-date packaged box has nothing incoming, so the compare view above is
-// empty. It still runs a known commit (the installed ryoku-desktop), so it asks
+// empty. It still runs a known commit (the installed redku-desktop), so it asks
 // the public GitHub repo for the recent history that commit contains: the last
 // handful of commit subjects, newest first, so the Hub's Updates page shows
 // "what you're running" instead of a blank section. Same best-effort + cached
@@ -173,7 +173,7 @@ func fetchCompare(base, head string) ([]updateItem, int, bool) {
 // release).
 
 func recentCacheFile() string {
-	return filepath.Join(sys.Xdg("XDG_CACHE_HOME", ".cache"), "ryoku", "recent.json")
+	return filepath.Join(sys.Xdg("XDG_CACHE_HOME", ".cache"), "redku", "recent.json")
 }
 
 // recentCache is the last resolved recent history, keyed by the head sha it was
@@ -253,7 +253,7 @@ func fetchRecent(head string) ([]updateItem, bool) {
 	}
 	// GitHub 403s an API request with no User-Agent; the media type pins the
 	// response shape.
-	req.Header.Set("User-Agent", "ryoku-cli")
+	req.Header.Set("User-Agent", "redku-cli")
 	req.Header.Set("Accept", "application/vnd.github+json")
 
 	resp, err := http.DefaultClient.Do(req)

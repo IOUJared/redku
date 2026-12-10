@@ -9,11 +9,11 @@
 #   - ERTM back on             -> Xbox pads never finish pairing over Bluetooth
 #   - autosuspend back on      -> Bluetooth headsets drop seconds after they
 #                                 connect, reconnect, and drop again
-#   - a driver left in the AUR -> `ryoku update` is pacman and can never install
+#   - a driver left in the AUR -> `redku update` is pacman and can never install
 #                                 it, so a box that missed the one-shot build
 #                                 stays broken with no route to a fix
 #   - a base entry with no     -> pacman cannot resolve it and the install breaks
-#     [ryoku] recipe
+#     [redku] recipe
 #   - meson dropped            -> both meson packages fail on the build host
 #                                 while building fine locally
 #   - xone shipped by default  -> blacklists xpad AND mt76x2u, taking wired Xbox
@@ -26,8 +26,8 @@ repo="$here/.."
 
 base="$repo/system/packages/base.packages"
 aur="$repo/system/packages/aur.packages"
-ertm="$repo/system/hardware/input/99-ryoku-controller.conf"
-autosuspend="$repo/system/hardware/bluetooth/99-ryoku-bt-autosuspend.conf"
+ertm="$repo/system/hardware/input/99-redku-controller.conf"
+autosuspend="$repo/system/hardware/bluetooth/99-redku-bt-autosuspend.conf"
 toolchain="$repo/release/repo/build-toolchain.packages"
 
 fails=0
@@ -61,10 +61,10 @@ for p in xpadneo-dkms game-devices-udev broadcom-bt-firmware; do
   listed "$p" "$base" || fail "$p is not in base.packages"
 
   # base.packages must be resolvable by pacman, so anything not in the official
-  # repos needs a recipe in [ryoku].
+  # repos needs a recipe in [redku].
   if ! pacman -Si "$p" >/dev/null 2>&1; then
     [[ -f $repo/release/packages/$p/PKGBUILD ]] ||
-      fail "$p is in base.packages but neither an official package nor built by [ryoku]"
+      fail "$p is in base.packages but neither an official package nor built by [redku]"
   fi
 done
 
@@ -72,7 +72,7 @@ done
 
 for p in xpadneo-dkms game-devices-udev broadcom-bt-firmware dualsensectl; do
   listed "$p" "$aur" &&
-    fail "$p is in aur.packages, where \`ryoku update\` can never reach it"
+    fail "$p is in aur.packages, where \`redku update\` can never reach it"
 done
 
 # bake_aur_set dies on an empty set, so the file must keep real entries.
@@ -92,7 +92,7 @@ listed dualsensectl "$base" &&
 for p in xone-dkms xone-dongle-firmware; do
   listed "$p" "$base" && fail "$p is in base.packages; it blacklists xpad and mt76x2u"
   [[ -f $repo/release/packages/$p/PKGBUILD ]] &&
-    fail "$p has a [ryoku] recipe; its firmware is not ours to redistribute"
+    fail "$p has a [redku] recipe; its firmware is not ours to redistribute"
 done
 
 # ---- the recipes must be buildable on the host ------------------------------
@@ -120,11 +120,11 @@ for p in xpadneo-dkms game-devices-udev dualsensectl broadcom-bt-firmware; do
 done
 
 # game-devices-udev must not ship a second copy of the uinput module-load that
-# ryoku-desktop already owns.
+# redku-desktop already owns.
 gdu="$repo/release/packages/game-devices-udev/PKGBUILD"
 if [[ -f $gdu ]]; then
   grep -q 'modules-load' "$gdu" &&
-    fail 'game-devices-udev ships a uinput modules-load file; ryoku-desktop already does'
+    fail 'game-devices-udev ships a uinput modules-load file; redku-desktop already does'
 fi
 
 if ((fails)); then

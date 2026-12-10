@@ -12,12 +12,12 @@ import (
 	wm "ryoku-wm"
 )
 
-// The one place that moves the Ryoku set onto a package channel.
+// The one place that moves the Redku set onto a package channel.
 //
 // Two things always travel together and used to be reimplemented per caller
-// (`ryoku track` and the boot guard's revert), which is how #291 happened: the
+// (`redku track` and the boot guard's revert), which is how #291 happened: the
 // boot guard rewrote the pin to the previous release, then ran a narrower
-// pacman transaction (`-S ryoku-desktop`) that could not move the compositor
+// pacman transaction (`-S redku-desktop`) that could not move the compositor
 // split metas, so the downgrade failed with the pin already changed and the
 // box left with its pin, sync db, and installed set all disagreeing.
 //
@@ -26,7 +26,7 @@ import (
 //     split metas it does not serve (#271), and move the whole set in one
 //     transaction. It runs the pacman commands root-aware and with no progress
 //     UI, so it holds from the boot-guard service (no session) exactly as it
-//     does from an interactive `ryoku track`.
+//     does from an interactive `redku track`.
 //   - retargetChannel makes the pin transactional: record the current source,
 //     write the new one, run the move, and restore the previous source only
 //     when the installed state shows that the transaction did not land.
@@ -34,7 +34,7 @@ import (
 // errChannelUnreachable marks a move that failed at the database refresh (no
 // network / mirror down) rather than at the transaction. The boot guard retries
 // such a boot instead of writing a revert-failed notice.
-var errChannelUnreachable = errors.New("the [ryoku] package channel is unreachable")
+var errChannelUnreachable = errors.New("the [redku] package channel is unreachable")
 
 // privileged runs argv as root: directly when the process already is root (the
 // boot-guard service), else through sudo. So the same move works from the guard
@@ -57,13 +57,13 @@ var privileged = func(argv ...string) error {
 func ryokuMoveArgs(set []string) []string {
 	switch updatePackageManager() {
 	case host.XBPS:
-		args := []string{"env", "RYOKU_MANAGED_UPDATE=1", "xbps-install", "-Sfy"}
+		args := []string{"env", "REDKU_MANAGED_UPDATE=1", "xbps-install", "-Sfy"}
 		return append(args, set...)
 	case host.DNF:
-		args := []string{"env", "RYOKU_MANAGED_UPDATE=1", host.DNFCommand(), "distro-sync", "-y"}
+		args := []string{"env", "REDKU_MANAGED_UPDATE=1", host.DNFCommand(), "distro-sync", "-y"}
 		return append(args, set...)
 	default:
-		args := []string{"env", "SNAP_PAC_SKIP=y", "RYOKU_MANAGED_UPDATE=1",
+		args := []string{"env", "SNAP_PAC_SKIP=y", "REDKU_MANAGED_UPDATE=1",
 			"pacman", "-S", "--needed", "--noconfirm", "--overwrite", RyokuOverwriteGlob}
 		return append(args, set...)
 	}
@@ -98,7 +98,7 @@ func ryokuTarget(name string) string {
 }
 
 // moveRyokuSetToChannel performs the pacman side of a channel move against the
-// currently pointed [ryoku] repo. The pin is the caller's job (retargetChannel);
+// currently pointed [redku] repo. The pin is the caller's job (retargetChannel);
 // this only moves packages. Returns the set it moved so the caller can exclude
 // it from the system lane.
 func moveRyokuSetToChannel() ([]string, error) {
@@ -108,7 +108,7 @@ func moveRyokuSetToChannel() ([]string, error) {
 	}
 	set, err := ryokuSetForMove()
 	if err != nil {
-		return nil, fmt.Errorf(i18n.T("cannot read the [ryoku] repository, so there is nothing safe to move: %w"), err)
+		return nil, fmt.Errorf(i18n.T("cannot read the [redku] repository, so there is nothing safe to move: %w"), err)
 	}
 	retired := wm.RetiredCompositor()
 	if splitMetaInstalled(retired.VariantPackage) {
@@ -134,8 +134,8 @@ func moveRyokuSetToChannel() ([]string, error) {
 		}
 		set = prependMissingMoveTargets(set, ryokuTarget(ryokuDesktopPkg+"-"+name))
 	}
-	// A box migrating onto packages (a checkout retired by `ryoku track`) has
-	// no ryoku-desktop installed, and the set above is installed-only: without
+	// A box migrating onto packages (a checkout retired by `redku track`) has
+	// no redku-desktop installed, and the set above is installed-only: without
 	// this the move would run, succeed, and install nothing -- the track
 	// message promises the switch installs the base, and a box left with its
 	// source lane retired and no packaged base cannot update at all. The
@@ -153,7 +153,7 @@ func moveRyokuSetToChannel() ([]string, error) {
 		)
 	}
 	// A channel that predates the compositor split carries no
-	// ryoku-desktop-hyprland/niri; their exact-version pins would fail the
+	// redku-desktop-hyprland/niri; their exact-version pins would fail the
 	// whole transaction, so drop the installed metas the target does not serve
 	// before building it (#271, #291). Record them: -Rdd is a separate,
 	// committed step, so a transaction that then fails must be able to put them
@@ -173,7 +173,7 @@ func moveRyokuSetToChannel() ([]string, error) {
 
 // The read-only queries the move makes, as seams: they hit the live database
 // and the running session, so a test pins them without either.
-const ryokuDesktopPkg = "ryoku-desktop"
+const ryokuDesktopPkg = "redku-desktop"
 
 var (
 	syncRepoForMove = repoSync
@@ -213,15 +213,15 @@ var channelMoveApplied = func(channel string) bool {
 // runRyokuMove executes the one channel-move transaction, sleep-inhibited so a
 // lid-close or idle suspend mid-transaction cannot corrupt it, and root-aware so
 // it holds from the boot guard (which is already root) as well as an interactive
-// `ryoku track` (which escalates). Inside an update the console curates its
-// output; from `ryoku track` and the boot service it streams as it is. A var
+// `redku track` (which escalates). Inside an update the console curates its
+// output; from `redku track` and the boot service it streams as it is. A var
 // so a test records the set without a live pacman.
 var runRyokuMove = func(set []string) error {
 	argv := ryokuMoveArgs(set)
 	if os.Geteuid() != 0 {
 		argv = append([]string{"sudo"}, argv...)
 	}
-	return runInhibited(i18n.T("Ryoku channel move"), argv)
+	return runInhibited(i18n.T("Redku channel move"), argv)
 }
 
 // retargetChannel records the previous package source, pins the target, and
@@ -235,7 +235,7 @@ func retargetChannel(channel string, move func() error) error {
 	if err := move(); err != nil {
 		if channelMoveApplied(channel) {
 			lastDroppedMetas = nil
-			fmt.Fprintf(os.Stderr, i18n.T("warning: DNF applied the target Ryoku packages but reported a post-transaction error: %v\n"), err)
+			fmt.Fprintf(os.Stderr, i18n.T("warning: DNF applied the target Redku packages but reported a post-transaction error: %v\n"), err)
 			return nil
 		}
 		// The pin change is undone, then the split metas the move dropped are put
@@ -275,7 +275,7 @@ func reinstallDroppedMetas() {
 		targets = append(targets, ryokuTarget(name))
 	}
 	if err := privileged(ryokuMoveArgs(targets)...); err != nil {
-		progress.logf(i18n.T("could not reinstall %s after the failed move; run `ryoku update`: %v"), strings.Join(lastDroppedMetas, ", "), err)
+		progress.logf(i18n.T("could not reinstall %s after the failed move; run `redku update`: %v"), strings.Join(lastDroppedMetas, ", "), err)
 	}
 	lastDroppedMetas = nil
 }

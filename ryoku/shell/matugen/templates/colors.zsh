@@ -1,4 +1,4 @@
-# Ryoku palette for Zsh. Rendered by the theme daemon; do not edit.
+# Redku palette for Zsh. Rendered by the theme daemon; do not edit.
 
 ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg={{colors.on_surface_variant.default.hex}}'
 if (( ${+parameters[ZSH_HIGHLIGHT_STYLES]} )); then

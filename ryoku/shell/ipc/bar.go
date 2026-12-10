@@ -11,13 +11,13 @@ import (
 )
 
 // bar.go is the agent-facing bar control surface on the daemon: the
-// `ryoku-shell bar ...` verbs. The bar layout lives in
+// `redku-shell bar ...` verbs. The bar layout lives in
 // shell.json (qsbar.layout) as three ordered lists of stable widget ids;
 // built-in widgets and installed store plugins are entries of the same list.
 // These verbs read the widget catalogue (the one file the shell, the panel and
 // this CLI share) and the installed plugins, validate every mutation against
 // them, and write through the settings store (the sole writer of shell.json) or,
-// for a plugin, through ryoku-plugins-place. Nothing here executes plugin code.
+// for a plugin, through redku-plugins-place. Nothing here executes plugin code.
 //
 // The layout algebra (layoutMove, normalizeLayout, layoutDefaults, barListRows)
 // is pure so it can be unit-tested without a running daemon.
@@ -117,7 +117,7 @@ type pluginInfo struct {
 	Manifest map[string]any
 }
 
-// pluginState is a plugin's placement in ~/.config/ryoku/plugins.json.
+// pluginState is a plugin's placement in ~/.config/redku/plugins.json.
 type pluginState struct {
 	enabled bool
 	host    string
@@ -341,7 +341,7 @@ func barListRows(l barLayout, meta map[string]widgetMeta) []listRow {
 
 // shellCatalogPath resolves the widget catalogue the shell materialised: on a
 // deployed box ~/.config/quickshell/shell/..., on a checkout
-// RYOKU_SHELL_DIR/quickshell/shell/..., mirroring the daemon's shell-config
+// REDKU_SHELL_DIR/quickshell/shell/..., mirroring the daemon's shell-config
 // resolution elsewhere.
 func shellCatalogPath() string {
 	var base string
@@ -378,29 +378,29 @@ func dataHome() string {
 	return filepath.Join(os.Getenv("HOME"), ".local", "share")
 }
 
-// pluginsPlaceTool resolves ryoku-plugins-place: the checkout copy under
-// RYOKU_SHELL_DIR, else the packaged name on PATH (matching Desktop.qml).
+// pluginsPlaceTool resolves redku-plugins-place: the checkout copy under
+// REDKU_SHELL_DIR, else the packaged name on PATH (matching Desktop.qml).
 func pluginsPlaceTool() string {
 	if shellDir != "" {
-		return filepath.Join(shellDir, "quickshell", "plugins", "ryoku-plugins-place")
+		return filepath.Join(shellDir, "quickshell", "plugins", "redku-plugins-place")
 	}
-	return "ryoku-plugins-place"
+	return "redku-plugins-place"
 }
 
 // loadInstalledPlugins reads every plugin manifest from the dev-override dirs
-// (RYOKU_PLUGINS_DIR, colon-separated) and the installed root
-// (~/.local/share/ryoku/plugins), first source wins on a duplicate id,
+// (REDKU_PLUGINS_DIR, colon-separated) and the installed root
+// (~/.local/share/redku/plugins), first source wins on a duplicate id,
 // mirroring discover.sh's source order.
 func loadInstalledPlugins() []pluginInfo {
 	var dirs []string
-	if pd := os.Getenv("RYOKU_PLUGINS_DIR"); pd != "" {
+	if pd := os.Getenv("REDKU_PLUGINS_DIR"); pd != "" {
 		for _, d := range strings.Split(pd, ":") {
 			if d != "" {
 				dirs = append(dirs, d)
 			}
 		}
 	}
-	dirs = append(dirs, filepath.Join(dataHome(), "ryoku", "plugins"))
+	dirs = append(dirs, filepath.Join(dataHome(), "redku", "plugins"))
 	seen := map[string]bool{}
 	var out []pluginInfo
 	for _, dir := range dirs {
@@ -442,7 +442,7 @@ func barCapablePlugins(all []pluginInfo) []pluginInfo {
 	return out
 }
 
-// loadPluginsState reads ~/.config/ryoku/plugins.json into enabled/host per id.
+// loadPluginsState reads ~/.config/redku/plugins.json into enabled/host per id.
 func loadPluginsState() map[string]pluginState {
 	out := map[string]pluginState{}
 	b, err := os.ReadFile(filepath.Join(ryokuConfigDir(), "plugins.json"))
@@ -492,7 +492,7 @@ func (p pluginInfo) author() string {
 	return s
 }
 
-// official is the manifest's own claim; Ryoku's plugins ship it true, so any
+// official is the manifest's own claim; Redku's plugins ship it true, so any
 // other bar plugin is a community widget (the panel's Community route).
 func (p pluginInfo) official() bool {
 	b, _ := p.Manifest["official"].(bool)
@@ -938,9 +938,9 @@ func runPlace(tool string, args ...string) (string, error) {
 func placeErr(out string, err error) string {
 	out = strings.TrimSpace(out)
 	if out != "" {
-		return "ryoku-plugins-place: " + out
+		return "redku-plugins-place: " + out
 	}
-	return "ryoku-plugins-place: " + err.Error()
+	return "redku-plugins-place: " + err.Error()
 }
 
 func (d *daemon) barSet(args []string) string {

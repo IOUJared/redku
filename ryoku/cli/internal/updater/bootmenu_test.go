@@ -32,7 +32,7 @@ func TestParseMountInfoReadsSubvolumes(t *testing.T) {
 }
 
 func TestEntryOptionsSwapTheSubvolumeOnly(t *testing.T) {
-	opts, flags := baseSnapshotOptions("BOOT_IMAGE=(hd0,gpt2)/vmlinuz-6.17 root=UUID=abc ro rootflags=subvol=root,compress=zstd:1 rd.luks.uuid=luks-1 rhgb quiet systemd.unit=multi-user.target rd.ryoku.preview=x")
+	opts, flags := baseSnapshotOptions("BOOT_IMAGE=(hd0,gpt2)/vmlinuz-6.17 root=UUID=abc ro rootflags=subvol=root,compress=zstd:1 rd.luks.uuid=luks-1 rhgb quiet systemd.unit=multi-user.target rd.redku.preview=x")
 	if opts != "root=UUID=abc rd.luks.uuid=luks-1 rhgb quiet" {
 		t.Fatalf("base options = %q", opts)
 	}
@@ -40,8 +40,8 @@ func TestEntryOptionsSwapTheSubvolumeOnly(t *testing.T) {
 		t.Fatalf("rootflags kept = %q", flags)
 	}
 	l := menuLayout{options: opts, rootflags: flags}
-	got := l.entryOptions("snapshots/42/snapshot", "rd.ryoku.preview=snapshots/42/snapshot")
-	want := "root=UUID=abc rd.luks.uuid=luks-1 rhgb quiet ro rootflags=subvol=snapshots/42/snapshot,compress=zstd:1 rd.ryoku.preview=snapshots/42/snapshot"
+	got := l.entryOptions("snapshots/42/snapshot", "rd.redku.preview=snapshots/42/snapshot")
+	want := "root=UUID=abc rd.luks.uuid=luks-1 rhgb quiet ro rootflags=subvol=snapshots/42/snapshot,compress=zstd:1 rd.redku.preview=snapshots/42/snapshot"
 	if got != want {
 		t.Fatalf("entry options\n got %q\nwant %q", got, want)
 	}
@@ -110,8 +110,8 @@ func TestSnapshotLabelSaysWhenNotSnapperType(t *testing.T) {
 
 func TestReadBootSnapshotsNewestFirstWithTheirKernel(t *testing.T) {
 	dir := t.TempDir()
-	writeSnapshot(t, dir, "9", "pre", "ryoku update", "6.16.9-200.fc44.x86_64")
-	writeSnapshot(t, dir, "10", "post", "ryoku update", "6.16.9-200.fc44.x86_64", "6.17.1-300.fc44.x86_64")
+	writeSnapshot(t, dir, "9", "pre", "redku update", "6.16.9-200.fc44.x86_64")
+	writeSnapshot(t, dir, "10", "post", "redku update", "6.16.9-200.fc44.x86_64", "6.17.1-300.fc44.x86_64")
 	writeSnapshot(t, dir, "11", "single", "no kernel")
 	if err := os.MkdirAll(filepath.Join(dir, "12"), 0o755); err != nil {
 		t.Fatal(err)
@@ -125,21 +125,21 @@ func TestReadBootSnapshotsNewestFirstWithTheirKernel(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("snapshots = %q, want %q", got, want)
 	}
-	if snaps[1].Kind != "post" || snaps[1].Description != "ryoku update" || snaps[1].Date != "2026-09-20 10:11:12" {
+	if snaps[1].Kind != "post" || snaps[1].Description != "redku update" || snaps[1].Date != "2026-09-20 10:11:12" {
 		t.Fatalf("info.xml not read: %+v", snaps[1])
 	}
 }
 
 func TestRenderSnapshotMenu(t *testing.T) {
 	l := menuLayout{bootUUID: "b00t", options: "root=UUID=abc rhgb quiet", rootSubvol: "root", snapSubvol: ".snapshots"}
-	snaps := []bootSnapshot{{Num: "42", Kind: "pre", Date: "2026-09-20 10:11:12", Description: "it's ryoku update", kver: "6.17.1-300.fc44.x86_64"}}
+	snaps := []bootSnapshot{{Num: "42", Kind: "pre", Date: "2026-09-20 10:11:12", Description: "it's redku update", kver: "6.17.1-300.fc44.x86_64"}}
 	cfg := renderSnapshotMenu(snaps, l)
 	for _, want := range []string{
-		"submenu 'Ryoku snapshots' --id ryoku-snapshots {\n",
-		"  menuentry 'Snapshot 42, 2026-09-20 10:11 UTC, before its ryoku update' --id ryoku-snapshot-42 {\n",
+		"submenu 'Redku snapshots' --id redku-snapshots {\n",
+		"  menuentry 'Snapshot 42, 2026-09-20 10:11 UTC, before its redku update' --id redku-snapshot-42 {\n",
 		"    search --no-floppy --fs-uuid --set=root b00t\n",
-		"    linux /ryoku/snapshots/6.17.1-300.fc44.x86_64/vmlinuz root=UUID=abc rhgb quiet ro rootflags=subvol=.snapshots/42/snapshot rd.ryoku.preview=.snapshots/42/snapshot\n",
-		"    initrd /ryoku/snapshots/6.17.1-300.fc44.x86_64/initramfs.img\n",
+		"    linux /redku/snapshots/6.17.1-300.fc44.x86_64/vmlinuz root=UUID=abc rhgb quiet ro rootflags=subvol=.snapshots/42/snapshot rd.redku.preview=.snapshots/42/snapshot\n",
+		"    initrd /redku/snapshots/6.17.1-300.fc44.x86_64/initramfs.img\n",
 	} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("menu lacks %q\n%s", want, cfg)
@@ -157,7 +157,7 @@ func TestRenderSnapshotMenu(t *testing.T) {
 }
 
 func TestSnapshotEntryIDIsTheGrubRebootPath(t *testing.T) {
-	if got := snapshotEntryID("42"); got != "ryoku-snapshots>ryoku-snapshot-42" {
+	if got := snapshotEntryID("42"); got != "redku-snapshots>redku-snapshot-42" {
 		t.Fatalf("entry id = %q", got)
 	}
 	cfg := renderSnapshotMenu([]bootSnapshot{{Num: "42", kver: "k"}}, menuLayout{})
@@ -167,28 +167,28 @@ func TestSnapshotEntryIDIsTheGrubRebootPath(t *testing.T) {
 }
 
 func TestRestoredEntryBootsTheRootWithTheLookKernel(t *testing.T) {
-	opts, flags := baseSnapshotOptions("BOOT_IMAGE=/ryoku/snapshots/6.17.1/vmlinuz root=UUID=abc rhgb quiet ro rootflags=subvol=.snapshots/42/snapshot,compress=zstd:1 rd.ryoku.preview=.snapshots/42/snapshot")
+	opts, flags := baseSnapshotOptions("BOOT_IMAGE=/redku/snapshots/6.17.1/vmlinuz root=UUID=abc rhgb quiet ro rootflags=subvol=.snapshots/42/snapshot,compress=zstd:1 rd.redku.preview=.snapshots/42/snapshot")
 	entry := renderRestoredEntry(menuLayout{bootUUID: "b00t", options: opts, rootflags: flags}, "root", "6.17.1")
 	for _, want := range []string{
-		"menuentry 'Ryoku: restored system' --id ryoku-restored {\n",
-		"  linux /ryoku/snapshots/6.17.1/vmlinuz root=UUID=abc rhgb quiet ro rootflags=subvol=root,compress=zstd:1\n",
-		"  initrd /ryoku/snapshots/6.17.1/initramfs.img\n",
+		"menuentry 'Redku: restored system' --id redku-restored {\n",
+		"  linux /redku/snapshots/6.17.1/vmlinuz root=UUID=abc rhgb quiet ro rootflags=subvol=root,compress=zstd:1\n",
+		"  initrd /redku/snapshots/6.17.1/initramfs.img\n",
 	} {
 		if !strings.Contains(entry, want) {
 			t.Errorf("restored entry lacks %q\n%s", want, entry)
 		}
 	}
-	if strings.Contains(entry, "rd.ryoku.") {
+	if strings.Contains(entry, "rd.redku.") {
 		t.Fatalf("the restored root boots as a look boot again:\n%s", entry)
 	}
 }
 
 func TestRestoreReadsTheLookBootAndTheRootSubvolume(t *testing.T) {
-	cmdline := "BOOT_IMAGE=/x root=UUID=abc ro rootflags=subvol=.snapshots/42/snapshot rd.ryoku.preview=.snapshots/42/snapshot quiet"
-	if got := cmdlineValue(cmdline, "rd.ryoku.preview"); got != ".snapshots/42/snapshot" {
+	cmdline := "BOOT_IMAGE=/x root=UUID=abc ro rootflags=subvol=.snapshots/42/snapshot rd.redku.preview=.snapshots/42/snapshot quiet"
+	if got := cmdlineValue(cmdline, "rd.redku.preview"); got != ".snapshots/42/snapshot" {
 		t.Fatalf("preview = %q", got)
 	}
-	if got := cmdlineValue(cmdline, "rd.ryoku.restore"); got != "" {
+	if got := cmdlineValue(cmdline, "rd.redku.restore"); got != "" {
 		t.Fatalf("absent key = %q", got)
 	}
 	fstab := "#UUID=abc / btrfs subvol=old 0 0\nUUID=abc / btrfs subvol=root,compress=zstd:1 0 0\nUUID=abc /home btrfs subvol=home 0 0\n"
@@ -268,8 +268,8 @@ func TestMenuFindsKernelCopiesInABootSubvolume(t *testing.T) {
 	l := menuLayout{bootUUID: "b00t", bootPrefix: "/boot", options: "root=UUID=abc", snapSubvol: ".snapshots"}
 	cfg := renderSnapshotMenu([]bootSnapshot{{Num: "7", kver: "k"}}, l)
 	for _, want := range []string{
-		"    linux /boot/ryoku/snapshots/k/vmlinuz ",
-		"    initrd /boot/ryoku/snapshots/k/initramfs.img\n",
+		"    linux /boot/redku/snapshots/k/vmlinuz ",
+		"    initrd /boot/redku/snapshots/k/initramfs.img\n",
 	} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("menu lacks %q\n%s", want, cfg)

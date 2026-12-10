@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Ryoku.PluginKit.Singletons
+import Redku.PluginKit.Singletons
 
 // content/Widget.qml is the one view every host mounts (on the bar, this is the
 // glyph). It reads live state from the service through pluginApi.mainInstance.

@@ -8,7 +8,7 @@
 #include "options.hpp"
 #include "shader.hpp"
 
-namespace ryoku::decor
+namespace redku::decor
 {
 class decoration_node_t : public wf::scene::transformer_base_node_t
 {

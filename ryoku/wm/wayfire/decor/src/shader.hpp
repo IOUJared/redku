@@ -7,7 +7,7 @@
 
 #include "options.hpp"
 
-namespace ryoku::decor
+namespace redku::decor
 {
 class decoration_shader_t
 {

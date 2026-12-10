@@ -1,0 +1,2841 @@
+{
+  "schema": 1,
+  "library": "redku",
+  "commands": [
+    {
+      "id": "redku.redku-kit.open",
+      "group": "redku-shell",
+      "title": "Open Kit",
+      "command": "redku-kit",
+      "description": "Opens Kit, optionally on a specific tab and rail section.",
+      "tool": "redku-kit",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-kit.commands",
+      "group": "redku-shell",
+      "title": "Open command reference",
+      "command": "redku-kit commands",
+      "description": "Opens Kit directly on the searchable command reference.",
+      "tool": "redku-kit",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-app.open",
+      "group": "redku-apps",
+      "title": "Open a preferred app",
+      "command": "redku-app <role>",
+      "description": "Opens the app chosen for that role in Redku Hub, or the shipped default.",
+      "tool": "redku-app",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-app.run-in-terminal",
+      "group": "redku-apps",
+      "title": "Run a terminal program",
+      "command": "redku-app terminal -- <program> <arguments>",
+      "description": "Opens the chosen terminal and runs the program inside it.",
+      "tool": "redku-app",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-bluetooth-link.connect",
+      "group": "redku-network",
+      "title": "Pair a Bluetooth device",
+      "command": "redku-bluetooth-link <address>",
+      "description": "Pairs, trusts, and connects the Bluetooth address. A stale bond may be replaced if connection fails.",
+      "tool": "redku-bluetooth-link",
+      "level": "advanced",
+      "tags": ["pair", "trust"]
+    },
+    {
+      "id": "redku.redku-cmd-brightness.adjust",
+      "group": "redku-power",
+      "title": "Adjust screen brightness",
+      "command": "redku-cmd-brightness <change>",
+      "description": "Raises or lowers the internal panel and supported external displays by a percentage.",
+      "tool": "redku-cmd-brightness",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-caffeine.status",
+      "group": "redku-power",
+      "title": "Check keep-awake mode",
+      "command": "redku-cmd-caffeine status",
+      "description": "Reports success when Redku is currently preventing idle sleep.",
+      "tool": "redku-cmd-caffeine",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-caffeine.start",
+      "group": "redku-power",
+      "title": "Keep the computer awake",
+      "command": "redku-cmd-caffeine start",
+      "description": "Keeps the desktop awake and remembers the choice across shell restarts.",
+      "tool": "redku-cmd-caffeine",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-caffeine.stop",
+      "group": "redku-power",
+      "title": "Allow automatic sleep",
+      "command": "redku-cmd-caffeine stop",
+      "description": "Clears the saved keep-awake request and releases its idle block.",
+      "tool": "redku-cmd-caffeine",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-caffeine.restore",
+      "group": "redku-power",
+      "title": "Restore keep-awake mode",
+      "command": "redku-cmd-caffeine restore",
+      "description": "Recreates the idle block only when keep-awake mode was previously saved.",
+      "tool": "redku-cmd-caffeine",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-caffeine.hold",
+      "group": "redku-power",
+      "title": "Hold sleep temporarily",
+      "command": "redku-cmd-caffeine hold",
+      "description": "Blocks idle sleep without changing the saved keep-awake preference.",
+      "tool": "redku-cmd-caffeine",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-caffeine.release",
+      "group": "redku-power",
+      "title": "Release temporary wake hold",
+      "command": "redku-cmd-caffeine release",
+      "description": "Drops a temporary hold while preserving any saved keep-awake request.",
+      "tool": "redku-cmd-caffeine",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-caffeine.toggle",
+      "group": "redku-power",
+      "title": "Toggle keep-awake mode",
+      "command": "redku-cmd-caffeine toggle",
+      "description": "Switches persistent keep-awake mode on or off.",
+      "tool": "redku-cmd-caffeine",
+      "level": "basic",
+      "featured": true,
+      "tags": ["sleep", "idle"]
+    },
+    {
+      "id": "redku.redku-cmd-calc.calculate",
+      "group": "redku-capture",
+      "title": "Calculate an expression",
+      "command": "redku-cmd-calc <expression>",
+      "description": "Evaluates arithmetic, functions, percentages, units, or currencies when the full calculator is installed.",
+      "tool": "redku-cmd-calc",
+      "level": "basic",
+      "tags": ["math", "calculator"]
+    },
+    {
+      "id": "redku.redku-cmd-color-picker.pick",
+      "group": "redku-capture",
+      "title": "Pick a screen colour",
+      "command": "redku-cmd-color-picker",
+      "description": "Lets you click a screen colour and copies its value. Repeat mode continues until cancelled.",
+      "tool": "redku-cmd-color-picker",
+      "level": "basic",
+      "featured": true,
+      "requires": "hyprpicker",
+      "tags": ["hex", "clipboard"]
+    },
+    {
+      "id": "redku.redku-cmd-folders.tint",
+      "group": "redku-look",
+      "title": "Tint folder icons",
+      "command": "redku-cmd-folders",
+      "description": "Builds a small folder-icon theme from the given colour or the current wallpaper palette.",
+      "tool": "redku-cmd-folders",
+      "level": "advanced",
+      "requires": "papirus-icon-theme"
+    },
+    {
+      "id": "redku.redku-cmd-game-mode.status",
+      "group": "redku-power",
+      "title": "Check game mode",
+      "command": "redku-cmd-game-mode status",
+      "description": "Reports success when Redku game mode is active.",
+      "tool": "redku-cmd-game-mode",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-game-mode.start",
+      "group": "redku-power",
+      "title": "Start game mode",
+      "command": "redku-cmd-game-mode start",
+      "description": "Applies the desktop and system latency settings used while playing games.",
+      "tool": "redku-cmd-game-mode",
+      "level": "basic",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-cmd-game-mode.on",
+      "group": "redku-power",
+      "title": "Turn game mode on",
+      "command": "redku-cmd-game-mode on",
+      "description": "Alias for starting Redku game mode.",
+      "tool": "redku-cmd-game-mode",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-cmd-game-mode.stop",
+      "group": "redku-power",
+      "title": "Stop game mode",
+      "command": "redku-cmd-game-mode stop",
+      "description": "Restores the desktop and system values saved before game mode started.",
+      "tool": "redku-cmd-game-mode",
+      "level": "basic",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-cmd-game-mode.off",
+      "group": "redku-power",
+      "title": "Turn game mode off",
+      "command": "redku-cmd-game-mode off",
+      "description": "Alias for stopping Redku game mode.",
+      "tool": "redku-cmd-game-mode",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-cmd-game-mode.toggle",
+      "group": "redku-power",
+      "title": "Toggle game mode",
+      "command": "redku-cmd-game-mode toggle",
+      "description": "Starts game mode when off, or restores the prior state when on.",
+      "tool": "redku-cmd-game-mode",
+      "level": "basic",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-cmd-google-lens.search",
+      "group": "redku-capture",
+      "title": "Search an image",
+      "command": "redku-cmd-google-lens",
+      "description": "Captures a region or uses an image file, uploads it for visual search, and opens the result.",
+      "tool": "redku-cmd-google-lens",
+      "level": "basic",
+      "tags": ["lens", "reverse image"]
+    },
+    {
+      "id": "redku.redku-cmd-nightlight.status",
+      "group": "redku-look",
+      "title": "Check night light",
+      "command": "redku-cmd-nightlight status",
+      "description": "Prints whether night light is on and its saved colour temperature.",
+      "tool": "redku-cmd-nightlight",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-nightlight.on",
+      "group": "redku-look",
+      "title": "Warm the display",
+      "command": "redku-cmd-nightlight on",
+      "description": "Turns night light on at the saved or requested colour temperature.",
+      "tool": "redku-cmd-nightlight",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-nightlight.off",
+      "group": "redku-look",
+      "title": "Turn night light off",
+      "command": "redku-cmd-nightlight off",
+      "description": "Returns the display to its normal colour temperature.",
+      "tool": "redku-cmd-nightlight",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-nightlight.toggle",
+      "group": "redku-look",
+      "title": "Toggle night light",
+      "command": "redku-cmd-nightlight toggle",
+      "description": "Switches the display between normal and the saved warm colour temperature.",
+      "tool": "redku-cmd-nightlight",
+      "level": "basic",
+      "featured": true,
+      "tags": ["warm", "temperature"]
+    },
+    {
+      "id": "redku.redku-cmd-nightlight.restore",
+      "group": "redku-look",
+      "title": "Restore night light",
+      "command": "redku-cmd-nightlight restore",
+      "description": "Reapplies night light after login only when it was previously enabled.",
+      "tool": "redku-cmd-nightlight",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-nightlight.temperature",
+      "group": "redku-look",
+      "title": "Toggle a warm temperature",
+      "command": "redku-cmd-nightlight <temperature>",
+      "description": "Turns night light on at the requested temperature, or off when it is already active.",
+      "tool": "redku-cmd-nightlight",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-ocr.read",
+      "group": "redku-capture",
+      "title": "Copy text from an image",
+      "command": "redku-cmd-ocr",
+      "description": "Reads text from a captured region or image file and copies it to the clipboard.",
+      "tool": "redku-cmd-ocr",
+      "level": "basic",
+      "requires": "tesseract",
+      "tags": ["text", "clipboard"]
+    },
+    {
+      "id": "redku.redku-cmd-qr-scan.scan",
+      "group": "redku-capture",
+      "title": "Scan a QR code",
+      "command": "redku-cmd-qr-scan",
+      "description": "Reads a QR code from a captured region or image, copies the result, and opens web links.",
+      "tool": "redku-cmd-qr-scan",
+      "level": "basic",
+      "requires": "zbar",
+      "tags": ["barcode", "clipboard"]
+    },
+    {
+      "id": "redku.redku-cmd-radio.stations",
+      "group": "redku-audio",
+      "title": "List radio stations",
+      "command": "redku-cmd-radio stations",
+      "description": "Prints the built-in radio station catalogue as JSON rows.",
+      "tool": "redku-cmd-radio",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-radio.status",
+      "group": "redku-audio",
+      "title": "Check internet radio",
+      "command": "redku-cmd-radio status",
+      "description": "Prints the current station and playback state as JSON.",
+      "tool": "redku-cmd-radio",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-radio.start",
+      "group": "redku-audio",
+      "title": "Play internet radio",
+      "command": "redku-cmd-radio start",
+      "description": "Starts the requested station, replacing any station already playing.",
+      "tool": "redku-cmd-radio",
+      "level": "basic",
+      "requires": "mpv"
+    },
+    {
+      "id": "redku.redku-cmd-radio.stop",
+      "group": "redku-audio",
+      "title": "Stop internet radio",
+      "command": "redku-cmd-radio stop",
+      "description": "Stops the station. Aside mode remembers it for a later resume.",
+      "tool": "redku-cmd-radio",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-radio.resume",
+      "group": "redku-audio",
+      "title": "Resume internet radio",
+      "command": "redku-cmd-radio resume",
+      "description": "Restarts the station most recently stopped with aside mode.",
+      "tool": "redku-cmd-radio",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-radio.toggle",
+      "group": "redku-audio",
+      "title": "Toggle internet radio",
+      "command": "redku-cmd-radio toggle",
+      "description": "Stops the current station or starts the requested one.",
+      "tool": "redku-cmd-radio",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-record.toggle",
+      "group": "redku-capture",
+      "title": "Toggle screen recording",
+      "command": "redku-cmd-record",
+      "description": "Starts a full-screen recording when idle, or finalizes the current recording.",
+      "tool": "redku-cmd-record",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-record.start",
+      "group": "redku-capture",
+      "title": "Start a screen recording",
+      "command": "redku-cmd-record start",
+      "description": "Records the full display, a region, or one monitor with optional audio. Discord mode also creates a smaller copy.",
+      "tool": "redku-cmd-record",
+      "level": "basic",
+      "featured": true,
+      "requires": "gpu-screen-recorder",
+      "tags": ["video", "screen"]
+    },
+    {
+      "id": "redku.redku-cmd-record.stop",
+      "group": "redku-capture",
+      "title": "Finish a screen recording",
+      "command": "redku-cmd-record stop",
+      "description": "Stops the recorder cleanly and prints the saved video path.",
+      "tool": "redku-cmd-record",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-record.pause",
+      "group": "redku-capture",
+      "title": "Pause screen recording",
+      "command": "redku-cmd-record pause",
+      "description": "Pauses the current recording without finalizing its file.",
+      "tool": "redku-cmd-record",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-record.resume",
+      "group": "redku-capture",
+      "title": "Resume screen recording",
+      "command": "redku-cmd-record resume",
+      "description": "Continues a paused recording.",
+      "tool": "redku-cmd-record",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-record.status",
+      "group": "redku-capture",
+      "title": "Check recording state",
+      "command": "redku-cmd-record status",
+      "description": "Prints whether the screen recorder is recording or idle.",
+      "tool": "redku-cmd-record",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-cmd-record.info",
+      "group": "redku-capture",
+      "title": "Inspect recorder support",
+      "command": "redku-cmd-record info",
+      "description": "Prints the selected capture backend, encoder, quality, and frame settings as JSON.",
+      "tool": "redku-cmd-record",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-songrec.recognize",
+      "group": "redku-audio",
+      "title": "Recognize playing music",
+      "command": "redku-cmd-songrec",
+      "description": "Listens to current audio, identifies the song, and copies the result.",
+      "tool": "redku-cmd-songrec",
+      "level": "basic",
+      "requires": "songrec",
+      "tags": ["shazam", "music"]
+    },
+    {
+      "id": "redku.redku-eq.get",
+      "group": "redku-audio",
+      "title": "Show equalizer state",
+      "command": "redku-eq get",
+      "description": "Prints the saved bands, preset, output target, and running state as JSON.",
+      "tool": "redku-eq",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-eq.set-band",
+      "group": "redku-audio",
+      "title": "Adjust an equalizer band",
+      "command": "redku-eq set-band <1-10> <-12..12>",
+      "description": "Sets one band in whole decibels and enables the custom equalizer curve.",
+      "tool": "redku-eq",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-eq.preset",
+      "group": "redku-audio",
+      "title": "Choose an equalizer preset",
+      "command": "redku-eq preset <preset>",
+      "description": "Applies the named ten-band curve. Flat bypasses the equalizer.",
+      "tool": "redku-eq",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-eq.on",
+      "group": "redku-audio",
+      "title": "Turn the equalizer on",
+      "command": "redku-eq on",
+      "description": "Enables the saved equalizer curve on the current default output.",
+      "tool": "redku-eq",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-eq.off",
+      "group": "redku-audio",
+      "title": "Turn the equalizer off",
+      "command": "redku-eq off",
+      "description": "Removes the equalizer filter while preserving its saved curve.",
+      "tool": "redku-eq",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-eq.apply",
+      "group": "redku-audio",
+      "title": "Reapply the equalizer",
+      "command": "redku-eq apply",
+      "description": "Rebuilds the audio filter from the saved equalizer state.",
+      "tool": "redku-eq",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-eq.retarget",
+      "group": "redku-audio",
+      "title": "Move EQ to current output",
+      "command": "redku-eq retarget",
+      "description": "Moves an active equalizer to the current default audio output.",
+      "tool": "redku-eq",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-sysinfo.show",
+      "group": "redku-repair",
+      "title": "Read desktop system info",
+      "command": "redku-sysinfo",
+      "description": "Prints the compact machine dossier consumed by Redku's system card.",
+      "tool": "redku-sysinfo",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.localsend.sh.discover",
+      "group": "redku-network",
+      "title": "Find nearby LocalSend devices",
+      "command": "localsend.sh discover",
+      "description": "Searches the local network and prints compatible receiving devices as JSON.",
+      "tool": "localsend.sh",
+      "level": "advanced",
+      "requires": "localsend"
+    },
+    {
+      "id": "redku.localsend.sh.send",
+      "group": "redku-network",
+      "title": "Send a file nearby",
+      "command": "localsend.sh send <file> <ip-address>",
+      "description": "Transfers one file directly to a LocalSend device on the local network.",
+      "tool": "localsend.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.localsend.sh.send-all",
+      "group": "redku-network",
+      "title": "Send a folder nearby",
+      "command": "localsend.sh send-all <directory> <ip-address>",
+      "description": "Transfers every supported file in a directory to a LocalSend device.",
+      "tool": "localsend.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.localsend.sh.receive",
+      "group": "redku-network",
+      "title": "Receive nearby files",
+      "command": "localsend.sh receive",
+      "description": "Advertises this computer on the local network and receives LocalSend transfers.",
+      "tool": "localsend.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.stash-cobalt-server.sh.status",
+      "group": "redku-apps",
+      "title": "Check the Cobalt helper",
+      "command": "stash-cobalt-server.sh status",
+      "description": "Prints Docker access and the local Cobalt download service state.",
+      "tool": "stash-cobalt-server.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.stash-cobalt-server.sh.up",
+      "group": "redku-apps",
+      "title": "Start the Cobalt helper",
+      "command": "stash-cobalt-server.sh up",
+      "description": "Provisions or starts Redku's local Cobalt download container. It may request administrator access.",
+      "tool": "stash-cobalt-server.sh",
+      "level": "advanced",
+      "privileged": true,
+      "requires": "docker"
+    },
+    {
+      "id": "redku.stash-cobalt-server.sh.down",
+      "group": "redku-apps",
+      "title": "Stop the Cobalt helper",
+      "command": "stash-cobalt-server.sh down",
+      "description": "Stops Redku's local Cobalt container without removing its image or data.",
+      "tool": "stash-cobalt-server.sh",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.stash-cobalt.sh.download",
+      "group": "redku-apps",
+      "title": "Download media to Stash",
+      "command": "stash-cobalt.sh download <url>",
+      "description": "Downloads media through the configured Cobalt service or local fallback into the Stash folder.",
+      "tool": "stash-cobalt.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.stash-cobalt.sh.remux",
+      "group": "redku-apps",
+      "title": "Repair a stashed video",
+      "command": "stash-cobalt.sh remux <file>",
+      "description": "Repackages a downloaded video into a playback-friendly MP4 without replacing the source first.",
+      "tool": "stash-cobalt.sh",
+      "level": "advanced",
+      "requires": "ffmpeg"
+    },
+    {
+      "id": "redku.stash-cobalt.sh.sites",
+      "group": "redku-apps",
+      "title": "List supported media sites",
+      "command": "stash-cobalt.sh sites",
+      "description": "Prints the sites supported by the configured Stash download engine.",
+      "tool": "stash-cobalt.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.stash-compress.sh.compress",
+      "group": "redku-apps",
+      "title": "Compress stashed media",
+      "command": "stash-compress.sh",
+      "description": "Writes smaller copies beside one file or every supported file in Stash. Original files remain unchanged.",
+      "tool": "stash-compress.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.stash-download.sh.download",
+      "group": "redku-apps",
+      "title": "Download a link to Stash",
+      "command": "stash-download.sh <url>",
+      "description": "Downloads media from a URL into the Stash folder with the local downloader.",
+      "tool": "stash-download.sh",
+      "level": "advanced",
+      "requires": "yt-dlp"
+    },
+    {
+      "id": "redku.stash-install.sh.install",
+      "group": "redku-apps",
+      "title": "Install files from Stash",
+      "command": "stash-install.sh",
+      "description": "Installs one supported app or package, or everything supported in Stash. Successful sources are removed unless preservation is requested in the environment.",
+      "tool": "stash-install.sh",
+      "level": "advanced",
+      "privileged": true,
+      "danger": true
+    },
+    {
+      "id": "redku.redku-keysounds-import.import",
+      "group": "redku-input",
+      "title": "Import a key-sound pack",
+      "command": "redku-keysounds-import <pack-directory>",
+      "description": "Validates and converts a key-sound pack into a Redku typing profile.",
+      "tool": "redku-keysounds-import",
+      "level": "advanced",
+      "compositors": ["hyprland"],
+      "requires": "ffmpeg"
+    },
+    {
+      "id": "redku.redku-monitor.autoscale",
+      "group": "redku-wm",
+      "title": "Scale displays automatically",
+      "command": "redku-monitor autoscale",
+      "description": "Chooses display scales from physical density, applies them, and saves the layout.",
+      "tool": "redku-monitor",
+      "level": "basic",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.persist",
+      "group": "redku-wm",
+      "title": "Save the live display layout",
+      "command": "redku-monitor persist",
+      "description": "Writes the current live display arrangement without changing its scale.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.settle",
+      "group": "redku-wm",
+      "title": "Repair display mode drift",
+      "command": "redku-monitor settle",
+      "description": "Reasserts intended display modes after a bad link negotiation. Check mode reports drift without changing it.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.mirror",
+      "group": "redku-wm",
+      "title": "Mirror all displays",
+      "command": "redku-monitor mirror",
+      "description": "Mirrors every other display from the named or currently focused source.",
+      "tool": "redku-monitor",
+      "level": "basic",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.extend",
+      "group": "redku-wm",
+      "title": "Extend across displays",
+      "command": "redku-monitor extend",
+      "description": "Stops mirroring and lays connected displays side by side with density-aware scaling.",
+      "tool": "redku-monitor",
+      "level": "basic",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.toggle",
+      "group": "redku-wm",
+      "title": "Toggle mirror or extend",
+      "command": "redku-monitor toggle",
+      "description": "Switches connected displays between mirrored and extended layouts.",
+      "tool": "redku-monitor",
+      "level": "basic",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.list",
+      "group": "redku-wm",
+      "title": "List connected displays",
+      "command": "redku-monitor list",
+      "description": "Prints connected display details as JSON.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.apply",
+      "group": "redku-wm",
+      "title": "Apply a display layout",
+      "command": "redku-monitor apply <json>",
+      "description": "Applies an explicit display layout after snapping each scale to a supported value.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.save",
+      "group": "redku-wm",
+      "title": "Save a display profile",
+      "command": "redku-monitor save <name> <json>",
+      "description": "Applies a layout and saves it against the connected display hardware.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.load",
+      "group": "redku-wm",
+      "title": "Load a display profile",
+      "command": "redku-monitor load <name>",
+      "description": "Applies a saved display profile by matching the connected hardware.",
+      "tool": "redku-monitor",
+      "level": "basic",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.profiles",
+      "group": "redku-wm",
+      "title": "List display profiles",
+      "command": "redku-monitor profiles",
+      "description": "Prints saved display profiles as JSON and marks those matching current hardware.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.rm",
+      "group": "redku-wm",
+      "title": "Delete a display profile",
+      "command": "redku-monitor rm <name>",
+      "description": "Deletes the named saved display profile. Its layout cannot be restored from Redku afterward.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "danger": true,
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-workspace.desktop",
+      "group": "redku-wm",
+      "title": "Show the workspace page",
+      "command": "redku-workspace desktop",
+      "description": "Prints the current numbered workspace page for the fixed grid model.",
+      "tool": "redku-workspace",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-workspace.focus",
+      "group": "redku-wm",
+      "title": "Focus a workspace slot",
+      "command": "redku-workspace focus <slot>",
+      "description": "Focuses a numbered slot on the current workspace page.",
+      "tool": "redku-workspace",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-workspace.move",
+      "group": "redku-wm",
+      "title": "Move a window to a slot",
+      "command": "redku-workspace move <slot>",
+      "description": "Moves the focused window to a workspace slot and follows it.",
+      "tool": "redku-workspace",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-workspace.movesilent",
+      "group": "redku-wm",
+      "title": "Send a window to a slot",
+      "command": "redku-workspace movesilent <slot>",
+      "description": "Moves the focused window to a workspace slot without following it.",
+      "tool": "redku-workspace",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-workspace.hide",
+      "group": "redku-wm",
+      "title": "Hide the focused window",
+      "command": "redku-workspace hide",
+      "description": "Moves the focused window into or out of Redku's scratch workspace.",
+      "tool": "redku-workspace",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-workspace.scratch",
+      "group": "redku-wm",
+      "title": "Toggle hidden windows",
+      "command": "redku-workspace scratch",
+      "description": "Shows or hides the scratch workspace while preserving normal workspace focus.",
+      "tool": "redku-workspace",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-bt-audio.cards",
+      "group": "redku-audio",
+      "title": "List Bluetooth audio cards",
+      "command": "redku-bt-audio cards",
+      "description": "Prints each connected Bluetooth address and its audio card name.",
+      "tool": "redku-bt-audio",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-bt-audio.list",
+      "group": "redku-audio",
+      "title": "List Bluetooth codecs",
+      "command": "redku-bt-audio list",
+      "description": "Lists active and available codecs for one device or every connected Bluetooth audio device.",
+      "tool": "redku-bt-audio",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-bt-audio.set",
+      "group": "redku-audio",
+      "title": "Choose a Bluetooth codec",
+      "command": "redku-bt-audio set <address> <codec>",
+      "description": "Switches the device to an offered codec and remembers it for reconnection.",
+      "tool": "redku-bt-audio",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-bt-audio.forget",
+      "group": "redku-audio",
+      "title": "Forget a codec choice",
+      "command": "redku-bt-audio forget <address>",
+      "description": "Deletes the saved codec preference for the Bluetooth device.",
+      "tool": "redku-bt-audio",
+      "level": "advanced",
+      "danger": true
+    },
+    {
+      "id": "redku.redku-bt-audio.apply",
+      "group": "redku-audio",
+      "title": "Apply saved Bluetooth codecs",
+      "command": "redku-bt-audio apply",
+      "description": "Reapplies saved codec choices to connected Bluetooth audio devices.",
+      "tool": "redku-bt-audio",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-bt-audio.watch",
+      "group": "redku-audio",
+      "title": "Watch Bluetooth audio",
+      "command": "redku-bt-audio watch",
+      "description": "Keeps running and reapplies saved codecs when Bluetooth audio cards reconnect.",
+      "tool": "redku-bt-audio",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-mic.apply",
+      "group": "redku-audio",
+      "title": "Cap microphone gain",
+      "command": "redku-mic apply",
+      "description": "Lowers an overdriven default microphone to its zero-decibel base volume to prevent clipping.",
+      "tool": "redku-mic",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-mic.status",
+      "group": "redku-audio",
+      "title": "Check microphone gain",
+      "command": "redku-mic status",
+      "description": "Reports the default microphone's current and base volume.",
+      "tool": "redku-mic",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-volume.up",
+      "group": "redku-audio",
+      "title": "Raise the volume",
+      "command": "redku-volume up",
+      "description": "Raises the default output volume with Redku's stepped volume curve.",
+      "tool": "redku-volume",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-volume.down",
+      "group": "redku-audio",
+      "title": "Lower the volume",
+      "command": "redku-volume down",
+      "description": "Lowers the default output volume with Redku's stepped volume curve.",
+      "tool": "redku-volume",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-hw-backlight.detect",
+      "group": "redku-power",
+      "title": "Find the panel backlight",
+      "command": "redku-hw-backlight",
+      "description": "Prints the backlight device that actually drives the connected internal panel.",
+      "tool": "redku-hw-backlight",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-hw-backlight-fix.apply",
+      "group": "redku-power",
+      "title": "Repair a stuck laptop backlight",
+      "command": "redku-hw-backlight-fix",
+      "description": "Applies a hardware-gated boot setting for affected dual-GPU ASUS panels. A wrong boot setting can leave brightness controls unusable until removed.",
+      "tool": "redku-hw-backlight-fix",
+      "level": "advanced",
+      "privileged": true,
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-gpu.detect",
+      "group": "redku-power",
+      "title": "Detect graphics devices",
+      "command": "redku-gpu detect",
+      "description": "Lists graphics devices in strength order and identifies integrated, discrete, and external devices.",
+      "tool": "redku-gpu",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-gpu.order",
+      "group": "redku-power",
+      "title": "Show graphics device order",
+      "command": "redku-gpu order",
+      "description": "Prints the preferred render-device order, optionally including the effective saved value.",
+      "tool": "redku-gpu",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-gpu.persist",
+      "group": "redku-power",
+      "title": "Save graphics device order",
+      "command": "redku-gpu persist",
+      "description": "Writes the strongest-GPU render order into the selected configuration path.",
+      "tool": "redku-gpu",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-gpu.install-udev",
+      "group": "redku-power",
+      "title": "Install stable GPU links",
+      "command": "redku-gpu install-udev",
+      "description": "Installs device rules that keep graphics device names stable across boots.",
+      "tool": "redku-gpu",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-gpu.status",
+      "group": "redku-power",
+      "title": "Show graphics configuration",
+      "command": "redku-gpu status",
+      "description": "Reports detected graphics hardware, selected mode, and effective render order.",
+      "tool": "redku-gpu",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-gpu.disable",
+      "group": "redku-power",
+      "title": "Disable graphics pinning",
+      "command": "redku-gpu disable",
+      "description": "Removes the saved strongest-GPU render order so the system chooses devices again.",
+      "tool": "redku-gpu",
+      "level": "advanced",
+      "privileged": true,
+      "danger": true
+    },
+    {
+      "id": "redku.redku-gpu.clear",
+      "group": "redku-power",
+      "title": "Clear graphics pinning",
+      "command": "redku-gpu clear",
+      "description": "Alias for removing the saved render-device order.",
+      "tool": "redku-gpu",
+      "level": "advanced",
+      "privileged": true,
+      "danger": true
+    },
+    {
+      "id": "redku.redku-gpu.check-pin",
+      "group": "redku-power",
+      "title": "Audit graphics pinning",
+      "command": "redku-gpu check-pin",
+      "description": "Checks whether the saved render order still matches current graphics hardware.",
+      "tool": "redku-gpu",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-gpu.mode",
+      "group": "redku-power",
+      "title": "Choose a graphics mode",
+      "command": "redku-gpu mode <mode>",
+      "description": "Changes which graphics device owns rendering or is reserved for a virtual machine. The wrong mode can blank accelerated apps until changed back.",
+      "tool": "redku-gpu",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-gpu-mux.status",
+      "group": "redku-power",
+      "title": "Show hardware graphics mode",
+      "command": "redku-gpu-mux status",
+      "description": "Reports hardware switch support, current mode, and whether a reboot is pending.",
+      "tool": "redku-gpu-mux",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-gpu-mux.get",
+      "group": "redku-power",
+      "title": "Read the hardware GPU switch",
+      "command": "redku-gpu-mux get",
+      "description": "Prints the current hybrid or discrete hardware graphics mode.",
+      "tool": "redku-gpu-mux",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-gpu-mux.set",
+      "group": "redku-power",
+      "title": "Set the hardware GPU switch",
+      "command": "redku-gpu-mux set <mode>",
+      "description": "Changes which GPU drives the internal panel. The change requires a reboot and may increase battery use.",
+      "tool": "redku-gpu-mux",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-gpu-mux.capable",
+      "group": "redku-power",
+      "title": "Check hardware GPU switching",
+      "command": "redku-gpu-mux capable",
+      "description": "Returns success when this machine exposes a supported hardware GPU switch.",
+      "tool": "redku-gpu-mux",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.status",
+      "group": "redku-power",
+      "title": "Show power settings",
+      "command": "redku-power status",
+      "description": "Reports battery charge limits, PCIe power policy, and hardware support.",
+      "tool": "redku-power",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-power.charge-limit.get",
+      "group": "redku-power",
+      "title": "Read the charge limit",
+      "command": "redku-power charge-limit get",
+      "description": "Prints the saved battery end threshold or unset.",
+      "tool": "redku-power",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-power.charge-limit.set",
+      "group": "redku-power",
+      "title": "Set a battery charge limit",
+      "command": "redku-power charge-limit set <50-100>",
+      "description": "Caps battery charging at the chosen percentage when the hardware supports it.",
+      "tool": "redku-power",
+      "level": "basic",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-power.charge-limit.clear",
+      "group": "redku-power",
+      "title": "Clear the charge limit",
+      "command": "redku-power charge-limit clear",
+      "description": "Restores a full charge target and deletes the saved limit.",
+      "tool": "redku-power",
+      "level": "advanced",
+      "privileged": true,
+      "danger": true
+    },
+    {
+      "id": "redku.redku-power.aspm.get",
+      "group": "redku-power",
+      "title": "Read PCIe power policy",
+      "command": "redku-power aspm get",
+      "description": "Prints the selected PCIe link power-saving policy.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.aspm.set",
+      "group": "redku-power",
+      "title": "Set PCIe power policy",
+      "command": "redku-power aspm set <policy>",
+      "description": "Changes PCIe link power saving. Aggressive saving can expose device firmware problems.",
+      "tool": "redku-power",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-power.capabilities",
+      "group": "redku-power",
+      "title": "Inspect power capabilities",
+      "command": "redku-power capabilities --json",
+      "description": "Prints the CPU, platform, battery, and PCIe controls this machine exposes.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.profile.get",
+      "group": "redku-power",
+      "title": "Read power profiles",
+      "command": "redku-power profile get",
+      "description": "Prints one saved CPU power profile or all of them.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.profile.set",
+      "group": "redku-power",
+      "title": "Define a power profile value",
+      "command": "redku-power profile set <profile> <key> <value>",
+      "description": "Stores one CPU or firmware value in a named power profile.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.profile.clear",
+      "group": "redku-power",
+      "title": "Clear a power profile value",
+      "command": "redku-power profile clear <profile>",
+      "description": "Deletes one saved value or the entire profile so firmware defaults take over.",
+      "tool": "redku-power",
+      "level": "advanced",
+      "danger": true
+    },
+    {
+      "id": "redku.redku-power.apply-profile",
+      "group": "redku-power",
+      "title": "Apply a power profile",
+      "command": "redku-power apply-profile <profile>",
+      "description": "Writes the saved profile values to the current CPU and platform controls.",
+      "tool": "redku-power",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-power.idle.get",
+      "group": "redku-power",
+      "title": "Read idle policy",
+      "command": "redku-power idle get",
+      "description": "Prints the complete idle policy or one saved setting.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.idle.set",
+      "group": "redku-power",
+      "title": "Change idle policy",
+      "command": "redku-power idle set <dotted-path> <value>",
+      "description": "Saves an idle enable switch or battery and AC timeout, then refreshes idle handling.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.apply",
+      "group": "redku-power",
+      "title": "Apply saved power settings",
+      "command": "redku-power apply",
+      "description": "Converges supported hardware to the power values saved in Redku's configuration.",
+      "tool": "redku-power",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-dns.dhcp",
+      "group": "redku-network",
+      "title": "Use network-provided DNS",
+      "command": "redku-dns dhcp",
+      "description": "Returns DNS resolution to the servers supplied by the current network.",
+      "tool": "redku-dns",
+      "level": "basic",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-dns.cloudflare",
+      "group": "redku-network",
+      "title": "Use Cloudflare DNS",
+      "command": "redku-dns cloudflare",
+      "description": "Sets the system resolver to Cloudflare's public DNS servers.",
+      "tool": "redku-dns",
+      "level": "basic",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-dns.google",
+      "group": "redku-network",
+      "title": "Use Google DNS",
+      "command": "redku-dns google",
+      "description": "Sets the system resolver to Google's public DNS servers.",
+      "tool": "redku-dns",
+      "level": "basic",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-dns.custom",
+      "group": "redku-network",
+      "title": "Use custom DNS servers",
+      "command": "redku-dns custom <server>",
+      "description": "Sets the system resolver to the supplied addresses. Invalid servers can stop name resolution until changed back.",
+      "tool": "redku-dns",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-network-kill.on",
+      "group": "redku-network",
+      "title": "Block all network traffic",
+      "command": "redku-network-kill on",
+      "description": "Enables Redku's network kill switch and disconnects current networking until it is turned off.",
+      "tool": "redku-network-kill",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-network-kill.off",
+      "group": "redku-network",
+      "title": "Restore network traffic",
+      "command": "redku-network-kill off",
+      "description": "Disables the kill switch and restores normal network management.",
+      "tool": "redku-network-kill",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-network-kill.status",
+      "group": "redku-network",
+      "title": "Check the network kill switch",
+      "command": "redku-network-kill status",
+      "description": "Prints whether Redku's traffic block is on or off.",
+      "tool": "redku-network-kill",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-network-kill.boot",
+      "group": "redku-network",
+      "title": "Restore the saved network block",
+      "command": "redku-network-kill boot",
+      "description": "Reapplies the saved kill-switch state during startup.",
+      "tool": "redku-network-kill",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-wifi-backend.get",
+      "group": "redku-network",
+      "title": "Show the Wi-Fi backend",
+      "command": "redku-wifi-backend get",
+      "description": "Prints which Wi-Fi service NetworkManager currently uses.",
+      "tool": "redku-wifi-backend",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-wifi-backend.iwd",
+      "group": "redku-network",
+      "title": "Use the iwd Wi-Fi backend",
+      "command": "redku-wifi-backend iwd",
+      "description": "Switches NetworkManager to iwd and restarts networking. The connection drops briefly.",
+      "tool": "redku-wifi-backend",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-wifi-backend.wpa-supplicant",
+      "group": "redku-network",
+      "title": "Use the WPA Wi-Fi backend",
+      "command": "redku-wifi-backend wpa_supplicant",
+      "description": "Switches NetworkManager to its WPA supplicant backend and restarts networking. The connection drops briefly.",
+      "tool": "redku-wifi-backend",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-wifi-powersave.off",
+      "group": "redku-network",
+      "title": "Disable Wi-Fi power saving",
+      "command": "redku-wifi-powersave off",
+      "description": "Keeps Wi-Fi radios awake to reduce latency and saves their previous state. Battery use increases.",
+      "tool": "redku-wifi-powersave",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-wifi-powersave.on",
+      "group": "redku-network",
+      "title": "Restore Wi-Fi power saving",
+      "command": "redku-wifi-powersave on",
+      "description": "Restores each Wi-Fi radio's saved power-saving state.",
+      "tool": "redku-wifi-powersave",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-wifi-powersave.status",
+      "group": "redku-network",
+      "title": "Check Wi-Fi power saving",
+      "command": "redku-wifi-powersave status",
+      "description": "Prints the current power-saving state for each Wi-Fi device.",
+      "tool": "redku-wifi-powersave",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-wifi-regdom.get",
+      "group": "redku-network",
+      "title": "Read the Wi-Fi country",
+      "command": "redku-wifi-regdom get",
+      "description": "Prints the configured two-letter Wi-Fi country and where it came from.",
+      "tool": "redku-wifi-regdom",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-wifi-regdom.set",
+      "group": "redku-network",
+      "title": "Set the Wi-Fi country",
+      "command": "redku-wifi-regdom set <country-code>",
+      "description": "Persists the regulatory country and refreshes Wi-Fi. A wrong country can hide legal channels or enable illegal ones.",
+      "tool": "redku-wifi-regdom",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-wifi-regdom.apply",
+      "group": "redku-network",
+      "title": "Apply the saved Wi-Fi country",
+      "command": "redku-wifi-regdom apply",
+      "description": "Reasserts the saved regulatory country and the preferred 5 GHz ranking.",
+      "tool": "redku-wifi-regdom",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-wifi-regdom.status",
+      "group": "redku-network",
+      "title": "Audit Wi-Fi channels",
+      "command": "redku-wifi-regdom status",
+      "description": "Reports the active country and counts usable and blocked 5 GHz channels.",
+      "tool": "redku-wifi-regdom",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-docker.state",
+      "group": "redku-apps",
+      "title": "Check Docker access",
+      "command": "redku-docker state",
+      "description": "Reports whether Docker is installed, running, and reachable.",
+      "tool": "redku-docker",
+      "level": "advanced",
+      "requires": "docker"
+    },
+    {
+      "id": "redku.redku-docker.provision",
+      "group": "redku-apps",
+      "title": "Prepare Docker for Redku",
+      "command": "redku-docker provision",
+      "description": "Enables Docker and prepares access for Redku's local service containers.",
+      "tool": "redku-docker",
+      "level": "advanced",
+      "privileged": true,
+      "requires": "docker"
+    },
+    {
+      "id": "redku.redku-docker.container-status",
+      "group": "redku-apps",
+      "title": "Check the Cobalt container",
+      "command": "redku-docker container-status",
+      "description": "Reports whether Redku's local Cobalt container is absent, stopped, or running.",
+      "tool": "redku-docker",
+      "level": "advanced",
+      "requires": "docker"
+    },
+    {
+      "id": "redku.redku-docker.container-up",
+      "group": "redku-apps",
+      "title": "Start the Cobalt container",
+      "command": "redku-docker container-up",
+      "description": "Creates or starts Redku's fixed local Cobalt container on the requested loopback port.",
+      "tool": "redku-docker",
+      "level": "advanced",
+      "privileged": true,
+      "requires": "docker"
+    },
+    {
+      "id": "redku.redku-docker.container-down",
+      "group": "redku-apps",
+      "title": "Stop the Cobalt container",
+      "command": "redku-docker container-down",
+      "description": "Stops Redku's local Cobalt container without deleting it.",
+      "tool": "redku-docker",
+      "level": "advanced",
+      "privileged": true,
+      "requires": "docker"
+    },
+    {
+      "id": "redku.redku-fastfetch.show",
+      "group": "redku-apps",
+      "title": "Show the Redku system card",
+      "command": "redku-fastfetch",
+      "description": "Runs Fastfetch with Redku's current layout, renderer, and wallpaper-derived palette.",
+      "tool": "redku-fastfetch",
+      "level": "basic",
+      "requires": "fastfetch"
+    },
+    {
+      "id": "redku.redku-i18n.langs",
+      "group": "redku-import",
+      "title": "List Redku languages",
+      "command": "redku-i18n langs",
+      "description": "Prints the language codes in Redku's shared language table.",
+      "tool": "redku-i18n",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-i18n.extract",
+      "group": "redku-import",
+      "title": "Extract English UI text",
+      "command": "redku-i18n extract",
+      "description": "Scans the checkout and rewrites the English translation catalogue from source strings.",
+      "tool": "redku-i18n",
+      "level": "advanced",
+      "danger": true
+    },
+    {
+      "id": "redku.redku-i18n.sync",
+      "group": "redku-import",
+      "title": "Update translations",
+      "command": "redku-i18n sync",
+      "description": "Translates missing catalogue strings, or every string with force. Automated translation can overwrite weak machine output, though human overrides remain protected.",
+      "tool": "redku-i18n",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-i18n.check",
+      "group": "redku-import",
+      "title": "Check translation length",
+      "command": "redku-i18n check",
+      "description": "Reports translations likely to overflow their controls and optionally fails when any are found.",
+      "tool": "redku-i18n",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-i18n.llm",
+      "group": "redku-import",
+      "title": "Generate a language locally",
+      "command": "redku-i18n llm",
+      "description": "Uses the configured model to generate complete user-layer translation files. API use may incur charges.",
+      "tool": "redku-i18n",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-i18n.ensure",
+      "group": "redku-import",
+      "title": "Create translation settings",
+      "command": "redku-i18n ensure",
+      "description": "Creates the user translation-model configuration template when it is absent.",
+      "tool": "redku-i18n",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-i18n.cost",
+      "group": "redku-import",
+      "title": "Estimate translation cost",
+      "command": "redku-i18n cost",
+      "description": "Estimates input tokens, output tokens, and price for the next model translation pass without sending it.",
+      "tool": "redku-i18n",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-palette-bridge-doctor.check",
+      "group": "redku-look",
+      "title": "Check app colour sharing",
+      "command": "redku-palette-bridge-doctor",
+      "description": "Checks the palette file, background service, local endpoint, and published colours.",
+      "tool": "redku-palette-bridge-doctor",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-palette-bridge-remove-integrations.spotify",
+      "group": "redku-look",
+      "title": "Stop colouring Spotify",
+      "command": "redku-palette-bridge-remove-integrations --spotify",
+      "description": "Removes Redku-owned Spotify colour integration files and settings.",
+      "tool": "redku-palette-bridge-remove-integrations",
+      "level": "advanced",
+      "danger": true
+    },
+    {
+      "id": "redku.redku-palette-bridge-remove-integrations.vesktop",
+      "group": "redku-look",
+      "title": "Stop colouring Vesktop",
+      "command": "redku-palette-bridge-remove-integrations --vesktop",
+      "description": "Removes Redku-owned Vesktop theme files, updates its theme list, and reapplies desktop colours.",
+      "tool": "redku-palette-bridge-remove-integrations",
+      "level": "advanced",
+      "danger": true
+    },
+    {
+      "id": "redku.redku-palette-bridge-remove-integrations.zen",
+      "group": "redku-look",
+      "title": "Stop colouring Zen",
+      "command": "redku-palette-bridge-remove-integrations --zen",
+      "description": "Removes Redku-owned Zen browser colour files and reapplies desktop colours.",
+      "tool": "redku-palette-bridge-remove-integrations",
+      "level": "advanced",
+      "danger": true
+    },
+    {
+      "id": "redku.redku-qylock-lock.lock",
+      "group": "redku-security",
+      "title": "Lock the session",
+      "command": "redku-qylock-lock",
+      "description": "Starts the current Qylock generation under Redku's guarded lock lifecycle.",
+      "tool": "redku-qylock-lock",
+      "level": "basic"
+    },
+    {
+      "id": "redku.redku-windows-entry.detect",
+      "group": "redku-wm",
+      "title": "Find the Windows boot entry",
+      "command": "redku-windows-entry detect",
+      "description": "Prints the partition identifier and device for a detected Windows boot manager.",
+      "tool": "redku-windows-entry",
+      "level": "advanced",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-windows-entry.emit",
+      "group": "redku-wm",
+      "title": "Print a Windows boot block",
+      "command": "redku-windows-entry emit <partition-guid>",
+      "description": "Prints a Limine chainload block for the given partition identifier without changing files.",
+      "tool": "redku-windows-entry",
+      "level": "advanced",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-windows-entry.sync",
+      "group": "redku-wm",
+      "title": "Sync external boot entries",
+      "command": "sudo redku-windows-entry sync",
+      "description": "Adds or updates managed Windows and neighboring-system entries. Editing the wrong boot configuration can prevent those entries from starting.",
+      "tool": "redku-windows-entry",
+      "level": "advanced",
+      "privileged": true,
+      "danger": true,
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-base-os.detect",
+      "group": "redku-internal",
+      "title": "Detect the base system",
+      "command": "redku-base-os",
+      "description": "Prints the base distribution family used by other Redku helpers.",
+      "tool": "redku-base-os",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-cmd-discord-compress.compress",
+      "group": "redku-internal",
+      "title": "Compress a recording",
+      "command": "redku-cmd-discord-compress --input <video>",
+      "description": "Re-encodes a recording into a size budget and leaves the original untouched.",
+      "tool": "redku-cmd-discord-compress",
+      "level": "internal",
+      "requires": "ffmpeg"
+    },
+    {
+      "id": "redku.redku-cmd-radio.supervise",
+      "group": "redku-internal",
+      "title": "Supervise radio playback",
+      "command": "redku-cmd-radio _supervise <station> <token>",
+      "description": "Maintains one radio stream for the current private playback token.",
+      "tool": "redku-cmd-radio",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-cmd-recording-saved.notify",
+      "group": "redku-internal",
+      "title": "Announce a saved recording",
+      "command": "redku-cmd-recording-saved <file> <kind>",
+      "description": "Shows the post-save notification and its open, folder, and copy actions for a finished capture.",
+      "tool": "redku-cmd-recording-saved",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-profile-stats.read",
+      "group": "redku-internal",
+      "title": "Read extended profile stats",
+      "command": "redku-profile-stats",
+      "description": "Prints the ordered machine statistics consumed by Redku Hub's profile dossier.",
+      "tool": "redku-profile-stats",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-reload-cover.begin",
+      "group": "redku-internal",
+      "title": "Begin the reload cover",
+      "command": "redku-reload-cover begin",
+      "description": "Creates a reload or boot cover token and starts the matching protective surface.",
+      "tool": "redku-reload-cover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-reload-cover.finish",
+      "group": "redku-internal",
+      "title": "Finish the reload cover",
+      "command": "redku-reload-cover finish <token>",
+      "description": "Releases the matching cover after a successful desktop reload.",
+      "tool": "redku-reload-cover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-reload-cover.fail",
+      "group": "redku-internal",
+      "title": "Fail the reload cover",
+      "command": "redku-reload-cover fail <token>",
+      "description": "Releases the matching cover through its failure path.",
+      "tool": "redku-reload-cover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-session-intro.welcome",
+      "group": "redku-internal",
+      "title": "Show the first-session welcome",
+      "command": "redku-session-intro welcome",
+      "description": "Consumes the default-rice marker and opens the welcome surface when this account has not seen it.",
+      "tool": "redku-session-intro",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-session-intro.keys-hint",
+      "group": "redku-internal",
+      "title": "Show the keys hint",
+      "command": "redku-session-intro keys-hint",
+      "description": "Shows the first-session reminder for opening Kit's key reference.",
+      "tool": "redku-session-intro",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-summon.open",
+      "group": "redku-internal",
+      "title": "Summon a single window",
+      "command": "redku-summon <window-title> <program> <arguments>",
+      "description": "Moves an existing titled window to the current workspace, or launches it when absent.",
+      "tool": "redku-summon",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-restart-audio.restart",
+      "group": "redku-internal",
+      "title": "Restart the audio stack",
+      "command": "redku-restart-audio",
+      "description": "Restarts user audio services and may reset a wedged USB audio device. Active playback is interrupted.",
+      "tool": "redku-restart-audio",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-bluetooth-tune.apply",
+      "group": "redku-internal",
+      "title": "Apply Bluetooth defaults",
+      "command": "redku-bluetooth-tune",
+      "description": "Converges the system Bluetooth configuration to Redku's battery, reconnect, repair, and profile defaults.",
+      "tool": "redku-bluetooth-tune",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-nvidia-guard.reconcile",
+      "group": "redku-internal",
+      "title": "Guard graphics driver updates",
+      "command": "redku-nvidia-guard",
+      "description": "Repairs a missing kernel graphics module path and rebuilds boot images after relevant package changes.",
+      "tool": "redku-nvidia-guard",
+      "level": "internal",
+      "privileged": true,
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-gpu-detect.load",
+      "group": "redku-internal",
+      "title": "Load GPU detection helpers",
+      "command": "redku-gpu-detect",
+      "description": "Defines Redku's shared graphics detection functions; direct execution intentionally prints nothing.",
+      "tool": "redku-gpu-detect",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-gpu-lib32.install",
+      "group": "redku-internal",
+      "title": "Install 32-bit graphics drivers",
+      "command": "redku-gpu-lib32",
+      "description": "Installs 32-bit graphics libraries matching detected hardware for Wine and Proton games.",
+      "tool": "redku-gpu-lib32",
+      "level": "internal",
+      "privileged": true,
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-hw-asus-aura.detect",
+      "group": "redku-internal",
+      "title": "Detect ASUS lighting hardware",
+      "command": "redku-hw-asus-aura",
+      "description": "Returns success when the machine exposes a supported ASUS laptop lighting interface.",
+      "tool": "redku-hw-asus-aura",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-hw-qmk.detect",
+      "group": "redku-internal",
+      "title": "Detect QMK keyboards",
+      "command": "redku-hw-qmk",
+      "description": "Returns success when a connected keyboard or the named device exposes the QMK/VIA control interface.",
+      "tool": "redku-hw-qmk",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-clamshell.daemon",
+      "group": "redku-internal",
+      "title": "Run clamshell policy",
+      "command": "redku-clamshell daemon",
+      "description": "Owns lid handling and watches power and display changes for docked laptops.",
+      "tool": "redku-clamshell",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-clamshell.start",
+      "group": "redku-internal",
+      "title": "Start clamshell policy",
+      "command": "redku-clamshell start",
+      "description": "Alias for running the clamshell policy daemon.",
+      "tool": "redku-clamshell",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-clamshell.stop",
+      "group": "redku-internal",
+      "title": "Stop clamshell policy",
+      "command": "redku-clamshell stop",
+      "description": "Releases lid ownership and stops this user's clamshell daemon.",
+      "tool": "redku-clamshell",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-clamshell.session-active",
+      "group": "redku-internal",
+      "title": "Update clamshell session state",
+      "command": "redku-clamshell session-active <state>",
+      "description": "Releases or reacquires lid ownership as the login session enters or leaves the foreground.",
+      "tool": "redku-clamshell",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-clamshell.policy",
+      "group": "redku-internal",
+      "title": "Apply a clamshell event",
+      "command": "redku-clamshell policy <lid-state>",
+      "description": "Applies lock, suspend, and dock-preservation policy for a compositor lid event.",
+      "tool": "redku-clamshell",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-clamshell.lid",
+      "group": "redku-internal",
+      "title": "Apply shared lid state",
+      "command": "redku-clamshell lid <lid-state>",
+      "description": "Applies shared lid policy and updates the internal panel without replacing its saved layout.",
+      "tool": "redku-clamshell",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-clamshell.status",
+      "group": "redku-internal",
+      "title": "Read clamshell state",
+      "command": "redku-clamshell status",
+      "description": "Prints device, power, display, lid, session, owner, and inhibitor state.",
+      "tool": "redku-clamshell",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-clamshell.is-laptop",
+      "group": "redku-internal",
+      "title": "Check clamshell hardware",
+      "command": "redku-clamshell is-laptop",
+      "description": "Returns success when the shared hardware detector classifies this machine as a laptop.",
+      "tool": "redku-clamshell",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-game-tune.apply",
+      "group": "redku-internal",
+      "title": "Apply gaming system tuning",
+      "command": "redku-game-tune apply",
+      "description": "Saves current kernel values and applies Redku's measured low-latency gaming settings.",
+      "tool": "redku-game-tune",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-game-tune.restore",
+      "group": "redku-internal",
+      "title": "Restore system tuning",
+      "command": "redku-game-tune restore",
+      "description": "Restores every kernel value saved before gaming tuning was applied.",
+      "tool": "redku-game-tune",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-game-tune.status",
+      "group": "redku-internal",
+      "title": "Check gaming system tuning",
+      "command": "redku-game-tune status",
+      "description": "Returns success while a saved gaming tune is active.",
+      "tool": "redku-game-tune",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-hw-laptop.is-laptop",
+      "group": "redku-internal",
+      "title": "Detect a laptop",
+      "command": "redku-hw-laptop is-laptop",
+      "description": "Returns success when chassis, battery, input, or lid evidence identifies a laptop.",
+      "tool": "redku-hw-laptop",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-hw-laptop.detect",
+      "group": "redku-internal",
+      "title": "Detect portable hardware",
+      "command": "redku-hw-laptop detect",
+      "description": "Alias for the laptop detection status check.",
+      "tool": "redku-hw-laptop",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-hw-laptop.is-desktop",
+      "group": "redku-internal",
+      "title": "Detect a desktop",
+      "command": "redku-hw-laptop is-desktop",
+      "description": "Returns success when the machine is not classified as a laptop.",
+      "tool": "redku-hw-laptop",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-hw-laptop.status",
+      "group": "redku-internal",
+      "title": "Print the device class",
+      "command": "redku-hw-laptop status",
+      "description": "Prints laptop or desktop from Redku's shared hardware detector.",
+      "tool": "redku-hw-laptop",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.start",
+      "group": "redku-internal",
+      "title": "Start idle handling",
+      "command": "redku-idle start",
+      "description": "Renders the idle policy and starts the available idle daemon when policy allows.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.stop",
+      "group": "redku-internal",
+      "title": "Stop idle handling",
+      "command": "redku-idle stop",
+      "description": "Stops every current-user idle daemon and verifies it is gone.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.apply",
+      "group": "redku-internal",
+      "title": "Refresh idle handling",
+      "command": "redku-idle apply",
+      "description": "Renders current policy and restarts idle handling when it is already running.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.render",
+      "group": "redku-internal",
+      "title": "Render idle configuration",
+      "command": "redku-idle render",
+      "description": "Writes the idle daemon configuration from power settings without touching the daemon.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.status",
+      "group": "redku-internal",
+      "title": "Read idle status",
+      "command": "redku-idle status",
+      "description": "Prints device class, daemon availability, running state, policy state, and config path.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.is-laptop",
+      "group": "redku-internal",
+      "title": "Check idle device class",
+      "command": "redku-idle is-laptop",
+      "description": "Returns the shared laptop detector's status for idle policy gates.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.on-battery",
+      "group": "redku-internal",
+      "title": "Check battery power",
+      "command": "redku-idle on-battery",
+      "description": "Returns success when the machine is currently using battery power.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.on-ac",
+      "group": "redku-internal",
+      "title": "Check wall power",
+      "command": "redku-idle on-ac",
+      "description": "Returns success when the machine is currently using external power.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.brightness-dim",
+      "group": "redku-internal",
+      "title": "Dim idle display",
+      "command": "redku-idle brightness-dim",
+      "description": "Lowers the panel to at most 20% and records its exact pre-idle level once.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.brightness-restore",
+      "group": "redku-internal",
+      "title": "Restore idle brightness",
+      "command": "redku-idle brightness-restore",
+      "description": "Restores the exact panel level saved by the active idle-dim transaction.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.output-off",
+      "group": "redku-internal",
+      "title": "Turn idle displays off",
+      "command": "redku-idle output-off",
+      "description": "Starts a new idle-display generation and powers outputs down through the active provider.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-idle.output-on",
+      "group": "redku-internal",
+      "title": "Wake idle displays",
+      "command": "redku-idle output-on",
+      "description": "Retries output wake for the current idle-display generation unless a newer off request supersedes it.",
+      "tool": "redku-idle",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.prepare-package",
+      "group": "redku-internal",
+      "title": "Prepare a power package cutover",
+      "command": "redku-power-cutover prepare-package",
+      "description": "Prepares lock, shell, and service state before a package-owned power lifecycle cutover.",
+      "tool": "redku-power-cutover",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-power-cutover.package",
+      "group": "redku-internal",
+      "title": "Run a power package cutover",
+      "command": "redku-power-cutover package",
+      "description": "Performs the guarded package-side transition for Redku power and lock services.",
+      "tool": "redku-power-cutover",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-power-cutover.package-deferred",
+      "group": "redku-internal",
+      "title": "Finish a deferred cutover",
+      "command": "redku-power-cutover package-deferred",
+      "description": "Completes package cutover work deferred until the user session can participate.",
+      "tool": "redku-power-cutover",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-power-cutover.user",
+      "group": "redku-internal",
+      "title": "Run the user power cutover",
+      "command": "redku-power-cutover user",
+      "description": "Performs the current user's half of a guarded power-service transition.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.wait-qylock",
+      "group": "redku-internal",
+      "title": "Wait for the lock client",
+      "command": "redku-power-cutover wait-qylock",
+      "description": "Waits for Qylock lifecycle work to reach a safe transition point.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.wait-lock-clients",
+      "group": "redku-internal",
+      "title": "Wait for lock clients",
+      "command": "redku-power-cutover wait-lock-clients",
+      "description": "Waits until incompatible lock clients have drained before replacing their generation.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.generation-guard-start",
+      "group": "redku-internal",
+      "title": "Start the generation guard",
+      "command": "redku-power-cutover generation-guard-start",
+      "description": "Acquires the exclusive guard used while replacing a lockscreen generation.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.generation-guard-ready",
+      "group": "redku-internal",
+      "title": "Check the generation guard",
+      "command": "redku-power-cutover generation-guard-ready",
+      "description": "Returns success when the exclusive lockscreen generation guard is ready.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.generation-guard-stop",
+      "group": "redku-internal",
+      "title": "Stop the generation guard",
+      "command": "redku-power-cutover generation-guard-stop",
+      "description": "Releases the lockscreen generation guard.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.launch-guard-start",
+      "group": "redku-internal",
+      "title": "Start the lock launch guard",
+      "command": "redku-power-cutover launch-guard-start",
+      "description": "Closes lock-client admission while a compatible staged generation takes over.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.launch-guard-ready",
+      "group": "redku-internal",
+      "title": "Check the lock launch guard",
+      "command": "redku-power-cutover launch-guard-ready",
+      "description": "Returns success when lock-client launch admission is safely guarded.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.launch-guard-stop",
+      "group": "redku-internal",
+      "title": "Stop the lock launch guard",
+      "command": "redku-power-cutover launch-guard-stop",
+      "description": "Reopens lock-client launch admission after cutover.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.qylock-guards-stop",
+      "group": "redku-internal",
+      "title": "Stop all Qylock guards",
+      "command": "redku-power-cutover qylock-guards-stop",
+      "description": "Releases both lockscreen generation and launch guards after recovery or completion.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.shell-quiesce",
+      "group": "redku-internal",
+      "title": "Quiesce the shell",
+      "command": "redku-power-cutover shell-quiesce",
+      "description": "Asks the shell to stop admitting lock work before a guarded transition.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.session-start",
+      "group": "redku-internal",
+      "title": "Start session lifecycle guards",
+      "command": "redku-power-cutover session-start",
+      "description": "Starts the per-session power and lock lifecycle state used after login.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.session-bind",
+      "group": "redku-internal",
+      "title": "Bind lifecycle to the session",
+      "command": "redku-power-cutover session-bind",
+      "description": "Binds power lifecycle ownership to the current login session.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.session-check",
+      "group": "redku-internal",
+      "title": "Check lifecycle session state",
+      "command": "redku-power-cutover session-check",
+      "description": "Checks that lifecycle ownership still matches the active login session.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-power-cutover.watch-session",
+      "group": "redku-internal",
+      "title": "Watch lifecycle session state",
+      "command": "redku-power-cutover watch-session",
+      "description": "Keeps power and lock ownership synchronized as login session activity changes.",
+      "tool": "redku-power-cutover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-cmd-present.check",
+      "group": "redku-internal",
+      "title": "Check whether a command exists",
+      "command": "redku-cmd-present <command>",
+      "description": "Returns success when the named executable is available on PATH.",
+      "tool": "redku-cmd-present",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-pkg-add.install",
+      "group": "redku-internal",
+      "title": "Install official packages",
+      "command": "redku-pkg-add <package>",
+      "description": "Installs translated official-repository packages through the host package manager.",
+      "tool": "redku-pkg-add",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-pkg-aur-add.install",
+      "group": "redku-internal",
+      "title": "Install community packages",
+      "command": "redku-pkg-aur-add <package>",
+      "description": "Builds community packages one at a time as the current user. Package build scripts can execute arbitrary code.",
+      "tool": "redku-pkg-aur-add",
+      "level": "internal",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-pkg-cachyos.enable",
+      "group": "redku-internal",
+      "title": "Enable the CachyOS kernel source",
+      "command": "redku-pkg-cachyos",
+      "description": "Adds the v3 kernel repository and signing key without replacing the Arch userland.",
+      "tool": "redku-pkg-cachyos",
+      "level": "internal",
+      "privileged": true,
+      "editions": ["arch"]
+    },
+    {
+      "id": "redku.redku-pkg-multilib.enable",
+      "group": "redku-internal",
+      "title": "Enable 32-bit packages",
+      "command": "redku-pkg-multilib",
+      "description": "Enables the multilib package repository and refreshes package databases.",
+      "tool": "redku-pkg-multilib",
+      "level": "internal",
+      "privileged": true,
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-pkg-remove.remove",
+      "group": "redku-internal",
+      "title": "Remove packages",
+      "command": "redku-pkg-remove <package>",
+      "description": "Removes translated packages and may also remove dependencies no longer needed.",
+      "tool": "redku-pkg-remove",
+      "level": "internal",
+      "privileged": true,
+      "danger": true
+    },
+    {
+      "id": "redku.redku-plugins-place.desktop-widget",
+      "group": "redku-internal",
+      "title": "Place a desktop plugin",
+      "command": "redku-plugins-place <id> desktopWidget <x> <y>",
+      "description": "Writes a plugin's desktop position and optional visual settings.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.frame-popout",
+      "group": "redku-internal",
+      "title": "Place a frame popout",
+      "command": "redku-plugins-place <id> framePopout <edge> <align> <hover-width> <hover-height>",
+      "description": "Writes a plugin's frame edge, alignment, and activation geometry.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.sidebar-card",
+      "group": "redku-internal",
+      "title": "Place a sidebar card",
+      "command": "redku-plugins-place <id> sidebarCard <tab> <order>",
+      "description": "Writes a plugin card's sidebar tab, order, label, and glyph.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.host",
+      "group": "redku-internal",
+      "title": "Set a plugin host",
+      "command": "redku-plugins-place <id> host <name>",
+      "description": "Changes the surface that hosts an installed plugin.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.enabled",
+      "group": "redku-internal",
+      "title": "Set plugin availability",
+      "command": "redku-plugins-place <id> enabled <enabled>",
+      "description": "Enables or disables a plugin and seeds its defaults when first enabled.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.settings",
+      "group": "redku-internal",
+      "title": "Merge plugin settings",
+      "command": "redku-plugins-place <id> settings <json>",
+      "description": "Merges the supplied JSON object into an installed plugin's settings.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.seed",
+      "group": "redku-internal",
+      "title": "Seed plugin defaults",
+      "command": "redku-plugins-place <id> seed",
+      "description": "Creates the plugin's placement and settings entry from its manifest defaults.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.restore",
+      "group": "redku-internal",
+      "title": "Restore plugin placement",
+      "command": "redku-plugins-place <id> restore <entry> <file-existed>",
+      "description": "Restores the exact prior plugin entry and removes a newly created empty store when needed.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.forget",
+      "group": "redku-internal",
+      "title": "Forget plugin placement",
+      "command": "redku-plugins-place <id> forget",
+      "description": "Deletes the plugin's placement and settings entry.",
+      "tool": "redku-plugins-place",
+      "level": "internal",
+      "danger": true
+    },
+    {
+      "id": "redku.redku-qylock-activate.activate",
+      "group": "redku-internal",
+      "title": "Activate the staged lockscreen",
+      "command": "redku-qylock-activate",
+      "description": "Atomically replaces the live Qylock generation under lifecycle guards.",
+      "tool": "redku-qylock-activate",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-qylock-activate.prepare-stop",
+      "group": "redku-internal",
+      "title": "Prepare lockscreen replacement",
+      "command": "redku-qylock-activate --prepare-stop",
+      "description": "Closes lock admission and drains incompatible clients before activation.",
+      "tool": "redku-qylock-activate",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-qylock-unlock-prepare.prepare",
+      "group": "redku-internal",
+      "title": "Prepare a guarded unlock",
+      "command": "redku-qylock-unlock-prepare <session-id>",
+      "description": "Creates a durable sleep guard and verifies the session is safe to unlock.",
+      "tool": "redku-qylock-unlock-prepare",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-boot-apply.apply",
+      "group": "redku-internal",
+      "title": "Apply the Redku boot look",
+      "command": "redku-boot-apply",
+      "description": "Synchronizes boot branding, splash settings, and boot images after a package update.",
+      "tool": "redku-boot-apply",
+      "level": "internal",
+      "privileged": true,
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-polkit-reload.reload",
+      "group": "redku-internal",
+      "title": "Reload authorization rules",
+      "command": "redku-polkit-reload",
+      "description": "Reloads the active authorization daemon without dropping registered desktop agents.",
+      "tool": "redku-polkit-reload",
+      "level": "internal",
+      "privileged": true
+    },
+    {
+      "id": "redku.claude-usage.collect",
+      "group": "redku-internal",
+      "title": "Collect Claude usage",
+      "command": "claude-usage",
+      "description": "Refreshes the local Claude quota and token cache consumed by the bar.",
+      "tool": "claude-usage",
+      "level": "internal",
+      "requires": "claude-code"
+    },
+    {
+      "id": "redku.codex-usage.collect",
+      "group": "redku-internal",
+      "title": "Collect Codex usage",
+      "command": "codex-usage",
+      "description": "Refreshes the local Codex quota, activity, and token cache consumed by the bar.",
+      "tool": "codex-usage",
+      "level": "internal",
+      "requires": "codex"
+    },
+    {
+      "id": "redku.opencode-usage.collect",
+      "group": "redku-internal",
+      "title": "Collect OpenCode usage",
+      "command": "opencode-usage",
+      "description": "Aggregates local OpenCode sessions into the usage cache consumed by the bar.",
+      "tool": "opencode-usage",
+      "level": "internal",
+      "requires": "opencode"
+    },
+    {
+      "id": "redku.ryoport.open",
+      "group": "redku-apps",
+      "title": "Open a Ryoport machine",
+      "command": "ryoport <name>",
+      "description": "Starts the named GPU-passthrough machine and opens Looking Glass.",
+      "tool": "ryoport",
+      "level": "basic",
+      "privileged": true
+    },
+    {
+      "id": "redku.ryoport.list",
+      "group": "redku-apps",
+      "title": "List Ryoport machines",
+      "command": "ryoport list",
+      "description": "Lists Redku-managed GPU-passthrough machines.",
+      "tool": "ryoport",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.ryoport.create",
+      "group": "redku-apps",
+      "title": "Create a Ryoport machine",
+      "command": "ryoport create --name <name> --os <system> --iso <iso>",
+      "description": "Creates a tuned GPU-passthrough machine through Redku's hardware backend.",
+      "tool": "ryoport",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.ryoport.start",
+      "group": "redku-apps",
+      "title": "Start a Ryoport machine",
+      "command": "ryoport start --name <name>",
+      "description": "Starts a managed GPU-passthrough machine and its Looking Glass display.",
+      "tool": "ryoport",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.ryoport.stop",
+      "group": "redku-apps",
+      "title": "Stop a Ryoport machine",
+      "command": "ryoport stop --name <name>",
+      "description": "Stops a managed GPU-passthrough machine.",
+      "tool": "ryoport",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.ryoport.remove",
+      "group": "redku-apps",
+      "title": "Remove a Ryoport machine",
+      "command": "ryoport remove --name <name>",
+      "description": "Removes a GPU-passthrough machine and can destroy its guest storage.",
+      "tool": "ryoport",
+      "level": "advanced",
+      "privileged": true,
+      "danger": true
+    },
+    {
+      "id": "redku.ryoport.status",
+      "group": "redku-apps",
+      "title": "Check a Ryoport machine",
+      "command": "ryoport status --name <name>",
+      "description": "Reports the configuration and lifecycle state of a GPU-passthrough machine.",
+      "tool": "ryoport",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cursor-material-recolor.apply",
+      "group": "redku-look",
+      "title": "Recolour the dynamic pointer",
+      "command": "redku-cursor-material-recolor",
+      "description": "Rebuilds the selected Material pointer from the wallpaper accent or supplied colour and applies it live.",
+      "tool": "redku-cursor-material-recolor",
+      "level": "advanced",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-cursor-material-recolor.full",
+      "group": "redku-look",
+      "title": "Rebuild the complete pointer",
+      "command": "redku-cursor-material-recolor --full",
+      "description": "Rebuilds both native Wayland and compatibility pointer assets synchronously. The raster pass can take several seconds.",
+      "tool": "redku-cursor-material-recolor",
+      "level": "advanced",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-cursor-material-recolor.x11only",
+      "group": "redku-internal",
+      "title": "Rebuild compatibility cursors",
+      "command": "redku-cursor-material-recolor --x11only",
+      "description": "Runs the locked background raster pass for compatibility applications.",
+      "tool": "redku-cursor-material-recolor",
+      "level": "internal",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-cmd-color-picker.repeat",
+      "group": "redku-capture",
+      "title": "Pick several screen colours",
+      "command": "redku-cmd-color-picker --repeat",
+      "description": "Keeps copying clicked screen colours until you cancel the picker.",
+      "tool": "redku-cmd-color-picker",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-folders.tint-colour",
+      "group": "redku-look",
+      "title": "Tint folders with a colour",
+      "command": "redku-cmd-folders <hex-colour>",
+      "description": "Builds the folder-icon theme from the supplied hexadecimal colour instead of the wallpaper palette.",
+      "tool": "redku-cmd-folders",
+      "level": "advanced",
+      "requires": "papirus-icon-theme"
+    },
+    {
+      "id": "redku.redku-cmd-google-lens.file",
+      "group": "redku-capture",
+      "title": "Search an existing image",
+      "command": "redku-cmd-google-lens --file <image>",
+      "description": "Uploads the selected image for visual search and opens the result.",
+      "tool": "redku-cmd-google-lens",
+      "level": "advanced",
+      "requires": "curl"
+    },
+    {
+      "id": "redku.redku-cmd-nightlight.on-temperature",
+      "group": "redku-look",
+      "title": "Warm to a temperature",
+      "command": "redku-cmd-nightlight on <temperature>",
+      "description": "Turns night light on at the requested colour temperature.",
+      "tool": "redku-cmd-nightlight",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-ocr.file",
+      "group": "redku-capture",
+      "title": "Copy text from an image file",
+      "command": "redku-cmd-ocr --file <image>",
+      "description": "Reads text from the selected image file and copies it to the clipboard.",
+      "tool": "redku-cmd-ocr",
+      "level": "advanced",
+      "requires": "tesseract"
+    },
+    {
+      "id": "redku.redku-cmd-qr-scan.file",
+      "group": "redku-capture",
+      "title": "Scan a saved QR image",
+      "command": "redku-cmd-qr-scan --file <image>",
+      "description": "Reads a QR code from the selected image, copies its value, and opens web links.",
+      "tool": "redku-cmd-qr-scan",
+      "level": "advanced",
+      "requires": "zbar"
+    },
+    {
+      "id": "redku.redku-cmd-radio.start-station",
+      "group": "redku-audio",
+      "title": "Play a chosen radio station",
+      "command": "redku-cmd-radio start <station-id>",
+      "description": "Starts the named station and replaces any station already playing.",
+      "tool": "redku-cmd-radio",
+      "level": "advanced",
+      "requires": "mpv"
+    },
+    {
+      "id": "redku.redku-cmd-radio.stop-aside",
+      "group": "redku-audio",
+      "title": "Set the radio aside",
+      "command": "redku-cmd-radio stop --aside",
+      "description": "Stops playback while remembering the station for the resume command.",
+      "tool": "redku-cmd-radio",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-cmd-radio.toggle-station",
+      "group": "redku-audio",
+      "title": "Toggle a chosen station",
+      "command": "redku-cmd-radio toggle <station-id>",
+      "description": "Stops the current broadcast or starts the named station.",
+      "tool": "redku-cmd-radio",
+      "level": "advanced",
+      "requires": "mpv"
+    },
+    {
+      "id": "redku.redku-cmd-record.start-region",
+      "group": "redku-capture",
+      "title": "Record a selected region",
+      "command": "redku-cmd-record start --region",
+      "description": "Lets you select a screen region, then records it. Desktop audio, microphone audio, and Discord compression can be added with their named flags.",
+      "tool": "redku-cmd-record",
+      "level": "basic",
+      "requires": "gpu-screen-recorder"
+    },
+    {
+      "id": "redku.redku-cmd-record.start-geometry",
+      "group": "redku-capture",
+      "title": "Record an exact region",
+      "command": "redku-cmd-record start --region --geometry <geometry>",
+      "description": "Records the supplied width, height, and screen position without opening the region picker.",
+      "tool": "redku-cmd-record",
+      "level": "advanced",
+      "requires": "gpu-screen-recorder"
+    },
+    {
+      "id": "redku.redku-cmd-record.start-monitor",
+      "group": "redku-capture",
+      "title": "Record one monitor",
+      "command": "redku-cmd-record start --monitor <monitor>",
+      "description": "Records only the named monitor. Desktop audio, microphone audio, and Discord compression can be added with their named flags.",
+      "tool": "redku-cmd-record",
+      "level": "basic",
+      "requires": "gpu-screen-recorder"
+    },
+    {
+      "id": "redku.localsend.sh.receive-alias",
+      "group": "redku-network",
+      "title": "Receive files under an alias",
+      "command": "localsend.sh receive <alias>",
+      "description": "Advertises the supplied device name on the local network and receives LocalSend transfers.",
+      "tool": "localsend.sh",
+      "level": "advanced",
+      "requires": "curl"
+    },
+    {
+      "id": "redku.stash-cobalt.sh.download-mode",
+      "group": "redku-apps",
+      "title": "Download media in a mode",
+      "command": "stash-cobalt.sh download <url> <mode>",
+      "description": "Downloads through Cobalt using auto, audio-only, or muted-video mode.",
+      "tool": "stash-cobalt.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.stash-compress.sh.file",
+      "group": "redku-apps",
+      "title": "Compress one stashed file",
+      "command": "stash-compress.sh <file>",
+      "description": "Writes a smaller copy beside the selected file and leaves the original unchanged.",
+      "tool": "stash-compress.sh",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.stash-install.sh.file",
+      "group": "redku-apps",
+      "title": "Install one stashed file",
+      "command": "stash-install.sh <file>",
+      "description": "Installs the selected supported app or package and removes its source after success unless preservation is enabled.",
+      "tool": "stash-install.sh",
+      "level": "advanced",
+      "privileged": true
+    },
+    {
+      "id": "redku.redku-monitor.autoscale-profile",
+      "group": "redku-wm",
+      "title": "Autoscale a display profile",
+      "command": "redku-monitor autoscale <profile>",
+      "description": "Chooses physical-density scales and saves them under the supplied profile name.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.settle-check",
+      "group": "redku-wm",
+      "title": "Check display mode drift",
+      "command": "redku-monitor settle --check",
+      "description": "Reports a bad display-link negotiation without changing the live layout.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-monitor.mirror-source",
+      "group": "redku-wm",
+      "title": "Mirror a chosen display",
+      "command": "redku-monitor mirror <source>",
+      "description": "Mirrors every other connected display from the named source.",
+      "tool": "redku-monitor",
+      "level": "advanced",
+      "compositors": ["hyprland"]
+    },
+    {
+      "id": "redku.redku-bt-audio.list-address",
+      "group": "redku-audio",
+      "title": "List one device's codecs",
+      "command": "redku-bt-audio list <address>",
+      "description": "Lists active and available codecs for one Bluetooth audio device.",
+      "tool": "redku-bt-audio",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-hw-backlight-fix.dry-run",
+      "group": "redku-power",
+      "title": "Preview the backlight repair",
+      "command": "redku-hw-backlight-fix --dry-run",
+      "description": "Reports the hardware-gated boot repair without changing boot settings.",
+      "tool": "redku-hw-backlight-fix",
+      "level": "advanced",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-gpu.detect-json",
+      "group": "redku-power",
+      "title": "Export graphics devices",
+      "command": "redku-gpu detect --json",
+      "description": "Prints graphics-device roles and strength order as JSON.",
+      "tool": "redku-gpu",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-gpu.order-effective",
+      "group": "redku-power",
+      "title": "Show effective graphics order",
+      "command": "redku-gpu order --effective",
+      "description": "Prints both the preferred render-device order and the currently saved effective value.",
+      "tool": "redku-gpu",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.status-json",
+      "group": "redku-power",
+      "title": "Export power settings",
+      "command": "redku-power status --json",
+      "description": "Prints battery, PCIe power, and hardware support state as JSON.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.profile.get-one",
+      "group": "redku-power",
+      "title": "Read one power profile",
+      "command": "redku-power profile get <profile>",
+      "description": "Prints the saved CPU and firmware settings for one profile.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-power.profile.clear-key",
+      "group": "redku-power",
+      "title": "Clear one power profile value",
+      "command": "redku-power profile clear <profile> <key>",
+      "description": "Deletes one saved profile value so the firmware default takes over.",
+      "tool": "redku-power",
+      "level": "advanced",
+      "danger": true
+    },
+    {
+      "id": "redku.redku-power.idle.get-one",
+      "group": "redku-power",
+      "title": "Read one idle setting",
+      "command": "redku-power idle get <dotted-path>",
+      "description": "Prints one saved setting from the idle policy.",
+      "tool": "redku-power",
+      "level": "advanced"
+    },
+    {
+      "id": "redku.redku-docker.container-up-port",
+      "group": "redku-apps",
+      "title": "Start Cobalt on a port",
+      "command": "redku-docker container-up <port>",
+      "description": "Creates or starts Redku's fixed local Cobalt container on the requested loopback port.",
+      "tool": "redku-docker",
+      "level": "advanced",
+      "privileged": true,
+      "requires": "docker"
+    },
+    {
+      "id": "redku.redku-cmd-recording-saved.default",
+      "group": "redku-internal",
+      "title": "Announce a saved video",
+      "command": "redku-cmd-recording-saved <file>",
+      "description": "Shows the normal recording-saved notification for the supplied video.",
+      "tool": "redku-cmd-recording-saved",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-reload-cover.begin-boot",
+      "group": "redku-internal",
+      "title": "Begin the boot cover",
+      "command": "redku-reload-cover begin boot",
+      "description": "Creates a boot cover token and starts the protective surface.",
+      "tool": "redku-reload-cover",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-bluetooth-tune.dry-run",
+      "group": "redku-internal",
+      "title": "Preview Bluetooth tuning",
+      "command": "redku-bluetooth-tune --dry-run",
+      "description": "Reports the Bluetooth configuration changes without applying them.",
+      "tool": "redku-bluetooth-tune",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-gpu-lib32.dry-run",
+      "group": "redku-internal",
+      "title": "Preview 32-bit GPU packages",
+      "command": "redku-gpu-lib32 --dry-run",
+      "description": "Prints the matching 32-bit graphics packages without installing them.",
+      "tool": "redku-gpu-lib32",
+      "level": "internal",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-hw-qmk.path",
+      "group": "redku-internal",
+      "title": "Check one QMK device",
+      "command": "redku-hw-qmk <hidraw-sysfs-path>",
+      "description": "Checks whether the named input device exposes the QMK or VIA control interface.",
+      "tool": "redku-hw-qmk",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.desktop-widget-full",
+      "group": "redku-internal",
+      "title": "Place and style a desktop plugin",
+      "command": "redku-plugins-place <id> desktopWidget <x> <y> <scale> <locked> <opacity>",
+      "description": "Writes a plugin's desktop position, scale, lock state, and opacity.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-plugins-place.sidebar-card-full",
+      "group": "redku-internal",
+      "title": "Place and label a sidebar card",
+      "command": "redku-plugins-place <id> sidebarCard <tab> <order> <label> <glyph>",
+      "description": "Writes a plugin card's sidebar tab, order, label, and glyph.",
+      "tool": "redku-plugins-place",
+      "level": "internal"
+    },
+    {
+      "id": "redku.redku-cursor-material-recolor.apply-colour",
+      "group": "redku-look",
+      "title": "Recolour the pointer manually",
+      "command": "redku-cursor-material-recolor <hex-colour>",
+      "description": "Rebuilds and applies the selected Material pointer from the supplied colour.",
+      "tool": "redku-cursor-material-recolor",
+      "level": "advanced",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-cursor-material-recolor.apply-force",
+      "group": "redku-look",
+      "title": "Force dynamic pointer colours",
+      "command": "redku-cursor-material-recolor --force",
+      "description": "Rebuilds and applies the Material pointer even when it is not the selected theme.",
+      "tool": "redku-cursor-material-recolor",
+      "level": "advanced",
+      "editions": ["arch", "cachyos"]
+    },
+    {
+      "id": "redku.redku-cursor-material-recolor.full-colour",
+      "group": "redku-look",
+      "title": "Rebuild a complete pointer colour",
+      "command": "redku-cursor-material-recolor <hex-colour> --full",
+      "description": "Synchronously rebuilds both native Wayland and compatibility pointer assets from the supplied colour.",
+      "tool": "redku-cursor-material-recolor",
+      "level": "advanced",
+      "editions": ["arch", "cachyos"]
+    }
+  ]
+}

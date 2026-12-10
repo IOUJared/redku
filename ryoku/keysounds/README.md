@@ -1,6 +1,6 @@
 # keysounds
 
-The shared parts of Ryoku's key-press sounds: the sample profiles, the importer
+The shared parts of Redku's key-press sounds: the sample profiles, the importer
 that makes one from any Mechvibes pack, and the standalone engine that plays a
 sound on every key press for a compositor with no plugin system (niri).
 
@@ -10,12 +10,12 @@ per press so typing never sounds like a loop. Every shipped profile is a real
 switch recording cut from the MIT-licensed
 [Mechvibes](https://github.com/hainguyents13/mechvibes) packs; `profiles.txt`
 maps each to its pack, and the licence ships beside the samples
-(`ryoku-keysounds-profiles`).
+(`redku-keysounds-profiles`).
 
 Turning the feature on, its settings and adding a profile: [usage.md](usage.md).
 
-Profiles are looked up under `$XDG_DATA_HOME/ryoku/keysounds` (yours) then
-`/usr/share/ryoku/keysounds` (the package), so a profile of yours shadows a
+Profiles are looked up under `$XDG_DATA_HOME/redku/keysounds` (yours) then
+`/usr/share/redku/keysounds` (the package), so a profile of yours shadows a
 shipped one of the same name.
 
 ## The engine (`main.rs`)
@@ -33,7 +33,7 @@ never makes niri stutter.
 
 It holds no compositor knowledge. The session starts it (a guarded line in the
 compositor's autostart) and the window-manager provider writes its settings to a
-neutral `key=value` file, `$XDG_STATE_HOME/ryoku/keysounds.conf`, which the
+neutral `key=value` file, `$XDG_STATE_HOME/redku/keysounds.conf`, which the
 daemon re-reads within a second of a change. The keys `enabled`, `profile`,
 `volume` (0..1) and `release` match the plugin's.
 
@@ -42,13 +42,13 @@ libcanberra is reached through a direct FFI declaration, so it builds with a
 single `rustc` call and no crate tree:
 
 ```
-rustc -O --edition 2021 -C strip=symbols main.rs -o ryoku-keysounds
+rustc -O --edition 2021 -C strip=symbols main.rs -o redku-keysounds
 ```
 
 ## Any Mechvibes pack
 
-`ryoku-keysounds-import <pack-dir> [--name <profile>]` turns a pack from
+`redku-keysounds-import <pack-dir> [--name <profile>]` turns a pack from
 [mechvibes.com](https://mechvibes.com) (a folder with `config.json`) into a
-profile under `~/.local/share/ryoku/keysounds/`, slicing sprite packs and
+profile under `~/.local/share/redku/keysounds/`, slicing sprite packs and
 copying per-key packs, release sounds included when the pack has them, every
 sample normalised to one level. Needs `ffmpeg`.

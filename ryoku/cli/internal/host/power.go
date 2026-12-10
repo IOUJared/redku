@@ -6,7 +6,7 @@ func (a *App) Power(args []string) int {
 	}
 	switch args[0] {
 	case "capabilities", "profile", "idle", "charge-limit", "aspm":
-		return commandExit(a.run("ryoku-power", args...))
+		return commandExit(a.run("redku-power", args...))
 	case "poweroff", "reboot", "suspend", "hibernate":
 		if len(args) != 1 {
 			return ExitUsage

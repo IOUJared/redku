@@ -37,7 +37,7 @@ func (a *App) Auth(args []string) int {
 			return ExitUsage
 		}
 		if a.cfg.UID != 0 {
-			return commandExit(a.run("pkexec", "ryoku-host", "auth", "fingerprint", "set", args[2], args[3]))
+			return commandExit(a.run("pkexec", "redku-host", "auth", "fingerprint", "set", args[2], args[3]))
 		}
 		return a.setFingerprintPAM(args[2], args[3] == "on")
 	default:
@@ -75,7 +75,7 @@ func (a *App) setFingerprintPAM(target string, enabled bool) int {
 		return ExitOK
 	}
 	if !vendor {
-		if err := os.WriteFile(path+".ryoku-fp-bak", body, mode); err != nil {
+		if err := os.WriteFile(path+".redku-fp-bak", body, mode); err != nil {
 			return a.failf(i18n.T("back up %s: %v"), path, err)
 		}
 	}

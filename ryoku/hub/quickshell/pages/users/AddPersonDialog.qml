@@ -128,7 +128,7 @@ Popup {
                     font.letterSpacing: Tokens.trackMark
                 }
                 Text {
-                    text: I18n.tr("A separate Ryoku account")
+                    text: I18n.tr("A separate Redku account")
                     color: Tokens.ink
                     font.family: Tokens.display
                     font.pixelSize: Tokens.fValue

@@ -12,14 +12,14 @@ printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/fprintd-list"
 chmod +x "$tmp/bin/"*
 true_bin="$(command -v true)"
 false_bin="$(command -v false)"
-printf '%s\n' 'auth required pam_deny.so' 'account required pam_deny.so' > "$tmp/assets/pam/ryoku-lock"
-cp "$tmp/assets/pam/ryoku-lock" "$tmp/assets/pam/other"
+printf '%s\n' 'auth required pam_deny.so' 'account required pam_deny.so' > "$tmp/assets/pam/redku-lock"
+cp "$tmp/assets/pam/redku-lock" "$tmp/assets/pam/other"
 
-# run <name> <ryoku-lock-pw auth lines...>
+# run <name> <redku-lock-pw auth lines...>
 run() {
     local name="$1"
     shift
-    printf '%s\n' "$@" 'account required pam_deny.so' > "$tmp/assets/pam/ryoku-lock-pw"
+    printf '%s\n' "$@" 'account required pam_deny.so' > "$tmp/assets/pam/redku-lock-pw"
     local mode=typed
     [[ $name == untyped ]] && mode=untyped
     PATH="$tmp/bin:$PATH" XDG_SESSION_ID=lock-pam-backoff XDG_RUNTIME_DIR="$tmp/runtime" \

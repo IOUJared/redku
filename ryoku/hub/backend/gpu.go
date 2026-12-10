@@ -1,6 +1,6 @@
 package main
 
-// gpu.go: the `ryoku-hub gpu ...` subcommand. The Hub GPU page calls these to read
+// gpu.go: the `redku-hub gpu ...` subcommand. The Hub GPU page calls these to read
 // the passthrough capability verdict and (later phases) to switch graphics mode and
 // enable/disable the passthrough stack.
 

@@ -16,10 +16,10 @@ import (
 // run inside its own session bus with a throwaway XDG_DATA_HOME, so it never
 // touches the box owner's real keyrings:
 //
-//	RYOKU_KEYRING_E2E=1 dbus-run-session -- go test -run E2E ./internal/keyring/
+//	REDKU_KEYRING_E2E=1 dbus-run-session -- go test -run E2E ./internal/keyring/
 func TestE2EKeyringLifecycle(t *testing.T) {
-	if os.Getenv("RYOKU_KEYRING_E2E") != "1" {
-		t.Skip("sandbox E2E (set RYOKU_KEYRING_E2E=1 under dbus-run-session)")
+	if os.Getenv("REDKU_KEYRING_E2E") != "1" {
+		t.Skip("sandbox E2E (set REDKU_KEYRING_E2E=1 under dbus-run-session)")
 	}
 	if _, err := exec.LookPath("gnome-keyring-daemon"); err != nil {
 		t.Skip("gnome-keyring-daemon not installed")

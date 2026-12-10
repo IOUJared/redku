@@ -22,7 +22,7 @@ var (
 		return host.New(host.Config{Stdout: io.Discard, Stderr: io.Discard}).SessionEnsure("--user")
 	}
 	turnstileEnsureSystem = func() error {
-		return sys.Sudo("ryoku-host", "session", "ensure", "--system")
+		return sys.Sudo("redku-host", "session", "ensure", "--system")
 	}
 	turnstileFixWrappers = func() int {
 		return host.New(host.Config{Stdout: io.Discard, Stderr: io.Discard}).SessionFixWrappers(nil)
@@ -41,7 +41,7 @@ func reconcileTurnstile(checkOnly bool) recResult {
 	if code == host.ExitOK {
 		return okRes(i18n.T("Turnstile and the user D-Bus session are configured"))
 	}
-	fix := "ryoku-host session ensure --user && sudo ryoku-host session ensure --system && ryoku-host session fix-wrappers"
+	fix := "redku-host session ensure --user && sudo redku-host session ensure --system && redku-host session fix-wrappers"
 	if checkOnly {
 		return wouldRes(i18n.T("Turnstile session setup needs repair: %s"), findings).withFix(fix)
 	}

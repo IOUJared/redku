@@ -1,6 +1,6 @@
 # {{NAME}}
 
-A Ryoku shell plugin (`{{ID}}`) scaffolded for the `{{HOST}}` host. The working
+A Redku shell plugin (`{{ID}}`) scaffolded for the `{{HOST}}` host. The working
 demo is a counter that ticks once a second; edit it into your own plugin.
 
 ## What it does
@@ -11,11 +11,11 @@ demo is a counter that ticks once a second; edit it into your own plugin.
 - **Panel** (`content/Panel.qml`): present only in a `--bar` scaffold; the bar
   opens it beneath the glyph.
 
-Ryoku ships four hosts: `topbarGlyph`, `desktopWidget`, `framePopout`, and
+Redku ships four hosts: `topbarGlyph`, `desktopWidget`, `framePopout`, and
 `sidebarCard`. A sidebar card still uses `content/Widget.qml` plus
 `service/Main.qml`; it does not have a separate sidebar entry point. Its root
 `Item` exposes `s`, `open`, `reveal`, `tabActive`, `pluginApi`, and
-`requestClose()`. Ryoku owns its `width`, and the item reports only its
+`requestClose()`. Redku owns its `width`, and the item reports only its
 `implicitHeight`.
 
 ## What it reads and writes
@@ -44,12 +44,12 @@ store shows it in the catalogue.
 ## Build, check, install
 
 ```
-ryoku plugin validate .
-ryoku plugin add . --yes
+redku plugin validate .
+redku plugin add . --yes
 ```
 
-Enable and place it under **Ryoku Settings > Add-ons**. A bar plugin can instead
-use `ryoku plugin add . --bar --yes` to enable it on the current bar immediately.
+Enable and place it under **Redku Settings > Add-ons**. A bar plugin can instead
+use `redku plugin add . --bar --yes` to enable it on the current bar immediately.
 
 ## Author
 

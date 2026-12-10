@@ -11,7 +11,7 @@ import (
 	i18n "ryoku-i18n"
 )
 
-// Ryoku's pacman progress bar. The installer sets this in the target's
+// Redku's pacman progress bar. The installer sets this in the target's
 // pacman.conf (installation/backend/lib/mirrors.sh); this reconciler delivers it
 // to a box installed before it shipped. Purely cosmetic: pacman draws the
 // transfer bar as Pac-Man eating pellets instead of a row of hashes.
@@ -67,7 +67,7 @@ func enableILoveCandy(conf []byte) (out []byte, changed, ok bool) {
 // reconcilePacmanCandy seeds the ILoveCandy default into /etc/pacman.conf once,
 // for a box installed before the installer set it. The marker makes the seed
 // one-shot, so deleting the line is a decision that sticks: /etc/pacman.conf is
-// the user's file (pacman tracks it as a backup file) and nothing in Ryoku
+// the user's file (pacman tracks it as a backup file) and nothing in Redku
 // rewrites it wholesale.
 func reconcilePacmanCandy(checkOnly bool) recResult {
 	if !hasPacman() {
@@ -82,25 +82,25 @@ func reconcilePacmanCandy(checkOnly bool) recResult {
 	live, err := os.ReadFile(conf)
 	if err != nil {
 		return warnRes(i18n.T("could not read %s: %v"), conf, err).
-			withFix(i18n.T("fix the file permissions, then run `ryoku doctor`"))
+			withFix(i18n.T("fix the file permissions, then run `redku doctor`"))
 	}
 	next, changed, ok := enableILoveCandy(live)
 	if !ok {
 		return warnRes(i18n.T("%s has no [options] section to hold the progress-bar default"), conf).
-			withFix(i18n.T("repair %s (`pacman-conf` parses it), then run `ryoku doctor`"), conf)
+			withFix(i18n.T("repair %s (`pacman-conf` parses it), then run `redku doctor`"), conf)
 	}
 	if !changed {
 		if checkOnly {
-			return okRes(i18n.T("pacman draws Ryoku's candy progress bar"))
+			return okRes(i18n.T("pacman draws Redku's candy progress bar"))
 		}
 		if err := markMigration(marker); err != nil {
 			return failRes(i18n.T("could not record the pacman progress-bar seed: %v"), err)
 		}
-		return okRes(i18n.T("pacman draws Ryoku's candy progress bar"))
+		return okRes(i18n.T("pacman draws Redku's candy progress bar"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("pacman still draws the stock hash progress bar")).
-			withFix(i18n.T("ryoku doctor  (adds ILoveCandy under [options] in %s)"), conf)
+			withFix(i18n.T("redku doctor  (adds ILoveCandy under [options] in %s)"), conf)
 	}
 	if err := writeRootFile(conf, string(next), "0644"); err != nil {
 		return failRes(i18n.T("could not add the progress-bar default to %s: %v"), conf, err).
@@ -108,7 +108,7 @@ func reconcilePacmanCandy(checkOnly bool) recResult {
 	}
 	if err := markMigration(marker); err != nil {
 		return failRes(i18n.T("set the pacman progress bar, but its seed marker could not be written: %v"), err).
-			withFix(i18n.T("run `ryoku doctor` again"))
+			withFix(i18n.T("run `redku doctor` again"))
 	}
 	return fixedRes(i18n.T("set pacman's candy progress bar in %s (delete the ILoveCandy line to go back; it is not re-added)"), conf)
 }

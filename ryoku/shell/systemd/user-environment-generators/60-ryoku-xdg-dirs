@@ -1,5 +1,5 @@
 #!/bin/sh
-# 60-ryoku-xdg-dirs: export the XDG user directories into the session.
+# 60-redku-xdg-dirs: export the XDG user directories into the session.
 #
 # The shell resolves its Pictures/Downloads roots through XDG_PICTURES_DIR and
 # XDG_DOWNLOAD_DIR (screenshots, wallpapers, the Stash download folder). Those

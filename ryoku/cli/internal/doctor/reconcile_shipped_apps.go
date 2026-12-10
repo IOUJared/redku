@@ -103,10 +103,10 @@ var (
 		return exec.Command("pacman", "-Qdq", pkg).Run() == nil
 	}
 	installShippedApps = func(pkgs []string) {
-		_ = sys.Sudo(append([]string{"ryoku-host", "pkg", "install"}, pkgs...)...)
+		_ = sys.Sudo(append([]string{"redku-host", "pkg", "install"}, pkgs...)...)
 	}
 	markAppsExplicit = func(pkgs []string) {
-		_ = sys.Sudo(append([]string{"ryoku-host", "pkg", "explicit"}, pkgs...)...)
+		_ = sys.Sudo(append([]string{"redku-host", "pkg", "explicit"}, pkgs...)...)
 	}
 	hasPacman = func() bool {
 		manager, err := host.Default().PackageManager()
@@ -134,7 +134,7 @@ func reconcileShippedApps(checkOnly bool) recResult {
 
 	if len(plan.install) == 0 && len(plan.adopt) == 0 && len(plan.explicit) == 0 {
 		if len(plan.removed) > 0 {
-			return withUnavailablePackages(noteRes(i18n.T("%s stay removed (you deleted them; Ryoku does not put them back)"),
+			return withUnavailablePackages(noteRes(i18n.T("%s stay removed (you deleted them; Redku does not put them back)"),
 				strings.Join(plan.removed, ", ")), unavailable)
 		}
 		if len(unavailable) > 0 {
@@ -155,7 +155,7 @@ func reconcileShippedApps(checkOnly bool) recResult {
 			parts = append(parts, i18n.Tf("skip %s (not packaged for this host)", strings.Join(unavailable, ", ")))
 		}
 		return wouldRes("%s", strings.Join(parts, "; ")).
-			withFix(i18n.T("run `ryoku doctor` (or `ryoku update`) to apply"))
+			withFix(i18n.T("run `redku doctor` (or `redku update`) to apply"))
 	}
 
 	// Ownership first: it cannot fail the run, and it protects what is already
@@ -199,7 +199,7 @@ func reconcileShippedApps(checkOnly bool) recResult {
 		return withUnavailablePackages(warnRes(i18n.T("%s could not be installed"), strings.Join(missed, ", ")).
 			withFix(fix), unavailable)
 	case len(landed) > 0:
-		return withUnavailablePackages(fixedRes(i18n.T("installed %s (delete any of them and Ryoku will not reinstall it)"),
+		return withUnavailablePackages(fixedRes(i18n.T("installed %s (delete any of them and Redku will not reinstall it)"),
 			strings.Join(landed, ", ")), unavailable)
 	}
 	return withUnavailablePackages(fixedRes(i18n.T("took ownership of %d shipped app(s) so an orphan sweep cannot remove them"),

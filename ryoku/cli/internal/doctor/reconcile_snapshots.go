@@ -21,7 +21,7 @@ const snapshotDrainBatch = 20
 // and every update leaves another unremovable pair. So keep the cleanup timer
 // on and drain leaked timeline snapshots. The shared snapper-timeline.timer is
 // never disabled here: it serves every config on the box, and a user config
-// with its own schedule would silently lose its snapshots (#355). Ryoku owns
+// with its own schedule would silently lose its snapshots (#355). Redku owns
 // the root config, so a root that creates timeline snapshots no cleanup
 // reclaims gets timeline creation turned off in that config alone.
 // Draining runs for any root whose timeline leftovers no cleanup reclaims.
@@ -44,7 +44,7 @@ func reconcileSnapperCleanup(checkOnly bool) recResult {
 	if numberOnly || leaks {
 		leaked = leakedTimelineSnapshots()
 	}
-	// Untagged Ryoku snapshots (GPU passthrough, config import) carry no cleanup
+	// Untagged Redku snapshots (GPU passthrough, config import) carry no cleanup
 	// algorithm, so number cleanup never reclaims them and they pile up. Retag
 	// them so the cap applies. Leaks under any config, so computed unconditionally.
 	orphans := untaggedRyokuSnapshots()
@@ -53,16 +53,16 @@ func reconcileSnapperCleanup(checkOnly bool) recResult {
 		switch {
 		case cleanupOff:
 			return wouldRes(i18n.T("snapper-cleanup.timer is disabled, so snapshots are never pruned on a schedule")).
-				withFix(i18n.T("ryoku doctor (enables snapper-cleanup.timer)"))
+				withFix(i18n.T("redku doctor (enables snapper-cleanup.timer)"))
 		case leaks:
 			return wouldRes(i18n.T("the root config creates timeline snapshots its own cleanup never reclaims")).
-				withFix(i18n.T("ryoku doctor (turns timeline creation off in the root config)"))
+				withFix(i18n.T("redku doctor (turns timeline creation off in the root config)"))
 		case len(leaked) > 0:
 			return wouldRes(i18n.T("%d leaked timeline snapshot(s) that number cleanup never reclaims"), len(leaked)).
-				withFix(i18n.T("ryoku doctor (deletes them in batches, then runs snapper cleanup number)"))
+				withFix(i18n.T("redku doctor (deletes them in batches, then runs snapper cleanup number)"))
 		case len(orphans) > 0:
-			return wouldRes(i18n.T("%d untagged Ryoku snapshot(s) that number cleanup never reclaims"), len(orphans)).
-				withFix(i18n.T("ryoku doctor (tags them for number cleanup, then prunes to NUMBER_LIMIT)"))
+			return wouldRes(i18n.T("%d untagged Redku snapshot(s) that number cleanup never reclaims"), len(orphans)).
+				withFix(i18n.T("redku doctor (tags them for number cleanup, then prunes to NUMBER_LIMIT)"))
 		}
 		return okRes(i18n.T("snapshot cleanup is healthy"))
 	}
@@ -89,7 +89,7 @@ func reconcileSnapperCleanup(checkOnly bool) recResult {
 	}
 	if len(orphans) > 0 {
 		if tagged := retagSnapshotsNumber(orphans); tagged > 0 {
-			fixes = append(fixes, fmt.Sprintf(i18n.T("tagged %d untagged Ryoku snapshot(s) for number cleanup"), tagged))
+			fixes = append(fixes, fmt.Sprintf(i18n.T("tagged %d untagged Redku snapshot(s) for number cleanup"), tagged))
 		}
 	}
 	// catch the numbered pile up now, not at the next timer tick.
@@ -105,7 +105,7 @@ func reconcileSnapperCleanup(checkOnly bool) recResult {
 
 // snapperCleanupServiceState reads the cleanup timer's service state. The
 // timeline timer is reported but no longer acted on: it is box-wide, and only
-// the root config's own schedule is Ryoku's to change (#355).
+// the root config's own schedule is Redku's to change (#355).
 func snapperCleanupServiceState() (cleanupOff, timelineOn bool) {
 	cleanupOff = !systemServiceEnabled("snapper-cleanup.timer")
 	timelineOn = !xbpsHost() && systemServiceEnabled("snapper-timeline.timer")
@@ -125,7 +125,7 @@ func snapperRootConfigContents() string {
 	return contents
 }
 
-// configTimelineOff reports number-only cleanup: Ryoku's shipped root, where
+// configTimelineOff reports number-only cleanup: Redku's shipped root, where
 // any timeline snapshot can only be a leftover of an earlier config.
 func configTimelineOff(contents string) bool {
 	return configValue(contents, "TIMELINE_CREATE") == "no"
@@ -133,7 +133,7 @@ func configTimelineOff(contents string) bool {
 
 // configTimelineLeak reports a config that creates timeline snapshots while
 // its own timeline cleanup is off: those numbers pile up past every cleanup
-// Ryoku runs. The fix belongs in the root config, not in the box-wide timer.
+// Redku runs. The fix belongs in the root config, not in the box-wide timer.
 func configTimelineLeak(contents string) bool {
 	return configValue(contents, "TIMELINE_CREATE") == "yes" &&
 		configValue(contents, "TIMELINE_CLEANUP") != "yes"
@@ -204,8 +204,8 @@ func parseLeakedTimeline(csv string) []string {
 	return out
 }
 
-// untaggedRyokuSnapshots lists Ryoku-made snapshots with no cleanup algorithm
-// (GPU passthrough, config import), read-only and non-prompting. Only Ryoku's
+// untaggedRyokuSnapshots lists Redku-made snapshots with no cleanup algorithm
+// (GPU passthrough, config import), read-only and non-prompting. Only Redku's
 // own snapshots are touched, never a user's hand-made ones.
 func untaggedRyokuSnapshots() []string {
 	out, err := sys.RunOut("sudo", "-n", "snapper", "-c", "root", "--csvout",
@@ -216,7 +216,7 @@ func untaggedRyokuSnapshots() []string {
 	return parseUntaggedRyoku(out)
 }
 
-// parseUntaggedRyoku returns the numbers of Ryoku snapshots with an empty
+// parseUntaggedRyoku returns the numbers of Redku snapshots with an empty
 // cleanup algorithm, skipping the header and base snapshot 0. SplitN keeps a
 // comma inside a description in the last field.
 func parseUntaggedRyoku(csv string) []string {
@@ -230,7 +230,7 @@ func parseUntaggedRyoku(csv string) []string {
 		if num == "" || num == "0" || !allDigits(num) {
 			continue
 		}
-		if cleanup == "" && strings.Contains(desc, "ryoku") {
+		if cleanup == "" && strings.Contains(desc, "redku") {
 			out = append(out, num)
 		}
 	}
@@ -310,7 +310,7 @@ func reconcileUpdatedbPrune(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("updatedb indexes /.snapshots, so plocate crawls every snapshot")).
-			withFix(i18n.T("ryoku doctor (adds /.snapshots to PRUNEPATHS in /etc/updatedb.conf)"))
+			withFix(i18n.T("redku doctor (adds /.snapshots to PRUNEPATHS in /etc/updatedb.conf)"))
 	}
 	if err := writeRootFile(path, next, "0644"); err != nil {
 		return failRes(i18n.T("updating %s: %v"), path, err)
@@ -319,12 +319,12 @@ func reconcileUpdatedbPrune(checkOnly bool) recResult {
 }
 
 // updatedbPrunePathsLine accepts both the package's `PRUNEPATHS = "..."` and
-// Ryoku's earlier compact spelling. Keeping the original prefix and suffix
+// Redku's earlier compact spelling. Keeping the original prefix and suffix
 // preserves package comments and avoids rewriting unrelated configuration.
 var updatedbPrunePathsLine = regexp.MustCompile(`^(\s*PRUNEPATHS\s*=\s*)"([^"]*)"(\s*(?:#.*)?)$`)
 
 // addUpdatedbPrunePath ensures path is in the sole PRUNEPATHS assignment. A
-// previous Ryoku version appended a compact second assignment to stock configs;
+// previous Redku version appended a compact second assignment to stock configs;
 // merge every assignment so an update repairs that invalid configuration.
 func addUpdatedbPrunePath(conf, path string) (string, bool) {
 	lines := strings.Split(conf, "\n")

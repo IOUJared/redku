@@ -67,15 +67,15 @@ func TestWantedSnapperHelpers(t *testing.T) {
 }
 
 func TestResetFailedUserUnitsSkipsUnloadedUnits(t *testing.T) {
-	t.Setenv("RYOKU_HOST_INIT", "systemd")
+	t.Setenv("REDKU_HOST_INIT", "systemd")
 	oldService := service
 	var reset []string
 	service = func(args ...string) int {
 		if len(args) >= 3 && args[1] == "is-failed" {
 			switch args[2] {
-			case "ryoku-idle.service":
+			case "redku-idle.service":
 				return host.ExitAbsent
-			case "ryoku-clamshell.service":
+			case "redku-clamshell.service":
 				return host.ExitFalse
 			case "failed.service":
 				return host.ExitOK
@@ -88,16 +88,16 @@ func TestResetFailedUserUnitsSkipsUnloadedUnits(t *testing.T) {
 	}
 	t.Cleanup(func() { service = oldService })
 
-	resetFailedUserUnits("ryoku-idle.service", "ryoku-clamshell.service", "failed.service")
+	resetFailedUserUnits("redku-idle.service", "redku-clamshell.service", "failed.service")
 	if !reflect.DeepEqual(reset, []string{"failed.service"}) {
 		t.Fatalf("reset-failed units = %v, want only the loaded failed unit", reset)
 	}
 }
 
 func TestStartShellClearsStartLimitBeforeRestart(t *testing.T) {
-	t.Setenv("RYOKU_HOST_INIT", "systemd")
+	t.Setenv("REDKU_HOST_INIT", "systemd")
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-shell"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-shell"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -115,8 +115,8 @@ func TestStartShellClearsStartLimitBeforeRestart(t *testing.T) {
 	}
 	want := [][]string{
 		{"--user", "daemon-reload"},
-		{"--user", "reset-failed", "ryoku-shell.service"},
-		{"--user", "restart", "ryoku-shell"},
+		{"--user", "reset-failed", "redku-shell.service"},
+		{"--user", "restart", "redku-shell"},
 	}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("service calls = %v, want %v", calls, want)
@@ -124,7 +124,7 @@ func TestStartShellClearsStartLimitBeforeRestart(t *testing.T) {
 }
 
 func TestVoidSnapshotHelperUsesPackageAndServiceSeams(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	var calls [][]string
 	oldPrivileged := privileged
 	privileged = func(args ...string) error {
@@ -137,8 +137,8 @@ func TestVoidSnapshotHelperUsesPackageAndServiceSeams(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := [][]string{
-		{"ryoku-host", "pkg", "install", "limine-snapper-sync"},
-		{"ryoku-host", "svc", "--system", "enable", "--now", "limine-snapper-sync.service"},
+		{"redku-host", "pkg", "install", "limine-snapper-sync"},
+		{"redku-host", "svc", "--system", "enable", "--now", "limine-snapper-sync.service"},
 	}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls = %v, want %v", calls, want)
@@ -229,8 +229,8 @@ func TestPackagedStatusUpToDatePopulatesRecent(t *testing.T) {
 		{"latest work", "86a91f4aaaa"},
 		{"earlier work", "1184abcdddd"},
 	})
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	ver := "0.12.6.r1184.g86a91f4-1" // installed == latest: shortCommit -> 86a91f4
@@ -251,7 +251,7 @@ func TestPackagedStatusUpToDatePopulatesRecent(t *testing.T) {
 	if r.Recent[0].Name != "latest work" || r.Recent[0].New != "86a91f4" {
 		t.Errorf("recent[0] = %+v, want {latest work, 86a91f4}", r.Recent[0])
 	}
-	// The Hub reads these JSON keys off `ryoku status --json`; pin them.
+	// The Hub reads these JSON keys off `redku status --json`; pin them.
 	b, err := json.Marshal(r)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -269,8 +269,8 @@ func TestPackagedStatusUpToDateOfflineEmptyRecent(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("RYOKU_GITHUB_API", srv.URL)
-	t.Setenv("RYOKU_REPO_SLUG", "owner/repo")
+	t.Setenv("REDKU_GITHUB_API", srv.URL)
+	t.Setenv("REDKU_REPO_SLUG", "owner/repo")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	ver := "0.12.6.r1184.g86a91f4-1"
@@ -299,26 +299,26 @@ func TestFilteredDNSUpdateError(t *testing.T) {
 		!strings.Contains(err.Error(), "docs/updates.md#filtered-dns") {
 		t.Fatalf("filtered DNS error = %v", err)
 	}
-	if err := filteredDNSUpdateError("https://mirror.example.org/ryoku/$arch"); err != nil {
+	if err := filteredDNSUpdateError("https://mirror.example.org/redku/$arch"); err != nil {
 		t.Fatalf("custom mirror error = %v", err)
 	}
 }
 
-// The Ryoku lane must never be a sysupgrade: the kernel and the base come from
+// The Redku lane must never be a sysupgrade: the kernel and the base come from
 // the distribution the box was installed from, on the user's schedule. It must
-// also --overwrite the Ryoku system paths the ISO installer and deploy.sh seed
-// unowned (ryoku-dns / ryoku-wifi-powersave + their polkit rules, the Plymouth
+// also --overwrite the Redku system paths the ISO installer and deploy.sh seed
+// unowned (redku-dns / redku-wifi-powersave + their polkit rules, the Plymouth
 // splash theme, the initcpio hook, the logind lid drop-in). Once a package owns
 // one of those paths a
 // file conflict otherwise aborts the whole transaction and blocks every user
 // update, so pin them here.
 func TestRyokuInstallArgsStayInTheRyokuLane(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
-	set := []string{"ryoku/ryoku-desktop", "ryoku/ryoku-hub"}
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
+	set := []string{"redku/redku-desktop", "redku/redku-hub"}
 	args := ryokuInstallArgs(set)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"pacman -S", "--needed", "--noconfirm", "--overwrite",
-		"RYOKU_MANAGED_UPDATE=1", "ryoku/ryoku-desktop", "ryoku/ryoku-hub"} {
+		"REDKU_MANAGED_UPDATE=1", "redku/redku-desktop", "redku/redku-hub"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("ryokuInstallArgs missing %q: %v", want, args)
 		}
@@ -328,16 +328,16 @@ func TestRyokuInstallArgsStayInTheRyokuLane(t *testing.T) {
 	for _, banned := range []string{"-Su", "-Syu", "-Syyu", "-u"} {
 		for _, a := range args {
 			if a == banned {
-				t.Errorf("ryokuInstallArgs runs %q: that is a system upgrade, not the Ryoku set", banned)
+				t.Errorf("ryokuInstallArgs runs %q: that is a system upgrade, not the Redku set", banned)
 			}
 		}
 	}
 	// The database refresh is its own step, and a channel move forces it: pacman
 	// skips a db that is not newer than its cache, and a frozen release is older
-	if got := strings.Join(refreshDBArgs(false), " "); got != "sudo ryoku-host repo sync" {
+	if got := strings.Join(refreshDBArgs(false), " "); got != "sudo redku-host repo sync" {
 		t.Errorf("refreshDBArgs = %q, want host repository sync", got)
 	}
-	if got := strings.Join(refreshDBArgs(true), " "); got != "sudo ryoku-host repo sync --force" {
+	if got := strings.Join(refreshDBArgs(true), " "); got != "sudo redku-host repo sync --force" {
 		t.Errorf("refreshDBArgs(force) = %q, want forced host repository sync", got)
 	}
 
@@ -351,28 +351,28 @@ func TestRyokuInstallArgsStayInTheRyokuLane(t *testing.T) {
 		t.Fatalf("no --overwrite glob in %v", args)
 	}
 	for _, p := range []string{
-		"/usr/bin/ryoku-dns",
-		"/usr/bin/ryoku-wifi-powersave",
-		"/usr/bin/ryoku-hub",
-		"/usr/share/polkit-1/rules.d/50-ryoku-dns.rules",
-		"/usr/share/polkit-1/rules.d/49-ryoku-wifi-powersave.rules",
-		"/usr/share/plymouth/themes/ryoku/bullet.png",
-		"/usr/share/plymouth/themes/ryoku/logo.png",
-		"/usr/lib/systemd/system/ryoku-network-kill-guard.service",
+		"/usr/bin/redku-dns",
+		"/usr/bin/redku-wifi-powersave",
+		"/usr/bin/redku-hub",
+		"/usr/share/polkit-1/rules.d/50-redku-dns.rules",
+		"/usr/share/polkit-1/rules.d/49-redku-wifi-powersave.rules",
+		"/usr/share/plymouth/themes/redku/bullet.png",
+		"/usr/share/plymouth/themes/redku/logo.png",
+		"/usr/lib/systemd/system/redku-network-kill-guard.service",
 		"/usr/lib/wayfire/libryoku-decor.so",
-		"/usr/lib/initcpio/install/ryoku-gpu-trim",
-		"/usr/share/ryoku/boot/default.conf",
-		"/usr/share/ryoku/lockscreen/ryoku-greeter",
-		"/usr/share/ryoku/config/wayfire/wayfire.ini",
-		"/usr/share/ryoku/config/xdg-desktop-portal/wayfire-portals.conf",
+		"/usr/lib/initcpio/install/redku-gpu-trim",
+		"/usr/share/redku/boot/default.conf",
+		"/usr/share/redku/lockscreen/redku-greeter",
+		"/usr/share/redku/config/wayfire/wayfire.ini",
+		"/usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf",
 		"/usr/share/wayfire/metadata/ryoku-decor.xml",
-		"/etc/systemd/logind.conf.d/10-ryoku-lid.conf",
-		"/etc/boot/hooks/post.d/45-ryoku-windows",
-		"/etc/modules-load.d/99-ryoku-uinput.conf",
-		"/usr/lib/udev/rules.d/90-ryoku-backlight.rules",
+		"/etc/systemd/logind.conf.d/10-redku-lid.conf",
+		"/etc/boot/hooks/post.d/45-redku-windows",
+		"/etc/modules-load.d/99-redku-uinput.conf",
+		"/usr/lib/udev/rules.d/90-redku-backlight.rules",
 		"/usr/local/share/applications/mimeapps.list",
-		"/usr/lib/environment.d/98-ryoku-dbus.conf",
-		"/usr/share/ryoku/xdg/dbus-1/services/org.freedesktop.secrets.service",
+		"/usr/lib/environment.d/98-redku-dbus.conf",
+		"/usr/share/redku/xdg/dbus-1/services/org.freedesktop.secrets.service",
 	} {
 		covered := false
 		for _, g := range strings.Split(glob, ",") {
@@ -389,21 +389,21 @@ func TestRyokuInstallArgsStayInTheRyokuLane(t *testing.T) {
 	// The opt-in lane is the only place a sysupgrade may appear.
 	if got := strings.Join(systemUpgradeArgs(), " "); !strings.Contains(got, "pacman -Syu") {
 		t.Errorf("systemUpgradeArgs = %q, want the full -Syu it exists for", got)
-	} else if !strings.Contains(got, "RYOKU_MANAGED_UPDATE=1") {
+	} else if !strings.Contains(got, "REDKU_MANAGED_UPDATE=1") {
 		t.Errorf("systemUpgradeArgs = %q, want first-rollout scheduling owned by stage2", got)
 	}
 }
 
 func TestVoidUpdateTransactionsCarryManagedMarker(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
-	set := []string{"ryoku-desktop", "ryoku-hub"}
-	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 xbps-install -Syu ryoku-desktop ryoku-hub" {
-		t.Fatalf("Ryoku transaction = %q", got)
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
+	set := []string{"redku-desktop", "redku-hub"}
+	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env REDKU_MANAGED_UPDATE=1 xbps-install -Syu redku-desktop redku-hub" {
+		t.Fatalf("Redku transaction = %q", got)
 	}
-	if got := strings.Join(systemUpgradeArgs(), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 xbps-install -Syu" {
+	if got := strings.Join(systemUpgradeArgs(), " "); got != "sudo env REDKU_MANAGED_UPDATE=1 xbps-install -Syu" {
 		t.Fatalf("system transaction = %q", got)
 	}
-	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env RYOKU_MANAGED_UPDATE=1 xbps-install -Sfy ryoku-desktop ryoku-hub" {
+	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env REDKU_MANAGED_UPDATE=1 xbps-install -Sfy redku-desktop redku-hub" {
 		t.Fatalf("channel move = %q", got)
 	}
 }
@@ -417,7 +417,7 @@ func TestSnapshotSkipMessageDistinguishesNonBtrfsRoot(t *testing.T) {
 	}
 	missingConfig := snapshotSkipMessage(true, true, false)
 	if !strings.Contains(missingConfig, "root config missing") ||
-		!strings.Contains(missingConfig, "ryoku doctor") {
+		!strings.Contains(missingConfig, "redku doctor") {
 		t.Fatalf("btrfs missing-config note = %q", missingConfig)
 	}
 	if got := snapshotSkipMessage(true, false, false); !strings.Contains(got, "snapper not installed") {
@@ -429,7 +429,7 @@ func TestSnapshotSkipMessageDistinguishesNonBtrfsRoot(t *testing.T) {
 }
 
 func TestPrimeSudoSkipsValidationWhenNonInteractiveSudoWorks(t *testing.T) {
-	t.Setenv("RYOKU_UPDATE_UI", "")
+	t.Setenv("REDKU_UPDATE_UI", "")
 	oldRun, oldTTY := primeSudoRun, primeSudoTTY
 	defer func() {
 		primeSudoRun, primeSudoTTY = oldRun, oldTTY
@@ -450,7 +450,7 @@ func TestPrimeSudoSkipsValidationWhenNonInteractiveSudoWorks(t *testing.T) {
 }
 
 func TestPrimeSudoPromptsAfterNonInteractiveSudoFails(t *testing.T) {
-	t.Setenv("RYOKU_UPDATE_UI", "")
+	t.Setenv("REDKU_UPDATE_UI", "")
 	oldRun, oldTTY := primeSudoRun, primeSudoTTY
 	defer func() {
 		primeSudoRun, primeSudoTTY = oldRun, oldTTY
@@ -474,27 +474,27 @@ func TestPrimeSudoPromptsAfterNonInteractiveSudoFails(t *testing.T) {
 }
 
 func TestFedoraUpdateTransactionsUseExactDNFTargets(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
+	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
 	bin := t.TempDir()
 	writeExec(t, filepath.Join(bin, "dnf5"), "#!/bin/sh\nexit 0\n")
 	t.Setenv("PATH", bin)
 
-	set := []string{"ryoku-desktop-0:1.2.3-1.fc44", "ryoku-hub-0:1.2.3-1.fc44"}
-	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 dnf5 distro-sync -y ryoku-desktop-0:1.2.3-1.fc44 ryoku-hub-0:1.2.3-1.fc44" {
-		t.Fatalf("Ryoku transaction = %q", got)
+	set := []string{"redku-desktop-0:1.2.3-1.fc44", "redku-hub-0:1.2.3-1.fc44"}
+	if got := strings.Join(ryokuInstallArgs(set), " "); got != "sudo env REDKU_MANAGED_UPDATE=1 dnf5 distro-sync -y redku-desktop-0:1.2.3-1.fc44 redku-hub-0:1.2.3-1.fc44" {
+		t.Fatalf("Redku transaction = %q", got)
 	}
-	if got := strings.Join(systemUpgradeArgs(), " "); got != "sudo env RYOKU_MANAGED_UPDATE=1 dnf5 upgrade -y --refresh" {
+	if got := strings.Join(systemUpgradeArgs(), " "); got != "sudo env REDKU_MANAGED_UPDATE=1 dnf5 upgrade -y --refresh" {
 		t.Fatalf("system transaction = %q", got)
 	}
-	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env RYOKU_MANAGED_UPDATE=1 dnf5 distro-sync -y ryoku-desktop-0:1.2.3-1.fc44 ryoku-hub-0:1.2.3-1.fc44" {
+	if got := strings.Join(ryokuMoveArgs(set), " "); got != "env REDKU_MANAGED_UPDATE=1 dnf5 distro-sync -y redku-desktop-0:1.2.3-1.fc44 redku-hub-0:1.2.3-1.fc44" {
 		t.Fatalf("channel move = %q", got)
 	}
 }
 
 func TestDNFPendingUpdatesAcceptsExit100(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
+	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
 	bin := t.TempDir()
-	writeExec(t, filepath.Join(bin, "dnf5"), "#!/bin/sh\n[ \"$*\" = 'check-upgrade -y' ] || exit 2\nprintf 'Last metadata expiration check: 0:00:02 ago\\nryoku-desktop.x86_64 0:1.2.4-1.fc44 ryoku\\nkernel.x86_64 0:6.17.0-1.fc44 updates\\n'\nexit 100\n")
+	writeExec(t, filepath.Join(bin, "dnf5"), "#!/bin/sh\n[ \"$*\" = 'check-upgrade -y' ] || exit 2\nprintf 'Last metadata expiration check: 0:00:02 ago\\nredku-desktop.x86_64 0:1.2.4-1.fc44 redku\\nkernel.x86_64 0:6.17.0-1.fc44 updates\\n'\nexit 100\n")
 	t.Setenv("PATH", bin)
 
 	out, code, err := runDNFCheckUpdate(context.Background())
@@ -505,14 +505,14 @@ func TestDNFPendingUpdatesAcceptsExit100(t *testing.T) {
 	oldCheck, oldVersions := runDNFCheckUpdate, dnfInstalledVersions
 	dnfInstalledVersions = func() map[string]string {
 		return map[string]string{
-			"ryoku-desktop": "0:1.2.3-1.fc44",
+			"redku-desktop": "0:1.2.3-1.fc44",
 			"kernel":        "0:6.16.0-1.fc44",
 		}
 	}
 	t.Cleanup(func() {
 		runDNFCheckUpdate, dnfInstalledVersions = oldCheck, oldVersions
 	})
-	got := dnfPendingUpdates(map[string]bool{"ryoku-desktop": true})
+	got := dnfPendingUpdates(map[string]bool{"redku-desktop": true})
 	want := []updateItem{{Name: "kernel", Old: "0:6.16.0-1.fc44", New: "0:6.17.0-1.fc44"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("pending = %#v, want %#v", got, want)
@@ -635,7 +635,7 @@ func TestNeedsUpdateSleepGuard(t *testing.T) {
 }
 
 func TestRunitUpdateSleepGuardSkippedWithoutGraphicalSession(t *testing.T) {
-	t.Setenv("RYOKU_HOST_INIT", "runit")
+	t.Setenv("REDKU_HOST_INIT", "runit")
 	t.Setenv("PATH", t.TempDir())
 
 	guard, err := acquireUpdateSleepGuard(false)
@@ -648,7 +648,7 @@ func TestRunitUpdateSleepGuardSkippedWithoutGraphicalSession(t *testing.T) {
 	if err := guard.Release(); err != nil {
 		t.Fatalf("release inert guard: %v", err)
 	}
-	t.Setenv("RYOKU_HOST_INIT", "systemd")
+	t.Setenv("REDKU_HOST_INIT", "systemd")
 	if _, err := acquireUpdateSleepGuard(false); err == nil ||
 		!strings.Contains(err.Error(), "systemctl is required") {
 		t.Fatalf("systemd SSH guard error = %v, want missing systemctl", err)
@@ -656,8 +656,8 @@ func TestRunitUpdateSleepGuardSkippedWithoutGraphicalSession(t *testing.T) {
 }
 
 func TestDNFUpdateSleepGuardSkippedWithoutGraphicalSession(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
-	t.Setenv("RYOKU_HOST_INIT", "systemd")
+	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
+	t.Setenv("REDKU_HOST_INIT", "systemd")
 	t.Setenv("PATH", t.TempDir())
 
 	guard, err := acquireUpdateSleepGuard(false)
@@ -680,16 +680,16 @@ func TestHasUpdateSleepGuardRequiresOwnedBlock(t *testing.T) {
 		want       bool
 	}{
 		{"owned sleep block", []login1Inhibitor{{
-			What: "sleep:shutdown", Who: "ryoku-session-cutover", Mode: "block", UID: uid,
+			What: "sleep:shutdown", Who: "redku-session-cutover", Mode: "block", UID: uid,
 		}}, true},
 		{"wrong user", []login1Inhibitor{{
-			What: "sleep", Who: "ryoku-session-cutover", Mode: "block", UID: 1001,
+			What: "sleep", Who: "redku-session-cutover", Mode: "block", UID: 1001,
 		}}, false},
 		{"delay is not a block", []login1Inhibitor{{
-			What: "sleep", Who: "ryoku-session-cutover", Mode: "delay", UID: uid,
+			What: "sleep", Who: "redku-session-cutover", Mode: "delay", UID: uid,
 		}}, false},
 		{"lid-only block", []login1Inhibitor{{
-			What: "handle-lid-switch", Who: "ryoku-session-cutover", Mode: "block", UID: uid,
+			What: "handle-lid-switch", Who: "redku-session-cutover", Mode: "block", UID: uid,
 		}}, false},
 		{"foreign owner", []login1Inhibitor{{
 			What: "sleep", Who: "other", Mode: "block", UID: uid,
@@ -730,12 +730,12 @@ func TestPackagePowerCutoverRecoveryUsesInstalledHelper(t *testing.T) {
 	if err := os.WriteFile(systemctl, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	helper := filepath.Join(bin, "ryoku-power-cutover")
+	helper := filepath.Join(bin, "redku-power-cutover")
 	if err := os.WriteFile(helper, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	t.Setenv("RYOKU_HOST_INIT", "systemd")
+	t.Setenv("REDKU_HOST_INIT", "systemd")
 
 	oldMarker := packagePowerCutoverMarker
 	oldHelper := packagePowerCutoverHelper
@@ -756,7 +756,7 @@ func TestPackagePowerCutoverRecoveryUsesInstalledHelper(t *testing.T) {
 	if err := ensurePackagePowerCutover(); err != nil {
 		t.Fatalf("ensure package power cutover: %v", err)
 	}
-	want := []string{"env", "RYOKU_CUTOVER_STAGED=1", helper, "package"}
+	want := []string{"env", "REDKU_CUTOVER_STAGED=1", helper, "package"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("package power cutover recovery argv = %q, want %q", got, want)
 	}
@@ -772,7 +772,7 @@ func TestConfigReloadResultAcceptsProviderWithoutReload(t *testing.T) {
 	}
 }
 
-// A drifted /var/lib/ryoku mode (0700) hides the cutover marker from the
+// A drifted /var/lib/redku mode (0700) hides the cutover marker from the
 // update's unprivileged stat. That must fall back to asking root, never
 // abort the update with "inspect package power cutover state: permission
 // denied".
@@ -833,8 +833,8 @@ func TestDbRejection(t *testing.T) {
 	cases := map[string]bool{
 		"error: failed to commit transaction (conflicting files)": false,
 		"could not satisfy dependencies":                          false,
-		"target not found: ryoku-desktop":                         false,
-		"ryoku.db: invalid or corrupted package":                  true,
+		"target not found: redku-desktop":                         false,
+		"redku.db: invalid or corrupted package":                  true,
 		"signature from repository is unknown":                    true,
 		"could not read db file":                                  true,
 	}
@@ -849,7 +849,7 @@ func TestDbRejection(t *testing.T) {
 }
 
 func TestDropSplitMetasNotServed(t *testing.T) {
-	installed := map[string]bool{"ryoku-desktop-hyprland": true, "ryoku-desktop-niri": false}
+	installed := map[string]bool{"redku-desktop-hyprland": true, "redku-desktop-niri": false}
 	var removed []string
 	oldI, oldR := splitMetaInstalled, splitMetaRemove
 	splitMetaInstalled = func(n string) bool { return installed[n] }
@@ -858,12 +858,12 @@ func TestDropSplitMetasNotServed(t *testing.T) {
 
 	// A release that predates the split serves neither meta: the installed one
 	// goes, the absent one is untouched.
-	if got := dropSplitMetasNotServed(map[string]bool{"ryoku-desktop": true}); len(got) != 1 || got[0] != "ryoku-desktop-hyprland" {
+	if got := dropSplitMetasNotServed(map[string]bool{"redku-desktop": true}); len(got) != 1 || got[0] != "redku-desktop-hyprland" {
 		t.Fatalf("across the split the installed meta must be dropped, got %v", got)
 	}
 	// A release that serves the metas keeps them.
 	removed = nil
-	if got := dropSplitMetasNotServed(map[string]bool{"ryoku-desktop-hyprland": true}); len(got) != 0 || len(removed) != 0 {
+	if got := dropSplitMetasNotServed(map[string]bool{"redku-desktop-hyprland": true}); len(got) != 0 || len(removed) != 0 {
 		t.Fatalf("a served meta must stay, got %v removed %v", got, removed)
 	}
 }
@@ -873,7 +873,7 @@ func TestDropSplitMetasNotServed(t *testing.T) {
 func TestDoctorBinFollowsWhatTheUpdateMoved(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	built := filepath.Join(home, ".local", "bin", "ryoku")
+	built := filepath.Join(home, ".local", "bin", "redku")
 	if err := os.MkdirAll(filepath.Dir(built), 0o755); err != nil {
 		t.Fatal(err)
 	}

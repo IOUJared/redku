@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+root=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 gate="$root/bin/ryoku-edition-parity"
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
@@ -12,23 +12,23 @@ fail() {
 }
 
 mkdir -p \
-	"$fixture/release/packages/ryoku-desktop" \
+	"$fixture/release/packages/redku-desktop" \
 	"$fixture/system/packages" \
-	"$fixture/void/packages/srcpkgs/ryoku-desktop" \
+	"$fixture/void/packages/srcpkgs/redku-desktop" \
 	"$fixture/void/packages/srcpkgs/split-built" \
 	"$fixture/fedora/packages/rpm"
 
-cat > "$fixture/release/packages/ryoku-desktop/PKGBUILD" <<'PKGBUILD'
-pkgname=('ryoku-desktop' 'split-built')
+cat > "$fixture/release/packages/redku-desktop/PKGBUILD" <<'PKGBUILD'
+pkgname=('redku-desktop' 'split-built')
 pkgver=1
 depends=('versioned=1')
 optdepends=()
 PKGBUILD
 printf 'base-package\n' > "$fixture/system/packages/base.packages"
 printf '[test]\nhardware-package\n' > "$fixture/system/packages/hardware.packages"
-printf 'pkgname=ryoku-desktop\n' > "$fixture/void/packages/srcpkgs/ryoku-desktop/template"
+printf 'pkgname=redku-desktop\n' > "$fixture/void/packages/srcpkgs/redku-desktop/template"
 printf 'pkgname=split-built\n' > "$fixture/void/packages/srcpkgs/split-built/template"
-printf 'Name: ryoku-desktop\n' > "$fixture/fedora/packages/rpm/ryoku-desktop.spec"
+printf 'Name: redku-desktop\n' > "$fixture/fedora/packages/rpm/redku-desktop.spec"
 printf 'Name: split-built\n' > "$fixture/fedora/packages/rpm/split-built.spec"
 printf 'arch\tvoid\tlanes\tnotes\nbase-package\tbase-package\tsystem\t\nhardware-package\thardware-package\thardware:test\t\n' \
 	> "$fixture/void/packages/translations.tsv"
@@ -36,13 +36,13 @@ printf 'arch\tfedora\tlanes\tnotes\nbase-package\tbase-package\tsystem\t\nhardwa
 	> "$fixture/fedora/packages/translations.tsv"
 
 run_failure() {
-	if RYOKU_PATH="$fixture" "$gate" > "$fixture/output" 2>&1; then
+	if REDKU_PATH="$fixture" "$gate" > "$fixture/output" 2>&1; then
 		fail "$1"
 	fi
 }
 
 run_success() {
-	if ! RYOKU_PATH="$fixture" "$gate" > "$fixture/output" 2>&1; then
+	if ! REDKU_PATH="$fixture" "$gate" > "$fixture/output" 2>&1; then
 		cat "$fixture/output" >&2
 		fail "$1"
 	fi

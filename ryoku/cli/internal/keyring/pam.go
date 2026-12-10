@@ -20,10 +20,10 @@ const (
 	pamSessionLine = "session optional pam_gnome_keyring.so auto_start"
 )
 
-// pamFilePath is the SDDM PAM stack, or the $RYOKU_PAM_FILE fixture override so
+// pamFilePath is the SDDM PAM stack, or the $REDKU_PAM_FILE fixture override so
 // tests and the sandbox never touch the real /etc/pam.d/sddm.
 func pamFilePath() string {
-	if p := os.Getenv("RYOKU_PAM_FILE"); p != "" {
+	if p := os.Getenv("REDKU_PAM_FILE"); p != "" {
 		return p
 	}
 	return "/etc/pam.d/sddm"
@@ -256,7 +256,7 @@ func applyPAMFile(path, mode string) error {
 	}
 	// tmp+rename in the same directory: a crash mid-write must never leave a
 	// truncated PAM stack behind, that locks every login out of the machine.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".ryoku-pam-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".redku-pam-*")
 	if err != nil {
 		return err
 	}
@@ -292,7 +292,7 @@ func pamWritable(path string) bool {
 
 func runApplyPAM(args []string) error {
 	if len(args) != 1 || !validMode(args[0]) {
-		return fmt.Errorf(i18n.T("usage: ryoku keyring apply-pam <unlock-on-login|never-ask|ask>"))
+		return fmt.Errorf(i18n.T("usage: redku keyring apply-pam <unlock-on-login|never-ask|ask>"))
 	}
 	path := pamFilePath()
 	if !sys.Exists(path) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fixture test for ryoku-game-tune: Game Mode's privileged system tuning.
+# fixture test for redku-game-tune: Game Mode's privileged system tuning.
 # /proc/sys, the cpuidle tree and the saved-state file all point at a tmp dir, so
 # no real knob is touched and no root is needed. covers:
 #   - every tunable present is moved to its play value
@@ -13,16 +13,16 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-tune="$here/../system/hardware/power/ryoku-game-tune"
+tune="$here/../system/hardware/power/redku-game-tune"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 proc="$tmp/proc"; cpu="$tmp/cpu"
 mkdir -p "$proc/kernel" "$proc/vm"
 
-export RYOKU_PROC_SYS="$proc"
-export RYOKU_CPU_DIR="$cpu"
-export RYOKU_GAME_TUNE_STATE="$tmp/state/saved"
+export REDKU_PROC_SYS="$proc"
+export REDKU_CPU_DIR="$cpu"
+export REDKU_GAME_TUNE_STATE="$tmp/state/saved"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 val() { cat "$1" 2>/dev/null || echo MISSING; }
@@ -99,7 +99,7 @@ want "$proc/kernel/sched_energy_aware" 1 "did not restore the extra knob"
 # unwritable seamed path has to fail rather than widen scope. Regression: an
 # early version escalated here and tuned the live machine during a test run.
 real_nmi="$(cat /proc/sys/kernel/nmi_watchdog 2>/dev/null || echo unknown)"
-RYOKU_GAME_TUNE_STATE=/proc/definitely-not-writable/saved \
+REDKU_GAME_TUNE_STATE=/proc/definitely-not-writable/saved \
   "$tune" apply >/dev/null 2>&1 &&
   fail "a seamed run with an unwritable state path reported success"
 [[ "$(cat /proc/sys/kernel/nmi_watchdog 2>/dev/null || echo unknown)" == "$real_nmi" ]] ||

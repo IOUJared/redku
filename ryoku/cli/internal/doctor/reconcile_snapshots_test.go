@@ -31,7 +31,7 @@ func TestConfigTimelineLeak(t *testing.T) {
 		body string
 		want bool
 	}{
-		{"ryoku root", "TIMELINE_CREATE=\"no\"\nTIMELINE_CLEANUP=\"yes\"\n", false},
+		{"redku root", "TIMELINE_CREATE=\"no\"\nTIMELINE_CLEANUP=\"yes\"\n", false},
 		{"leaks", "TIMELINE_CREATE=\"yes\"\nTIMELINE_CLEANUP=\"no\"\n", true},
 		{"creates and cleans", "TIMELINE_CREATE=\"yes\"\nTIMELINE_CLEANUP=\"yes\"\n", false},
 		{"cleanup absent", "TIMELINE_CREATE=\"yes\"\n", true},
@@ -80,11 +80,11 @@ func TestParseLeakedTimelineSkipsNonNumbered(t *testing.T) {
 func TestParseUntaggedRyoku(t *testing.T) {
 	csv := "number,cleanup,description\n" +
 		"0,,current\n" + // base snapshot, skipped
-		"25,,ryoku gpu passthrough enable\n" + // untagged ryoku -> retag
-		"44,,ryoku config import 2026\n" + // untagged ryoku -> retag
-		"90,,my manual keep\n" + // untagged but not ryoku -> leave alone
-		"91,number,ryoku-update\n" + // already tagged -> leave alone
-		"92,timeline,ryoku-update\n" // timeline, handled elsewhere
+		"25,,redku gpu passthrough enable\n" + // untagged redku -> retag
+		"44,,redku config import 2026\n" + // untagged redku -> retag
+		"90,,my manual keep\n" + // untagged but not redku -> leave alone
+		"91,number,redku-update\n" + // already tagged -> leave alone
+		"92,timeline,redku-update\n" // timeline, handled elsewhere
 	got := parseUntaggedRyoku(csv)
 	if want := []string{"25", "44"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseUntaggedRyoku = %v, want %v", got, want)
@@ -109,7 +109,7 @@ func TestChunk(t *testing.T) {
 }
 
 func TestVoidSnapshotCleanupUsesRunitServiceOnly(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	oldManager := doctorPackageManager
 	oldService := doctorService
 	doctorPackageManager = func() (host.PackageManager, error) { return host.XBPS, nil }

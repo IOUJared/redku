@@ -18,7 +18,7 @@ func TestReconcileRyogamiRemoved(t *testing.T) {
 
 	unit := filepath.Join(config, "systemd", "user", ryogamiUserUnit)
 	dropIn := filepath.Join(unit+".d", "ryoku-dev-bin.conf")
-	store := filepath.Join(config, "ryoku", "ryogami.json")
+	store := filepath.Join(config, "redku", "ryogami.json")
 
 	calls := recordRyogamiRemovalCalls(t)
 

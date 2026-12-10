@@ -35,7 +35,7 @@ var rows = [
         "group": "LANGUAGE & REGION",
         "key": "general.clock_format_24_h",
         "label": "24-hour time",
-        "desc": "Use 24-hour time everywhere in Ryoku. Turn off for 12-hour time with AM/PM.",
+        "desc": "Use 24-hour time everywhere in Redku. Turn off for 12-hour time with AM/PM.",
         "ctl": "sw",
         "src": "shell"
     }, {
@@ -67,7 +67,7 @@ var rows = [
         "group": "INTERFACE",
         "key": "showJapaneseGloss",
         "label": "Japanese glosses",
-        "desc": "Show Ryoku's Japanese glosses, decorative text and mark across the desktop. Off keeps English and Latin marks; CJK fonts, language support and your content are unaffected.",
+        "desc": "Show Redku's Japanese glosses, decorative text and mark across the desktop. Off keeps English and Latin marks; CJK fonts, language support and your content are unaffected.",
         "ctl": "sw",
         "src": "shell"
     }, {

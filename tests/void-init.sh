@@ -5,7 +5,7 @@
 # (real runsvdir) is tests/void-init-runit.sh.
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 INIT="$ROOT/void/init"
 MANIFEST="$INIT/translations.tsv"
 SERVICE_MANIFEST="$ROOT/system/services/manifest.tsv"
@@ -24,15 +24,15 @@ while IFS= read -r unit; do
 	esac
 	grep -qxF "$unit" <(cut -f1 "$MANIFEST" | grep -v '^#' | grep -v '^source$') \
 		|| missing+=("$unit")
-done < <(cd "$ROOT" && find ryoku system -type f \( -name '*.service' -o -name '*.timer' -o -name '*.target' \) | sort)
+done < <(cd "$ROOT" && find redku system -type f \( -name '*.service' -o -name '*.timer' -o -name '*.target' \) | sort)
 ((${#missing[@]} == 0)) || fail "systemd units with no manifest row: ${missing[*]}"
 
 # the environment generator and the polkit rule are not units but are part of
 # the init surface; they must be in the manifest too.
 for extra in \
-	ryoku/shell/systemd/user-environment-generators/60-ryoku-xdg-dirs \
-	system/hardware/bluetooth/54-ryoku-bluetooth-a2dp.rules \
-	ryoku/cli/systemd/ryoku.tmpfiles.conf; do
+	ryoku/shell/systemd/user-environment-generators/60-redku-xdg-dirs \
+	system/hardware/bluetooth/54-redku-bluetooth-a2dp.rules \
+	ryoku/cli/systemd/redku.tmpfiles.conf; do
 	grep -qxF "$extra" <(cut -f1 "$MANIFEST") || fail "manifest row missing for $extra"
 done
 
@@ -104,23 +104,23 @@ for helper in "$INIT/lib/wait-for" "$INIT/env/xdg-dirs" "$INIT/session/session-s
 done
 
 session_start=$INIT/session/session-start
-ensure_line=$(grep -nF 'ryoku-host session ensure --user' "$session_start" | cut -d: -f1)
-reconcile_line=$(grep -nF 'ryoku-host svc reconcile --user' "$session_start" | cut -d: -f1)
+ensure_line=$(grep -nF 'redku-host session ensure --user' "$session_start" | cut -d: -f1)
+reconcile_line=$(grep -nF 'redku-host svc reconcile --user' "$session_start" | cut -d: -f1)
 lifecycle_line=$(grep -nF '"$POWER_CUTOVER" session-start-logged' "$session_start" | cut -d: -f1)
 [[ -n $ensure_line && -n $reconcile_line && -n $lifecycle_line &&
 	$ensure_line -lt $reconcile_line && $reconcile_line -lt $lifecycle_line ]] \
 	|| fail "session-start does not provision and reconcile user services before binding their lifecycle"
-grep -qF '.ryoku-disabled' "$ROOT/system/hardware/power/ryoku-power-cutover" \
+grep -qF '.redku-disabled' "$ROOT/system/hardware/power/redku-power-cutover" \
 	|| fail "runit session lifecycle does not preserve user-disabled services"
 
 deploy=$ROOT/ryoku/shell/deploy.sh
-grep -qF 'sudo cp -R "$init_root/user/." /usr/lib/ryoku/runit/user/' "$deploy" \
+grep -qF 'sudo cp -R "$init_root/user/." /usr/lib/redku/runit/user/' "$deploy" \
 	|| fail "dev deploy does not install packaged user service sources"
-grep -qF '/usr/bin/ryoku-host session ensure --user' "$deploy" \
+grep -qF '/usr/bin/redku-host session ensure --user' "$deploy" \
 	|| fail "dev deploy does not use the host provisioning path"
-grep -qF '/usr/bin/ryoku-host svc reconcile --user' "$deploy" \
+grep -qF '/usr/bin/redku-host svc reconcile --user' "$deploy" \
 	|| fail "dev deploy does not reconcile the manifest-owned user roster"
-grep -qF '/usr/bin/ryoku-host svc reconcile --system' "$deploy" \
+grep -qF '/usr/bin/redku-host svc reconcile --system' "$deploy" \
 	|| fail "dev deploy does not reconcile manifest-owned system services"
 if grep -qF 'cp -a "$src/." "$runit_service_root/$name/"' "$deploy"; then
 	fail "dev deploy still carries a second user service provisioning loop"
@@ -144,7 +144,7 @@ done
 while IFS= read -r svc; do
 	[[ -x $svc/run ]] || fail "service run is not executable: $svc"
 	head -1 "$svc/run" | grep -q '^#!/bin/sh$' || fail "run must be #!/bin/sh (Void dash): $svc/run"
-	grep -qF '. "${RYOKU_INIT_LIB:-/usr/lib/ryoku/runit}/wait-for"' "$svc/run" \
+	grep -qF '. "${REDKU_INIT_LIB:-/usr/lib/redku/runit}/wait-for"' "$svc/run" \
 		|| fail "run does not source the installed wait-for helper: $svc/run"
 	grep -q '^load_session_env$' "$svc/run" || fail "run does not load the session env: $svc/run"
 	if [[ $svc == "$INIT/user/"* ]]; then
@@ -173,9 +173,9 @@ for run in "$INIT"/user/*/run; do
 	fi
 done
 
-grep -qF 'ryoku-host session start xdg-desktop-portal-gnome.service xdg-desktop-portal-gtk.service' "$ROOT/ryoku/niri/autostart.kdl" \
+grep -qF 'redku-host session start xdg-desktop-portal-gnome.service xdg-desktop-portal-gtk.service' "$ROOT/ryoku/niri/autostart.kdl" \
 	|| fail "niri autostart does not use the host session entrypoint"
-grep -qF 'ryoku-host session start xdg-desktop-portal-hyprland.service xdg-desktop-portal-gtk.service' "$ROOT/ryoku/hyprland/modules/autostart.lua" \
+grep -qF 'redku-host session start xdg-desktop-portal-hyprland.service xdg-desktop-portal-gtk.service' "$ROOT/ryoku/hyprland/modules/autostart.lua" \
 	|| fail "Hyprland autostart does not use the host session entrypoint"
 
 # --- 4. roster integrity: session order and on-demand policy come only from
@@ -217,8 +217,8 @@ check_parity() {
 	if [[ -n $bin ]]; then
 		local base=${bin##*/}
 		if [[ $base == systemctl ]]; then
-			grep -v '^[[:space:]]*#' "$run" | grep -qE '(^|[[:space:]])(sv|ryoku-host svc) ' \
-				|| parity_fail "systemctl ExecStart of $unit has no sv or ryoku-host svc call in $run"
+			grep -v '^[[:space:]]*#' "$run" | grep -qE '(^|[[:space:]])(sv|redku-host svc) ' \
+				|| parity_fail "systemctl ExecStart of $unit has no sv or redku-host svc call in $run"
 		else
 			grep -qF "$base" "$run" || parity_fail "ExecStart binary $base of $unit not found in $run"
 		fi
@@ -245,45 +245,45 @@ check_parity() {
 	fi
 }
 
-check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-shell.service" "$INIT/user/ryoku-shell"
-check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-idle.service" "$INIT/user/ryoku-idle"
-check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-clamshell.service" "$INIT/user/ryoku-clamshell"
-check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-eq.service" "$INIT/user/ryoku-eq"
-check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-bt-agent.service" "$INIT/user/ryoku-bt-agent"
-check_parity "$ROOT/ryoku/shell/systemd/user/ryoku-bootstrap.service" "$INIT/user/ryoku-bootstrap"
-check_parity "$ROOT/ryoku/palette-bridge/packaging/systemd/ryoku-palette-bridge.service" "$INIT/user/ryoku-palette-bridge"
-check_parity "$ROOT/system/hardware/bluetooth/ryoku-bluetooth-reset.service" "$INIT/user/ryoku-bluetooth-reset"
+check_parity "$ROOT/ryoku/shell/systemd/user/redku-shell.service" "$INIT/user/redku-shell"
+check_parity "$ROOT/ryoku/shell/systemd/user/redku-idle.service" "$INIT/user/redku-idle"
+check_parity "$ROOT/ryoku/shell/systemd/user/redku-clamshell.service" "$INIT/user/redku-clamshell"
+check_parity "$ROOT/ryoku/shell/systemd/user/redku-eq.service" "$INIT/user/redku-eq"
+check_parity "$ROOT/ryoku/shell/systemd/user/redku-bt-agent.service" "$INIT/user/redku-bt-agent"
+check_parity "$ROOT/ryoku/shell/systemd/user/redku-bootstrap.service" "$INIT/user/redku-bootstrap"
+check_parity "$ROOT/ryoku/palette-bridge/packaging/systemd/redku-palette-bridge.service" "$INIT/user/redku-palette-bridge"
+check_parity "$ROOT/system/hardware/bluetooth/redku-bluetooth-reset.service" "$INIT/user/redku-bluetooth-reset"
 # snapper's packaged cron helper already applies every enabled cleanup algorithm
 # to every registered config; the runit loop preserves the timer's cadence.
 grep -qF '/etc/cron.hourly/snapper' "$INIT/system/snapper-cleanup/run" \
   || parity_fail "snapper-cleanup does not use Void snapper's cleanup helper"
-grep -qF 'RYOKU_SNAPPER_CLEANUP_INITIAL:-600' "$INIT/system/snapper-cleanup/run" \
+grep -qF 'REDKU_SNAPPER_CLEANUP_INITIAL:-600' "$INIT/system/snapper-cleanup/run" \
   || parity_fail "snapper-cleanup lost the 10 minute boot delay"
-grep -qF 'RYOKU_SNAPPER_CLEANUP_PERIOD:-86400' "$INIT/system/snapper-cleanup/run" \
+grep -qF 'REDKU_SNAPPER_CLEANUP_PERIOD:-86400' "$INIT/system/snapper-cleanup/run" \
   || parity_fail "snapper-cleanup lost the daily period"
 # boot guard + var-state: oneshot contract without a ConditionEnvironment
-check_parity "$ROOT/ryoku/cli/systemd/ryoku-boot-guard.service" "$INIT/system/ryoku-boot-guard"
-grep -q 'boot-guard' "$INIT/system/ryoku-boot-guard/run" || parity_fail "boot-guard run lost the ryoku boot-guard call"
-guard_log=$INIT/system/ryoku-boot-guard/log/run
+check_parity "$ROOT/ryoku/cli/systemd/redku-boot-guard.service" "$INIT/system/redku-boot-guard"
+grep -q 'boot-guard' "$INIT/system/redku-boot-guard/run" || parity_fail "boot-guard run lost the redku boot-guard call"
+guard_log=$INIT/system/redku-boot-guard/log/run
 [[ -x $guard_log ]] || parity_fail "boot-guard has no executable log service"
-grep -qF 'exec vlogger -p daemon.info -t ryoku-boot-guard' "$guard_log" \
+grep -qF 'exec vlogger -p daemon.info -t redku-boot-guard' "$guard_log" \
   || parity_fail "boot-guard log service does not use vlogger"
 # var-state must carry every tmpfiles path and mode
-for entry in '/etc/ryoku 0755' '/usr/share/ryoku 0755' '/var/lib/ryoku 0755' '/var/lib/ryoku/boot 1777' 'greeter-primary 0666' 'greeter-numlock 0666'; do
+for entry in '/etc/redku 0755' '/usr/share/redku 0755' '/var/lib/redku 0755' '/var/lib/redku/boot 1777' 'greeter-primary 0666' 'greeter-numlock 0666'; do
 	path=${entry% *}; mode=${entry#* }
-	grep -qF "$path" "$INIT/system/ryoku-var-state/run" || parity_fail "var-state lost $path"
-	grep -qF "$mode" "$INIT/system/ryoku-var-state/run" || parity_fail "var-state lost mode $mode for $path"
+	grep -qF "$path" "$INIT/system/redku-var-state/run" || parity_fail "var-state lost $path"
+	grep -qF "$mode" "$INIT/system/redku-var-state/run" || parity_fail "var-state lost mode $mode for $path"
 done
 # network kill guard/disconnect: marker condition + the helper calls
-grep -qF 'network-kill-switch.enabled' "$INIT/system/ryoku-network-kill-guard/run" || parity_fail "kill-guard lost its marker condition"
-grep -qF 'ryoku-network-kill boot' "$INIT/system/ryoku-network-kill-guard/run" || parity_fail "kill-guard lost the boot call"
-grep -qF 'nmcli networking off' "$INIT/system/ryoku-network-kill-disconnect/run" || parity_fail "kill-disconnect lost the nmcli call"
+grep -qF 'network-kill-switch.enabled' "$INIT/system/redku-network-kill-guard/run" || parity_fail "kill-guard lost its marker condition"
+grep -qF 'redku-network-kill boot' "$INIT/system/redku-network-kill-guard/run" || parity_fail "kill-guard lost the boot call"
+grep -qF 'nmcli networking off' "$INIT/system/redku-network-kill-disconnect/run" || parity_fail "kill-disconnect lost the nmcli call"
 # env generator: every XDG dir the generator exports must be rendered
 for dir in PICTURES DOWNLOAD DOCUMENTS MUSIC VIDEOS DESKTOP PUBLICSHARE TEMPLATES; do
 	grep -qF "$dir" "$INIT/env/xdg-dirs" || parity_fail "xdg-dirs env renderer lost $dir"
 done
 # bluetooth reset stays one shared helper; it selects sv restart on runit.
-grep -qF 'ryoku-bluetooth-reset' "$INIT/user/ryoku-bluetooth-reset/run" || parity_fail "bluetooth-reset lost the shared restart helper"
+grep -qF 'redku-bluetooth-reset' "$INIT/user/redku-bluetooth-reset/run" || parity_fail "bluetooth-reset lost the shared restart helper"
 
 # --- 6. no systemd leakage in executable lines of the translation. Comments
 # may name systemctl (they explain what was translated); code may not.

@@ -281,7 +281,7 @@ rgb
 right
 rounding
 routes
-ryoku
+redku
 s
 saturation
 saved

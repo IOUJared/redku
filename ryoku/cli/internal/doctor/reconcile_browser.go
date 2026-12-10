@@ -20,9 +20,9 @@ const (
 	browserChromiumID = "mcmfbdeecgccbnlekdmalihgmpbplcij"
 )
 
-// reconcileBrowserTheme installs the native-messaging host so the Ryoku browser
+// reconcileBrowserTheme installs the native-messaging host so the Redku browser
 // extension can reach the palette daemon. It writes a small launcher (execs
-// ryoku-shell browser-host) and a host manifest into every browser profile root
+// redku-shell browser-host) and a host manifest into every browser profile root
 // that exists. No-op when no supported browser is present; idempotent, and it
 // never touches a browser's own settings.
 func reconcileBrowserTheme(checkOnly bool) recResult {
@@ -30,16 +30,16 @@ func reconcileBrowserTheme(checkOnly bool) recResult {
 	if home == "" {
 		return okRes(i18n.T("no HOME"))
 	}
-	launcher := filepath.Join(browserDataHome(), "ryoku", "ryoku-browser-host")
+	launcher := filepath.Join(browserDataHome(), "redku", "redku-browser-host")
 
 	// Firefox family keys on allowed_extensions; Chromium on allowed_origins.
 	ffManifest := map[string]any{
-		"name": browserHostName, "description": "Ryoku palette host",
+		"name": browserHostName, "description": "Redku palette host",
 		"path": launcher, "type": "stdio",
 		"allowed_extensions": []string{browserFirefoxExt},
 	}
 	crManifest := map[string]any{
-		"name": browserHostName, "description": "Ryoku palette host",
+		"name": browserHostName, "description": "Redku palette host",
 		"path": launcher, "type": "stdio",
 		"allowed_origins": []string{"chrome-extension://" + browserChromiumID + "/"},
 	}
@@ -102,7 +102,7 @@ func reconcileBrowserTheme(checkOnly bool) recResult {
 	case !present:
 		return okRes(i18n.T("no supported browser present"))
 	case checkOnly && len(pending) > 0:
-		return wouldRes(i18n.T("install the Ryoku browser host for: %s"), strings.Join(pending, ", "))
+		return wouldRes(i18n.T("install the Redku browser host for: %s"), strings.Join(pending, ", "))
 	case len(did) > 0:
 		return fixedRes(i18n.T("installed the browser host for: %s"), strings.Join(did, ", "))
 	default:
@@ -141,15 +141,15 @@ func launcherCurrent(path string) bool {
 	return strings.Contains(string(b), "browser-host")
 }
 
-// writeLauncher writes the tiny exec shim the browser runs. It bakes ryoku-shell's
+// writeLauncher writes the tiny exec shim the browser runs. It bakes redku-shell's
 // absolute path (a browser spawns the host directly, not through a login shell,
 // so PATH is not guaranteed), falling back to a bare name if it is not on PATH yet.
 func writeLauncher(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	bin := "ryoku-shell"
-	if abs, err := exec.LookPath("ryoku-shell"); err == nil {
+	bin := "redku-shell"
+	if abs, err := exec.LookPath("redku-shell"); err == nil {
 		bin = abs
 	}
 	body := "#!/bin/sh\nexec " + bin + " browser-host \"$@\"\n"

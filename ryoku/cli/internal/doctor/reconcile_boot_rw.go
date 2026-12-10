@@ -12,10 +12,10 @@ import (
 //
 // /boot, and /efi on an alongside install, are FAT volumes, and a FAT the
 // firmware or a neighbouring OS left dirty can come up read-only, or flip to
-// read-only after the first write error. Every Ryoku boot-path write then fails
+// read-only after the first write error. Every Redku boot-path write then fails
 // in a way that looks unrelated to a filesystem: the mkinitcpio hook copies
 // nothing, limine-update writes nothing, the boot guard reports a missing
-// image, and `ryoku update` ends in "rollback now" over a volume the user never
+// image, and `redku update` ends in "rollback now" over a volume the user never
 // chose to protect. The btrfs root's read-only flip is reconcileBtrfsHealth's
 // business; this owns the FAT boot volumes, where the repair is mechanical:
 // remount read-write, and if the kernel refuses, unmount, let fsck.fat -a
@@ -121,7 +121,7 @@ func reconcileBootRW(checkOnly bool) recResult {
 			targets = append(targets, st.target)
 		}
 		return wouldRes(i18n.T("%s mounted read-only; a repair would remount it read-write"), strings.Join(targets, ", ")).
-			withFix(i18n.T("run `ryoku doctor` to repair the boot volume"))
+			withFix(i18n.T("run `redku doctor` to repair the boot volume"))
 	}
 	var fixed, stuck []string
 	for _, st := range ro {

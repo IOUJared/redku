@@ -12,12 +12,12 @@ Singleton {
     property alias fontFamily:     adapter.fontFamily
     property alias fontScale:      adapter.fontScale
 
-    // brand: the desktop's mark + name, user-overridable from Ryoku Settings ->
+    // brand: the desktop's mark + name, user-overridable from Redku Settings ->
     // Shell -> Global. a small cross-cutting identity master (like theme.json).
     // markText is the glyph/short-text seal (default 力); markImage an optional
     // image path that wins over the text; markTint recolours a single-colour
-    // image to the accent; name is the wordmark ("Ryoku") shown in chrome copy.
-    // Ryoku's own apps (the Hub, ryo* apps) never read this and keep the 力 brand.
+    // image to the accent; name is the wordmark ("Redku") shown in chrome copy.
+    // Redku's own apps (the Hub, ryo* apps) never read this and keep the 力 brand.
     property alias markText:  brandAdapter.markText
     property alias markImage: brandAdapter.markImage
     property alias markTint:  brandAdapter.markTint
@@ -25,7 +25,7 @@ Singleton {
 
     // Current wallpaper path, so the workspace cells can render the real desktop
     // background behind their window previews. The daemon writes the absolute
-    // path (+ newline) to ~/.local/state/ryoku-wallpaper on every change; watch
+    // path (+ newline) to ~/.local/state/redku-wallpaper on every change; watch
     // it and expose a file:// url (empty until it resolves).
     // The workspace cells render this as a still Image backdrop, so a live (video)
     // wallpaper has no frame to decode: feeding its path to Image just logs
@@ -41,7 +41,7 @@ Singleton {
     }
     FileView {
         id: wallFile
-        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ryoku-wallpaper"
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/redku-wallpaper"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -49,7 +49,7 @@ Singleton {
     }
 
     FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/shell.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -64,7 +64,7 @@ Singleton {
     // The colour-source master (single source shared with the daemon, window
     // borders, and shell chrome): true = follow the wallpaper palette.
     FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/theme.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/theme.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -76,7 +76,7 @@ Singleton {
     // Hub's Shell -> Global editor. read-only here; the always-on pill seeds it.
     FileView {
         id: brandFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/brand.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/brand.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -86,7 +86,7 @@ Singleton {
             property string markText: "力"
             property string markImage: ""
             property bool markTint: true
-            property string name: "Ryoku"
+            property string name: "Redku"
         }
     }
 }

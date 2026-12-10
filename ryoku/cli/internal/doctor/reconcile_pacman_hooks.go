@@ -45,7 +45,7 @@ func installerPacmanHookExists(path string) bool {
 func installerCommand(cmdline []byte) bool {
 	args := bytes.Split(cmdline, []byte{0})
 	for i := 0; i < len(args) && i < 2; i++ {
-		if filepath.Base(string(args[i])) == "ryoku-install" {
+		if filepath.Base(string(args[i])) == "redku-install" {
 			return true
 		}
 	}
@@ -73,7 +73,7 @@ func installerPacmanHookArtifacts() []installerPacmanHookArtifact {
 		present := installerPacmanHookExists(path)
 		target, err := installerPacmanHookReadlink(path)
 		masked := err == nil && target == "/dev/null"
-		parked := installerPacmanHookExists(path + ".ryoku-off")
+		parked := installerPacmanHookExists(path + ".redku-off")
 		if masked || parked {
 			out = append(out, installerPacmanHookArtifact{
 				name: name, path: path, present: present, masked: masked, parked: parked,
@@ -84,7 +84,7 @@ func installerPacmanHookArtifacts() []installerPacmanHookArtifact {
 }
 
 func restoreInstallerPacmanHook(artifact installerPacmanHookArtifact) error {
-	parked := artifact.path + ".ryoku-off"
+	parked := artifact.path + ".redku-off"
 	switch {
 	case artifact.parked && (artifact.masked || !artifact.present):
 		return installerPacmanHookRestore(parked, artifact.path)
@@ -119,12 +119,12 @@ func reconcileInstallerPacmanHooks(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("temporary installer masks still disable kernel, bootloader, or snapshot hooks: %s"), names).
-			withFix(i18n.T("ryoku doctor restores the packaged hooks and rebuilds stale boot images"))
+			withFix(i18n.T("redku doctor restores the packaged hooks and rebuilds stale boot images"))
 	}
 	for _, artifact := range artifacts {
 		if err := restoreInstallerPacmanHook(artifact); err != nil {
 			return failRes(i18n.T("could not restore pacman hook %s: %v"), artifact.name, err).
-				withFix(i18n.T("remove its /dev/null mask and .ryoku-off file, then rerun ryoku doctor"))
+				withFix(i18n.T("remove its /dev/null mask and .redku-off file, then rerun redku doctor"))
 		}
 	}
 	if left := installerPacmanHookArtifacts(); len(left) > 0 {

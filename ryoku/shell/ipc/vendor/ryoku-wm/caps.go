@@ -1,4 +1,4 @@
-// Package wm is the seam between the Ryoku desktop and the window manager under
+// Package wm is the seam between the Redku desktop and the window manager under
 // it. A provider binary implements the contract verbs, and nothing else needs
 // to know which compositor is running.
 //
@@ -181,7 +181,7 @@ type Caps struct {
 	// name and the neutral script pgreps it. Empty when CapNightLight is absent.
 	NightLightProcess string `json:"nightLightProcess,omitempty"`
 	// Packages are the native catalogue packages this compositor is made of:
-	// the compositor package and the satellites ryoku-desktop-<name> installs,
+	// the compositor package and the satellites redku-desktop-<name> installs,
 	// most significant first. Provider-owned because only a provider knows what
 	// it is made of, and it is what lets a switch reclaim a compositor's space
 	// without the CLI or the Hub ever spelling a package name. Private

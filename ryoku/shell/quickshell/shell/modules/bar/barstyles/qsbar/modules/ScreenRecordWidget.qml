@@ -61,7 +61,7 @@ Item {
 
     Process {
         id: toggleProc
-        command: ["ryoku-shell", "record", "stop"]
+        command: ["redku-shell", "record", "stop"]
         onExited: root.refreshRecordingStatus()
     }
 

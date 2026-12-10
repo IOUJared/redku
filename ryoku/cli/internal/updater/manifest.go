@@ -58,14 +58,14 @@ func FetchManifest() (ryokumanifest.Manifest, error) {
 		return ryokumanifest.Manifest{}, fmt.Errorf("manifest for channel %s: %w", channel, err)
 	}
 	if m.Schema > ryokumanifest.Schema {
-		return m, fmt.Errorf("manifest schema %d is newer than this ryoku understands (%d); run a full update first", m.Schema, ryokumanifest.Schema)
+		return m, fmt.Errorf("manifest schema %d is newer than this redku understands (%d); run a full update first", m.Schema, ryokumanifest.Schema)
 	}
 	return ForHost(m), nil
 }
 
 // ForHost is the served manifest as this box should read it. A CachyOS box
 // (os-release ID=cachyos) never carries what its layer replaces, however it was
-// installed, so every reader -- the reconciler, `ryoku verify` -- sees the same
+// installed, so every reader -- the reconciler, `redku verify` -- sees the same
 // set and none of them offers the stock kernel back.
 func ForHost(m ryokumanifest.Manifest) ryokumanifest.Manifest {
 	if osReleaseID() == "cachyos" {
@@ -74,10 +74,10 @@ func ForHost(m ryokumanifest.Manifest) ryokumanifest.Manifest {
 	return m
 }
 
-// osReleaseID is os-release's ID, unquoted; RYOKU_OS_RELEASE points tests at a
+// osReleaseID is os-release's ID, unquoted; REDKU_OS_RELEASE points tests at a
 // fixture, as it does for host's repository URL expansion.
 func osReleaseID() string {
-	path := strings.TrimSpace(os.Getenv("RYOKU_OS_RELEASE"))
+	path := strings.TrimSpace(os.Getenv("REDKU_OS_RELEASE"))
 	if path == "" {
 		path = "/etc/os-release"
 	}
@@ -296,7 +296,7 @@ func PlanManifest(prev *ryokumanifest.Manifest, prevPresent map[string]bool, nex
 	return p
 }
 
-// VerifyReport answers `ryoku verify`: is this box the machine the release
+// VerifyReport answers `redku verify`: is this box the machine the release
 // describes? It reads the same presence baseline the reconciler converges
 // against, so the two never disagree about what counts as a user removal.
 type VerifyReport struct {

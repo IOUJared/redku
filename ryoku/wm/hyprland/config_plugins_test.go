@@ -11,7 +11,7 @@ import (
 
 func TestPackageVersionUsesHostPackageSeam(t *testing.T) {
 	bin := t.TempDir()
-	host := filepath.Join(bin, "ryoku-host")
+	host := filepath.Join(bin, "redku-host")
 	if err := os.WriteFile(host, []byte("#!/bin/sh\n[ \"$1 $2 $3\" = 'pkg version hyprglass' ] || exit 2\nprintf '0:1.2.3-4.fc44\\n'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestPluginBlockConfigLua(t *testing.T) {
 	})
 	pb := pluginBlock{id: "hyprexpo", name: "hyprexpo", so: "/p/hyprexpo.so", config: renderLuaTable(tree)}
 	got := pb.configLua("  ")
-	want := "  if ryoku_plugin_loaded(\"hyprexpo\") then\n" +
+	want := "  if redku_plugin_loaded(\"hyprexpo\") then\n" +
 		"    hl.config({ plugin = { hyprexpo = { bg_col = \"rgb(111111)\", columns = 3, enable_gesture = true, gap_size = 5.5, gesture = { fingers = 3 } } } })\n" +
 		"  end\n"
 	if got != want {
@@ -202,7 +202,7 @@ func TestPluginBlockConfigLua(t *testing.T) {
 		t.Fatalf("a block with nothing to set emitted %q", bare)
 	}
 	withExtra := pluginBlock{name: "hyprbars", config: "{ hyprbars = { enabled = true } }", extra: "  add()\n"}.configLua("")
-	if withExtra != "if ryoku_plugin_loaded(\"hyprbars\") then\n  hl.config({ plugin = { hyprbars = { enabled = true } } })\n  add()\nend\n" {
+	if withExtra != "if redku_plugin_loaded(\"hyprbars\") then\n  hl.config({ plugin = { hyprbars = { enabled = true } } })\n  add()\nend\n" {
 		t.Fatalf("extra block = %q", withExtra)
 	}
 }
@@ -225,7 +225,7 @@ func TestGenPluginsSyncsSavedValuesAtStartup(t *testing.T) {
 	o.Plugins.Hyprglass.Enabled = true
 	got := genPlugins(o)
 	loadAt := strings.Index(got, `hl.plugin.load("`)
-	configAt := strings.Index(got, `if ryoku_plugin_loaded("hyprglass")`)
+	configAt := strings.Index(got, `if redku_plugin_loaded("hyprglass")`)
 	syncAt := strings.Index(got, `hl.on("hyprland.start"`)
 	if loadAt < 0 || configAt < 0 || syncAt < 0 {
 		t.Fatalf("generated plugin startup block is incomplete:\n%s", got)
@@ -233,7 +233,7 @@ func TestGenPluginsSyncsSavedValuesAtStartup(t *testing.T) {
 	if !(loadAt < configAt && configAt < syncAt) {
 		t.Fatalf("plugin startup order is load=%d config=%d sync=%d:\n%s", loadAt, configAt, syncAt, got)
 	}
-	if strings.Count(got, "ryoku-wm-hyprland plugins sync") != 1 {
+	if strings.Count(got, "redku-wm-hyprland plugins sync") != 1 {
 		t.Fatalf("startup sync count is not one:\n%s", got)
 	}
 }
@@ -268,12 +268,12 @@ func TestPluginLoadLuaReportsErrors(t *testing.T) {
 	want := "do\n" +
 		"  local ok, err = pcall(function()\n" +
 		"    hl.plugin.load(\"/p/dynamic-cursors.so\")\n" +
-		"    if ryoku_plugin_loaded(\"dynamic-cursors\") then\n" +
+		"    if redku_plugin_loaded(\"dynamic-cursors\") then\n" +
 		"      hl.config({ plugin = { dynamic_cursors = { mode = \"rotate\", shake = { enabled = false } } } })\n" +
 		"    end\n" +
 		"  end)\n" +
 		"  if not ok then\n" +
-		"    print(\"Ryoku plugin dynamic-cursors: \" .. tostring(err))\n" +
+		"    print(\"Redku plugin dynamic-cursors: \" .. tostring(err))\n" +
 		"  end\n" +
 		"end\n\n"
 	if got != want {
@@ -408,8 +408,8 @@ func TestPluginGuardIgnoresAPausedPlugin(t *testing.T) {
 		"  { name = 'hyprbars', description = 'Title bars' },\n" +
 		"  { name = 'nodesc' },\n" +
 		"} end }\n" + luaPluginLoaded +
-		"print(tostring(ryoku_plugin_loaded('hyprglass')), tostring(ryoku_plugin_loaded('hyprbars')), " +
-		"tostring(ryoku_plugin_loaded('nodesc')), tostring(ryoku_plugin_loaded('absent')))\n"
+		"print(tostring(redku_plugin_loaded('hyprglass')), tostring(redku_plugin_loaded('hyprbars')), " +
+		"tostring(redku_plugin_loaded('nodesc')), tostring(redku_plugin_loaded('absent')))\n"
 	out, err := exec.Command(lua, "-e", script).CombinedOutput()
 	if err != nil {
 		t.Fatalf("guard did not run: %v\n%s", err, out)

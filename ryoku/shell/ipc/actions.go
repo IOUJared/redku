@@ -16,10 +16,10 @@ import (
 	"time"
 )
 
-// shellDir (RYOKU_SHELL_DIR): run components straight out of a repo checkout
+// shellDir (REDKU_SHELL_DIR): run components straight out of a repo checkout
 // (qs -p <dir>/quickshell/<name>) instead of an installed config under
 // ~/.config. empty in a deployed setup.
-var shellDir = os.Getenv("RYOKU_SHELL_DIR")
+var shellDir = os.Getenv("REDKU_SHELL_DIR")
 
 var frameBarMenuIDs = map[string]bool{
 	"theme":   true,
@@ -97,7 +97,7 @@ func ipcCallN(config, target, fn string, args ...string) string {
 	return "err qs ipc " + config + "/" + fn + ": " + msg
 }
 
-// ryoku: the pill was consolidated into the single shell instance, which serves
+// redku: the pill was consolidated into the single shell instance, which serves
 // no command socket (its shell.qml omits the SocketServer fast path). The pill
 // socket helpers below and pillIpc are therefore dead in production; they are
 // retained (and still covered by pillipc_test.go) for the retire phase rather
@@ -110,7 +110,7 @@ func pillSockPath() string {
 	if dir == "" {
 		dir = "/tmp"
 	}
-	return filepath.Join(dir, "ryoku-pill.sock")
+	return filepath.Join(dir, "redku-pill.sock")
 }
 
 // pillSocketCall writes one command line to the pill socket and reports whether
@@ -253,7 +253,7 @@ func qylockProcessPIDs(session, token string) []int {
 	pattern := lockClientPattern
 	if token == "" {
 		pattern = lockClientOrWrapperPattern
-		if script := os.Getenv("RYOKU_QYLOCK_LOCK_SCRIPT"); script != "" {
+		if script := os.Getenv("REDKU_QYLOCK_LOCK_SCRIPT"); script != "" {
 			pattern += `|(^| )` + regexp.QuoteMeta(script) + `( |$)`
 		}
 	}
@@ -322,9 +322,9 @@ var (
 // validation also checks the selected session and generation token through
 // /proc.
 const lockClientPattern = "quickshell.*(quickshell-lockscreen|qylock-next/lockscreen).*/lock_shell[.]qml"
-const lockClientOrWrapperPattern = lockClientPattern + `|(^| )([^ ]*/)?(quickshell-lockscreen|qylock-next/lockscreen)/lock[.]sh( |$)|(^| )([^ ]*/)?ryoku-qylock-lock( |$)`
+const lockClientOrWrapperPattern = lockClientPattern + `|(^| )([^ ]*/)?(quickshell-lockscreen|qylock-next/lockscreen)/lock[.]sh( |$)|(^| )([^ ]*/)?redku-qylock-lock( |$)`
 
-// lockSession locks the screen with qylock, the in-session lock Ryoku ships.
+// lockSession locks the screen with qylock, the in-session lock Redku ships.
 // The shell has no lock surface of its own.
 func lockSession() string {
 	if err := ensureSessionLocked(time.Now().Add(lockWait)); err != nil {
@@ -391,7 +391,7 @@ func ensureSessionLocked(deadline time.Time) error {
 // crashes while it lives; the daemon watchdog relaunches this wrapper if the
 // whole launcher disappears before an authenticated unlock.
 func spawnLocker(_ int) error {
-	launcher, err := exec.LookPath("ryoku-qylock-lock")
+	launcher, err := exec.LookPath("redku-qylock-lock")
 	if err != nil {
 		return err
 	}
@@ -422,11 +422,11 @@ func voxtypeRecord(verb string) {
 }
 
 func hostUserServiceActive(unit string) bool {
-	return exec.Command("ryoku-host", "svc", "is-active", unit).Run() == nil
+	return exec.Command("redku-host", "svc", "is-active", unit).Run() == nil
 }
 
 func stopHostUserService(unit string) error {
-	err := exec.Command("ryoku-host", "svc", "stop", unit).Run()
+	err := exec.Command("redku-host", "svc", "stop", unit).Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 4 {
 		return nil

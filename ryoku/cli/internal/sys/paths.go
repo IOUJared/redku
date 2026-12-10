@@ -84,10 +84,10 @@ func userDirsPictures(path string) string {
 	return ""
 }
 
-// StateDir is the CLI's state root, $XDG_STATE_HOME/ryoku (default
-// ~/.local/state/ryoku).
+// StateDir is the CLI's state root, $XDG_STATE_HOME/redku (default
+// ~/.local/state/redku).
 func StateDir() string {
-	return filepath.Join(Xdg("XDG_STATE_HOME", ".local/state"), "ryoku")
+	return filepath.Join(Xdg("XDG_STATE_HOME", ".local/state"), "redku")
 }
 
 // IsBtrfs reports whether path lives on a btrfs filesystem.

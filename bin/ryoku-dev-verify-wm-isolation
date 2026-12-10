@@ -47,19 +47,19 @@ report() {
 #    harnesses that exercise that payload speak them. ryoku/wm is the seam
 #    (detect.go resolves an instance handle into a provider name, the provider
 #    itself runs hyprctl); ryoku/hyprland is the Hyprland payload (Lua modules
-#    and the leaf scripts that speak its IPC) delivered by ryoku-desktop-hyprland;
+#    and the leaf scripts that speak its IPC) delivered by redku-desktop-hyprland;
 #    tests/ and the launcher's qa/ harness stub or drive a live compositor to
 #    exercise it, the way a human tester would. The compositor-neutral helpers
-#    live in ryoku/shell/scripts and reach a compositor only through `ryoku wm`.
+#    live in ryoku/shell/scripts and reach a compositor only through `redku wm`.
 report 'hyprctl / HYPRLAND_INSTANCE_SIGNATURE / .socket2.sock (route through wm.Client)' \
 	'hyprctl|HYPRLAND_INSTANCE_SIGNATURE|\.socket2\.sock' \
 	':(exclude)ryoku/wm/*' ':(exclude)ryoku/hyprland/*' \
 	':(exclude)tests/*' ':(exclude)*/qa/*'
 
-# 2. the compositor's own QML: the Ryoku.Wm.<name> facade replaces it everywhere
+# 2. the compositor's own QML: the Redku.Wm.<name> facade replaces it everywhere
 #    but the provider's bridges. The import is required to touch the Hyprland
 #    singleton, so keying on it also covers every Hyprland.<member> call.
-report 'import Quickshell.Hyprland (import Ryoku.Wm.Hyprland instead)' \
+report 'import Quickshell.Hyprland (import Redku.Wm.Hyprland instead)' \
 	'import[[:space:]]+Quickshell\.Hyprland' \
 	'*.qml' ':(exclude)ryoku/wm/hyprland/qml/*'
 
@@ -67,10 +67,10 @@ report 'import Quickshell.Hyprland (import Ryoku.Wm.Hyprland instead)' \
 #    compositor it is. A name in a string or a path (a migrator naming what it
 #    retires, or the shell installer picking a foreign config format to parse) is
 #    allowed; only the bare name as the whole branched value is a leak. ryoku/hyprland
-#    is the Hyprland payload; ryoku-shell-installer reads foreign configs by name.
+#    is the Hyprland payload; redku-shell-installer reads foreign configs by name.
 report 'isHyprland / isNiri or a compositor name compared or switched on' \
 	'\b[iI]s(Hyprland|Niri)\b|[=!]=+[[:space:]]*"(hyprland|niri)"|"(hyprland|niri)"[[:space:]]*[=!]=+|[=!]=+[[:space:]]*(hyprland|niri)([[:space:]);]|$)|^[[:space:]]*"?(hyprland|niri)"?\)|\bcase[[:space:]]+"?(hyprland|niri)"?[[:space:]:)]' \
-	':(exclude)ryoku/hyprland/*' ':(exclude)ryoku-shell-installer/*'
+	':(exclude)ryoku/hyprland/*' ':(exclude)redku-shell-installer/*'
 
 # 4. a capability named after a compositor (the niriBackdropSupported mistake):
 #    capabilities describe behaviour, never a compositor. Allowed nowhere.

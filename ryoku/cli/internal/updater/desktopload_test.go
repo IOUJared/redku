@@ -11,7 +11,7 @@ func surfacesLog(t *testing.T) string {
 	t.Helper()
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
-	dir := filepath.Join(state, "ryoku", "surfaces")
+	dir := filepath.Join(state, "redku", "surfaces")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("lay out the surfaces directory: %v", err)
 	}

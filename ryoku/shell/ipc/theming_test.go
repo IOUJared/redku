@@ -28,7 +28,7 @@ func TestIsVideo(t *testing.T) {
 func TestFrameOffset(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
-	tune := filepath.Join(dir, "ryoku-ryowalls.json")
+	tune := filepath.Join(dir, "redku-ryowalls.json")
 	video := "/home/x/Pictures/livewalls/clip.mp4"
 
 	// no tune -> the auto default
@@ -75,8 +75,8 @@ func TestLiveFramePerClip(t *testing.T) {
 	}
 
 	first := liveFrame(one)
-	if first == "" || !strings.Contains(first, "ryoku-live-frames") {
-		t.Fatalf("still for one.mp4 = %q, want a file under ryoku-live-frames", first)
+	if first == "" || !strings.Contains(first, "redku-live-frames") {
+		t.Fatalf("still for one.mp4 = %q, want a file under redku-live-frames", first)
 	}
 	if again := liveFrame(one); again != first {
 		t.Errorf("second call = %q, want the cached %q", again, first)
@@ -90,7 +90,7 @@ func TestLiveFramePerClip(t *testing.T) {
 
 	// The ryowalls frame slider picks a different second: that is a different
 	// still, not an overwrite of the one already on screen.
-	tune := filepath.Join(state, "ryoku-ryowalls.json")
+	tune := filepath.Join(state, "redku-ryowalls.json")
 	if err := os.WriteFile(tune, []byte(`{"image":"`+one+`","frame":4}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestReadLivePreview(t *testing.T) {
 func TestLivePosterPointer(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
-	dir := filepath.Join(state, "ryoku-live-frames")
+	dir := filepath.Join(state, "redku-live-frames")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

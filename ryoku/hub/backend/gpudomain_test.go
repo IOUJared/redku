@@ -63,12 +63,12 @@ func TestBuildDomainXMLWellFormed(t *testing.T) {
 func TestBuildDomainXMLWindows(t *testing.T) {
 	x := buildDomainXML(sampleSpec(true))
 	must := []string{
-		"<name>ryoku-win11</name>",
+		"<name>redku-win11</name>",
 		"mode='host-passthrough'",
 		"<hyperv mode='custom'>",
 		"<hidden state='on'/>",
 		"function='0x0'", "function='0x1'", // GPU + its audio function
-		"managed='no'", // the Ryoku hook binds vfio
+		"managed='no'", // the Redku hook binds vfio
 		"mem-path=/dev/kvmfr0,size=134217728,share=yes", // kvmfr 128 MiB
 		"<tpm model='tpm-crb'>",                         // Windows 11 TPM
 		"name='secure-boot'",                            // firmware knob present
@@ -130,10 +130,10 @@ func TestParseCPUList(t *testing.T) {
 
 func sampleSpec(windows bool) vmSpec {
 	return vmSpec{
-		Domain:     "ryoku-win11",
+		Domain:     "redku-win11",
 		MemMB:      16384,
 		Pin:        buildPinPlan([][]int{{0, 1}, {2, 3}, {4, 5}, {6, 7}}, 0),
-		Disk:       "/home/nero/.local/share/ryoku/vm/win11/disk.qcow2",
+		Disk:       "/home/nero/.local/share/redku/vm/win11/disk.qcow2",
 		InstallISO: "/tmp/win11.iso",
 		VirtioISO:  "/usr/share/virtio-win/virtio-win.iso",
 		GPU:        GPU{Slot: "0000:01:00.0", Functions: []string{"0000:01:00.0", "0000:01:00.1"}},

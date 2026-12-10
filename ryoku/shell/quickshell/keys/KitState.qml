@@ -6,7 +6,7 @@ Item {
     id: root
 
     readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME")
-        || (Quickshell.env("HOME") + "/.local/state")) + "/ryoku"
+        || (Quickshell.env("HOME") + "/.local/state")) + "/redku"
     property var values: ({})
     property bool ready: false
     property string pendingText: ""

@@ -14,7 +14,7 @@ import (
 	wm "ryoku-wm"
 )
 
-// ryoku-hub desktop owns settings that describe the desktop as a whole. The
+// redku-hub desktop owns settings that describe the desktop as a whole. The
 // neutral window-manager store is one part; toolkit appearance shared by every
 // compositor is another.
 //
@@ -153,7 +153,7 @@ func runDesktop(args []string) error {
 			return printJSON(map[string]string{"scheme": currentScheme()})
 		}
 		return applyScheme(args[1])
-	case "ryoku-theme":
+	case "redku-theme":
 		return applyRyokuTheme()
 	case "theme-apps":
 		if len(args) < 2 {
@@ -272,7 +272,7 @@ func saveDesktop(raw string) error {
 		// showing the packaged fallback until the next palette change. The
 		// full build rasterises eleven sizes, so it runs off the save path.
 		if after == wm.CursorThemeMaterial && before != after {
-			go func() { _ = exec.Command("ryoku-cursor-material-recolor", "--force", "--full").Run() }()
+			go func() { _ = exec.Command("redku-cursor-material-recolor", "--force", "--full").Run() }()
 		}
 		return nil
 	})
@@ -288,7 +288,7 @@ func previewDesktop(raw string) error {
 	if m == nil {
 		return fmt.Errorf("desktop settings must be a JSON object")
 	}
-	f, err := os.CreateTemp("", "ryoku-desktop-preview-*.json")
+	f, err := os.CreateTemp("", "redku-desktop-preview-*.json")
 	if err != nil {
 		return err
 	}
@@ -640,7 +640,7 @@ func atomicWrite(path string, b []byte, mode os.FileMode) error {
 // anim-preset: the active animation personality. A plain file the animation
 // module reads at load; set writes it and reloads.
 var animPresets = map[string]bool{
-	"ryoku": true, "dusky": true, "bounce": true, "fade": true, "fast": true,
+	"redku": true, "dusky": true, "bounce": true, "fade": true, "fast": true,
 	"mechanical": true, "minimal": true, "rage": true, "slowmotion": true,
 	"air": true, "hallucination": true, "exaggerated": true, "disable": true,
 }
@@ -650,11 +650,11 @@ func animPresetPath() string { return filepath.Join(ryokuConfigDir(), "anim-pres
 func currentAnimPreset() string {
 	b, err := os.ReadFile(animPresetPath())
 	if err != nil {
-		return "ryoku"
+		return "redku"
 	}
 	name := strings.TrimSpace(string(b))
 	if !animPresets[name] {
-		return "ryoku"
+		return "redku"
 	}
 	return name
 }

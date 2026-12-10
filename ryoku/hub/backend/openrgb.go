@@ -22,10 +22,10 @@ import (
 const (
 	orgbAddr     = "127.0.0.1:6742"
 	orgbProtocol = 6
-	orgbClient   = "ryoku-hub"
+	orgbClient   = "redku-hub"
 )
 
-// packet ids (NetworkProtocol.h). Only the ones Ryoku needs.
+// packet ids (NetworkProtocol.h). Only the ones Redku needs.
 const (
 	pktControllerCount   = 0
 	pktAck               = 10
@@ -52,7 +52,7 @@ const (
 	modeAutomaticSave  = 1 << 9
 )
 
-// direction values (RGBController.h MODE_DIRECTION_*), by the name Ryoku stores.
+// direction values (RGBController.h MODE_DIRECTION_*), by the name Redku stores.
 var orgbDirections = []struct {
 	Name string
 	Flag uint32
@@ -172,7 +172,7 @@ type orgbConn struct {
 	listChanged bool
 }
 
-// orgbDial connects and completes the handshake: advertise the protocol Ryoku
+// orgbDial connects and completes the handshake: advertise the protocol Redku
 // speaks, then name the client so the OpenRGB GUI shows who is talking.
 func orgbDial(timeout time.Duration) (*orgbConn, error) {
 	c, err := net.DialTimeout("tcp", orgbAddr, timeout)
@@ -188,7 +188,7 @@ func orgbDial(timeout time.Duration) (*orgbConn, error) {
 	o.version = min(serverVersion, uint32(orgbProtocol))
 	if o.version < 5 {
 		c.Close()
-		return nil, fmt.Errorf("openrgb protocol %d is too old; Ryoku requires protocol 5 or newer", o.version)
+		return nil, fmt.Errorf("openrgb protocol %d is too old; Redku requires protocol 5 or newer", o.version)
 	}
 	if err := o.write(0, pktClientName, append([]byte(orgbClient), 0)); err != nil {
 		c.Close()
@@ -199,7 +199,7 @@ func orgbDial(timeout time.Duration) (*orgbConn, error) {
 
 func (o *orgbConn) Close() error { return o.c.Close() }
 
-// negotiate advertises Ryoku's protocol. The server records the lower supported
+// negotiate advertises Redku's protocol. The server records the lower supported
 // version while its reply reports the server's own highest version.
 func (o *orgbConn) negotiate() (uint32, error) {
 	if err := o.send(0, pktProtocolVersion, u32(orgbProtocol)); err != nil {

@@ -5,8 +5,8 @@ import Quickshell
 import Quickshell.Io
 
 // Fires the session actions the Controls bar's hold buttons complete. Lock and
-// sleep are the daemon's own verbs, the same `ryoku-shell lock` the Super+L
-// keybind runs on every compositor and the `ryoku-shell suspend` the lid uses:
+// sleep are the daemon's own verbs, the same `redku-shell lock` the Super+L
+// keybind runs on every compositor and the `redku-shell suspend` the lid uses:
 // a fail-closed lock, then logind. Logout, reboot and shutdown are the
 // `session.*` calls the daemon registers (session.go); QML never spawns
 // systemctl itself, keeping the state-in-daemon / render-in-QML split. All are
@@ -15,12 +15,12 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     // action is one of "lock" | "suspend" | "logout" | "reboot" | "shutdown".
     function run(action) {
         if (action === "lock" || action === "suspend") {
-            Quickshell.execDetached(["ryoku-shell", action]);
+            Quickshell.execDetached(["redku-shell", action]);
             return;
         }
         ctl.queued += "call session." + action + " {}\n";

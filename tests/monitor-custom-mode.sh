@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Fixture test for ryoku-monitor's custom-resolution forcing: a WxH@rate mode the
+# Fixture test for redku-monitor's custom-resolution forcing: a WxH@rate mode the
 # panel does NOT advertise must be rewritten to a CVT modeline (so Hyprland forces
 # it instead of ignoring it), while an advertised mode passes through unchanged.
-# Runs in fixture mode (RYOKU_MONITOR_JSON), with a stub cvt (RYOKU_MONITOR_CVT),
+# Runs in fixture mode (REDKU_MONITOR_JSON), with a stub cvt (REDKU_MONITOR_CVT),
 # so no live compositor and no libxcvt are needed.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-mon="$here/../ryoku/hyprland/scripts/ryoku-monitor"
+mon="$here/../ryoku/hyprland/scripts/redku-monitor"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # Never read the clamshell state of the machine that runs the test.
-export RYOKU_CLAMSHELL_LID_EVENT_STATE="$tmp/clamshell.lid"
-export RYOKU_CLAMSHELL_PANEL_STATE="$tmp/clamshell.panels"
-export RYOKU_LID_STATE_GLOB="$tmp/lid-switch"
+export REDKU_CLAMSHELL_LID_EVENT_STATE="$tmp/clamshell.lid"
+export REDKU_CLAMSHELL_PANEL_STATE="$tmp/clamshell.panels"
+export REDKU_LID_STATE_GLOB="$tmp/lid-switch"
 
 conf="$tmp/monitors.lua"
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -43,9 +43,9 @@ layout='[
   {"id":"B|Q|2","output":"DP-1","mode":"1920x1080@60","position":"2560x0","scale":1,"transform":0,"vrr":0,"mirror":"none","disabled":false}
 ]'
 
-RYOKU_MONITOR_JSON="$tmp/live.json" RYOKU_MONITOR_CVT="$tmp/cvt" \
-  RYOKU_MONITORS_CONF="$conf" RYOKU_MONITORS_DIR="$tmp/profiles" \
-  RYOKU_MONITORS_APPLIED="$tmp/applied.json" "$mon" apply "$layout" >/dev/null
+REDKU_MONITOR_JSON="$tmp/live.json" REDKU_MONITOR_CVT="$tmp/cvt" \
+  REDKU_MONITORS_CONF="$conf" REDKU_MONITORS_DIR="$tmp/profiles" \
+  REDKU_MONITORS_APPLIED="$tmp/applied.json" "$mon" apply "$layout" >/dev/null
 
 # The custom 120 Hz mode must become a modeline (forced), not the bare WxH@rate.
 has "$conf"   'output = "eDP-1", mode = "modeline 241.50 2560 2608 2640 2720 1440 1443 1448 1481 +hsync -vsync"' \

@@ -1,4 +1,4 @@
--- ryoku lazyvim starter.
+-- redku lazyvim starter.
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
 

@@ -5,10 +5,10 @@ import Quickshell.Io
 
 /**
  * The live palette, for the Desktop Widgets previews. Reads the same
- * ~/.cache/ryoku/colors.json the desktop widgets read, so a preview shows the
+ * ~/.cache/redku/colors.json the desktop widgets read, so a preview shows the
  * real wallpaper colours rather than a stand-in ramp. Mirrors the widgets'
  * Scheme singleton (each Quickshell config carries its own thin palette reader);
- * the defaults are the Ryoku brand palette.
+ * the defaults are the Redku brand palette.
  */
 Singleton {
     id: root
@@ -48,7 +48,7 @@ Singleton {
 
     FileView {
         id: file
-        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/ryoku/colors.json"
+        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/redku/colors.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

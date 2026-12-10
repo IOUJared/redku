@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check every `ryoku-shell <cmd>` a Hyprland keybind or autostart fires is
+# check every `redku-shell <cmd>` a Hyprland keybind or autostart fires is
 # actually handled by the daemon. no silent no-op keys.
 #
 #   ryoku-dev-audit-shell-binds --check     fail on any unhandled command
@@ -12,7 +12,7 @@
 # handled, never the reverse.
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 ipc_dir="$ROOT/ryoku/shell/ipc"
 hypr_dir="$ROOT/ryoku/hyprland"
 manifest="$ipc_dir/ipc-surface.txt"
@@ -28,7 +28,7 @@ daemon_commands() {
 }
 
 used_commands() {
-  grep -rhoE 'ryoku-shell [a-z][a-z-]+' "$hypr_dir" 2>/dev/null \
+  grep -rhoE 'redku-shell [a-z][a-z-]+' "$hypr_dir" 2>/dev/null \
     | awk '{ print $2 }' | sort -u
 }
 
@@ -50,12 +50,12 @@ case "${1:-}" in
     done < <(used_commands)
 
     if (( ${#missing[@]} )); then
-      echo "ryoku-dev-audit-shell-binds: keybinds dispatch ryoku-shell commands the daemon does not handle:" >&2
+      echo "ryoku-dev-audit-shell-binds: keybinds dispatch redku-shell commands the daemon does not handle:" >&2
       printf '  %s\n' "${missing[@]}" >&2
       echo "Add the handler, fix the keybind, or run --refresh if the manifest is stale." >&2
       exit 1
     fi
-    echo "ryoku-dev-audit-shell-binds: every invoked ryoku-shell command is handled"
+    echo "ryoku-dev-audit-shell-binds: every invoked redku-shell command is handled"
     ;;
   *)
     echo "usage: ryoku-dev-audit-shell-binds --check | --refresh" >&2

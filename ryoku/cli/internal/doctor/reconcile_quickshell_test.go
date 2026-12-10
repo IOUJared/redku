@@ -131,7 +131,7 @@ func TestQuickshellMissingIsReported(t *testing.T) {
 func TestQuickshellStaleLocalModuleIsMovedAside(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	mod := filepath.Join(home, ".local", "lib", "qt6", "qml", "Ryoku", "Blobs", "libblobs.so")
+	mod := filepath.Join(home, ".local", "lib", "qt6", "qml", "Redku", "Blobs", "libblobs.so")
 	if err := os.MkdirAll(filepath.Dir(mod), 0o755); err != nil {
 		t.Fatal(err)
 	}

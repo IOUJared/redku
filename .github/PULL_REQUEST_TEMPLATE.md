@@ -6,7 +6,7 @@ Describe the change and why it is needed.
 
 ## Area
 
-<!-- The commit subject area: global | installation | system | ryoku | docs | test | tooling | release -->
+<!-- The commit subject area: global | installation | system | redku | docs | test | tooling | release -->
 
 ## How it was tested
 

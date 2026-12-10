@@ -118,10 +118,10 @@ func TestStageLockscreenHoldsGenerationGuard(t *testing.T) {
 	helper := "#!/bin/sh\nprintf 'guard %s\\n' \"$1\" >>\"$EVENTS\"\n"
 	installer := `#!/bin/sh
 printf 'install guarded=%s mode=%s user=%s\n' \
-  "${RYOKU_QYLOCK_GENERATION_GUARDED:-}" \
-  "${RYOKU_QYLOCK_MODE:-}" "${RYOKU_QYLOCK_USER_ONLY:-}" >>"$EVENTS"
+  "${REDKU_QYLOCK_GENERATION_GUARDED:-}" \
+  "${REDKU_QYLOCK_MODE:-}" "${REDKU_QYLOCK_USER_ONLY:-}" >>"$EVENTS"
 `
-	helperPath := filepath.Join(bin, "ryoku-power-cutover")
+	helperPath := filepath.Join(bin, "redku-power-cutover")
 	installerPath := filepath.Join(root, "install-qylock")
 	if err := os.WriteFile(helperPath, []byte(helper), 0o755); err != nil {
 		t.Fatal(err)

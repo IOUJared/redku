@@ -30,7 +30,7 @@ CavaFeed::CavaFeed(QObject* parent)
     if (runtimeDir.isEmpty())
         runtimeDir = QDir::tempPath();
     m_configPath = QDir(runtimeDir).filePath(
-        QStringLiteral("ryoku-cava-%1-%2.conf")
+        QStringLiteral("redku-cava-%1-%2.conf")
             .arg(QCoreApplication::applicationPid())
             .arg(reinterpret_cast<quintptr>(this), 0, 16));
 

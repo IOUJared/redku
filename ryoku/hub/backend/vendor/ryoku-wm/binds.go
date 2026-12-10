@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// The shipped Ryoku bind catalogue: one neutral list of every keybind the
+// The shipped Redku bind catalogue: one neutral list of every keybind the
 // desktop offers, described by what it does rather than by any compositor's
 // binding language. A provider reads this catalogue, resolves the user's
 // rebinds, marks what its compositor cannot honour, and reports the result as
@@ -23,7 +23,7 @@ type BindKind string
 
 const (
 	BindWM     BindKind = "wm"     // the window manager performs it
-	BindShell  BindKind = "shell"  // the Ryoku shell performs it
+	BindShell  BindKind = "shell"  // the Redku shell performs it
 	BindApp    BindKind = "app"    // it launches or focuses an app
 	BindCustom BindKind = "custom" // a compositor's own bind, outside the shared set
 )
@@ -70,7 +70,7 @@ func DisabledSet(list []string) map[string]bool {
 	return out
 }
 
-// CatalogBind is one shipped Ryoku bind, compositor-neutral. It is the raw
+// CatalogBind is one shipped Redku bind, compositor-neutral. It is the raw
 // material a provider turns into a BindRow.
 type CatalogBind struct {
 	ID       string
@@ -88,7 +88,7 @@ type CatalogBind struct {
 }
 
 // QmlEnv is the module path a bind-spawned qs surface needs: it never passes
-// through ryoku-shell's daemon, which is what injects the path into the configs
+// through redku-shell's daemon, which is what injects the path into the configs
 // it supervises. It is a shell string the emitting providers concatenate into a
 // spawn command.
 const QmlEnv = `env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml"`
@@ -188,7 +188,7 @@ var catalogue = []CatalogBind{
 	{ID: "shell.wallpaper", Category: "Shell", Label: "Wallpaper picker", Chord: "SUPER + W", Kind: BindShell},
 	{ID: "shell.clipboard", Category: "Shell", Label: "Clipboard", Chord: "SUPER + V", Kind: BindShell},
 	{ID: "shell.voice", Category: "Shell", Label: "Voice typing", Hint: "Speech to text; tap again to stop", Chord: "SUPER + grave", Kind: BindShell},
-	{ID: "shell.settings", Category: "Shell", Label: "Ryoku settings", Chord: "SUPER + comma", Kind: BindShell},
+	{ID: "shell.settings", Category: "Shell", Label: "Redku settings", Chord: "SUPER + comma", Kind: BindShell},
 	{ID: "shell.screenshot", Category: "Shell", Label: "Capture", Hint: "Screenshot and recording", Chord: "SUPER + SHIFT + S", Kind: BindShell},
 	{ID: "shell.screenshotPrint", Category: "Shell", Label: "Screenshot", Chord: "Print", Kind: BindShell},
 	{ID: "shell.screenshotMonitor", Category: "Shell", Label: "Screenshot, whole screen", Chord: "SHIFT + Print", Kind: BindShell},

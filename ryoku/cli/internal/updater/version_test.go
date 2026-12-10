@@ -2,7 +2,7 @@ package updater
 
 import "testing"
 
-// `ryoku version` falls back to this core on a box without /etc/ryoku-release;
+// `redku version` falls back to this core on a box without /etc/redku-release;
 // the monorepo packages carry epoch 1 from 1.0.9 on, and "v1:1.0.9" is wrong.
 func TestPackagedVersionPartsDropsTheEpoch(t *testing.T) {
 	cases := []struct{ installed, base, sha string }{

@@ -19,7 +19,7 @@ PRE_RELEASE = re.compile(r"(?:^|[._-])(alpha|beta|rc|pre|preview|dev)(?:[._-]|\d
 
 
 def fail(message):
-    print(f"ryoku-refresh-pins: {message}", file=sys.stderr)
+    print(f"redku-refresh-pins: {message}", file=sys.stderr)
     raise SystemExit(1)
 
 
@@ -69,7 +69,7 @@ class Client:
     def get(self, url, accept="application/vnd.github+json"):
         if url in self.cache:
             return self.cache[url]
-        headers = {"Accept": accept, "User-Agent": "ryoku-pin-refresh"}
+        headers = {"Accept": accept, "User-Agent": "redku-pin-refresh"}
         if self.token and "api.github.com" in url:
             headers["Authorization"] = f"Bearer {self.token}"
         try:
@@ -109,7 +109,7 @@ class Client:
         upstream = row["upstream"]
         if source == "github-release":
             url = f"https://github.com/{upstream}/releases/latest"
-            headers = {"User-Agent": "ryoku-pin-refresh"}
+            headers = {"User-Agent": "redku-pin-refresh"}
             try:
                 request = urllib.request.Request(url, headers=headers, method="HEAD")
                 with urllib.request.urlopen(request, timeout=45) as response:
@@ -245,7 +245,7 @@ def has_drift(root, row):
     expected_extra = format_version(row["current"], row["extra_format"])
     if expected_extra is not None:
         for key in extra_patterns(row):
-            relative = next((item for item in split_field(row["pin_files"]) if item.endswith("ryoku-install-extra")), "")
+            relative = next((item for item in split_field(row["pin_files"]) if item.endswith("redku-install-extra")), "")
             if not relative:
                 fail(f"{row['package']}: extra artifact has no installer pin file")
             if extra_entry((root / relative).read_text(), relative, key)[0] != expected_extra:
@@ -472,7 +472,7 @@ def main():
 
         values = {"version": latest, "tag": tag, "commit": commit or latest,
                   "rpm_version": rpm_version or latest}
-        extras_file = next((item for item in split_field(row["pin_files"]) if item.endswith("ryoku-install-extra")), "")
+        extras_file = next((item for item in split_field(row["pin_files"]) if item.endswith("redku-install-extra")), "")
         extra_version = format_version(latest, row["extra_format"])
         for key, pattern in extra_patterns(row).items():
             if not extras_file or extra_version is None:

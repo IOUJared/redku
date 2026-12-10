@@ -13,14 +13,14 @@ function graphicsModeOptions(performanceAvailable) {
 var rows = [
     {
         "tab": "",
-        "group": "RYOKU RENDERS ON",
+        "group": "REDKU RENDERS ON",
         "key": "AQ_DRM_DEVICES",
         "label": "Graphics mode",
         "desc": "Which GPU renders the desktop; next login",
-        "gate": "ryoku-gpu status --json: performance_available, performance_route (external: pinned only while a dGPU port has a monitor at login)",
+        "gate": "redku-gpu status --json: performance_available, performance_route (external: pinned only while a dGPU port has a monitor at login)",
         "unavailable": "Switch the laptop's graphics MUX to discrete first.",
         "ctl": "seg",
-        "src": "gpu.lua (override path via $RYOKU_GPU_CONF; base honours $XDG_CONFIG_HOME)",
+        "src": "gpu.lua (override path via $REDKU_GPU_CONF; base honours $XDG_CONFIG_HOME)",
         "opts": [
             "hybrid",
             "performance",
@@ -34,7 +34,7 @@ var rows = [
         "label": "Editing profile",
         "desc": "Which profile you're editing, not the live one.",
         "ctl": "seg",
-        "src": "ryoku-hub cpu active (ryoku-host power)",
+        "src": "redku-hub cpu active (redku-host power)",
         "opts": [
             "power-saver",
             "balanced",
@@ -48,7 +48,7 @@ var rows = [
         "label": "Governor",
         "desc": "CPU scaling governor for the edited profile.",
         "ctl": "seg",
-        "src": "ryoku-host power profile (scaling_governor, power.json)",
+        "src": "redku-host power profile (scaling_governor, power.json)",
         "opts": [
             "performance",
             "powersave"
@@ -61,7 +61,7 @@ var rows = [
         "label": "Energy preference",
         "desc": "Energy or performance hint",
         "ctl": "seg",
-        "src": "ryoku-host power profile (energy_performance_preference, power.json)",
+        "src": "redku-host power profile (energy_performance_preference, power.json)",
         "opts": [
             "default",
             "performance",
@@ -77,7 +77,7 @@ var rows = [
         "label": "Max frequency",
         "desc": "Ceiling for the CPU clock, in percent",
         "ctl": "slid",
-        "src": "ryoku-host power profile (scaling_max_freq, power.json)"
+        "src": "redku-host power profile (scaling_max_freq, power.json)"
     },
     {
         "tab": "",
@@ -86,7 +86,7 @@ var rows = [
         "label": "Thermal profile",
         "desc": "Fan and power envelope for the edited profile.",
         "ctl": "seg",
-        "src": "ryoku-host power profile (platform_profile, power.json)",
+        "src": "redku-host power profile (platform_profile, power.json)",
         "opts": [
             "quiet",
             "balanced",
@@ -109,7 +109,7 @@ var rows = [
         "label": "Power limit / TDP",
         "desc": "GPU power budget in watts, live for this session.",
         "ctl": "slid",
-        "src": "ryoku-hub gpu tune (runtime, resets on reboot)"
+        "src": "redku-hub gpu tune (runtime, resets on reboot)"
     },
     {
         "tab": "",
@@ -118,7 +118,7 @@ var rows = [
         "label": "Performance level",
         "desc": "AMD performance level: auto, low, or high.",
         "ctl": "seg",
-        "src": "ryoku-hub gpu tune (runtime, resets on reboot)"
+        "src": "redku-hub gpu tune (runtime, resets on reboot)"
     },
     {
         "tab": "",
@@ -127,7 +127,7 @@ var rows = [
         "label": "Persistence mode",
         "desc": "Keeps the NVIDIA driver loaded",
         "ctl": "sw",
-        "src": "ryoku-hub gpu tune (runtime, resets on reboot)"
+        "src": "redku-hub gpu tune (runtime, resets on reboot)"
     },
     {
         "tab": "",
@@ -136,7 +136,7 @@ var rows = [
         "label": "Overclock, undervolt and fan control",
         "desc": "GPU clock and fan control; resets on reboot",
         "ctl": "slid",
-        "src": "ryoku-hub gpu tune (runtime, resets on reboot)"
+        "src": "redku-hub gpu tune (runtime, resets on reboot)"
     },
     {
         "tab": "",
@@ -145,7 +145,7 @@ var rows = [
         "label": "Tuning presets",
         "desc": "Save and apply named tuning bundles.",
         "ctl": "action",
-        "src": "~/.config/ryoku/gpu-presets.json"
+        "src": "~/.config/redku/gpu-presets.json"
     },
     {
         "tab": "",
@@ -154,7 +154,7 @@ var rows = [
         "label": "Charge limit",
         "desc": "Stop charging here to preserve battery health.",
         "ctl": "slid",
-        "src": "ryoku-host power charge-limit (kernel or vendor battery threshold, power.json)"
+        "src": "redku-host power charge-limit (kernel or vendor battery threshold, power.json)"
     },
     {
         "tab": "",
@@ -163,7 +163,7 @@ var rows = [
         "label": "PCIe ASPM",
         "desc": "PCIe power policy: trade idle power for latency.",
         "ctl": "seg",
-        "src": "ryoku-host power aspm (pcie_aspm/parameters/policy, power.json)",
+        "src": "redku-host power aspm (pcie_aspm/parameters/policy, power.json)",
         "opts": [
             "default",
             "performance",
@@ -187,7 +187,7 @@ var rows = [
         "label": "Disable passthrough",
         "desc": "",
         "ctl": "action",
-        "src": "ryoku-host pkg available; ryoku-hub gpu apply disable"
+        "src": "redku-host pkg available; redku-hub gpu apply disable"
     },
     {
         "tab": "",
@@ -196,7 +196,7 @@ var rows = [
         "label": "Review changes",
         "desc": "",
         "ctl": "action",
-        "src": "ryoku-host capabilities + pkg available; ryoku-hub gpu apply enable --dry-run"
+        "src": "redku-host capabilities + pkg available; redku-hub gpu apply enable --dry-run"
     },
     {
         "tab": "",
@@ -205,7 +205,7 @@ var rows = [
         "label": "Enable passthrough",
         "desc": "",
         "ctl": "action",
-        "src": "ryoku-host capabilities + pkg install; kvm; enables libvirtd; kvmfr static_size_mb=128"
+        "src": "redku-host capabilities + pkg install; kvm; enables libvirtd; kvmfr static_size_mb=128"
     },
     {
         "tab": "",
@@ -241,7 +241,7 @@ var rows = [
         "label": "Passthrough status",
         "desc": "",
         "ctl": "readout",
-        "src": "`ryoku-hub gpu caps` -> caps.verdict"
+        "src": "`redku-hub gpu caps` -> caps.verdict"
     },
     {
         "tab": "",
@@ -254,7 +254,7 @@ var rows = [
     },
     {
         "tab": "",
-        "group": "RYOKU RENDERS ON",
+        "group": "REDKU RENDERS ON",
         "key": "",
         "label": "Graphics mode explainer",
         "desc": "",
@@ -277,7 +277,7 @@ var rows = [
         "label": "Idle timeouts",
         "desc": "Dim, lock, blank and suspend the machine when it sits idle.",
         "ctl": "sw",
-        "src": "ryoku-hub cpu set idle enabled (power.json, ryoku-idle apply)"
+        "src": "redku-hub cpu set idle enabled (power.json, redku-idle apply)"
     },
     {
         "tab": "",
@@ -286,7 +286,7 @@ var rows = [
         "label": "Also on desktops",
         "desc": "Run these timeouts on this desktop too, not only on laptops.",
         "ctl": "sw",
-        "src": "ryoku-hub cpu set idle onDesktops (power.json, ryoku-idle apply)"
+        "src": "redku-hub cpu set idle onDesktops (power.json, redku-idle apply)"
     },
     {
         "tab": "",
@@ -295,7 +295,7 @@ var rows = [
         "label": "Dim",
         "desc": "Minutes idle on battery before the backlight dims; 0 never dims.",
         "ctl": "step",
-        "src": "ryoku-hub cpu set idle battery.dimSec (power.json, minutes)",
+        "src": "redku-hub cpu set idle battery.dimSec (power.json, minutes)",
         "unit": "min",
         "lo": 0,
         "hi": 60
@@ -307,7 +307,7 @@ var rows = [
         "label": "Lock",
         "desc": "Minutes idle on battery before the session locks; 0 never locks.",
         "ctl": "step",
-        "src": "ryoku-hub cpu set idle battery.lockSec (power.json, minutes)",
+        "src": "redku-hub cpu set idle battery.lockSec (power.json, minutes)",
         "unit": "min",
         "lo": 0,
         "hi": 120
@@ -319,7 +319,7 @@ var rows = [
         "label": "Screen off",
         "desc": "Minutes idle on battery before the screen powers off; 0 keeps it on.",
         "ctl": "step",
-        "src": "ryoku-hub cpu set idle battery.screenOffSec (power.json, minutes)",
+        "src": "redku-hub cpu set idle battery.screenOffSec (power.json, minutes)",
         "unit": "min",
         "lo": 0,
         "hi": 120
@@ -331,7 +331,7 @@ var rows = [
         "label": "Suspend",
         "desc": "Minutes idle on battery before the machine suspends; 0 never suspends.",
         "ctl": "step",
-        "src": "ryoku-hub cpu set idle battery.suspendSec (power.json, minutes)",
+        "src": "redku-hub cpu set idle battery.suspendSec (power.json, minutes)",
         "unit": "min",
         "lo": 0,
         "hi": 240
@@ -343,7 +343,7 @@ var rows = [
         "label": "Dim",
         "desc": "Minutes idle on AC before the backlight dims; 0 never dims.",
         "ctl": "step",
-        "src": "ryoku-hub cpu set idle ac.dimSec (power.json, minutes)",
+        "src": "redku-hub cpu set idle ac.dimSec (power.json, minutes)",
         "unit": "min",
         "lo": 0,
         "hi": 60
@@ -355,7 +355,7 @@ var rows = [
         "label": "Lock",
         "desc": "Minutes idle on AC before the session locks; 0 never locks.",
         "ctl": "step",
-        "src": "ryoku-hub cpu set idle ac.lockSec (power.json, minutes)",
+        "src": "redku-hub cpu set idle ac.lockSec (power.json, minutes)",
         "unit": "min",
         "lo": 0,
         "hi": 120
@@ -367,7 +367,7 @@ var rows = [
         "label": "Screen off",
         "desc": "Minutes idle on AC before the screen powers off; 0 keeps it on.",
         "ctl": "step",
-        "src": "ryoku-hub cpu set idle ac.screenOffSec (power.json, minutes)",
+        "src": "redku-hub cpu set idle ac.screenOffSec (power.json, minutes)",
         "unit": "min",
         "lo": 0,
         "hi": 120
@@ -379,7 +379,7 @@ var rows = [
         "label": "Suspend",
         "desc": "Minutes idle on AC before the machine suspends; 0 never suspends.",
         "ctl": "step",
-        "src": "ryoku-hub cpu set idle ac.suspendSec (power.json, minutes)",
+        "src": "redku-hub cpu set idle ac.suspendSec (power.json, minutes)",
         "unit": "min",
         "lo": 0,
         "hi": 240

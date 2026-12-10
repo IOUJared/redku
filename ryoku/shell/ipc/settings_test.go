@@ -877,7 +877,7 @@ func TestSettingsWatchFollowsRenameReplace(t *testing.T) {
 }
 
 func TestSettingsWatchFollowsMissingParent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "missing", "ryoku", "shell.json")
+	path := filepath.Join(t.TempDir(), "missing", "redku", "shell.json")
 	s := newSettingsStore(path)
 	changed := make(chan []byte, 1)
 	s.onChange = func(frame []byte) { changed <- frame }

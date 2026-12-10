@@ -7,10 +7,10 @@ import shell.services
 import "../../components"
 import Ryoku.Ui.Singletons
 
-// The floating recording island, ported from iNiR's recording OSD into the Ryoku
+// The floating recording island, ported from iNiR's recording OSD into the Redku
 // look. A standalone layer-shell surface, not part of the frame, so it is the one
 // recording HUD on every bar style. It shows only while a capture runs (or during
-// the pre-record countdown): a crisp Ryoku card -- the shell surface + hairline
+// the pre-record countdown): a crisp Redku card -- the shell surface + hairline
 // outline, matching the frame-edge cards rather than a blob -- carrying a grab
 // handle, a pulsing record dot, the elapsed clock (or the countdown number), the
 // live audio state, and a stop button. Drag it anywhere; let go and it snaps to
@@ -47,7 +47,7 @@ PanelWindow {
     exclusiveZone: 0
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    WlrLayershell.namespace: "ryoku-record-island"
+    WlrLayershell.namespace: "redku-record-island"
 
     anchors { top: true; bottom: true; left: true; right: true }
 

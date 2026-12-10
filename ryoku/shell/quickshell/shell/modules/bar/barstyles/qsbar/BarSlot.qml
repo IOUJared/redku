@@ -12,7 +12,7 @@ import Quickshell.Wayland
 import Quickshell.Io
 import "modules"
 import shell.services as Svc
-import Ryoku.PluginKit
+import Redku.PluginKit
 import shell.modules.barlayer
 
 PanelWindow {
@@ -1661,7 +1661,7 @@ PanelWindow {
                                 ? pluginHostRoot.entry.placement.settings : ({})
                             readonly property string pluginDir: pluginHostRoot.entry ? pluginHostRoot.entry.dir : ""
                             readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state"))
-                                + "/ryoku/plugins/" + slot.pluginId
+                                + "/redku/plugins/" + slot.pluginId
                             readonly property bool panelOpen: barSlot.root.pluginPanelId === slot.pluginId
                             readonly property bool hasPanel: !!(pluginHostRoot.entry && pluginHostRoot.entry.manifest
                                 && pluginHostRoot.entry.manifest.entryPoints

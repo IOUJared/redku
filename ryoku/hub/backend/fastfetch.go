@@ -26,7 +26,7 @@ const (
 	ffAccent           = "226;52;42"
 	ffPaletteFixed     = "fixed"
 	ffPaletteWallpaper = "wallpaper"
-	ffBaseOSToken      = "{$RYOKU_BASE_OS}"
+	ffBaseOSToken      = "{$REDKU_BASE_OS}"
 )
 
 var (
@@ -36,8 +36,8 @@ var (
 	ffKeysColor      = regexp.MustCompile(`(?:38;2;)?([0-9]+;[0-9]+;[0-9]+)`)
 	ffHexColor       = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 	ffTrueColorRe    = regexp.MustCompile("\x1b\\[((?:1;)?)38;2;([0-9]+;[0-9]+;[0-9]+)m")
-	ffRecolorLineRe  = regexp.MustCompile(`(?m)^[\t ]*//[\t ]*ryoku:recolor[\t ]+([^\r\n]+)`)
-	ffRendererLineRe = regexp.MustCompile(`(?m)^//[\t ]*ryoku:renderer[\t ]+(\S+)[\t ]*$`)
+	ffRecolorLineRe  = regexp.MustCompile(`(?m)^[\t ]*//[\t ]*redku:recolor[\t ]+([^\r\n]+)`)
+	ffRendererLineRe = regexp.MustCompile(`(?m)^//[\t ]*redku:renderer[\t ]+(\S+)[\t ]*$`)
 	ffRecolorPairRe  = regexp.MustCompile(`([A-Za-z][A-Za-z0-9_-]*)=([A-Za-z][A-Za-z0-9_-]*)`)
 	// ffSlotTrueColorRe matches a rice's inline fastfetch colour placeholder
 	// "{#38;2;R;G;B}", whose R;G;B is a fixed brand tone baked into the format
@@ -63,19 +63,19 @@ func ffRecolorLine(config []byte) string {
 func ffWithMarkers(config []byte, renderer, recolor string) []byte {
 	var head []byte
 	if renderer != "" {
-		head = append(head, "// ryoku:renderer "+renderer+"\n"...)
+		head = append(head, "// redku:renderer "+renderer+"\n"...)
 	}
 	if recolor != "" {
-		head = append(head, "// ryoku:recolor "+recolor+"\n"...)
+		head = append(head, "// redku:recolor "+recolor+"\n"...)
 	}
 	return append(head, config...)
 }
 
 func ffBaseOS() string {
-	if base, ok := os.LookupEnv("RYOKU_BASE_OS"); ok {
+	if base, ok := os.LookupEnv("REDKU_BASE_OS"); ok {
 		return base
 	}
-	out, err := exec.Command("ryoku-base-os").Output()
+	out, err := exec.Command("redku-base-os").Output()
 	if err != nil {
 		return "Linux"
 	}
@@ -96,11 +96,11 @@ func fastfetchDir() string {
 func fastfetchConfigPath() string { return filepath.Join(fastfetchDir(), "config.jsonc") }
 
 func fastfetchPalettePath() string {
-	return filepath.Join(cacheHome(), "ryoku", "colors.json")
+	return filepath.Join(cacheHome(), "redku", "colors.json")
 }
 
 func fastfetchPaletteStatePath() string {
-	return filepath.Join(filepath.Dir(fastfetchDir()), "ryoku", "fastfetch.json")
+	return filepath.Join(filepath.Dir(fastfetchDir()), "redku", "fastfetch.json")
 }
 
 // stripJSONC removes // line and /* */ block comments from a JSONC document,
@@ -615,13 +615,13 @@ func importFastfetchLogo(src string) (string, error) {
 		return "", err
 	}
 	if strings.EqualFold(filepath.Ext(src), ".svg") {
-		out := filepath.Join(dir, "ryoku-logo.png")
+		out := filepath.Join(dir, "redku-logo.png")
 		if err := ffRasterizeSVG(src, out); err != nil {
 			return "", err
 		}
 		return out, nil
 	}
-	dst := filepath.Join(dir, "ryoku-logo"+strings.ToLower(filepath.Ext(src)))
+	dst := filepath.Join(dir, "redku-logo"+strings.ToLower(filepath.Ext(src)))
 	if err := ffCopyFile(src, dst); err != nil {
 		return "", err
 	}
@@ -636,10 +636,10 @@ const ffDitherSuffix = ".1bit.png"
 func ffIsDithered(source string) bool { return strings.HasSuffix(source, ffDitherSuffix) }
 
 // applyFastfetchEmblem installs src as the readout's emblem the way the Hub's
-// import does: copied to ryoku-logo.<ext> in the fastfetch dir, a user-owned
+// import does: copied to redku-logo.<ext> in the fastfetch dir, a user-owned
 // name no package ships, and config.jsonc repointed at it. It returns the
 // stored source. A rice used to copy its emblem over the SHIPPED
-// fastfetch-emblem.png instead, which `ryoku materialize` re-lays on every
+// fastfetch-emblem.png instead, which `redku materialize` re-lays on every
 // update, so the rice's logo reset to the brand mark each time (docs/updates.md:
 // never write into a shipped path).
 func applyFastfetchEmblem(src string) (string, error) {
@@ -660,7 +660,7 @@ func applyFastfetchEmblem(src string) (string, error) {
 }
 
 // fastfetchOnShippedEmblem reports whether the readout draws the package's own
-// fastfetch-emblem.png (or nothing Ryoku wrote): the state a rice emblem lands in
+// fastfetch-emblem.png (or nothing Redku wrote): the state a rice emblem lands in
 // after materialize clobbered it, and the only state `rice emblem` repairs.
 func fastfetchOnShippedEmblem() bool {
 	m, err := loadFastfetch()

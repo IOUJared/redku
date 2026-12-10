@@ -32,7 +32,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: root.action !== "" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-    WlrLayershell.namespace: "ryoku-dialog"
+    WlrLayershell.namespace: "redku-dialog"
     anchors { top: true; bottom: true; left: true; right: true }
 
     mask: Region {

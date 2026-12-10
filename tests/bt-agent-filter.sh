@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ryoku-bt-agent must keep pairing prompts, errors and a device's bond changes in
+# redku-bt-agent must keep pairing prompts, errors and a device's bond changes in
 # the journal while dropping the per-advertisement chatter bluetoothctl prints
 # during any scan (#869: 400-600 lines a minute). The recording below has the
 # shapes bluetoothctl really emits through a pipe: readline prompt markers, colour
@@ -7,7 +7,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-agent="$here/../system/hardware/bluetooth/ryoku-bt-agent"
+agent="$here/../system/hardware/bluetooth/redku-bt-agent"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }

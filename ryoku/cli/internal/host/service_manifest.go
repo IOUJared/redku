@@ -284,7 +284,7 @@ func (a *App) userServiceManifestStateDir() string {
 	if state == "" {
 		state = filepath.Join(a.home(), ".local", "state")
 	}
-	return filepath.Join(state, "ryoku", "service-manifest")
+	return filepath.Join(state, "redku", "service-manifest")
 }
 
 func (a *App) adoptSystemdUserBaseline(entries []serviceManifestEntry, checkOnly bool) (bool, error) {
@@ -413,7 +413,7 @@ func exactLink(target, path string) bool {
 }
 
 func (a *App) reconcileRunitUserServices(entries []serviceManifestEntry, checkOnly bool) int {
-	roster := filepath.Join(a.userServiceDir(), ".ryoku-session-services")
+	roster := filepath.Join(a.userServiceDir(), ".redku-session-services")
 	current, err := os.ReadFile(roster)
 	if err != nil && !os.IsNotExist(err) {
 		return a.failf(i18n.T("read runit session roster: %v"), err)

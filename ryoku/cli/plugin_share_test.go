@@ -20,7 +20,7 @@ func writeShareablePlugin(t *testing.T) string {
   "defaults": { "host": "topbarGlyph", "icon": "vpn_lock" },
   "entryPoints": { "main": "service/Main.qml", "content": "content/Widget.qml" }
 }`, "service/Main.qml", "content/Widget.qml", "content/Row.qml", "README.md", "assets/preview-widget.png")
-	script := filepath.Join(dir, "bin", "ryoku-vpn-probe")
+	script := filepath.Join(dir, "bin", "redku-vpn-probe")
 	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func writeShareablePlugin(t *testing.T) string {
 
 func TestExportCopiesTheInstalledTree(t *testing.T) {
 	src := writeShareablePlugin(t)
-	t.Setenv("RYOKU_PLUGINS_DIR", filepath.Dir(src))
+	t.Setenv("REDKU_PLUGINS_DIR", filepath.Dir(src))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	// the dev dir is keyed by folder name, so the plugin must sit under its id
 	idDir := filepath.Join(filepath.Dir(src), "vpn")
@@ -47,7 +47,7 @@ func TestExportCopiesTheInstalledTree(t *testing.T) {
 	if got != dest {
 		t.Fatalf("dest = %q", got)
 	}
-	for _, f := range []string{"manifest.json", "content/Widget.qml", "bin/ryoku-vpn-probe", "assets/preview-widget.png", "README.md"} {
+	for _, f := range []string{"manifest.json", "content/Widget.qml", "bin/redku-vpn-probe", "assets/preview-widget.png", "README.md"} {
 		if _, err := os.Stat(filepath.Join(dest, f)); err != nil {
 			t.Fatalf("%s missing after export", f)
 		}
@@ -60,7 +60,7 @@ func TestExportCopiesTheInstalledTree(t *testing.T) {
 
 func TestExportRefusesSymlinks(t *testing.T) {
 	src := writeShareablePlugin(t)
-	t.Setenv("RYOKU_PLUGINS_DIR", filepath.Dir(src))
+	t.Setenv("REDKU_PLUGINS_DIR", filepath.Dir(src))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	idDir := filepath.Join(filepath.Dir(src), "vpn")
 	if err := os.Rename(src, idDir); err != nil {
@@ -79,8 +79,8 @@ func TestSplitAuthor(t *testing.T) {
 	cases := map[string][2]string{
 		"neur0map <hello@ryoku.dev>": {"neur0map", "hello@ryoku.dev"},
 		"Jane Doe":                   {"Jane Doe", "jane-doe@users.noreply.github.com"},
-		"":                           {"ryoku", "ryoku@users.noreply.github.com"},
-		"<x@y.z>":                    {"ryoku", "x@y.z"},
+		"":                           {"redku", "redku@users.noreply.github.com"},
+		"<x@y.z>":                    {"redku", "x@y.z"},
 	}
 	for in, want := range cases {
 		n, m := splitAuthor(in)

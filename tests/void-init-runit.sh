@@ -14,18 +14,18 @@
 # this test goes red first.
 #
 #   tests/void-init-runit.sh            # needs docker + network (pulls the image)
-#   RYOKU_VOID_IMAGE=... tests/void-init-runit.sh
+#   REDKU_VOID_IMAGE=... tests/void-init-runit.sh
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
-IMAGE=${RYOKU_VOID_IMAGE:-ghcr.io/void-linux/void-glibc:latest}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+IMAGE=${REDKU_VOID_IMAGE:-ghcr.io/void-linux/void-glibc:latest}
 
 command -v docker >/dev/null 2>&1 || { echo "void-init-runit: docker not available; skipping live runit checks" >&2; exit 0; }
 
 HOST_BUILD=$(mktemp -d)
 HARNESS_PATH=$(mktemp)
 trap 'rm -rf "$HOST_BUILD"; rm -f "$HARNESS_PATH"' EXIT
-(cd "$ROOT/ryoku/cli" && CGO_ENABLED=0 go build -o "$HOST_BUILD/ryoku-host" ./cmd/ryoku-host)
+(cd "$ROOT/ryoku/cli" && CGO_ENABLED=0 go build -o "$HOST_BUILD/redku-host" ./cmd/redku-host)
 
 # The in-container harness: one POSIX sh script (Void's /bin/sh is dash), the
 # repo bind-mounted read-only at /repo. One runsvdir for the whole suite;
@@ -42,12 +42,12 @@ pass() { echo "ok: $*"; }
 export WORK=/tmp/rt
 rm -rf "$WORK"
 mkdir -p "$WORK/bin" "$WORK/ctl" "$WORK/svc" "$WORK/home/.config/quickshell/shell" "$WORK/run"
-export RYOKU_BIN_DIR="$WORK/bin"
-export RYOKU_INIT_LIB=/repo/void/init/lib
-export RYOKU_WAIT_BUDGET_SCALE=0   # waits poll once, never sleep-loop
+export REDKU_BIN_DIR="$WORK/bin"
+export REDKU_INIT_LIB=/repo/void/init/lib
+export REDKU_WAIT_BUDGET_SCALE=0   # waits poll once, never sleep-loop
 export HOME="$WORK/home"
 export XDG_RUNTIME_DIR="$WORK/run"
-export RYOKU_BT_SYS="$WORK/fakesys"
+export REDKU_BT_SYS="$WORK/fakesys"
 export LOG="$WORK/events"
 : > "$LOG"
 # stub binaries: log "name args", then behave per $WORK/ctl/<name>:
@@ -64,72 +64,72 @@ esac
 EOF
 	chmod +x "$WORK/bin/$1"
 }
-for b in ryoku-shell ryoku-qylock-activate ryoku-power-cutover ryoku-hub \
-	ryoku-idle ryoku-clamshell pipewire bluetoothctl \
-	ryoku-palette-bridge ryoku \
+for b in redku-shell redku-qylock-activate redku-power-cutover redku-hub \
+	redku-idle redku-clamshell pipewire bluetoothctl \
+	redku-palette-bridge redku \
 	nmcli \
-	dbus-update-activation-environment ryoku-reload-cover ryoku-host; do
+	dbus-update-activation-environment redku-reload-cover redku-host; do
 	mkstub "$b"
 done
 # argument-aware stubs: a binary that is both a pre-start hook and the daemon
 # must exit for the hook and stay up for the daemon.
-cat > "$WORK/bin/ryoku-shell" <<'EOF'
+cat > "$WORK/bin/redku-shell" <<'EOF'
 #!/bin/sh
-echo "ryoku-shell $*" >> "$LOG"
+echo "redku-shell $*" >> "$LOG"
 [ "$1" = quit ] && exit 0
-case $(cat "$WORK/ctl/ryoku-shell" 2>/dev/null || echo run) in
+case $(cat "$WORK/ctl/redku-shell" 2>/dev/null || echo run) in
 	exit0) exit 0 ;;
 	crash) exit 9 ;;
 	*)     exec sleep 300 ;;
 esac
 EOF
-chmod +x "$WORK/bin/ryoku-shell"
+chmod +x "$WORK/bin/redku-shell"
 
-cat > "$WORK/bin/ryoku-host" <<'EOF'
+cat > "$WORK/bin/redku-host" <<'EOF'
 #!/bin/sh
-echo "ryoku-host $*" >> "$LOG"
-if [ "$*" = "session ensure --user" ] && [ -n "${RYOKU_TEST_PROVISION_DIR:-}" ]; then
-	mkdir -p "$RYOKU_TEST_PROVISION_DIR/ryoku-idle"
-	cp /repo/void/init/user/ryoku-idle/run "$RYOKU_TEST_PROVISION_DIR/ryoku-idle/run"
-	cp /repo/void/init/user/ryoku-idle/finish "$RYOKU_TEST_PROVISION_DIR/ryoku-idle/finish"
-	cp /repo/void/init/user/ryoku-idle/down "$RYOKU_TEST_PROVISION_DIR/ryoku-idle/down"
-	chmod +x "$RYOKU_TEST_PROVISION_DIR/ryoku-idle/run" "$RYOKU_TEST_PROVISION_DIR/ryoku-idle/finish"
+echo "redku-host $*" >> "$LOG"
+if [ "$*" = "session ensure --user" ] && [ -n "${REDKU_TEST_PROVISION_DIR:-}" ]; then
+	mkdir -p "$REDKU_TEST_PROVISION_DIR/redku-idle"
+	cp /repo/void/init/user/redku-idle/run "$REDKU_TEST_PROVISION_DIR/redku-idle/run"
+	cp /repo/void/init/user/redku-idle/finish "$REDKU_TEST_PROVISION_DIR/redku-idle/finish"
+	cp /repo/void/init/user/redku-idle/down "$REDKU_TEST_PROVISION_DIR/redku-idle/down"
+	chmod +x "$REDKU_TEST_PROVISION_DIR/redku-idle/run" "$REDKU_TEST_PROVISION_DIR/redku-idle/finish"
 fi
-case $(cat "$WORK/ctl/ryoku-host" 2>/dev/null || echo exit0) in
+case $(cat "$WORK/ctl/redku-host" 2>/dev/null || echo exit0) in
 	crash) exit 9 ;;
 	*) exit 0 ;;
 esac
 EOF
-chmod +x "$WORK/bin/ryoku-host"
+chmod +x "$WORK/bin/redku-host"
 
-cat > "$WORK/bin/ryoku-power-cutover" <<'EOF'
+cat > "$WORK/bin/redku-power-cutover" <<'EOF'
 #!/bin/sh
-echo "ryoku-power-cutover $*" >> "$LOG"
+echo "redku-power-cutover $*" >> "$LOG"
 [ "${1:-}" = session-start-logged ] || exit 0
 while IFS= read -r name || [ -n "$name" ]; do
 	case $name in ""|\#*) continue ;; esac
-	service=$RYOKU_USER_SERVICE_DIR/$name
-	[ ! -e "$service/.ryoku-disabled" ] || continue
+	service=$REDKU_USER_SERVICE_DIR/$name
+	[ ! -e "$service/.redku-disabled" ] || continue
 	sv restart "$service" >/dev/null
-done < "$RYOKU_RUNIT_SESSION_SERVICES"
+done < "$REDKU_RUNIT_SESSION_SERVICES"
 EOF
-chmod +x "$WORK/bin/ryoku-power-cutover"
+chmod +x "$WORK/bin/redku-power-cutover"
 
-cat > "$WORK/bin/ryoku-idle" <<'EOF'
+cat > "$WORK/bin/redku-idle" <<'EOF'
 #!/bin/sh
-echo "ryoku-idle $* wayland=${WAYLAND_DISPLAY:-}" >> "$LOG"
-case $(cat "$WORK/ctl/ryoku-idle" 2>/dev/null || echo run) in
+echo "redku-idle $* wayland=${WAYLAND_DISPLAY:-}" >> "$LOG"
+case $(cat "$WORK/ctl/redku-idle" 2>/dev/null || echo run) in
 	exit0) exit 0 ;;
 	crash) exit 9 ;;
 	*)     exec sleep 300 ;;
 esac
 EOF
-chmod +x "$WORK/bin/ryoku-idle"
+chmod +x "$WORK/bin/redku-idle"
 
 # hook-only stubs must return, never sleep.
-for b in ryoku-qylock-activate ryoku-power-cutover ryoku-hub ryoku \
+for b in redku-qylock-activate redku-power-cutover redku-hub redku \
 	nmcli \
-	dbus-update-activation-environment ryoku-reload-cover ryoku-host; do
+	dbus-update-activation-environment redku-reload-cover redku-host; do
 	echo exit0 > "$WORK/ctl/$b"
 done
 
@@ -138,8 +138,8 @@ cat > "$WORK/snapper-cleanup" <<'EOF'
 echo "snapper-cleanup" >> "$LOG"
 EOF
 chmod +x "$WORK/snapper-cleanup"
-export RYOKU_SNAPPER_CLEANUP_SCRIPT="$WORK/snapper-cleanup"
-export RYOKU_SNAPPER_CLEANUP_INITIAL=0 RYOKU_SNAPPER_CLEANUP_PERIOD=1
+export REDKU_SNAPPER_CLEANUP_SCRIPT="$WORK/snapper-cleanup"
+export REDKU_SNAPPER_CLEANUP_INITIAL=0 REDKU_SNAPPER_CLEANUP_PERIOD=1
 
 install_svc() { # repo-dir name [park]
 	mkdir -p "$WORK/svc/$2"
@@ -148,24 +148,24 @@ install_svc() { # repo-dir name [park]
 	[ "${3:-}" = park ] && touch "$WORK/svc/$2/down"
 	return 0
 }
-install_svc /repo/void/init/user/ryoku-shell ryoku-shell
-install_svc /repo/void/init/user/ryoku-bootstrap ryoku-bootstrap
-install_svc /repo/void/init/user/ryoku-idle ryoku-idle park
-install_svc /repo/void/init/user/ryoku-eq ryoku-eq
-install_svc /repo/void/init/user/ryoku-bluetooth-reset ryoku-bluetooth-reset
-install_svc /repo/void/init/system/ryoku-var-state ryoku-var-state
-install_svc /repo/void/init/system/ryoku-network-kill-guard ryoku-network-kill-guard
+install_svc /repo/void/init/user/redku-shell redku-shell
+install_svc /repo/void/init/user/redku-bootstrap redku-bootstrap
+install_svc /repo/void/init/user/redku-idle redku-idle park
+install_svc /repo/void/init/user/redku-eq redku-eq
+install_svc /repo/void/init/user/redku-bluetooth-reset redku-bluetooth-reset
+install_svc /repo/void/init/system/redku-var-state redku-var-state
+install_svc /repo/void/init/system/redku-network-kill-guard redku-network-kill-guard
 install_svc /repo/void/init/system/snapper-cleanup snapper-cleanup
 
 # preconditions:
 # - bootstrap parks (config already materialized)
-mkdir -p "$HOME/.config/ryoku"; touch "$HOME/.config/quickshell/shell/shell.qml"
-# - ryoku-shell needs WAYLAND_DISPLAY (ConditionEnvironment)
+mkdir -p "$HOME/.config/redku"; touch "$HOME/.config/quickshell/shell/shell.qml"
+# - redku-shell needs WAYLAND_DISPLAY (ConditionEnvironment)
 export WAYLAND_DISPLAY=wayland-0
 # - eq's filter-chain.conf stays absent: it must park
 # - bluetooth-reset: fake radio present, but no session D-Bus in this
 #   container, so it must park
-mkdir -p "$RYOKU_BT_SYS/class/bluetooth"; touch "$RYOKU_BT_SYS/class/bluetooth/hci0"
+mkdir -p "$REDKU_BT_SYS/class/bluetooth"; touch "$REDKU_BT_SYS/class/bluetooth/hci0"
 # - network-kill marker absent: the guard must park
 
 RSD=
@@ -211,59 +211,59 @@ wait_count_ge() { # pattern n [timeout-quarters]
 
 #### 1. failed-wait parking: eq (missing config file) and bluetooth-reset
 ####    (no session D-Bus) park instead of crash-looping.
-wait_stat ryoku-eq down || fail "ryoku-eq did not park when its ConditionPathExists file is absent"
-[ "$(count 'pipewire -c')" -eq 0 ] || fail "ryoku-eq started pipewire despite a missing config"
-wait_stat ryoku-bluetooth-reset down || fail "bluetooth-reset did not park without a session bus"
+wait_stat redku-eq down || fail "redku-eq did not park when its ConditionPathExists file is absent"
+[ "$(count 'pipewire -c')" -eq 0 ] || fail "redku-eq started pipewire despite a missing config"
+wait_stat redku-bluetooth-reset down || fail "bluetooth-reset did not park without a session bus"
 pass "failed condition/ordering waits park, never crash-loop"
 
 #### 2. system oneshots: var-state creates the tree and parks; the network
 ####    kill guard parks without its armed marker.
-wait_stat ryoku-var-state down || fail "var-state did not park after running"
-[ -d /var/lib/ryoku/boot ] || fail "var-state did not create /var/lib/ryoku/boot"
-[ "$(stat -c %a /var/lib/ryoku/boot)" = 1777 ] || fail "var-state boot dir mode is $(stat -c %a /var/lib/ryoku/boot), want 1777"
-[ "$(stat -c %a /var/lib/ryoku/greeter-primary)" = 666 ] || fail "var-state greeter-primary mode wrong"
-wait_stat ryoku-network-kill-guard down || fail "kill-guard did not park without its marker"
-[ "$(count 'ryoku-network-kill boot')" -eq 0 ] || fail "kill-guard ran the helper without its armed marker"
+wait_stat redku-var-state down || fail "var-state did not park after running"
+[ -d /var/lib/redku/boot ] || fail "var-state did not create /var/lib/redku/boot"
+[ "$(stat -c %a /var/lib/redku/boot)" = 1777 ] || fail "var-state boot dir mode is $(stat -c %a /var/lib/redku/boot), want 1777"
+[ "$(stat -c %a /var/lib/redku/greeter-primary)" = 666 ] || fail "var-state greeter-primary mode wrong"
+wait_stat redku-network-kill-guard down || fail "kill-guard did not park without its marker"
+[ "$(count 'redku-network-kill boot')" -eq 0 ] || fail "kill-guard ran the helper without its armed marker"
 pass "system oneshots run their work and park; conditions honored"
 
 #### 3. oneshot condition flip + re-run: bootstrap parks with config present,
 ####    does its work after the config vanishes, then parks again.
-wait_stat ryoku-bootstrap down || fail "bootstrap did not park with config present"
-[ "$(count 'ryoku materialize')" -eq 0 ] || fail "bootstrap materialized despite existing config"
-rm -rf "$HOME/.config/ryoku"
-sv up "$WORK/svc/ryoku-bootstrap"
-wait_count_ge 'ryoku materialize' 1 || fail "bootstrap did not materialize after the config vanished"
-wait_stat ryoku-bootstrap down || fail "bootstrap did not park after materialize"
+wait_stat redku-bootstrap down || fail "bootstrap did not park with config present"
+[ "$(count 'redku materialize')" -eq 0 ] || fail "bootstrap materialized despite existing config"
+rm -rf "$HOME/.config/redku"
+sv up "$WORK/svc/redku-bootstrap"
+wait_count_ge 'redku materialize' 1 || fail "bootstrap did not materialize after the config vanished"
+wait_stat redku-bootstrap down || fail "bootstrap did not park after materialize"
 pass "oneshot re-runs on sv up and parks after its work"
 
-#### 4. Restart=always: ryoku-shell crash-loops under runsv, never parks.
+#### 4. Restart=always: redku-shell crash-loops under runsv, never parks.
 ####    sv term (not restart): a crash-looping service is down more often
 ####    than up, so sv's up-wait would time out; TERM just kills the run
 ####    child and runsv re-runs it into the crash mode.
-echo crash > "$WORK/ctl/ryoku-shell"
-before4=$(count 'ryoku-shell daemon')
-sv term "$WORK/svc/ryoku-shell" || true
-wait_count_ge 'ryoku-shell daemon' $((before4+3)) 120 || fail "ryoku-shell did not keep re-running after crashes (Restart=always), count=$(count 'ryoku-shell daemon')"
+echo crash > "$WORK/ctl/redku-shell"
+before4=$(count 'redku-shell daemon')
+sv term "$WORK/svc/redku-shell" || true
+wait_count_ge 'redku-shell daemon' $((before4+3)) 120 || fail "redku-shell did not keep re-running after crashes (Restart=always), count=$(count 'redku-shell daemon')"
 pass "Restart=always re-runs the daemon after a crash"
 
 #### 5. ExecStop gating: qylock --prepare-stop fires only on a requested down.
-echo run > "$WORK/ctl/ryoku-shell"
-wait_stat ryoku-shell run || fail "ryoku-shell did not come back up in run mode"
-before=$(count 'ryoku-qylock-activate --prepare-stop')
-sv down "$WORK/svc/ryoku-shell"
-wait_stat ryoku-shell down || fail "ryoku-shell did not stop on sv down"
-wait_count_ge 'ryoku-qylock-activate --prepare-stop' $((before+1)) || fail "ExecStop hook did not fire on the requested down"
+echo run > "$WORK/ctl/redku-shell"
+wait_stat redku-shell run || fail "redku-shell did not come back up in run mode"
+before=$(count 'redku-qylock-activate --prepare-stop')
+sv down "$WORK/svc/redku-shell"
+wait_stat redku-shell down || fail "redku-shell did not stop on sv down"
+wait_count_ge 'redku-qylock-activate --prepare-stop' $((before+1)) || fail "ExecStop hook did not fire on the requested down"
 sleep 1
-[ "$(count 'ryoku-qylock-activate --prepare-stop')" -eq $((before+1)) ] || fail "ExecStop hook fired more than once for one down"
+[ "$(count 'redku-qylock-activate --prepare-stop')" -eq $((before+1)) ] || fail "ExecStop hook fired more than once for one down"
 pass "ExecStop hook fires on requested down only (finish -1 sentinel)"
 
 #### 6. Restart=on-failure: clean self-exit parks and stays parked.
-echo exit0 > "$WORK/ctl/ryoku-idle"
-sv up "$WORK/svc/ryoku-idle"
-wait_count_ge 'ryoku-idle start' 1 || fail "ryoku-idle never ran"
-wait_stat ryoku-idle down || fail "ryoku-idle did not park on a clean exit (Restart=on-failure)"
+echo exit0 > "$WORK/ctl/redku-idle"
+sv up "$WORK/svc/redku-idle"
+wait_count_ge 'redku-idle start' 1 || fail "redku-idle never ran"
+wait_stat redku-idle down || fail "redku-idle did not park on a clean exit (Restart=on-failure)"
 sleep 3
-[ "$(stat_of ryoku-idle)" = down ] || fail "ryoku-idle restarted after a clean exit"
+[ "$(stat_of redku-idle)" = down ] || fail "redku-idle restarted after a clean exit"
 pass "Restart=on-failure parks on clean exit and stays parked"
 
 #### 7. timer translations fire their work on schedule.
@@ -274,7 +274,7 @@ pass "timer translations loop on their schedules"
 
 #### 8. wait-for predicates (env, file, !-inverse).
 . /repo/void/init/lib/wait-for
-export RYOKU_WAIT_BUDGET_SCALE=1
+export REDKU_WAIT_BUDGET_SCALE=1
 FOO=bar; export FOO
 wait_env FOO 2 || fail "wait_env did not see an exported var"
 unset FOO
@@ -324,63 +324,63 @@ CRSD=
 pass "user service dependency wins over an unreadable same-named system service"
 
 #### 11. wait_env watches Turnstile's envdir and reloads it before exec.
-echo run > "$WORK/ctl/ryoku-idle"
-mkdir -p "$WORK/envsvc/ryoku-idle" "$WORK/delayed-env"
-cp /repo/void/init/user/ryoku-idle/run "$WORK/envsvc/ryoku-idle/run"
-cp /repo/void/init/user/ryoku-idle/finish "$WORK/envsvc/ryoku-idle/finish"
-chmod +x "$WORK/envsvc/ryoku-idle/run" "$WORK/envsvc/ryoku-idle/finish"
-delayed_before=$(count 'ryoku-idle start')
+echo run > "$WORK/ctl/redku-idle"
+mkdir -p "$WORK/envsvc/redku-idle" "$WORK/delayed-env"
+cp /repo/void/init/user/redku-idle/run "$WORK/envsvc/redku-idle/run"
+cp /repo/void/init/user/redku-idle/finish "$WORK/envsvc/redku-idle/finish"
+chmod +x "$WORK/envsvc/redku-idle/run" "$WORK/envsvc/redku-idle/finish"
+delayed_before=$(count 'redku-idle start')
 env -u WAYLAND_DISPLAY \
 	TURNSTILE_ENV_DIR="$WORK/delayed-env" \
-	RYOKU_WAIT_WAYLAND=10 \
+	REDKU_WAIT_WAYLAND=10 \
 	runsvdir "$WORK/envsvc" >/dev/null 2>&1 &
 ERSD=$!
 sleep 1
-[ "$(count 'ryoku-idle start')" -eq "$delayed_before" ] \
+[ "$(count 'redku-idle start')" -eq "$delayed_before" ] \
 	|| fail "WAYLAND_DISPLAY-gated service started before the envdir value appeared"
 printf '%s' wayland-delayed > "$WORK/delayed-env/WAYLAND_DISPLAY"
-wait_count_ge 'ryoku-idle start' $((delayed_before+1)) \
+wait_count_ge 'redku-idle start' $((delayed_before+1)) \
 	|| fail "WAYLAND_DISPLAY-gated service did not start after envdir publication"
-grep -q '^ryoku-idle start wayland=wayland-delayed$' "$LOG" \
+grep -q '^redku-idle start wayland=wayland-delayed$' "$LOG" \
 	|| fail "daemon did not receive the WAYLAND_DISPLAY loaded after the wait"
-sv down "$WORK/envsvc/ryoku-idle"
+sv down "$WORK/envsvc/redku-idle"
 kill "$ERSD" 2>/dev/null || true
 ERSD=
 pass "env-gated service observes a late Turnstile value before exec"
 
 #### 12. a down-marked service stays parked until session-start publishes the
 ####     compositor environment and delegates the roster to the lifecycle owner.
-mkdir -p "$WORK/session-lib" "$WORK/session-svc/ryoku-idle" "$WORK/session-env"
+mkdir -p "$WORK/session-lib" "$WORK/session-svc/redku-idle" "$WORK/session-env"
 cp /repo/void/init/lib/wait-for "$WORK/session-lib/wait-for"
 cp /repo/void/init/env/xdg-dirs "$WORK/session-lib/xdg-dirs"
-printf '%s\n' ryoku-idle > "$WORK/session-lib/session-services"
-cp /repo/void/init/user/ryoku-idle/run "$WORK/session-svc/ryoku-idle/run"
-cp /repo/void/init/user/ryoku-idle/finish "$WORK/session-svc/ryoku-idle/finish"
-touch "$WORK/session-svc/ryoku-idle/down"
+printf '%s\n' redku-idle > "$WORK/session-lib/session-services"
+cp /repo/void/init/user/redku-idle/run "$WORK/session-svc/redku-idle/run"
+cp /repo/void/init/user/redku-idle/finish "$WORK/session-svc/redku-idle/finish"
+touch "$WORK/session-svc/redku-idle/down"
 chmod +x "$WORK/session-lib/wait-for" "$WORK/session-lib/xdg-dirs" \
-	"$WORK/session-svc/ryoku-idle/run" "$WORK/session-svc/ryoku-idle/finish"
-session_before=$(count 'ryoku-idle start')
+	"$WORK/session-svc/redku-idle/run" "$WORK/session-svc/redku-idle/finish"
+session_before=$(count 'redku-idle start')
 env -u WAYLAND_DISPLAY \
 	TURNSTILE_ENV_DIR="$WORK/session-env" \
-	RYOKU_INIT_LIB="$WORK/session-lib" \
-	RYOKU_WAIT_WAYLAND=10 \
+	REDKU_INIT_LIB="$WORK/session-lib" \
+	REDKU_WAIT_WAYLAND=10 \
 	runsvdir "$WORK/session-svc" >/dev/null 2>&1 &
 SRSD=$!
-wait_stat_at "$WORK/session-svc" ryoku-idle down \
+wait_stat_at "$WORK/session-svc" redku-idle down \
 	|| fail "down-marked session service did not remain parked at runsvdir start"
 sleep 1
-[ "$(count 'ryoku-idle start')" -eq "$session_before" ] \
+[ "$(count 'redku-idle start')" -eq "$session_before" ] \
 	|| fail "down-marked session service ran before session-start"
 PATH="$WORK/bin:$PATH" \
 	TURNSTILE_ENV_DIR="$WORK/session-env" \
-	RYOKU_INIT_LIB="$WORK/session-lib" \
-	RYOKU_USER_SERVICE_DIR="$WORK/session-svc" \
-	RYOKU_RUNIT_SESSION_SERVICES="$WORK/session-lib/session-services" \
+	REDKU_INIT_LIB="$WORK/session-lib" \
+	REDKU_USER_SERVICE_DIR="$WORK/session-svc" \
+	REDKU_RUNIT_SESSION_SERVICES="$WORK/session-lib/session-services" \
 	WAYLAND_DISPLAY=wayland-session DISPLAY=:9 \
 	/repo/void/init/session/session-start
-wait_stat_at "$WORK/session-svc" ryoku-idle run \
+wait_stat_at "$WORK/session-svc" redku-idle run \
 	|| fail "session-start did not bring the roster service up"
-grep -q '^ryoku-idle start wayland=wayland-session$' "$LOG" \
+grep -q '^redku-idle start wayland=wayland-session$' "$LOG" \
 	|| fail "roster daemon did not receive session-start's compositor environment"
 [ "$(cat "$WORK/session-env/WAYLAND_DISPLAY")" = wayland-session ] \
 	|| fail "session-start did not publish WAYLAND_DISPLAY"
@@ -392,38 +392,38 @@ grep -q '^ryoku-idle start wayland=wayland-session$' "$LOG" \
 	|| fail "session-start published an excluded TURNSTILE variable"
 grep -q '^dbus-update-activation-environment --all$' "$LOG" \
 	|| fail "session-start did not update the D-Bus activation environment"
-ensure_event=$(grep -n '^ryoku-host session ensure --user$' "$LOG" | tail -1 | cut -d: -f1)
-service_event=$(grep -n '^ryoku-idle start wayland=wayland-session$' "$LOG" | tail -1 | cut -d: -f1)
+ensure_event=$(grep -n '^redku-host session ensure --user$' "$LOG" | tail -1 | cut -d: -f1)
+service_event=$(grep -n '^redku-idle start wayland=wayland-session$' "$LOG" | tail -1 | cut -d: -f1)
 [ -n "$ensure_event" ] && [ -n "$service_event" ] && [ "$ensure_event" -lt "$service_event" ] \
 	|| fail "session-start did not provision user services before starting the roster"
 
-sv down "$WORK/session-svc/ryoku-idle"
-touch "$WORK/session-svc/ryoku-idle/.ryoku-disabled"
-disabled_before=$(count 'ryoku-idle start')
+sv down "$WORK/session-svc/redku-idle"
+touch "$WORK/session-svc/redku-idle/.redku-disabled"
+disabled_before=$(count 'redku-idle start')
 PATH="$WORK/bin:$PATH" \
 	TURNSTILE_ENV_DIR="$WORK/session-env" \
-	RYOKU_INIT_LIB="$WORK/session-lib" \
-	RYOKU_USER_SERVICE_DIR="$WORK/session-svc" \
-	RYOKU_RUNIT_SESSION_SERVICES="$WORK/session-lib/session-services" \
+	REDKU_INIT_LIB="$WORK/session-lib" \
+	REDKU_USER_SERVICE_DIR="$WORK/session-svc" \
+	REDKU_RUNIT_SESSION_SERVICES="$WORK/session-lib/session-services" \
 	WAYLAND_DISPLAY=wayland-session \
 	/repo/void/init/session/session-start 2>"$WORK/disabled-session.log"
 sleep 1
-[ "$(count 'ryoku-idle start')" -eq "$disabled_before" ] \
+[ "$(count 'redku-idle start')" -eq "$disabled_before" ] \
 	|| fail "session-start resurrected a user-disabled service"
-rm "$WORK/session-svc/ryoku-idle/.ryoku-disabled"
+rm "$WORK/session-svc/redku-idle/.redku-disabled"
 
-echo crash > "$WORK/ctl/ryoku-host"
+echo crash > "$WORK/ctl/redku-host"
 PATH="$WORK/bin:$PATH" \
 	TURNSTILE_ENV_DIR="$WORK/session-env" \
-	RYOKU_INIT_LIB="$WORK/session-lib" \
-	RYOKU_USER_SERVICE_DIR="$WORK/session-svc" \
-	RYOKU_RUNIT_SESSION_SERVICES="$WORK/session-lib/session-services" \
+	REDKU_INIT_LIB="$WORK/session-lib" \
+	REDKU_USER_SERVICE_DIR="$WORK/session-svc" \
+	REDKU_RUNIT_SESSION_SERVICES="$WORK/session-lib/session-services" \
 	WAYLAND_DISPLAY=wayland-session \
 	/repo/void/init/session/session-start 2>"$WORK/failed-provision.log"
-grep -q 'could not provision Ryoku user services' "$WORK/failed-provision.log" \
+grep -q 'could not provision Redku user services' "$WORK/failed-provision.log" \
 	|| fail "session-start did not log a provisioning failure"
-echo exit0 > "$WORK/ctl/ryoku-host"
-sv down "$WORK/session-svc/ryoku-idle"
+echo exit0 > "$WORK/ctl/redku-host"
+sv down "$WORK/session-svc/redku-idle"
 kill "$SRSD" 2>/dev/null || true
 SRSD=
 pass "session-start publishes env and starts the down-marked roster"
@@ -432,26 +432,26 @@ pass "session-start publishes env and starts the down-marked roster"
 mkdir -p "$WORK/fresh-svc" "$WORK/fresh-env"
 env -u WAYLAND_DISPLAY \
 	TURNSTILE_ENV_DIR="$WORK/fresh-env" \
-	RYOKU_INIT_LIB="$WORK/session-lib" \
-	RYOKU_WAIT_WAYLAND=10 \
+	REDKU_INIT_LIB="$WORK/session-lib" \
+	REDKU_WAIT_WAYLAND=10 \
 	runsvdir "$WORK/fresh-svc" >/dev/null 2>&1 &
 SRSD=$!
-fresh_before=$(count 'ryoku-idle start')
+fresh_before=$(count 'redku-idle start')
 PATH="$WORK/bin:$PATH" \
 	TURNSTILE_ENV_DIR="$WORK/fresh-env" \
-	RYOKU_INIT_LIB="$WORK/session-lib" \
-	RYOKU_USER_SERVICE_DIR="$WORK/fresh-svc" \
-	RYOKU_RUNIT_SESSION_SERVICES="$WORK/session-lib/session-services" \
-	RYOKU_TEST_PROVISION_DIR="$WORK/fresh-svc" \
+	REDKU_INIT_LIB="$WORK/session-lib" \
+	REDKU_USER_SERVICE_DIR="$WORK/fresh-svc" \
+	REDKU_RUNIT_SESSION_SERVICES="$WORK/session-lib/session-services" \
+	REDKU_TEST_PROVISION_DIR="$WORK/fresh-svc" \
 	WAYLAND_DISPLAY=wayland-fresh \
 	/repo/void/init/session/session-start
-wait_stat_at "$WORK/fresh-svc" ryoku-idle run \
+wait_stat_at "$WORK/fresh-svc" redku-idle run \
 	|| fail "freshly provisioned session service did not start at first login"
-wait_count_ge 'ryoku-idle start' $((fresh_before+1)) \
+wait_count_ge 'redku-idle start' $((fresh_before+1)) \
 	|| fail "freshly provisioned roster service never ran"
-grep -q '^ryoku-idle start wayland=wayland-fresh$' "$LOG" \
+grep -q '^redku-idle start wayland=wayland-fresh$' "$LOG" \
 	|| fail "freshly provisioned service missed the first-login environment"
-sv down "$WORK/fresh-svc/ryoku-idle"
+sv down "$WORK/fresh-svc/redku-idle"
 kill "$SRSD" 2>/dev/null || true
 SRSD=
 pass "first login provisions and starts the full session roster"
@@ -472,7 +472,7 @@ lastbyte=$(od -An -tx1 "$out/XDG_PICTURES_DIR" | tr -d ' \n' | tail -c2)
 [ "$lastbyte" = 0a ] && fail "xdg-dirs wrote a trailing newline (envdir values must not have one)"
 pass "xdg-dirs renders Turnstile envdir files"
 
-#### 15. ryoku-host transients run beneath runsv with captured launch state.
+#### 15. redku-host transients run beneath runsv with captured launch state.
 mkdir -p "$WORK/caller-cwd"
 cat > "$WORK/bin/transient-probe" <<'EOF'
 #!/bin/sh
@@ -488,10 +488,10 @@ chmod +x "$WORK/bin/transient-probe"
 probe_value="captured value with ' apostrophe"
 (
 	cd "$WORK/caller-cwd"
-	RYOKU_HOST_INIT=runit RYOKU_USER_SERVICE_DIR="$WORK/svc" \
+	REDKU_HOST_INIT=runit REDKU_USER_SERVICE_DIR="$WORK/svc" \
 		TRANSIENT_VALUE="$probe_value" \
-		/ryoku-host transient start transient-live -- "$WORK/bin/transient-probe"
-) || fail "ryoku-host did not start the supervised transient"
+		/redku-host transient start transient-live -- "$WORK/bin/transient-probe"
+) || fail "redku-host did not start the supervised transient"
 i=0
 while [ ! -s "$WORK/transient.child" ] && [ "$i" -lt 40 ]; do
 	sleep 0.1
@@ -504,13 +504,13 @@ done
 probe_parent=$(cat "$WORK/transient.parent" 2>/dev/null)
 [ -n "$probe_parent" ] && [ "$(cat "/proc/$probe_parent/comm" 2>/dev/null)" = runsv ] ||
 	fail "supervised transient is not a child of runsv"
-RYOKU_HOST_INIT=runit RYOKU_USER_SERVICE_DIR="$WORK/svc" \
-	/ryoku-host transient is-active transient-live ||
+REDKU_HOST_INIT=runit REDKU_USER_SERVICE_DIR="$WORK/svc" \
+	/redku-host transient is-active transient-live ||
 	fail "supervised transient was not active"
 probe_pid=$(cat "$WORK/transient.pid")
 probe_child=$(cat "$WORK/transient.child")
-RYOKU_HOST_INIT=runit RYOKU_USER_SERVICE_DIR="$WORK/svc" \
-	/ryoku-host transient stop transient-live ||
+REDKU_HOST_INIT=runit REDKU_USER_SERVICE_DIR="$WORK/svc" \
+	/redku-host transient stop transient-live ||
 	fail "supervised transient did not stop"
 [ ! -e "$WORK/svc/transient-live" ] ||
 	fail "supervised transient service directory remained after stop"
@@ -518,13 +518,13 @@ kill -0 "$probe_pid" 2>/dev/null &&
 	fail "supervised transient process survived stop"
 kill -0 "$probe_child" 2>/dev/null &&
 	fail "supervised transient child survived stop"
-pass "ryoku-host transient is supervised, stateful, and fully removed"
+pass "redku-host transient is supervised, stateful, and fully removed"
 
 #### 16. manifest upgrade convergence: N starts its declared services; N+1
 ####     adds one service in each scope without another activation roster.
 UP=$WORK/manifest-upgrade
 mkdir -p "$UP/user" /etc/sv/manifest-system-n /etc/sv/manifest-system-n1 \
-	/etc/runit/runsvdir/default /usr/share/ryoku
+	/etc/runit/runsvdir/default /usr/share/redku
 make_manifest_service() {
 	dir=$1
 	mkdir -p "$dir"
@@ -543,36 +543,36 @@ runsvdir "$UP/user" >/dev/null 2>&1 &
 URSD=$!
 runsvdir /etc/runit/runsvdir/default >/dev/null 2>&1 &
 MRSD=$!
-cat > /usr/share/ryoku/services.tsv <<'EOF'
+cat > /usr/share/redku/services.tsv <<'EOF'
 id	scope	activation	systemd_unit	runit_service	user_disable_rule
 manifest-user-n	user	session	-	manifest-user-n	preserve
 manifest-system-n	system	boot	-	manifest-system-n	none
 EOF
-RYOKU_HOST_INIT=runit RYOKU_USER_SERVICE_DIR="$UP/user" \
-	/ryoku-host svc reconcile --user ||
+REDKU_HOST_INIT=runit REDKU_USER_SERVICE_DIR="$UP/user" \
+	/redku-host svc reconcile --user ||
 	fail "manifest N user reconcile failed"
-RYOKU_HOST_INIT=runit /ryoku-host svc reconcile --system ||
+REDKU_HOST_INIT=runit /redku-host svc reconcile --system ||
 	fail "manifest N system reconcile failed"
 wait_stat_at "$UP/user" manifest-user-n run ||
 	fail "manifest N user service was not supervised and running"
 wait_stat_at /etc/runit/runsvdir/default manifest-system-n run ||
 	fail "manifest N system service was not supervised and running"
-RYOKU_HOST_INIT=runit RYOKU_USER_SERVICE_DIR="$UP/user" \
-	/ryoku-host svc --user disable --now manifest-user-n ||
+REDKU_HOST_INIT=runit REDKU_USER_SERVICE_DIR="$UP/user" \
+	/redku-host svc --user disable --now manifest-user-n ||
 	fail "could not record the explicit user disable"
 wait_stat_at "$UP/user" manifest-user-n down ||
 	fail "explicitly disabled manifest N user service stayed up"
-cat > /usr/share/ryoku/services.tsv <<'EOF'
+cat > /usr/share/redku/services.tsv <<'EOF'
 id	scope	activation	systemd_unit	runit_service	user_disable_rule
 manifest-user-n	user	session	-	manifest-user-n	preserve
 manifest-system-n	system	boot	-	manifest-system-n	none
 manifest-user-n1	user	session	-	manifest-user-n1	preserve
 manifest-system-n1	system	boot	-	manifest-system-n1	none
 EOF
-RYOKU_HOST_INIT=runit RYOKU_USER_SERVICE_DIR="$UP/user" \
-	/ryoku-host svc reconcile --user ||
+REDKU_HOST_INIT=runit REDKU_USER_SERVICE_DIR="$UP/user" \
+	/redku-host svc reconcile --user ||
 	fail "manifest N+1 user reconcile failed"
-RYOKU_HOST_INIT=runit /ryoku-host svc reconcile --system ||
+REDKU_HOST_INIT=runit /redku-host svc reconcile --system ||
 	fail "manifest N+1 system reconcile failed"
 wait_stat_at "$UP/user" manifest-user-n1 run ||
 	fail "manifest N+1 user service was not supervised and running"
@@ -580,9 +580,9 @@ wait_stat_at /etc/runit/runsvdir/default manifest-system-n1 run ||
 	fail "manifest N+1 system service was not supervised and running"
 wait_stat_at "$UP/user" manifest-user-n down ||
 	fail "manifest N+1 resurrected the explicitly disabled user service"
-grep -qxF manifest-user-n1 "$UP/user/.ryoku-session-services" ||
+grep -qxF manifest-user-n1 "$UP/user/.redku-session-services" ||
 	fail "manifest N+1 user service is absent from the generated roster"
-if grep -qxF manifest-user-n "$UP/user/.ryoku-session-services"; then
+if grep -qxF manifest-user-n "$UP/user/.redku-session-services"; then
 	fail "explicitly disabled user service remained in the generated roster"
 fi
 pass "manifest N+1 starts new system and user services without reviving disables"
@@ -596,5 +596,5 @@ printf '%s' "$HARNESS" > "$HARNESS_PATH"
 docker run --rm \
 	-v "$ROOT:/repo:ro" \
 	-v "$HARNESS_PATH:/harness.sh:ro" \
-	-v "$HOST_BUILD/ryoku-host:/ryoku-host:ro" \
+	-v "$HOST_BUILD/redku-host:/redku-host:ro" \
 	"$IMAGE" sh /harness.sh

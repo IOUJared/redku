@@ -171,10 +171,10 @@ var soundGap = map[string]time.Duration{
 // open them by path. Empty when no home/cache dir is resolvable.
 func soundCacheDir() string {
 	if d := os.Getenv("XDG_CACHE_HOME"); d != "" {
-		return filepath.Join(d, "ryoku", "sounds")
+		return filepath.Join(d, "redku", "sounds")
 	}
 	if h := os.Getenv("HOME"); h != "" {
-		return filepath.Join(h, ".cache", "ryoku", "sounds")
+		return filepath.Join(h, ".cache", "redku", "sounds")
 	}
 	return ""
 }

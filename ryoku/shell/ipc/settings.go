@@ -18,13 +18,13 @@ import (
 )
 
 // settings.go is the shell's typed configuration, owned by the daemon and served
-// to QML and Ryoku Hub over the "settings" state topic. It is the single writer
-// of ~/.config/ryoku/shell.json: readers subscribe for a live frame, and every
+// to QML and Redku Hub over the "settings" state topic. It is the single writer
+// of ~/.config/redku/shell.json: readers subscribe for a live frame, and every
 // change is a settings.patch call, so two writers can never race on the file (a
 // setting silently reverting was the hazard of the Hub and the daemon both
 // writing it directly).
 //
-// The daemon owns a typed schema for the reference namespaces plus Ryoku's
+// The daemon owns a typed schema for the reference namespaces plus Redku's
 // Controls state. Those are validated: enum membership and integer ranges are
 // rejected, float strength/contrast/opacity values clamp into range, and
 // Controls drops unknown or duplicate layouts; unowned top-level keys pass through.
@@ -101,7 +101,7 @@ var (
 		"Reboot", "RecordingIndicator", "Screenshot", "Shutdown", "Tray", "VpnIndicator",
 		"Wallpaper",
 	}
-	// 17 menu widgets. AppLauncher is deliberately absent: Ryoku's launcher is its
+	// 17 menu widgets. AppLauncher is deliberately absent: Redku's launcher is its
 	// own standalone surface, not an in-frame menu widget, so it has no renderer
 	// here (user correction).
 	menuWidgetValues = []string{
@@ -122,8 +122,8 @@ var (
 )
 
 // settings mirrors the reference configuration schema (contract 14), minus the
-// icon-theme group, custom-CSS file, and app-launcher menu that Ryoku does not
-// consume. Ask and Controls are Ryoku's typed shell state.
+// icon-theme group, custom-CSS file, and app-launcher menu that Redku does not
+// consume. Ask and Controls are Redku's typed shell state.
 type settings struct {
 	DeckFrostEnabled  bool                  `json:"deckFrostEnabled"`
 	DeckFrost         float64               `json:"deckFrost"`
@@ -1203,7 +1203,7 @@ func (s *settingsStore) watch(quit <-chan struct{}, ready chan struct{}) {
 	}
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
-		log.Printf("ryoku-shell: settings watch unavailable, using slow reconciliation: %v", err)
+		log.Printf("redku-shell: settings watch unavailable, using slow reconciliation: %v", err)
 		announce()
 		s.watchFallback(quit)
 		return
@@ -1243,7 +1243,7 @@ func (s *settingsStore) watch(quit <-chan struct{}, ready chan struct{}) {
 		}
 	}
 	if err := resetWatch(); err != nil {
-		log.Printf("ryoku-shell: settings watch unavailable, using slow reconciliation: %v", err)
+		log.Printf("redku-shell: settings watch unavailable, using slow reconciliation: %v", err)
 		announce()
 		s.watchFallback(quit)
 		return
@@ -1251,7 +1251,7 @@ func (s *settingsStore) watch(quit <-chan struct{}, ready chan struct{}) {
 
 	stopFD, stopQuitWake, err := quitEventFD(quit)
 	if err != nil {
-		log.Printf("ryoku-shell: settings watch unavailable, using slow reconciliation: %v", err)
+		log.Printf("redku-shell: settings watch unavailable, using slow reconciliation: %v", err)
 		announce()
 		s.watchFallback(quit)
 		return
@@ -1272,7 +1272,7 @@ func (s *settingsStore) watch(quit <-chan struct{}, ready chan struct{}) {
 			if err == unix.EINTR {
 				continue
 			}
-			log.Printf("ryoku-shell: settings watch failed, using slow reconciliation: %v", err)
+			log.Printf("redku-shell: settings watch failed, using slow reconciliation: %v", err)
 			s.watchFallback(quit)
 			return
 		}
@@ -1318,7 +1318,7 @@ func (s *settingsStore) watch(quit <-chan struct{}, ready chan struct{}) {
 		}
 		if rewatch {
 			if err := resetWatch(); err != nil {
-				log.Printf("ryoku-shell: settings watch failed, using slow reconciliation: %v", err)
+				log.Printf("redku-shell: settings watch failed, using slow reconciliation: %v", err)
 				s.watchFallback(quit)
 				return
 			}

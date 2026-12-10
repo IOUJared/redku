@@ -9,7 +9,7 @@ ShellRoot {
     FloatingWindow {
         id: win
 
-        title: I18n.tr("Welcome to Ryoku")
+        title: I18n.tr("Welcome to Redku")
         readonly property int fitW: win.screen
             ? Math.min(1180, win.screen.width - 24) : 1180
         readonly property int fitH: win.screen

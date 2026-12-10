@@ -1,21 +1,21 @@
 /*
- * Ryoku browser animations (Zen userChrome), managed by `ryoku doctor`.
+ * Redku browser animations (Zen userChrome), managed by `redku doctor`.
  * CSS-only motion on Zen's own chrome hooks; palette via --zen-primary-color.
  * Edits here are overwritten; change the source in ryoku/cli/internal/doctor.
  */
 
 :root {
-  --ryoku-anim-ease: cubic-bezier(0.2, 0.9, 0.3, 1);
-  --ryoku-anim-fast: 0.16s;
-  --ryoku-anim-med: 0.24s;
+  --redku-anim-ease: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --redku-anim-fast: 0.16s;
+  --redku-anim-med: 0.24s;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   /* Tabs: open + switch */
   .tabbrowser-tab {
     transition:
-      transform var(--ryoku-anim-med) var(--ryoku-anim-ease),
-      opacity var(--ryoku-anim-med) ease;
+      transform var(--redku-anim-med) var(--redku-anim-ease),
+      opacity var(--redku-anim-med) ease;
   }
 
   .tabbrowser-tab:not([fadein]) {
@@ -30,23 +30,23 @@
 
   .tabbrowser-tab .tab-background {
     transition:
-      background var(--ryoku-anim-fast) ease,
-      box-shadow var(--ryoku-anim-fast) ease,
-      outline-color var(--ryoku-anim-fast) ease;
+      background var(--redku-anim-fast) ease,
+      box-shadow var(--redku-anim-fast) ease,
+      outline-color var(--redku-anim-fast) ease;
   }
 
   /* URL bar focus: round it, blur and push the page back */
   #urlbar[breakout-extend],
   #urlbar[breakout-extend] .urlbar-background {
     transition:
-      border-radius var(--ryoku-anim-med) ease,
-      box-shadow var(--ryoku-anim-med) ease;
+      border-radius var(--redku-anim-med) ease,
+      box-shadow var(--redku-anim-med) ease;
   }
 
   #zen-tabbox-wrapper {
     transition:
-      filter var(--ryoku-anim-med) ease,
-      transform var(--ryoku-anim-med) var(--ryoku-anim-ease);
+      filter var(--redku-anim-med) ease,
+      transform var(--redku-anim-med) var(--redku-anim-ease);
   }
 
   :root:has(#urlbar[breakout-extend]:focus-within) #zen-tabbox-wrapper {
@@ -61,8 +61,8 @@
     )
     browser {
     transition:
-      transform var(--ryoku-anim-med) cubic-bezier(0.3, 1.2, 0.5, 1),
-      scale var(--ryoku-anim-med) ease;
+      transform var(--redku-anim-med) cubic-bezier(0.3, 1.2, 0.5, 1),
+      scale var(--redku-anim-med) ease;
     scale: 0.985;
     border-radius: 14px;
   }
@@ -78,12 +78,12 @@
   /* Workspace / space switch: cross-fade the content */
   #zen-tabbox-wrapper browser {
     transition:
-      opacity var(--ryoku-anim-med) ease,
-      transform var(--ryoku-anim-med) var(--ryoku-anim-ease);
+      opacity var(--redku-anim-med) ease,
+      transform var(--redku-anim-med) var(--redku-anim-ease);
   }
 
   #zen-current-workspace-indicator {
-    transition: opacity var(--ryoku-anim-med) ease;
+    transition: opacity var(--redku-anim-med) ease;
   }
 
   /* Page-load bar: reshape Zen's native pill into a top sweep */
@@ -102,11 +102,11 @@
       color-mix(in srgb, var(--zen-primary-color, #8ab4f8) 45%, white) 100%
     ) !important;
     box-shadow: 0 0 8px color-mix(in srgb, var(--zen-primary-color, #8ab4f8) 60%, transparent) !important;
-    animation: ryoku-loadbar 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
+    animation: redku-loadbar 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
   }
 }
 
-@keyframes ryoku-loadbar {
+@keyframes redku-loadbar {
   0% {
     transform: translateX(-100%) scaleX(0.35) !important;
   }

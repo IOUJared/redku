@@ -2,7 +2,7 @@ import QtQuick
 import "../modules"
 import Quickshell
 import Quickshell.Wayland
-import Ryoku.PluginKit
+import Redku.PluginKit
 
 // The bar panel a plugin may open under its glyph: one shared window, one plugin
 // at a time, drawn on the same connected surface the built-in panels use so a
@@ -20,7 +20,7 @@ PanelWindow {
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "ryoku-plugin-panel"
+    WlrLayershell.namespace: "redku-plugin-panel"
 
     readonly property int barBottom: root.v2BarHeight
     readonly property int gap: 6

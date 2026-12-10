@@ -3,7 +3,7 @@ package doctor
 // Quickshell links Qt's private API, which breaks across Qt minor releases. The
 // repo package is rebuilt with Qt; an AUR build (quickshell-git) is not, and it
 // satisfies the dependency through provides, so the next Qt update turns every
-// Ryoku surface into a black screen and makes `ryoku reload` look inert.
+// Redku surface into a black screen and makes `redku reload` look inert.
 
 import (
 	"os"
@@ -30,7 +30,7 @@ func reconcileQuickshell(checkOnly bool) recResult {
 	bin, err := exec.LookPath("qs")
 	if err != nil {
 		if _, err := exec.LookPath("quickshell"); err != nil {
-			return warnRes(i18n.T("quickshell is not installed, so no Ryoku surface can render")).
+			return warnRes(i18n.T("quickshell is not installed, so no Redku surface can render")).
 				withFix(doctorInstallAdvice("quickshell"))
 		}
 		bin = "quickshell"
@@ -42,7 +42,7 @@ func reconcileQuickshell(checkOnly bool) recResult {
 
 	if runErr == nil {
 		if version, old := quickshellTooOld(out); old {
-			return warnRes(i18n.T("quickshell %s is too old for Ryoku; version %s or newer is required"), version, minimumQuickshell).
+			return warnRes(i18n.T("quickshell %s is too old for Redku; version %s or newer is required"), version, minimumQuickshell).
 				withFix(quickshellUpgradeAdvice())
 		}
 		switch {
@@ -66,13 +66,13 @@ func reconcileQuickshell(checkOnly bool) recResult {
 	if mod := staleQmlModule(out); mod != "" {
 		if checkOnly {
 			return wouldRes(i18n.T("the QML module %s was built against another Qt and stops the desktop loading"), filepath.Base(mod)).
-				withFix(i18n.T("ryoku doctor moves it aside; `ryoku deploy` rebuilds it against this Qt"))
+				withFix(i18n.T("redku doctor moves it aside; `redku deploy` rebuilds it against this Qt"))
 		}
 		if err := os.Rename(mod, mod+".stale"); err != nil {
 			return failRes(i18n.T("could not move the stale QML module %s aside: %v"), mod, err).
-				withFix(i18n.T("delete it by hand, then run `ryoku deploy`"))
+				withFix(i18n.T("delete it by hand, then run `redku deploy`"))
 		}
-		return fixedRes(i18n.T("moved the stale QML module %s aside; `ryoku deploy` rebuilds it"), filepath.Base(mod))
+		return fixedRes(i18n.T("moved the stale QML module %s aside; `redku deploy` rebuilds it"), filepath.Base(mod))
 	}
 
 	if !foreign {
@@ -86,9 +86,9 @@ func reconcileQuickshell(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("quickshell (%s) was built against another Qt and will not start: %s"), owner, reason).
-			withFix(i18n.T("ryoku doctor installs the repository build, which is rebuilt with Qt"))
+			withFix(i18n.T("redku doctor installs the repository build, which is rebuilt with Qt"))
 	}
-	if err := sys.Sudo("ryoku-host", "pkg", "install", "quickshell"); err != nil {
+	if err := sys.Sudo("redku-host", "pkg", "install", "quickshell"); err != nil {
 		return failRes(i18n.T("could not replace %s with the repository quickshell: %v"), owner, err).
 			withFix(i18n.T("%s, then restart the shell"), doctorInstallAdvice("quickshell"))
 	}

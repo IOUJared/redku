@@ -16,10 +16,10 @@ func TestVesktopPaletteMigration(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_STATE_HOME", state)
-	template := filepath.Join(config, "ryoku/user_edits/matugen/templates/vesktop-colors.css")
-	ownership := filepath.Join(state, "ryoku/palette-bridge/owned-files.tsv")
+	template := filepath.Join(config, "redku/user_edits/matugen/templates/vesktop-colors.css")
+	ownership := filepath.Join(state, "redku/palette-bridge/owned-files.tsv")
 	settings := filepath.Join(config, "vesktop/settings/settings.json")
-	overlay := filepath.Join(config, "ryoku/user_edits/matugen/apps.toml")
+	overlay := filepath.Join(config, "redku/user_edits/matugen/apps.toml")
 	write := func(path, content string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -53,19 +53,19 @@ func TestVesktopPaletteMigration(t *testing.T) {
 	write(overlay, legacy)
 	installer := filepath.Join(root, "installer.sh")
 
-	mergeRoot := filepath.Join(state, "ryoku/palette-bridge/vesktop")
+	mergeRoot := filepath.Join(state, "redku/palette-bridge/vesktop")
 	sourceHelper := filepath.Join(root, "vesktop/quickcss.sh")
 	sourceTemplate := filepath.Join(root, "templates/vesktop-colors.css")
 	write(sourceHelper, "# preserving helper fixture\n")
 	write(sourceTemplate, "# palette fixture\n")
 	write(filepath.Join(mergeRoot, "quickcss.sh"), "# preserving helper fixture\n")
-	write(filepath.Join(data, "ryoku/palette-bridge/templates/vesktop-colors.css"), "# palette fixture\n")
+	write(filepath.Join(data, "redku/palette-bridge/templates/vesktop-colors.css"), "# palette fixture\n")
 	hook := fmt.Sprintf("bash '%s' '%s' '%s'", filepath.Join(mergeRoot, "quickcss.sh"), filepath.Join(config, "vesktop/settings/quickCss.css"), filepath.Join(mergeRoot, "palette.css"))
 	encoded, _ := json.Marshal(hook)
 	upgraded := filepath.Join(root, "upgraded.toml")
 	write(upgraded, fmt.Sprintf("[templates.vesktop]\noutput_path = %q\npost_hook = %s\n", filepath.Join(mergeRoot, "palette.css"), encoded))
 	capability := "if [ \"$1\" = --capabilities ]; then printf 'palette-bridge-matugen-v2\\n'; exit 0; fi\n"
-	write(installer, capability+fmt.Sprintf("[ \"$1\" = --vesktop ] || exit 2\nmkdir -p \"$XDG_CONFIG_HOME/ryoku/palette-bridge\"\ncp %q \"$XDG_CONFIG_HOME/ryoku/palette-bridge/matugen.toml\"\nprintf '[config]\\n' > \"$XDG_CONFIG_HOME/ryoku/user_edits/matugen/apps.toml\"\n", upgraded))
+	write(installer, capability+fmt.Sprintf("[ \"$1\" = --vesktop ] || exit 2\nmkdir -p \"$XDG_CONFIG_HOME/redku/palette-bridge\"\ncp %q \"$XDG_CONFIG_HOME/redku/palette-bridge/matugen.toml\"\nprintf '[config]\\n' > \"$XDG_CONFIG_HOME/redku/user_edits/matugen/apps.toml\"\n", upgraded))
 
 	old := vesktopPaletteInstaller
 	vesktopPaletteInstaller = installer
@@ -102,7 +102,7 @@ func TestVesktopPaletteMigration(t *testing.T) {
 		t.Fatal("failure tests changed registration")
 	}
 
-	write(installer, capability+"printf '[config]\\n' > \"$XDG_CONFIG_HOME/ryoku/user_edits/matugen/apps.toml\"\n")
+	write(installer, capability+"printf '[config]\\n' > \"$XDG_CONFIG_HOME/redku/user_edits/matugen/apps.toml\"\n")
 	if r := reconcileVesktopPalette(false); r.status != recFailed {
 		t.Fatalf("deleted registration: %+v", r)
 	}
@@ -128,8 +128,8 @@ func TestVesktopPaletteDefaultHomeRegistration(t *testing.T) {
 	config, state := filepath.Join(home, ".config"), filepath.Join(home, ".local/state")
 	files := map[string]string{
 		filepath.Join(config, "vesktop/settings/settings.json"):      `{"useQuickCss":true}`,
-		filepath.Join(state, "ryoku/palette-bridge/owned-files.tsv"): "vesktop\t" + filepath.Join(config, "ryoku/user_edits/matugen/templates/vesktop-colors.css") + "\n",
-		filepath.Join(config, "ryoku/user_edits/matugen/apps.toml"):  "[templates.vesktop]\ninput_path = \"~/.config/matugen/templates/vesktop-colors.css\"\noutput_path = \"~/.config/vesktop/settings/quickCss.css\"\n",
+		filepath.Join(state, "redku/palette-bridge/owned-files.tsv"): "vesktop\t" + filepath.Join(config, "redku/user_edits/matugen/templates/vesktop-colors.css") + "\n",
+		filepath.Join(config, "redku/user_edits/matugen/apps.toml"):  "[templates.vesktop]\ninput_path = \"~/.config/matugen/templates/vesktop-colors.css\"\noutput_path = \"~/.config/vesktop/settings/quickCss.css\"\n",
 	}
 	for path, content := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

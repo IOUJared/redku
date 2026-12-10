@@ -86,7 +86,7 @@ func reconcileAudioRouting(checkOnly bool) recResult {
 
 	if checkOnly {
 		return wouldRes(i18n.T("%d stream(s) playing off the default sink %s"), len(stranded), def).
-			withFix("ryoku doctor")
+			withFix("redku doctor")
 	}
 	moved := 0
 	for _, id := range stranded {

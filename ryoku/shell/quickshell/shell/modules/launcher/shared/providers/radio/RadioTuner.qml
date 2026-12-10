@@ -123,7 +123,7 @@ Provider {
     Process {
         id: stationsProc
         running: true
-        command: ["ryoku-cmd-radio", "stations"]
+        command: ["redku-cmd-radio", "stations"]
         stdout: StdioCollector {
             onStreamFinished: {
                 var rows = [];

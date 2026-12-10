@@ -30,7 +30,7 @@ Singleton {
     signal loaded()
 
     readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME")
-        || (Quickshell.env("HOME") + "/.config")) + "/ryoku"
+        || (Quickshell.env("HOME") + "/.config")) + "/redku"
     readonly property string path: dir + "/ryoshot.json"
 
     property bool dirReady: false

@@ -14,9 +14,9 @@ src="$repo/ryoku/shell/quickshell/shell"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/Ryoku" "$work/shell/modules" "$work/cfg/ryoku"
+mkdir -p "$work/Redku" "$work/shell/modules" "$work/cfg/redku"
 ln -s "$repo/ryoku/ui" "$work/Ryoku/Ui"
-ln -s "$repo/ryoku/shell/framebars" "$work/Ryoku/FrameBars"
+ln -s "$repo/ryoku/shell/framebars" "$work/Redku/FrameBars"
 for child in "$src"/*; do
     name="$(basename "$child")"
     [[ "$name" == modules ]] && continue
@@ -31,7 +31,7 @@ cp "$here/cobalt-wizard-probe.qml" "$work/shell/probe.qml"
 # A helper path that cannot exist, so nothing in this run can reach a real
 # daemon even if a code path tried.
 XDG_CONFIG_HOME="$work/cfg" \
-    RYOKU_DOCKER_HELPER="$work/no-such-helper" \
+    REDKU_DOCKER_HELPER="$work/no-such-helper" \
     QML2_IMPORT_PATH="$work:${QML2_IMPORT_PATH:-$HOME/.local/lib/qt6/qml}" \
     timeout 40 qs -p "$work/shell/probe.qml" >"$work/probe.log" 2>&1 || true
 

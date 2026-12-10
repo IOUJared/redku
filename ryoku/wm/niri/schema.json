@@ -289,8 +289,8 @@
     "label": "Keyboard sounds",
     "desc": "A sound on every key press, in every app, for niri. Installs a small engine that reads the keyboard directly and adds nothing to niri's own workload.",
     "ctl": "install",
-    "pkg": "ryoku-keysounds-niri",
-    "launch": "ryoku-keysounds",
+    "pkg": "redku-keysounds-niri",
+    "launch": "redku-keysounds",
     "actionLabel": "Install engine",
     "src": "desktop.json",
     "page": "windowmanager"
@@ -310,7 +310,7 @@
     "group": "KEY SOUNDS",
     "key": "wm.niri.keysounds.profile",
     "label": "Sound profile",
-    "desc": "Which switch you hear; import Mechvibes packs as profiles with ryoku-keysounds-import",
+    "desc": "Which switch you hear; import Mechvibes packs as profiles with redku-keysounds-import",
     "ctl": "seg",
     "src": "desktop.json",
     "opts": [

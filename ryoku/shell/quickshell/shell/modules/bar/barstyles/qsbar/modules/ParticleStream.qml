@@ -11,7 +11,7 @@ Item {
     required property var   theme
     required property Item  layout   // island: exposes pillRuns, runRightEdge(), runLeftEdge()
     property bool active: false
-    // Ryoku CAVA feed: the stream flows on a passive sine when idle and swells
+    // Redku CAVA feed: the stream flows on a passive sine when idle and swells
     // with playback energy when music plays. Claimed only while the stream is
     // live so cava (owner-refcounted) runs solely when the gap animation is on
     // screen and unfrozen.
@@ -972,9 +972,9 @@ Item {
         lastNet7 = netMode7
     }
 
-    // Ryoku pushed an update (UpdateWidget's 6h poll flipped to available)
+    // Redku pushed an update (UpdateWidget's 6h poll flipped to available)
     readonly property bool upd7: theme.omarchyUpdateAvail === true
-    onUpd7Changed: if (armed7 && upd7) pushText("UPDATE READY", "RYOKU", 1, "long")
+    onUpd7Changed: if (armed7 && upd7) pushText("UPDATE READY", "REDKU", 1, "long")
 
     // do-not-disturb toggled
     readonly property bool dnd7: theme.notifSilenced === true
@@ -1043,7 +1043,7 @@ Item {
         id: pacTail
         running: root.active && root.reactorMode7 && root.ownsGlobalHelpers7
         command: ["bash", "-c",
-            "manager=$(ryoku-host pkgmgr 2>/dev/null); " +
+            "manager=$(redku-host pkgmgr 2>/dev/null); " +
             "if [ \"$manager\" != pacman ]; then " +
             "echo 'ParticleStream: native package log has no supported event stream; package-change animation disabled' >&2; exec sleep infinity; fi; " +
             "exec tail -n 0 -F /var/log/pacman.log 2>/dev/null"]

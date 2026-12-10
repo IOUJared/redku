@@ -20,9 +20,9 @@ func turnstileTestApp(t *testing.T, init string, runner *fakeRunner) (*App, *byt
 		turnstileFSRoot, turnstileNow = oldRoot, oldNow
 		turnstileSocketPaths, turnstileSocketPeerPID = oldSockets, oldPeer
 	})
-	app, stdout, stderr := testApp(runner, map[string]string{"RYOKU_HOST_INIT": init, "HOME": home})
+	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_INIT": init, "HOME": home})
 	app.cfg.UID, app.cfg.UIDSet = 0, true
-	app.cfg.InitLibDir = filepath.Join(root, "usr/lib/ryoku/runit")
+	app.cfg.InitLibDir = filepath.Join(root, "usr/lib/redku/runit")
 	if err := os.MkdirAll(filepath.Join(app.cfg.InitLibDir, "user"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestTurnstileSystemEnsureConfigPAMAndIdempotence(t *testing.T) {
 	if string(body) != want {
 		t.Fatalf("pam = %q", body)
 	}
-	backup, err := os.ReadFile(pam + ".ryoku-bak")
+	backup, err := os.ReadFile(pam + ".redku-bak")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestTurnstileSystemEnsureConfigPAMAndIdempotence(t *testing.T) {
 	if stdout.Len() != 0 {
 		t.Fatalf("second ensure reported changes: %q", stdout.String())
 	}
-	backup2, _ := os.ReadFile(pam + ".ryoku-bak")
+	backup2, _ := os.ReadFile(pam + ".redku-bak")
 	if string(backup2) != original {
 		t.Fatal("backup was overwritten")
 	}
@@ -117,7 +117,7 @@ func TestTurnstilePAMExistingEntryIsUntouchedAndFallbackPosition(t *testing.T) {
 	if string(got) != body {
 		t.Fatal("existing PAM file changed")
 	}
-	if _, err := os.Stat(existing + ".ryoku-bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(existing + ".redku-bak"); !os.IsNotExist(err) {
 		t.Fatal("existing entry created a backup")
 	}
 
@@ -174,15 +174,15 @@ func TestTurnstileUserEnsureProvisionsAndRefreshesServices(t *testing.T) {
 	sourceRoot := filepath.Join(app.cfg.InitLibDir, "user")
 	serviceRoot := filepath.Join(home, ".config/service")
 
-	writeFixture(t, filepath.Join(sourceRoot, "ryoku-shell", "run"), "#!/bin/sh\nexec new-shell\n")
-	writeFixture(t, filepath.Join(sourceRoot, "ryoku-shell", "finish"), "#!/bin/sh\nexit 0\n")
-	writeFixture(t, filepath.Join(sourceRoot, "ryoku-shell", "conf"), "export READY=1\n")
-	writeFixture(t, filepath.Join(sourceRoot, "ryoku-shell", "log", "run"), "#!/bin/sh\nexec logger\n")
-	writeFixture(t, filepath.Join(sourceRoot, "ryoku-shell", "down"), "")
+	writeFixture(t, filepath.Join(sourceRoot, "redku-shell", "run"), "#!/bin/sh\nexec new-shell\n")
+	writeFixture(t, filepath.Join(sourceRoot, "redku-shell", "finish"), "#!/bin/sh\nexit 0\n")
+	writeFixture(t, filepath.Join(sourceRoot, "redku-shell", "conf"), "export READY=1\n")
+	writeFixture(t, filepath.Join(sourceRoot, "redku-shell", "log", "run"), "#!/bin/sh\nexec logger\n")
+	writeFixture(t, filepath.Join(sourceRoot, "redku-shell", "down"), "")
 	for _, path := range []string{
-		filepath.Join(sourceRoot, "ryoku-shell", "run"),
-		filepath.Join(sourceRoot, "ryoku-shell", "finish"),
-		filepath.Join(sourceRoot, "ryoku-shell", "log", "run"),
+		filepath.Join(sourceRoot, "redku-shell", "run"),
+		filepath.Join(sourceRoot, "redku-shell", "finish"),
+		filepath.Join(sourceRoot, "redku-shell", "log", "run"),
 	} {
 		if err := os.Chmod(path, 0o755); err != nil {
 			t.Fatal(err)
@@ -193,19 +193,19 @@ func TestTurnstileUserEnsureProvisionsAndRefreshesServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFixture(t, filepath.Join(sourceRoot, "wireplumber", "run"), "#!/bin/sh\nexec wireplumber\n")
-	writeFixture(t, filepath.Join(sourceRoot, "ryoku-idle", "run"), "#!/bin/sh\nexec ryoku-idle\n")
-	writeFixture(t, filepath.Join(sourceRoot, "ryoku-idle", "down"), "")
-	if err := os.Chmod(filepath.Join(sourceRoot, "ryoku-idle", "run"), 0o755); err != nil {
+	writeFixture(t, filepath.Join(sourceRoot, "redku-idle", "run"), "#!/bin/sh\nexec redku-idle\n")
+	writeFixture(t, filepath.Join(sourceRoot, "redku-idle", "down"), "")
+	if err := os.Chmod(filepath.Join(sourceRoot, "redku-idle", "run"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	writeFixture(t, filepath.Join(serviceRoot, "ryoku-shell", "run"), "stale\n")
-	writeFixture(t, filepath.Join(serviceRoot, "ryoku-shell", "finish"), "stale\n")
-	writeFixture(t, filepath.Join(serviceRoot, "ryoku-shell", "conf"), "stale\n")
-	writeFixture(t, filepath.Join(serviceRoot, "ryoku-shell", "log", "run"), "stale\n")
-	writeFixture(t, filepath.Join(serviceRoot, "ryoku-shell", "log", "supervise", "status"), "live logger state")
-	writeFixture(t, filepath.Join(serviceRoot, "ryoku-shell", "supervise", "status"), "live service state")
-	writeFixture(t, filepath.Join(serviceRoot, "ryoku-shell", "down"), "")
+	writeFixture(t, filepath.Join(serviceRoot, "redku-shell", "run"), "stale\n")
+	writeFixture(t, filepath.Join(serviceRoot, "redku-shell", "finish"), "stale\n")
+	writeFixture(t, filepath.Join(serviceRoot, "redku-shell", "conf"), "stale\n")
+	writeFixture(t, filepath.Join(serviceRoot, "redku-shell", "log", "run"), "stale\n")
+	writeFixture(t, filepath.Join(serviceRoot, "redku-shell", "log", "supervise", "status"), "live logger state")
+	writeFixture(t, filepath.Join(serviceRoot, "redku-shell", "supervise", "status"), "live service state")
+	writeFixture(t, filepath.Join(serviceRoot, "redku-shell", "down"), "")
 	writeFixture(t, filepath.Join(serviceRoot, "pipewire", "run"), "stale\n")
 	writeFixture(t, filepath.Join(serviceRoot, "pipewire", "down"), "")
 	writeFixture(t, filepath.Join(serviceRoot, "pipewire", runitUserDisabledMarker), "")
@@ -214,22 +214,22 @@ func TestTurnstileUserEnsureProvisionsAndRefreshesServices(t *testing.T) {
 		t.Fatal(code)
 	}
 	for relative, want := range map[string]string{
-		"ryoku-shell/run":                  "#!/bin/sh\nexec new-shell\n",
-		"ryoku-shell/finish":               "#!/bin/sh\nexit 0\n",
-		"ryoku-shell/conf":                 "export READY=1\n",
-		"ryoku-shell/log/run":              "#!/bin/sh\nexec logger\n",
-		"ryoku-shell/supervise/status":     "live service state",
-		"ryoku-shell/log/supervise/status": "live logger state",
+		"redku-shell/run":                  "#!/bin/sh\nexec new-shell\n",
+		"redku-shell/finish":               "#!/bin/sh\nexit 0\n",
+		"redku-shell/conf":                 "export READY=1\n",
+		"redku-shell/log/run":              "#!/bin/sh\nexec logger\n",
+		"redku-shell/supervise/status":     "live service state",
+		"redku-shell/log/supervise/status": "live logger state",
 		"pipewire/run":                     "#!/bin/sh\nexec pipewire\n",
 		"wireplumber/run":                  "#!/bin/sh\nexec wireplumber\n",
-		"ryoku-idle/run":                   "#!/bin/sh\nexec ryoku-idle\n",
+		"redku-idle/run":                   "#!/bin/sh\nexec redku-idle\n",
 	} {
 		body, err := os.ReadFile(filepath.Join(serviceRoot, relative))
 		if err != nil || string(body) != want {
 			t.Errorf("%s = %q, %v; want %q", relative, body, err, want)
 		}
 	}
-	for _, relative := range []string{"ryoku-shell/down", "ryoku-idle/down", "pipewire/down", "pipewire/" + runitUserDisabledMarker} {
+	for _, relative := range []string{"redku-shell/down", "redku-idle/down", "pipewire/down", "pipewire/" + runitUserDisabledMarker} {
 		if _, err := os.Stat(filepath.Join(serviceRoot, relative)); err != nil {
 			t.Errorf("%s was not preserved: %v", relative, err)
 		}
@@ -237,7 +237,7 @@ func TestTurnstileUserEnsureProvisionsAndRefreshesServices(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(serviceRoot, "wireplumber", "down")); !os.IsNotExist(err) {
 		t.Errorf("fresh login service gained a down file: %v", err)
 	}
-	for _, relative := range []string{"ryoku-shell/run", "ryoku-shell/finish", "ryoku-shell/log/run", "ryoku-idle/run"} {
+	for _, relative := range []string{"redku-shell/run", "redku-shell/finish", "redku-shell/log/run", "redku-idle/run"} {
 		info, err := os.Stat(filepath.Join(serviceRoot, relative))
 		if err != nil {
 			t.Errorf("%s stat: %v", relative, err)
@@ -274,7 +274,7 @@ func TestTurnstileCheckReportsEveryProblemClass(t *testing.T) {
 		if key == "HOME" {
 			return home
 		}
-		if key == "RYOKU_HOST_INIT" {
+		if key == "REDKU_HOST_INIT" {
 			return "runit"
 		}
 		if key == "XDG_RUNTIME_DIR" {
@@ -415,7 +415,7 @@ func TestSessionWrapperDefaultBackupDirectory(t *testing.T) {
 	if code := app.SessionFixWrappers(nil); code != ExitOK {
 		t.Fatal(code)
 	}
-	backup := filepath.Join(home, ".local/state/ryoku/session-backup/20261009T123000Z", strings.TrimPrefix(profile, "/"))
+	backup := filepath.Join(home, ".local/state/redku/session-backup/20261009T123000Z", strings.TrimPrefix(profile, "/"))
 	if _, err := os.Stat(backup); err != nil {
 		t.Fatalf("default backup: %v", err)
 	}

@@ -22,7 +22,7 @@ func reconcileHermesAgent(_ bool) recResult {
 
 	result := noteRes(i18n.T("Hermes agent is installed; its version could not be read"))
 	if version != "" {
-		result = noteRes(i18n.T("Hermes agent %s is installed; Ryoku setup leaves existing installs untouched"), version)
+		result = noteRes(i18n.T("Hermes agent %s is installed; Redku setup leaves existing installs untouched"), version)
 	}
 	return result.withFix(i18n.T("update Hermes through its own installer or checkout"))
 }

@@ -7,7 +7,7 @@ import Ryoku.Ui.Singletons
 
 // Kit is a one-shot `qs -c keys` app bound to Super+K. It maps a full-screen
 // layer-shell overlay on every monitor; only the focused output carries the card
-// and keyboard. The legend comes from `ryoku-hub keybinds`, the same catalogue
+// and keyboard. The legend comes from `redku-hub keybinds`, the same catalogue
 // the Hub reads, so shortcuts stay in sync. Quitting releases the launch flock
 // and leaves no idle process.
 ShellRoot {
@@ -18,8 +18,8 @@ ShellRoot {
     property var categories: []
     property bool loaded: false
     property bool closing: false
-    property string requestedTab: Quickshell.env("RYOKU_KIT_TAB")
-    property string requestedRail: Quickshell.env("RYOKU_KIT_RAIL")
+    property string requestedTab: Quickshell.env("REDKU_KIT_TAB")
+    property string requestedRail: Quickshell.env("REDKU_KIT_RAIL")
     property int requestRevision: 0
 
     function openKit(tab, rail) {
@@ -38,7 +38,7 @@ ShellRoot {
 
     Process {
         running: true
-        command: ["ryoku-hub", "keybinds"]
+        command: ["redku-hub", "keybinds"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -81,7 +81,7 @@ ShellRoot {
             screen: modelData
             color: "transparent"
             exclusiveZone: 0
-            WlrLayershell.namespace: "ryoku-keys"
+            WlrLayershell.namespace: "redku-keys"
             WlrLayershell.layer: WlrLayer.Overlay
             anchors { top: true; bottom: true; left: true; right: true }
 

@@ -9,7 +9,7 @@ import (
 func TestConflictPath(t *testing.T) {
 	cases := map[string]string{
 		"noto-fonts: /usr/share/fontconfig/conf.avail/46-noto-sans.conf exists in filesystem":          "/usr/share/fontconfig/conf.avail/46-noto-sans.conf",
-		"ryoku-desktop: /usr/lib/systemd/system/ryoku-network-kill-guard.service exists in filesystem": "/usr/lib/systemd/system/ryoku-network-kill-guard.service",
+		"redku-desktop: /usr/lib/systemd/system/redku-network-kill-guard.service exists in filesystem": "/usr/lib/systemd/system/redku-network-kill-guard.service",
 		"foo: /a/b exists in filesystem (owned by bar)":                                                "/a/b",
 		" downloading...": "",
 		"error: failed to commit transaction (conflicting files)": "",
@@ -36,12 +36,12 @@ func TestTransactionCollectsConflictsAndReasons(t *testing.T) {
 	}
 	keep := os.Stdout
 	os.Stdout = devnull
-	script := `printf '%s\n' '(1/2) upgrading ryoku' 'ryoku-desktop: /usr/share/plymouth/themes/ryoku/bullet.png exists in filesystem' 'error: failed to commit transaction (conflicting files)' 'error: failed to commit transaction (conflicting files)'; exit 1`
+	script := `printf '%s\n' '(1/2) upgrading redku' 'redku-desktop: /usr/share/plymouth/themes/redku/bullet.png exists in filesystem' 'error: failed to commit transaction (conflicting files)' 'error: failed to commit transaction (conflicting files)'; exit 1`
 	conflicts, err := runUpgradeCollecting("test", []string{"bash", "-c", script})
 	os.Stdout = keep
 	devnull.Close()
 
-	if len(conflicts) != 1 || conflicts[0] != "/usr/share/plymouth/themes/ryoku/bullet.png" {
+	if len(conflicts) != 1 || conflicts[0] != "/usr/share/plymouth/themes/redku/bullet.png" {
 		t.Errorf("conflicts = %q, want the one pacman conflict path", conflicts)
 	}
 	if err == nil || strings.Count(err.Error(), "failed to commit transaction") != 1 {
@@ -63,12 +63,12 @@ func TestTransactionErrorNamesTheConflict(t *testing.T) {
 	}
 	keep := os.Stdout
 	os.Stdout = devnull
-	script := `printf '%s\n' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict. Remove limine-entry-tool? [y/N] error: unresolvable package conflicts detected' 'error: failed to prepare transaction (conflicting dependencies)' '' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict' ":: unable to satisfy dependency 'python-databases' required by ryoku-hub"; exit 1`
+	script := `printf '%s\n' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict. Remove limine-entry-tool? [y/N] error: unresolvable package conflicts detected' 'error: failed to prepare transaction (conflicting dependencies)' '' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict' ":: unable to satisfy dependency 'python-databases' required by redku-hub"; exit 1`
 	_, err = runUpgradeCollecting("test", []string{"bash", "-c", script})
 	os.Stdout = keep
 	devnull.Close()
 
-	want := "failed to prepare transaction (conflicting dependencies); limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict; unable to satisfy dependency 'python-databases' required by ryoku-hub: exit status 1"
+	want := "failed to prepare transaction (conflicting dependencies); limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict; unable to satisfy dependency 'python-databases' required by redku-hub: exit status 1"
 	if err == nil || err.Error() != want {
 		t.Fatalf("error = %v\nwant %s", err, want)
 	}
@@ -81,10 +81,10 @@ func TestVoidInhibitorUsesHostSeam(t *testing.T) {
 	oldInhibit := sleepInhibitOK
 	sleepInhibitOK = func() bool { return true }
 	t.Cleanup(func() { sleepInhibitOK = oldInhibit })
-	t.Setenv("RYOKU_HOST_INIT", "runit")
+	t.Setenv("REDKU_HOST_INIT", "runit")
 
 	got := strings.Join(inhibited("package update", []string{"xbps-install", "-Syu"}), " ")
-	want := "ryoku-host inhibit --what=sleep:idle --who=ryoku update --why=package update --mode=block xbps-install -Syu"
+	want := "redku-host inhibit --what=sleep:idle --who=redku update --why=package update --mode=block xbps-install -Syu"
 	if got != want || strings.Contains(got, "systemd") {
 		t.Fatalf("inhibited command = %q, want %q", got, want)
 	}

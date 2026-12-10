@@ -82,12 +82,12 @@ PanelWindow {
     }
 
     function editShot() {
-        Spawn.run(["env", "RYOSHOT_OPEN=" + entry.path, "ryoku-cmd-ryoshot"]);
+        Spawn.run(["env", "RYOSHOT_OPEN=" + entry.path, "redku-cmd-ryoshot"]);
         pin.closeSelf();
     }
-    function copyShot() { Quickshell.execDetached(["ryoku-shell", "clip-copy", "image/png", entry.path]); }
+    function copyShot() { Quickshell.execDetached(["redku-shell", "clip-copy", "image/png", entry.path]); }
     function copyLink() {
-        Quickshell.execDetached(["sh", "-c", "printf %s \"$1\" > \"$2\"; ryoku-shell clip-copy text/plain \"$2\"",
+        Quickshell.execDetached(["sh", "-c", "printf %s \"$1\" > \"$2\"; redku-shell clip-copy text/plain \"$2\"",
             "sh", entry.path, "/tmp/ryopin-path.txt"]);
     }
     function closeSelf() { pin.closed(entry.path); }

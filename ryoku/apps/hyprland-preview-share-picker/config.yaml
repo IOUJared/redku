@@ -4,7 +4,7 @@
 # Paths resolve against this file's directory, so the palette matugen renders on
 # every wallpaper change has to be reached relatively. A palette not rendered yet
 # is a warning, not an error: the picker opens wearing stock GTK.
-stylesheets: ["../../.cache/ryoku/share-picker.css"]
+stylesheets: ["../../.cache/redku/share-picker.css"]
 
 # Outputs always has something in it; a toplevel list can be empty.
 default_page: outputs

@@ -78,7 +78,7 @@ func (m *niriImportMapper) mapTop(node *kdlNode) {
 			setNested(m.desktop, false, "input", "middleClickPaste")
 			m.item(node, "setting", true)
 		} else {
-			m.keep(node, "setting", "This clipboard block has no Ryoku setting.")
+			m.keep(node, "setting", "This clipboard block has no Redku setting.")
 		}
 	default:
 		m.keep(node, "raw", fmt.Sprintf("Unknown top-level node %q is preserved.", node.Name))
@@ -117,7 +117,7 @@ func (m *niriImportMapper) mapInput(node *kdlNode) {
 		case "mod-key-nested":
 			setFirstArg(m.niri, child, "modKeyNested")
 		default:
-			m.keepWrapped(node.Name, child, "setting", fmt.Sprintf("input.%s has no Ryoku setting.", child.Name))
+			m.keepWrapped(node.Name, child, "setting", fmt.Sprintf("input.%s has no Redku setting.", child.Name))
 		}
 	}
 	m.item(node, "setting", true)
@@ -159,7 +159,7 @@ func (m *niriImportMapper) mapPointer(node *kdlNode, touchpad bool) {
 			if touchpad {
 				setNested(m.desktop, nodeEnabled(child), append(path, "tapToClick")...)
 			} else {
-				m.keepWrapped("input { mouse", child, "setting", "Mouse tap has no Ryoku setting.")
+				m.keepWrapped("input { mouse", child, "setting", "Mouse tap has no Redku setting.")
 			}
 		case "natural-scroll":
 			key := "mouseNaturalScroll"
@@ -232,7 +232,7 @@ func (m *niriImportMapper) mapLayout(node *kdlNode) {
 			if p := child.Child("proportion"); p != nil {
 				setFirstFloat(m.niri, p, "defaultColumnWidth")
 			} else {
-				m.keepWrapped(node.Name, child, "setting", "A fixed default column width has no proportional Ryoku field.")
+				m.keepWrapped(node.Name, child, "setting", "A fixed default column width has no proportional Redku field.")
 			}
 		case "preset-column-widths":
 			setNested(m.niri, proportions(child), "presetColumnWidths")
@@ -271,7 +271,7 @@ func (m *niriImportMapper) mapLayout(node *kdlNode) {
 			setNested(m.niri, child.Child("off") == nil, "insertHint")
 		case "border", "focus-ring":
 		default:
-			m.keepWrapped(node.Name, child, "setting", fmt.Sprintf("layout.%s has no Ryoku setting.", child.Name))
+			m.keepWrapped(node.Name, child, "setting", fmt.Sprintf("layout.%s has no Redku setting.", child.Name))
 		}
 	}
 	m.item(node, "setting", true)
@@ -492,13 +492,13 @@ func (m *niriImportMapper) mapBinds(node *kdlNode) {
 			mapped.Conflict = true
 			mapped.ShadowsShipped = true
 			c := niriImportConflict{Combo: combo, Norm: norm, Kind: "shipped"}
-			c.Ryoku.Action, c.Ryoku.Desc = owner.id, owner.desc
+			c.Redku.Action, c.Redku.Desc = owner.id, owner.desc
 			c.Mine.Raw, c.Mine.Desc = bind.Raw, desc
 			m.conflict = append(m.conflict, c)
 		} else if seen[norm] {
 			mapped.Conflict = true
 			c := niriImportConflict{Combo: combo, Norm: norm, Kind: "duplicate"}
-			c.Ryoku.Action, c.Ryoku.Desc = "", "Earlier imported bind"
+			c.Redku.Action, c.Redku.Desc = "", "Earlier imported bind"
 			c.Mine.Raw, c.Mine.Desc = bind.Raw, desc
 			m.conflict = append(m.conflict, c)
 		}

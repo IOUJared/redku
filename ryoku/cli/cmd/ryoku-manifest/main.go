@@ -1,9 +1,9 @@
-// Command ryoku-manifest generates the release control manifest from a Ryoku
+// Command redku-manifest generates the release control manifest from a Redku
 // checkout. build-repo.sh and fedora's build-rpm-repo.sh run it at publish time
 // and serve the result beside the channel's release.json; nothing else writes
 // it, and no one edits it.
 //
-// Usage: ryoku-manifest -repo <checkout> -release <str> -version <pkgver>
+// Usage: redku-manifest -repo <checkout> -release <str> -version <pkgver>
 //
 //	-commit <sha> -channel <stable|testing|v<tag>> [-edition fedora]
 //	[-choices <path>] -out <file>
@@ -25,9 +25,9 @@ import (
 const installerLane = "desktop"
 
 func main() {
-	repo := flag.String("repo", ".", "ryoku checkout to read")
+	repo := flag.String("repo", ".", "redku checkout to read")
 	release := flag.String("release", "unknown", "release string")
-	version := flag.String("version", "", "shared RYOKU_PKGVER the first-party set is pinned to")
+	version := flag.String("version", "", "shared REDKU_PKGVER the first-party set is pinned to")
 	commit := flag.String("commit", "unknown", "full commit SHA")
 	channel := flag.String("channel", "stable", "channel this manifest is published to")
 	edition := flag.String("edition", "", "translate for an edition's own repository (fedora); empty for Arch")
@@ -41,25 +41,25 @@ func main() {
 	}
 	choicePackages, err := ryokumanifest.ChoicePackages(choicesPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ryoku-manifest:", err)
+		fmt.Fprintln(os.Stderr, "redku-manifest:", err)
 		os.Exit(1)
 	}
 	in, err := readInputs(*repo, *release, *version, *commit, *channel)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ryoku-manifest:", err)
+		fmt.Fprintln(os.Stderr, "redku-manifest:", err)
 		os.Exit(1)
 	}
 	in.Choices = choicePackages
 	m := ryokumanifest.Build(in)
 	if *edition != "" {
 		if m, err = translate(m, *repo, *edition); err != nil {
-			fmt.Fprintln(os.Stderr, "ryoku-manifest:", err)
+			fmt.Fprintln(os.Stderr, "redku-manifest:", err)
 			os.Exit(1)
 		}
 	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ryoku-manifest:", err)
+		fmt.Fprintln(os.Stderr, "redku-manifest:", err)
 		os.Exit(1)
 	}
 	b = append(b, '\n')
@@ -68,10 +68,10 @@ func main() {
 		return
 	}
 	if err := os.WriteFile(*out, b, 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "ryoku-manifest:", err)
+		fmt.Fprintln(os.Stderr, "redku-manifest:", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "ryoku-manifest: %d names (%d base, %d first-party, %d AUR, %d provisioned)\n",
+	fmt.Fprintf(os.Stderr, "redku-manifest: %d names (%d base, %d first-party, %d AUR, %d provisioned)\n",
 		len(m.Names()), len(m.Base), len(m.FirstParty), len(m.AUR), len(m.Provisioned))
 }
 

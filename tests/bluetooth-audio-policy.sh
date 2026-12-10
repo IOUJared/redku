@@ -5,13 +5,13 @@
 # This asserted `autoswitch-to-headset-profile: false` from the day it was
 # written, and kept asserting it after the shipped policy deliberately became
 # `true` (a Bluetooth mic did not work at all with it off). So it failed for
-# weeks while describing an intent Ryoku had abandoned, which is worse than no
+# weeks while describing an intent Redku had abandoned, which is worse than no
 # test: a red suite everyone learns to ignore. It now pins the policy that
 # actually ships, and the codec order along with it, so changing either is a
 # deliberate act with a test to update.
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 if ! command -v pw-config >/dev/null 2>&1; then
   printf 'SKIP: pw-config is unavailable\n'
   exit 0
@@ -21,7 +21,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/wireplumber/wireplumber.conf.d"
 cp /usr/share/wireplumber/wireplumber.conf "$work/wireplumber/"
-cp "$ROOT/ryoku/apps/wireplumber/wireplumber.conf.d/51-ryoku-bluetooth.conf" \
+cp "$ROOT/ryoku/apps/wireplumber/wireplumber.conf.d/51-redku-bluetooth.conf" \
   "$work/wireplumber/wireplumber.conf.d/"
 
 fail() { printf 'FAIL: %s\n%s\n' "$1" "${2:-}" >&2; exit 1; }

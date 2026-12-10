@@ -14,9 +14,9 @@ func TestClassifyMode(t *testing.T) {
 		name, value, want string
 	}{
 		{"empty is hybrid", "", "hybrid"},
-		{"dgpu primary is performance", "/dev/dri/ryoku-gpu-0000-01-00-0:/dev/dri/ryoku-gpu-0000-65-00-0", "performance"},
-		{"igpu solo is passthrough", "/dev/dri/ryoku-gpu-0000-65-00-0", "passthrough"},
-		{"igpu primary but not solo is hybrid", "/dev/dri/ryoku-gpu-0000-65-00-0:/dev/dri/ryoku-gpu-0000-01-00-0", "hybrid"},
+		{"dgpu primary is performance", "/dev/dri/redku-gpu-0000-01-00-0:/dev/dri/redku-gpu-0000-65-00-0", "performance"},
+		{"igpu solo is passthrough", "/dev/dri/redku-gpu-0000-65-00-0", "passthrough"},
+		{"igpu primary but not solo is hybrid", "/dev/dri/redku-gpu-0000-65-00-0:/dev/dri/redku-gpu-0000-01-00-0", "hybrid"},
 		{"cardN form is unclassified (hybrid)", "/dev/dri/card1:/dev/dri/card0", "hybrid"},
 	}
 	for _, tc := range cases {
@@ -55,7 +55,7 @@ func TestGpuPerformancePolicy(t *testing.T) {
 	}
 
 	gpuPolicyStatusOutput = func() ([]byte, error) {
-		return nil, errors.New("older ryoku-gpu")
+		return nil, errors.New("older redku-gpu")
 	}
 	r = gpuPerformancePolicy()
 	if !r.PerformanceAvailable || r.PerformanceReason != "" || r.PerformanceRoute != "" {
@@ -80,11 +80,11 @@ func TestGpuModeCost(t *testing.T) {
 func TestReadAQValue(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "gpu.lua")
-	lua := "-- managed\nhl.env(\"AQ_DRM_DEVICES\", \"/dev/dri/ryoku-gpu-0000-01-00-0\")\nhl.config({})\n"
+	lua := "-- managed\nhl.env(\"AQ_DRM_DEVICES\", \"/dev/dri/redku-gpu-0000-01-00-0\")\nhl.config({})\n"
 	if err := os.WriteFile(p, []byte(lua), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if v := readAQValue(p); v != "/dev/dri/ryoku-gpu-0000-01-00-0" {
+	if v := readAQValue(p); v != "/dev/dri/redku-gpu-0000-01-00-0" {
 		t.Errorf("readAQValue = %q", v)
 	}
 	if v := readAQValue(filepath.Join(dir, "missing.lua")); v != "" {

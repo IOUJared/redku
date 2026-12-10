@@ -1,6 +1,6 @@
-# Contributing to Ryoku
+# Contributing to Redku
 
-Thanks for helping build Ryoku. This guide covers how to work in this repository
+Thanks for helping build Redku. This guide covers how to work in this repository
 so your change lands cleanly. It is short on purpose; the deeper detail lives in
 [`docs/`](docs/) and [`AGENTS.md`](AGENTS.md).
 
@@ -10,7 +10,7 @@ Read these first, then keep them open while you work:
 
 - [`AGENTS.md`](AGENTS.md) the cardinal rules. They are not negotiable, and most
   are enforced by the git hooks.
-- [`docs/ryoku.md`](docs/ryoku.md) what Ryoku is and how the parts fit.
+- [`docs/redku.md`](docs/redku.md) what Redku is and how the parts fit.
 - [`docs/structure.md`](docs/structure.md) where everything lives and the one job
   it has.
 - [`docs/conventions.md`](docs/conventions.md) how code and config are written
@@ -37,11 +37,11 @@ Read these first, then keep them open while you work:
 
 ## Set up the dev loop
 
-Ryoku is developed on a running Ryoku machine, or Arch running Hyprland or niri.
+Redku is developed on a running Redku machine, or Arch running Hyprland or niri.
 Edit the repository, deploy, and test live:
 
 ```bash
-ryoku/shell/dev-run.sh       # build ryoku-shell and run it from the checkout (hot reload)
+ryoku/shell/dev-run.sh       # build redku-shell and run it from the checkout (hot reload)
 ryoku/shell/dev-binds.sh on  # bind the shell keys for this session
 ryoku/shell/dev-stop.sh      # stop the dev shell
 ryoku/shell/deploy.sh        # lay the repo configs into ~/.config one way
@@ -60,8 +60,8 @@ full set, or let the installer's deploy step do it on a fresh machine.
   per file. A capability the desktop must learn is a new field on the provider's
   `caps`, never a name test outside `ryoku/wm/`.
 - A **shell surface**: a new component under `ryoku/shell/quickshell/`, with any
-  state wired through `ryoku-shell` (`ryoku/shell/ipc/`).
-- A **system helper**: a `ryoku-<thing>` script under `system/hardware/.../`,
+  state wired through `redku-shell` (`ryoku/shell/ipc/`).
+- A **system helper**: a `redku-<thing>` script under `system/hardware/.../`,
   installed via `install_bin` in `installation/backend/lib/deploy.sh`, and invoked
   by name from Lua autostart or a keybind.
 
@@ -94,7 +94,7 @@ Test behavior on the running system, not only that a file parses:
 - Shell scripts: `bash -n <file>`; the pre-commit hook also checks staged scripts,
   and `shellcheck` runs on push.
 - QML: `qmllint <file>` when available.
-- Installer: run the backend with `RYOKU_DRYRUN=1` and the required `RYOKU_*`
+- Installer: run the backend with `REDKU_DRYRUN=1` and the required `REDKU_*`
   variables to print every action without touching a disk.
 
 Then run the gates that match what you touched. They are not optional; the hooks
@@ -104,12 +104,12 @@ run them too:
   `ryoku/wm/`.
 - `bin/ryoku-dev-verify-delivery` every shipped config reaches users.
 - `bin/ryoku-dev-lint-qml <config-root>` the QML you changed still loads (on a
-  dev box after `ryoku deploy`, where the Qt modules resolve).
+  dev box after `redku deploy`, where the Qt modules resolve).
 - `go build ./... && go vet ./... && go test ./...` in each Go module you
   touched (`ryoku/wm`, `ryoku/cli`, `ryoku/shell/ipc`, `ryoku/hub/backend`,
   ...).
 
-Go programs (the TUI, `ryoku-shell`, `ryoku-hub`) and the `Ryoku.Blobs` QML plugin
+Go programs (the TUI, `redku-shell`, `redku-hub`) and the `Ryoku.Blobs` QML plugin
 ship prebuilt in the ISO. The target has no build toolchain, so never assume `go`,
 `cmake`, or `ninja` at install time.
 
@@ -118,7 +118,7 @@ ship prebuilt in the ISO. The target has no build toolchain, so never assume `go
 Every commit passes the hooks in `.githooks/`. Never use `--no-verify`.
 
 - Subjects are `[area] scope: imperative summary`, where area is one of
-  `global`, `installation`, `system`, `ryoku`, `docs`, `test`, `tooling`,
+  `global`, `installation`, `system`, `redku`, `docs`, `test`, `tooling`,
   `release`. Shell changes use `[global]`.
 - Keep the subject short: 72 characters or fewer, no trailing period. Long or
   technical detail belongs in the body, not the subject.
@@ -152,15 +152,15 @@ commits and drops their notes.
 Nothing reaches `main` except a release, and only when it is ready: work and
 fixes go to `unstable-dev`. Every push there runs the **Testing gate**, which
 waits for all required checks and then records the commit in
-`channels/testing/checked.json`; testers on `ryoku track unstable` build that
-commit from source on their next `ryoku update`, about six minutes after the
+`channels/testing/checked.json`; testers on `redku track unstable` build that
+commit from source on their next `redku update`, about six minutes after the
 push. The package publishers run their own gate on the same checks before they
 upload the testing repositories, so a red check never reaches a channel. Wait
 for the Testing gate, not for the publishers. GitHub accepts changes to `main`
 only through a pull request: a release merges `unstable-dev` into `main` with a
 merge commit and then fast-forwards `unstable-dev` to it, and the `pre-push` hook
 refuses any direct push to `main` that does not name itself with
-`RYOKU_RELEASE_PUSH=1`. A `VERSION` bump the workflow commits on `main` is merged
+`REDKU_RELEASE_PUSH=1`. A `VERSION` bump the workflow commits on `main` is merged
 back into `unstable-dev` before the next release. The sequence is in
 `docs/development.md`, "Branches and pushing".
 

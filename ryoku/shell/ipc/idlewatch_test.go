@@ -87,11 +87,11 @@ func TestSetPaletteVisible(t *testing.T) {
 func TestUnloadPaletteWhenIdle(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// launcher opts OUT explicitly; overview is unset.
-	if err := os.WriteFile(filepath.Join(dir, "ryoku", "performance.json"),
+	if err := os.WriteFile(filepath.Join(dir, "redku", "performance.json"),
 		[]byte(`{"unloadLauncherWhenIdle":false}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestUnloadPaletteWhenIdle(t *testing.T) {
 func TestStartsAtBoot(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if !startsAtBoot(component{"shell", true}) {
@@ -118,7 +118,7 @@ func TestStartsAtBoot(t *testing.T) {
 	if startsAtBoot(component{"launcher", false}) {
 		t.Error("an on-demand palette does not start at boot")
 	}
-	_ = os.WriteFile(filepath.Join(dir, "ryoku", "performance.json"),
+	_ = os.WriteFile(filepath.Join(dir, "redku", "performance.json"),
 		[]byte(`{"disabledComponents":["launcher"]}`), 0o644)
 	if startsAtBoot(component{"launcher", true}) {
 		t.Error("a disabled component never starts at boot")

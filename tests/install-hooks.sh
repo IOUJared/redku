@@ -19,21 +19,21 @@ root="$here/.."
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 # 1. ordering: the mask may not be laid before pacstrap runs.
-inst="$root/installation/backend/ryoku-install"
-mask_line=$(grep -n "ryoku_hooks_defer_mkinitcpio" "$inst" | grep -v '^\s*#' | head -n1 | cut -d: -f1)
-strap_line=$(grep -n "^\s*ryoku_pacstrap$" "$inst" | head -n1 | cut -d: -f1)
-[[ -n $mask_line && -n $strap_line ]] || fail "could not locate the mask and pacstrap calls in ryoku-install"
+inst="$root/installation/backend/redku-install"
+mask_line=$(grep -n "redku_hooks_defer_mkinitcpio" "$inst" | grep -v '^\s*#' | head -n1 | cut -d: -f1)
+strap_line=$(grep -n "^\s*redku_pacstrap$" "$inst" | head -n1 | cut -d: -f1)
+[[ -n $mask_line && -n $strap_line ]] || fail "could not locate the mask and pacstrap calls in redku-install"
 (( mask_line > strap_line )) \
-  || fail "ryoku_hooks_defer_mkinitcpio (line $mask_line) runs before ryoku_pacstrap (line $strap_line); the mask collides with limine-mkinitcpio-hook's packaged hook"
+  || fail "redku_hooks_defer_mkinitcpio (line $mask_line) runs before redku_pacstrap (line $strap_line); the mask collides with limine-mkinitcpio-hook's packaged hook"
 
 # 1b. the reverse ordering for the hooks that do their damage DURING pacstrap:
 # snap-pac (snapper with no config in the chroot) and 80-limine-efi-deploy
 # (limine-install registering a stray NVRAM entry for a /boot it takes for the
 # ESP). Those ship under /usr/share/libalpm/hooks, so masking them early is safe.
-quiet_line=$(grep -n "^\s*ryoku_hooks_quiet$" "$inst" | head -n1 | cut -d: -f1)
-[[ -n $quiet_line ]] || fail "could not locate the ryoku_hooks_quiet call in ryoku-install"
+quiet_line=$(grep -n "^\s*redku_hooks_quiet$" "$inst" | head -n1 | cut -d: -f1)
+[[ -n $quiet_line ]] || fail "could not locate the redku_hooks_quiet call in redku-install"
 (( quiet_line < strap_line )) \
-  || fail "ryoku_hooks_quiet (line $quiet_line) runs after ryoku_pacstrap (line $strap_line); the hooks then fire during pacstrap"
+  || fail "redku_hooks_quiet (line $quiet_line) runs after redku_pacstrap (line $strap_line); the hooks then fire during pacstrap"
 
 # 2. no pacstrap invocation may put a long option before the root argument.
 while IFS= read -r line; do
@@ -61,47 +61,47 @@ log() { :; }
 die() { fail "$*"; }
 # shellcheck source=/dev/null
 source "$tmp/chroot.sh"
-ryoku_hooks_defer_mkinitcpio
+redku_hooks_defer_mkinitcpio
 [[ -L $hooks/90-mkinitcpio-install.hook ]] \
   || fail "mask did not replace the hook with a /dev/null symlink"
 [[ $(readlink "$hooks/90-mkinitcpio-install.hook") == /dev/null ]] \
   || fail "mask points somewhere other than /dev/null"
-[[ -f $hooks/90-mkinitcpio-install.hook.ryoku-off ]] \
+[[ -f $hooks/90-mkinitcpio-install.hook.redku-off ]] \
   || fail "the packaged hook was clobbered instead of moved aside"
 
-ryoku_hooks_restore
+redku_hooks_restore
 [[ -f $hooks/90-mkinitcpio-install.hook && ! -L $hooks/90-mkinitcpio-install.hook ]] \
   || fail "restore did not hand the packaged hook back"
 [[ $(cat "$hooks/90-mkinitcpio-install.hook") == "packaged limine hook" ]] \
   || fail "restored hook has the wrong contents"
-[[ ! -e $hooks/90-mkinitcpio-install.hook.ryoku-off ]] \
-  || fail "restore left the .ryoku-off copy behind"
+[[ ! -e $hooks/90-mkinitcpio-install.hook.redku-off ]] \
+  || fail "restore left the .redku-off copy behind"
 [[ ! -e $hooks/60-mkinitcpio-remove.hook ]] \
   || fail "restore left the mkinitcpio remove mask behind"
 
 # A package transaction can reclaim an override path while the install is still
 # running. Keep that newer hook and discard only the parked stale copy.
-ryoku_hooks_defer_mkinitcpio
+redku_hooks_defer_mkinitcpio
 printf 'newer limine hook\n' >"$tmp/new-hook"
 mv -f "$tmp/new-hook" "$hooks/90-mkinitcpio-install.hook"
-ryoku_hooks_restore
+redku_hooks_restore
 [[ $(cat "$hooks/90-mkinitcpio-install.hook") == "newer limine hook" ]] \
   || fail "restore replaced a hook written by a later package transaction"
-[[ ! -e $hooks/90-mkinitcpio-install.hook.ryoku-off ]] \
+[[ ! -e $hooks/90-mkinitcpio-install.hook.redku-off ]] \
   || fail "restore kept the parked hook after a package reclaimed its path"
 
 # 4. the pacstrap-time offenders are masked and handed back.
 printf 'local snap hook\n' >"$hooks/05-snap-pac-pre.hook"
 for h in 05-snap-pac-pre.hook zz-snap-pac-post.hook 80-limine-efi-deploy.hook; do
-  [[ " ${RYOKU_MASKED_HOOKS[*]} " == *" $h "* ]] \
-    || fail "$h is not in RYOKU_MASKED_HOOKS"
+  [[ " ${REDKU_MASKED_HOOKS[*]} " == *" $h "* ]] \
+    || fail "$h is not in REDKU_MASKED_HOOKS"
 done
-ryoku_hooks_quiet
+redku_hooks_quiet
 for h in 05-snap-pac-pre.hook zz-snap-pac-post.hook 80-limine-efi-deploy.hook; do
   [[ -L $hooks/$h && $(readlink "$hooks/$h") == /dev/null ]] \
     || fail "$h was not masked with a /dev/null symlink"
 done
-ryoku_hooks_restore
+redku_hooks_restore
 [[ $(cat "$hooks/05-snap-pac-pre.hook") == "local snap hook" ]] \
   || fail "restore did not preserve a local hook override"
 for h in zz-snap-pac-post.hook 80-limine-efi-deploy.hook; do

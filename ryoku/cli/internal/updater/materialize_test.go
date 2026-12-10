@@ -13,11 +13,11 @@ import (
 )
 
 // materialize must never overwrite a per-machine generated seed (monitors.lua,
-// gpu.lua) or a user file, so `ryoku update` can't change a user's settings
+// gpu.lua) or a user file, so `redku update` can't change a user's settings
 // while it refreshes the managed config the package ships.
 func TestMaterializePreservesGeneratedAndUserFiles(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -28,10 +28,10 @@ func TestMaterializePreservesGeneratedAndUserFiles(t *testing.T) {
 	writeFile(t, filepath.Join(base, "hypr/gpu.lua"), "-- seed\n")
 	writeFile(t, filepath.Join(base, "hypr/keyboard.lua"), "kb_layout = \"us\"\n")
 	writeFile(t, filepath.Join(base, "hypr/user.lua"), "-- seed header\n")
-	writeFile(t, filepath.Join(base, "fastfetch/config.jsonc"), "\"source\": \"ryoku\"\n")
-	writeFile(t, filepath.Join(base, "fastfetch/ryoku-colors.json"), "\"keys\": \"1;2;3\"\n")
+	writeFile(t, filepath.Join(base, "fastfetch/config.jsonc"), "\"source\": \"redku\"\n")
+	writeFile(t, filepath.Join(base, "fastfetch/redku-colors.json"), "\"keys\": \"1;2;3\"\n")
 	writeFile(t, filepath.Join(base, "starship.toml"), "palette = \"mythos\"\n")
-	writeFile(t, filepath.Join(base, "starship/ryoku-colors.toml"), "[palettes.wallpaper]\ndir_fg = \"#111111\"\n")
+	writeFile(t, filepath.Join(base, "starship/redku-colors.toml"), "[palettes.wallpaper]\ndir_fg = \"#111111\"\n")
 	writeFile(t, filepath.Join(base, "kitty/current-theme.conf"), "background #16110b\n")
 
 	// fresh install: every file lands, seeds included so first boot works.
@@ -42,15 +42,15 @@ func TestMaterializePreservesGeneratedAndUserFiles(t *testing.T) {
 	wantFile(t, filepath.Join(dest, "hypr/gpu.lua"), "-- seed")
 	wantFile(t, filepath.Join(dest, "hypr/keyboard.lua"), "kb_layout = \"us\"")
 	wantFile(t, filepath.Join(dest, "hypr/user.lua"), "seed header")
-	wantFile(t, filepath.Join(dest, "fastfetch/config.jsonc"), "ryoku")
-	wantFile(t, filepath.Join(dest, "fastfetch/ryoku-colors.json"), "1;2;3")
+	wantFile(t, filepath.Join(dest, "fastfetch/config.jsonc"), "redku")
+	wantFile(t, filepath.Join(dest, "fastfetch/redku-colors.json"), "1;2;3")
 	wantFile(t, filepath.Join(dest, "starship.toml"), "mythos")
-	wantFile(t, filepath.Join(dest, "starship/ryoku-colors.toml"), "#111111")
+	wantFile(t, filepath.Join(dest, "starship/redku-colors.toml"), "#111111")
 	wantFile(t, filepath.Join(dest, "kitty/current-theme.conf"), "16110b")
-	// the shell's JSON stores live in ~/.config/ryoku, which no shipped file
+	// the shell's JSON stores live in ~/.config/redku, which no shipped file
 	// creates; materialize guarantees it so the QML self-seed can write there.
-	if st, err := os.Stat(filepath.Join(dest, "ryoku")); err != nil || !st.IsDir() {
-		t.Errorf("materialize did not create the ryoku config dir: %v", err)
+	if st, err := os.Stat(filepath.Join(dest, "redku")); err != nil || !st.IsDir() {
+		t.Errorf("materialize did not create the redku config dir: %v", err)
 	}
 
 	// Runtime regenerates the drop-in seeds; user adds extra keyboard layouts,
@@ -60,16 +60,16 @@ func TestMaterializePreservesGeneratedAndUserFiles(t *testing.T) {
 	writeFile(t, filepath.Join(dest, "hypr/keyboard.lua"), "kb_layout = \"us,ru,de,fr\"\n")
 	writeFile(t, filepath.Join(dest, "hypr/user.lua"), "USER\n")
 	writeFile(t, filepath.Join(dest, "fastfetch/config.jsonc"), "\"source\": \"my-custom-logo\"\n")
-	writeFile(t, filepath.Join(dest, "fastfetch/ryoku-colors.json"), "\"keys\": \"4;5;6\"\n")
+	writeFile(t, filepath.Join(dest, "fastfetch/redku-colors.json"), "\"keys\": \"4;5;6\"\n")
 	writeFile(t, filepath.Join(dest, "starship.toml"), "palette = \"wallpaper\"\n")
-	writeFile(t, filepath.Join(dest, "starship/ryoku-colors.toml"), "[palettes.wallpaper]\ndir_fg = \"#abcdef\"\n")
+	writeFile(t, filepath.Join(dest, "starship/redku-colors.toml"), "[palettes.wallpaper]\ndir_fg = \"#abcdef\"\n")
 	writeFile(t, filepath.Join(dest, "kitty/current-theme.conf"), "background #3a5f8a\n") // matugen from the wallpaper
 	// later release changes the managed module and reworks the shipped readout.
 	writeFile(t, filepath.Join(base, "hypr/hyprland.lua"), "require(\"monitors_user\")\n")
-	writeFile(t, filepath.Join(base, "fastfetch/config.jsonc"), "\"source\": \"ryoku-redesigned\"\n")
-	writeFile(t, filepath.Join(base, "fastfetch/ryoku-colors.json"), "\"keys\": \"7;8;9\"\n")
+	writeFile(t, filepath.Join(base, "fastfetch/config.jsonc"), "\"source\": \"redku-redesigned\"\n")
+	writeFile(t, filepath.Join(base, "fastfetch/redku-colors.json"), "\"keys\": \"7;8;9\"\n")
 	writeFile(t, filepath.Join(base, "starship.toml"), "palette = \"new-default\"\n")
-	writeFile(t, filepath.Join(base, "starship/ryoku-colors.toml"), "[palettes.wallpaper]\ndir_fg = \"#222222\"\n")
+	writeFile(t, filepath.Join(base, "starship/redku-colors.toml"), "[palettes.wallpaper]\ndir_fg = \"#222222\"\n")
 
 	// update: managed file is refreshed; the generated seeds, the user file,
 	// and the customized fastfetch readout stay exactly as the machine had them.
@@ -82,23 +82,23 @@ func TestMaterializePreservesGeneratedAndUserFiles(t *testing.T) {
 	wantFile(t, filepath.Join(dest, "hypr/user.lua"), "USER")
 	wantFile(t, filepath.Join(dest, "hypr/keyboard.lua"), "us,ru,de,fr")
 	wantFile(t, filepath.Join(dest, "fastfetch/config.jsonc"), "my-custom-logo")
-	wantFile(t, filepath.Join(dest, "fastfetch/ryoku-colors.json"), "4;5;6")
+	wantFile(t, filepath.Join(dest, "fastfetch/redku-colors.json"), "4;5;6")
 	wantFile(t, filepath.Join(dest, "starship.toml"), "wallpaper")
-	wantFile(t, filepath.Join(dest, "starship/ryoku-colors.toml"), "#abcdef")
+	wantFile(t, filepath.Join(dest, "starship/redku-colors.toml"), "#abcdef")
 	wantFile(t, filepath.Join(dest, "kitty/current-theme.conf"), "3a5f8a")
 }
 
 func TestMaterializeSeedsExoPreferenceOnce(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	rel := "xfce4/helpers.rc"
-	writeFile(t, filepath.Join(base, rel), "TerminalEmulator=ryoku-terminal\n")
+	writeFile(t, filepath.Join(base, rel), "TerminalEmulator=redku-terminal\n")
 	if err := Materialize(); err != nil {
 		t.Fatal(err)
 	}
-	wantFile(t, filepath.Join(dest, rel), "ryoku-terminal")
+	wantFile(t, filepath.Join(dest, rel), "redku-terminal")
 	writeFile(t, filepath.Join(dest, rel), "TerminalEmulator=custom-terminal\n")
 	if err := Materialize(); err != nil {
 		t.Fatal(err)
@@ -111,10 +111,10 @@ func TestMaterializeSeedsExoPreferenceOnce(t *testing.T) {
 // even when the link dangles because the repo is not mounted yet at this point
 // in boot -- instead of laying the shipped default over it. The old check
 // followed the link (os.Stat), read the missing target as an empty slot, and
-// clobbered the symlink with Ryoku's default.
+// clobbered the symlink with Redku's default.
 func TestMaterializeKeepsSymlinkedSeed(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -158,34 +158,34 @@ func TestMaterializeKeepsSymlinkedSeed(t *testing.T) {
 // shipped) must be left alone. This is the "toggles reset every update" fix.
 func TestMaterializeSeedsNvimOnce(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	writeFile(t, filepath.Join(base, "nvim/init.lua"), "-- ryoku defaults\n")
+	writeFile(t, filepath.Join(base, "nvim/init.lua"), "-- redku defaults\n")
 	writeFile(t, filepath.Join(base, "nvim/lua/config/options.lua"), "opt.wrap = false\n")
-	writeFile(t, filepath.Join(base, "nvim/lua/plugins/99-ryoku-user.lua"), "return {}\n")
+	writeFile(t, filepath.Join(base, "nvim/lua/plugins/99-redku-user.lua"), "return {}\n")
 
 	if err := Materialize(); err != nil {
 		t.Fatalf("fresh materialize: %v", err)
 	}
-	wantFile(t, filepath.Join(dest, "nvim/init.lua"), "ryoku defaults")
+	wantFile(t, filepath.Join(dest, "nvim/init.lua"), "redku defaults")
 
 	// user tweaks options and their plugin slot, and LazyVim writes its state.
 	writeFile(t, filepath.Join(dest, "nvim/lua/config/options.lua"), "opt.wrap = true\n")
-	writeFile(t, filepath.Join(dest, "nvim/lua/plugins/99-ryoku-user.lua"), "return { \"mine\" }\n")
+	writeFile(t, filepath.Join(dest, "nvim/lua/plugins/99-redku-user.lua"), "return { \"mine\" }\n")
 	writeFile(t, filepath.Join(dest, "nvim/lazyvim.json"), "{\"extras\":[\"lang.go\"]}\n")
 	// a later release reworks its shipped defaults.
-	writeFile(t, filepath.Join(base, "nvim/init.lua"), "-- ryoku defaults v2\n")
+	writeFile(t, filepath.Join(base, "nvim/init.lua"), "-- redku defaults v2\n")
 	writeFile(t, filepath.Join(base, "nvim/lua/config/options.lua"), "opt.wrap = false\nopt.number = true\n")
 
 	if err := Materialize(); err != nil {
 		t.Fatalf("update materialize: %v", err)
 	}
 	// every nvim path the machine had stays exactly as the user left it.
-	wantFile(t, filepath.Join(dest, "nvim/init.lua"), "ryoku defaults\n")
+	wantFile(t, filepath.Join(dest, "nvim/init.lua"), "redku defaults\n")
 	wantFile(t, filepath.Join(dest, "nvim/lua/config/options.lua"), "opt.wrap = true")
-	wantFile(t, filepath.Join(dest, "nvim/lua/plugins/99-ryoku-user.lua"), "mine")
+	wantFile(t, filepath.Join(dest, "nvim/lua/plugins/99-redku-user.lua"), "mine")
 	wantFile(t, filepath.Join(dest, "nvim/lazyvim.json"), "lang.go")
 }
 
@@ -193,7 +193,7 @@ func TestMaterializeSeedsNvimOnce(t *testing.T) {
 // pruned, even after the base stops shipping it.
 func TestMaterializePrunesManagedNotSeeds(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -220,17 +220,17 @@ func TestMaterializePrunesManagedNotSeeds(t *testing.T) {
 }
 
 // The default-app map used to be laid at ~/.config/mimeapps.list, which is the
-// file "Set as default" writes: an update copied Ryoku's map over the user's
-// picks. Ryoku ships it to the vendor layer now, and the prune must not take the
+// file "Set as default" writes: an update copied Redku's map over the user's
+// picks. Redku ships it to the vendor layer now, and the prune must not take the
 // user's file with it when it leaves the release, or the update would still
 // throw the picks away.
 func TestMaterializeKeepsRetiredMimeappsList(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	writeFile(t, filepath.Join(base, "mimeapps.list"), "[Default Applications]\ntext/html=ryoku-nvim.desktop\n")
+	writeFile(t, filepath.Join(base, "mimeapps.list"), "[Default Applications]\ntext/html=redku-nvim.desktop\n")
 	if err := Materialize(); err != nil {
 		t.Fatalf("first materialize: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestMaterializeKeepsRetiredMimeappsList(t *testing.T) {
 // run): leftovers are swept, files outside quickshell stay manifest-ruled.
 func TestMaterializeSweepsStaleQuickshell(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -274,23 +274,23 @@ func TestMaterializeSweepsStaleQuickshell(t *testing.T) {
 	wantFile(t, filepath.Join(dest, "hypr/user.lua"), "USER")
 }
 
-// A withdrawn Ryoku drop-in is swept with no manifest entry and WirePlumber
+// A withdrawn Redku drop-in is swept with no manifest entry and WirePlumber
 // restarts, while the user's own drop-in in the same directory survives.
 func TestMaterializeSweepsWithdrawnRyokuDropIn(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
 	const dir = "wireplumber/wireplumber.conf.d"
-	writeFile(t, filepath.Join(base, dir, "51-ryoku-bluetooth.conf"), "SHIPPED\n")
-	writeFile(t, filepath.Join(dest, dir, "50-ryoku-alsa-soft-mixer.conf"), "OLD\n")
+	writeFile(t, filepath.Join(base, dir, "51-redku-bluetooth.conf"), "SHIPPED\n")
+	writeFile(t, filepath.Join(dest, dir, "50-redku-alsa-soft-mixer.conf"), "OLD\n")
 	writeFile(t, filepath.Join(dest, dir, "99-my-own.conf"), "MINE\n")
 
 	bin := t.TempDir()
 	log := filepath.Join(t.TempDir(), "systemctl.log")
-	t.Setenv("RYOKU_TEST_SYSTEMCTL_LOG", log)
-	writeFile(t, filepath.Join(bin, "systemctl"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$RYOKU_TEST_SYSTEMCTL_LOG\"\n")
+	t.Setenv("REDKU_TEST_SYSTEMCTL_LOG", log)
+	writeFile(t, filepath.Join(bin, "systemctl"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$REDKU_TEST_SYSTEMCTL_LOG\"\n")
 	if err := os.Chmod(filepath.Join(bin, "systemctl"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -299,11 +299,11 @@ func TestMaterializeSweepsWithdrawnRyokuDropIn(t *testing.T) {
 	if err := Materialize(); err != nil {
 		t.Fatalf("materialize: %v", err)
 	}
-	if sys.Exists(filepath.Join(dest, dir, "50-ryoku-alsa-soft-mixer.conf")) {
-		t.Error("withdrawn Ryoku drop-in should be swept without a manifest entry")
+	if sys.Exists(filepath.Join(dest, dir, "50-redku-alsa-soft-mixer.conf")) {
+		t.Error("withdrawn Redku drop-in should be swept without a manifest entry")
 	}
 	wantFile(t, filepath.Join(dest, dir, "99-my-own.conf"), "MINE")
-	wantFile(t, filepath.Join(dest, dir, "51-ryoku-bluetooth.conf"), "SHIPPED")
+	wantFile(t, filepath.Join(dest, dir, "51-redku-bluetooth.conf"), "SHIPPED")
 
 	restarts, err := os.ReadFile(log)
 	if err != nil {
@@ -320,14 +320,14 @@ func TestMaterializeSweepsWithdrawnRyokuDropIn(t *testing.T) {
 // update keeps delivering fixes everywhere the user has not overridden.
 func TestMaterializeUserEditsOverlay(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
 	writeFile(t, filepath.Join(base, "hypr/modules/binds.lua"), "-- base binds v1\n")
 	writeFile(t, filepath.Join(base, "hypr/modules/window_rules.lua"), "-- base rules\n")
 	writeFile(t, filepath.Join(base, "hypr/user.lua"), "-- seed header\n")                    // live-owned seed
-	writeFile(t, filepath.Join(base, "fastfetch/config.jsonc"), "\"source\": \"ryoku\"\n")    // hub-edited seed
+	writeFile(t, filepath.Join(base, "fastfetch/config.jsonc"), "\"source\": \"redku\"\n")    // hub-edited seed
 	writeFile(t, filepath.Join(dest, "fastfetch/config.jsonc"), "\"source\": \"my-remix\"\n") // the hub edited it in place
 
 	edits := sys.UserEditsDir()
@@ -338,9 +338,9 @@ func TestMaterializeUserEditsOverlay(t *testing.T) {
 	// it back was "updates keep resetting my fastfetch".
 	writeFile(t, filepath.Join(edits, "fastfetch/config.jsonc"), "\"source\": \"frozen-2025\"\n")
 	for _, rel := range []string{
-		"fish/conf.d/ryoku-colors.fish",
-		"bash/ryoku-colors.bash",
-		"zsh/ryoku-colors.zsh",
+		"fish/conf.d/redku-colors.fish",
+		"bash/redku-colors.bash",
+		"zsh/redku-colors.zsh",
 	} {
 		writeFile(t, filepath.Join(dest, rel), "# live palette\n")
 		writeFile(t, filepath.Join(edits, rel), "# frozen palette\n")
@@ -360,9 +360,9 @@ func TestMaterializeUserEditsOverlay(t *testing.T) {
 	// never laid over a live-edited seed.
 	wantFile(t, filepath.Join(dest, "fastfetch/config.jsonc"), "my-remix")
 	for _, rel := range []string{
-		"fish/conf.d/ryoku-colors.fish",
-		"bash/ryoku-colors.bash",
-		"zsh/ryoku-colors.zsh",
+		"fish/conf.d/redku-colors.fish",
+		"bash/redku-colors.bash",
+		"zsh/redku-colors.zsh",
 	} {
 		wantFile(t, filepath.Join(dest, rel), "live palette")
 	}
@@ -385,21 +385,21 @@ func TestMaterializeUserEditsOverlay(t *testing.T) {
 }
 
 // WirePlumber reads fragments only at startup. Materialize restarts it when the
-// effective Ryoku-owned Bluetooth policy changes, but leaves audio uninterrupted
+// effective Redku-owned Bluetooth policy changes, but leaves audio uninterrupted
 // on ordinary updates that copy identical bytes.
 func TestMaterializeRestartsWirePlumberOnlyWhenPolicyChanges(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	const policy = "wireplumber/wireplumber.conf.d/51-ryoku-bluetooth.conf"
+	const policy = "wireplumber/wireplumber.conf.d/51-redku-bluetooth.conf"
 	writeFile(t, filepath.Join(base, policy), "wireplumber.settings = { bluetooth.autoswitch-to-headset-profile = false }\n")
 
 	bin := t.TempDir()
 	log := filepath.Join(t.TempDir(), "systemctl.log")
-	t.Setenv("RYOKU_TEST_SYSTEMCTL_LOG", log)
-	writeFile(t, filepath.Join(bin, "systemctl"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$RYOKU_TEST_SYSTEMCTL_LOG\"\n")
+	t.Setenv("REDKU_TEST_SYSTEMCTL_LOG", log)
+	writeFile(t, filepath.Join(bin, "systemctl"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$REDKU_TEST_SYSTEMCTL_LOG\"\n")
 	if err := os.Chmod(filepath.Join(bin, "systemctl"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +489,7 @@ func TestMaterializeDeliversChromiumFlags(t *testing.T) {
 	}
 
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	writeFile(t, filepath.Join(base, "chromium-flags.conf"), string(src))
@@ -503,7 +503,7 @@ func TestMaterializeDeliversChromiumFlags(t *testing.T) {
 		t.Fatalf("chromium-flags.conf not routed to ~/.config: got %q err %v", b, err)
 	}
 
-	// managed, not a seed: a later `ryoku update` re-lays it. A copy an older
+	// managed, not a seed: a later `redku update` re-lays it. A copy an older
 	// deploy left (no manifest hash) is restored to the shipped flags; a copy
 	// the user edited by hand is kept as a fork instead.
 	os.Remove(materializeStatePath())
@@ -524,7 +524,7 @@ func TestMaterializeDeliversChromiumFlags(t *testing.T) {
 
 func TestMaterializeSkipsDirectorySymlinks(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -548,7 +548,7 @@ func TestMaterializeSkipsDirectorySymlinks(t *testing.T) {
 
 func TestMaterializeKeepsHandEditsAsForks(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -559,7 +559,7 @@ func TestMaterializeKeepsHandEditsAsForks(t *testing.T) {
 		t.Fatalf("first materialize: %v", err)
 	}
 
-	// the user edits a shipped file in place; the shell tree is Ryoku's
+	// the user edits a shipped file in place; the shell tree is Redku's
 	writeFile(t, filepath.Join(dest, "hypr/modules/window_rules.lua"), "-- base rules v1\n-- my rule\n")
 	writeFile(t, filepath.Join(dest, "quickshell/shell/shell.qml"), "// hacked\n")
 	writeFile(t, filepath.Join(base, "hypr/modules/window_rules.lua"), "-- base rules v2\n")
@@ -607,7 +607,7 @@ func TestManifestWithoutHashesStillPrunes(t *testing.T) {
 // switch back booted an autogenerated config: no keybinds, no shell autostart.
 func TestMaterializeKeepsTheTreeOfASwitchedAwayCompositor(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -660,7 +660,7 @@ func TestApplyGeneratedCompletesLaidTrees(t *testing.T) {
 	// An empty config base ships no whole-file baseline, so staleness never
 	// re-applies a laid tree here; a host with such a baseline installed would
 	// otherwise add its provider to every run.
-	t.Setenv("RYOKU_CONFIG_BASE", t.TempDir())
+	t.Setenv("REDKU_CONFIG_BASE", t.TempDir())
 	providers := wm.Providers()
 	if len(providers) == 0 {
 		t.Skip("no providers in the seam")
@@ -699,10 +699,10 @@ func TestApplyGeneratedCompletesLaidTrees(t *testing.T) {
 			}
 		}
 		if withStore {
-			if err := os.MkdirAll(filepath.Join(home, "ryoku"), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Join(home, "redku"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(home, "ryoku", "desktop.json"), []byte("{}\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(home, "redku", "desktop.json"), []byte("{}\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -771,7 +771,7 @@ func TestMaterializeRefreshesProviderGeneratedBaseline(t *testing.T) {
 	}
 
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
@@ -791,7 +791,7 @@ func TestMaterializeRefreshesProviderGeneratedBaseline(t *testing.T) {
 	baseline := []byte("# shipped baseline\n")
 	writeFile(t, filepath.Join(base, entry), string(baseline))
 	writeFile(t, filepath.Join(dest, entry), string(baseline))
-	writeFile(t, filepath.Join(dest, "ryoku", "desktop.json"), "{}\n")
+	writeFile(t, filepath.Join(dest, "redku", "desktop.json"), "{}\n")
 
 	var calls []string
 	installed := true
@@ -847,7 +847,7 @@ func TestMaterializeRefreshesProviderGeneratedBaseline(t *testing.T) {
 	}
 	wantFile(t, filepath.Join(dest, entry), wm.GeneratedConfigBaselineMarker(provider, baseline))
 
-	if err := os.Remove(filepath.Join(dest, "ryoku", "desktop.json")); err != nil {
+	if err := os.Remove(filepath.Join(dest, "redku", "desktop.json")); err != nil {
 		t.Fatal(err)
 	}
 	fork := "# my whole-file fork\n"
@@ -936,7 +936,7 @@ func stubIconThemeReapply(t *testing.T) {
 	t.Helper()
 	old := reapplyIconTheme
 	reapplyIconTheme = func(configHome string) error {
-		body, err := os.ReadFile(filepath.Join(configHome, "ryoku", "icon-theme"))
+		body, err := os.ReadFile(filepath.Join(configHome, "redku", "icon-theme"))
 		if os.IsNotExist(err) {
 			return nil
 		}
@@ -951,18 +951,18 @@ func stubIconThemeReapply(t *testing.T) {
 
 func TestMaterializeIgnoresHubIconProjectionBetweenUpdates(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	stubIconThemeReapply(t)
 
 	writeIconProjectionBase(t, base, "First", "Fusion")
-	writeFile(t, filepath.Join(dest, "ryoku", "icon-theme"), "Papirus\n")
+	writeFile(t, filepath.Join(dest, "redku", "icon-theme"), "Papirus\n")
 	if err := Materialize(); err != nil {
 		t.Fatal(err)
 	}
 
-	writeFile(t, filepath.Join(dest, "ryoku", "icon-theme"), "Papirus-Dark\n")
+	writeFile(t, filepath.Join(dest, "redku", "icon-theme"), "Papirus-Dark\n")
 	writeTestIconProjection(t, dest, "Papirus-Dark")
 	writeIconProjectionBase(t, base, "Second", "Breeze")
 	if err := Materialize(); err != nil {
@@ -982,13 +982,13 @@ func TestMaterializeIgnoresHubIconProjectionBetweenUpdates(t *testing.T) {
 
 func TestMaterializeStillForksOtherEditsWithIconState(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	stubIconThemeReapply(t)
 
 	writeIconProjectionBase(t, base, "First", "Fusion")
-	writeFile(t, filepath.Join(dest, "ryoku", "icon-theme"), "Papirus-Dark\n")
+	writeFile(t, filepath.Join(dest, "redku", "icon-theme"), "Papirus-Dark\n")
 	if err := Materialize(); err != nil {
 		t.Fatal(err)
 	}
@@ -1013,7 +1013,7 @@ func TestMaterializeStillForksOtherEditsWithIconState(t *testing.T) {
 
 func TestMaterializeAcceptsFirstIconPickAfterRawManifest(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	t.Setenv("XDG_CONFIG_HOME", dest)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	stubIconThemeReapply(t)
@@ -1022,7 +1022,7 @@ func TestMaterializeAcceptsFirstIconPickAfterRawManifest(t *testing.T) {
 	if err := Materialize(); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dest, "ryoku", "icon-theme"), "Papirus-Dark\n")
+	writeFile(t, filepath.Join(dest, "redku", "icon-theme"), "Papirus-Dark\n")
 	writeTestIconProjection(t, dest, "Papirus-Dark")
 
 	if err := Materialize(); err != nil {

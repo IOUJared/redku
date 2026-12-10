@@ -14,7 +14,7 @@ TestCase {
         shim.armWhenReady = true
         shim.loginSessionActive = true
         shim.fpHasFingers = true
-        const password = PamRegistry.find("ryoku-lock-pw")
+        const password = PamRegistry.find("redku-lock-pw")
         verify(password !== null)
         password.active = true
         password.responseRequired = true
@@ -68,7 +68,7 @@ TestCase {
         shim.keyEnabled = true
         shim.keyState = "pin"
         const password = waitingPassword(shim)
-        const key = PamRegistry.find("ryoku-lock-key")
+        const key = PamRegistry.find("redku-lock-key")
         verify(key !== null)
         key.active = true
         key.responseRequired = true

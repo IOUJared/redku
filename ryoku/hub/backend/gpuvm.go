@@ -1,8 +1,8 @@
 package main
 
-// gpuvm.go: `ryoku-hub gpu vm ...`, the passthrough-VM manager behind Ryoport's
+// gpuvm.go: `redku-hub gpu vm ...`, the passthrough-VM manager behind Ryoport's
 // Looking Glass lane. It generates a performance-tuned libvirt domain named
-// `ryoku-<name>` (so the existing vfio hook binds the dGPU on start),
+// `redku-<name>` (so the existing vfio hook binds the dGPU on start),
 // defines/starts/stops/removes it via virsh, and launches looking-glass-client
 // on start. It is strictly for GPU passthrough displayed through Looking Glass;
 // any other VM tooling is a separate install.
@@ -28,7 +28,7 @@ import (
 // the runtime source of truth; this records what the app needs to list a
 // machine without parsing domain XML.
 type vmMeta struct {
-	Name   string `json:"name"`   // user-facing, without the ryoku- prefix
+	Name   string `json:"name"`   // user-facing, without the redku- prefix
 	OS     string `json:"os"`     // windows | linux
 	RAMMB  int    `json:"ramMb"`  //
 	Vcpus  int    `json:"vcpus"`  //
@@ -39,7 +39,7 @@ type vmMeta struct {
 // vmMachine is one row the app renders: metadata plus live libvirt state.
 type vmMachine struct {
 	vmMeta
-	Domain string `json:"domain"` // ryoku-<name>
+	Domain string `json:"domain"` // redku-<name>
 	State  string `json:"state"`  // running | shutoff | paused | absent
 	Disk   string `json:"disk"`
 }
@@ -52,7 +52,7 @@ type vmList struct {
 	Machines []vmMachine `json:"machines"`
 }
 
-const vmDomainPrefix = "ryoku-"
+const vmDomainPrefix = "redku-"
 
 func runGpuVM(args []string) error {
 	if len(args) == 0 {
@@ -115,15 +115,15 @@ func vmReadiness() (bool, string, *Capability) {
 	case cap.Passthrough == nil:
 		return false, "no discrete GPU is free for passthrough on this machine", &cap
 	case cap.Verdict == "incapable":
-		return false, "this machine cannot pass a GPU through (see Ryoku Settings > GPU)", &cap
+		return false, "this machine cannot pass a GPU through (see Redku Settings > GPU)", &cap
 	case cap.Verdict == "needs-setup":
-		return false, "turn on GPU passthrough first in Ryoku Settings > GPU", &cap
+		return false, "turn on GPU passthrough first in Redku Settings > GPU", &cap
 	case cap.Verdict == "needs-reboot":
 		return false, "reboot to finish enabling passthrough, then launch the VM", &cap
 	case cap.Verdict == "needs-relogin":
 		return false, "log out and back in (or reboot) to activate the libvirt group, then launch", &cap
 	case cap.Verdict != "ready":
-		return false, "passthrough is not ready yet (see Ryoku Settings > GPU)", &cap
+		return false, "passthrough is not ready yet (see Redku Settings > GPU)", &cap
 	}
 	return true, "", &cap
 }
@@ -153,7 +153,7 @@ func vmDoStatus(name string) error {
 	}
 	m, ok := loadMachine(name)
 	if !ok {
-		return fmt.Errorf("no Ryoku passthrough VM named %q", name)
+		return fmt.Errorf("no Redku passthrough VM named %q", name)
 	}
 	return printJSON(m)
 }
@@ -196,7 +196,7 @@ func vmDoCreate(f map[string]string) error {
 		return err
 	}
 	if _, err := readMeta(name); err == nil {
-		return fmt.Errorf("a Ryoku passthrough VM named %q already exists", name)
+		return fmt.Errorf("a Redku passthrough VM named %q already exists", name)
 	}
 	ready, blocker, cap := vmReadiness()
 	if !ready {
@@ -265,7 +265,7 @@ func vmDoStart(name string) error {
 		return fmt.Errorf("gpu vm start needs --name")
 	}
 	if _, err := readMeta(name); err != nil {
-		return fmt.Errorf("no Ryoku passthrough VM named %q", name)
+		return fmt.Errorf("no Redku passthrough VM named %q", name)
 	}
 	ready, blocker, _ := vmReadiness()
 	if !ready {
@@ -363,7 +363,7 @@ func spiceEndpoint(domain string) (string, string) {
 // ── paths / metadata ─────────────────────────────────────────────────────────
 
 func vmRoot() string {
-	if d := os.Getenv("RYOKU_VM_ROOT"); d != "" {
+	if d := os.Getenv("REDKU_VM_ROOT"); d != "" {
 		return d
 	}
 	base := os.Getenv("XDG_DATA_HOME")
@@ -371,7 +371,7 @@ func vmRoot() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(base, "ryoku", "vm")
+	return filepath.Join(base, "redku", "vm")
 }
 
 func vmDir(name string) string    { return filepath.Join(vmRoot(), name) }
@@ -393,7 +393,7 @@ func writeMeta(name string, m vmMeta) error {
 
 // ── small helpers ────────────────────────────────────────────────────────────
 
-// validVMName keeps names to a safe, libvirt-friendly slug so ryoku-<name> is a
+// validVMName keeps names to a safe, libvirt-friendly slug so redku-<name> is a
 // valid domain name and a safe directory.
 func validVMName(name string) error {
 	if name == "" {
@@ -441,7 +441,7 @@ func findVirtioISO() string {
 		base = filepath.Join(home, ".local", "share")
 	}
 	for _, p := range []string{
-		filepath.Join(base, "ryoku", "vms", ".images", "virtio-win.iso"),
+		filepath.Join(base, "redku", "vms", ".images", "virtio-win.iso"),
 		"/usr/share/virtio-win/virtio-win.iso",
 		"/var/lib/libvirt/images/virtio-win.iso",
 	} {

@@ -11,7 +11,7 @@ ShellRoot {
     property bool framePainted: false
 
     readonly property var firstScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
-    readonly property string pinsDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku/pins"
+    readonly property string pinsDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku/pins"
 
     function parseLines(text) {
         var out = [];
@@ -98,7 +98,7 @@ ShellRoot {
         onTriggered: {
             if (root.framePainted) return;
             console.error("ryopin: no frame rendered 15s after launch, graphics init failed, giving up");
-            Quickshell.execDetached(["notify-send", "-a", "ryoku", I18n.tr("ryopin could not draw a pin"),
+            Quickshell.execDetached(["notify-send", "-a", "redku", I18n.tr("ryopin could not draw a pin"),
                 I18n.tr("graphics init failed, likely GPU memory pressure")]);
             quitFallback.start();
             Qt.quit();

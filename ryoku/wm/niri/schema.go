@@ -32,7 +32,7 @@ func runSchema() error {
 }
 
 // The key-sounds profile row offers what is installed, not only the names written
-// in the schema: a pack a user imports with ryoku-keysounds-import has to be
+// in the schema: a pack a user imports with redku-keysounds-import has to be
 // selectable without a schema edit. The shipped names stay first and are the
 // whole list when the profiles package is absent.
 const profileRowKey = "wm.niri.keysounds.profile"
@@ -65,8 +65,8 @@ func withInstalledProfiles(rows []json.RawMessage) []json.RawMessage {
 // the user's data dir and the package's.
 func installedProfiles() []string {
 	roots := []string{
-		filepath.Join(dataHome(), "ryoku", "keysounds"),
-		"/usr/share/ryoku/keysounds",
+		filepath.Join(dataHome(), "redku", "keysounds"),
+		"/usr/share/redku/keysounds",
 	}
 	names := []string{}
 	for _, root := range roots {

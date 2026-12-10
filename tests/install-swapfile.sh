@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # REAL loop-device test for the btrfs @swap swapfile the installer builds
-# (installation/backend/lib/filesystem.sh ryoku_swapfile). A VM boot once reported
+# (installation/backend/lib/filesystem.sh redku_swapfile). A VM boot once reported
 # "Failed to activate swap /swap/swapfile"; this reproduces the installer's exact
 # creation at fixture level and proves the swap actually activates -- at install
 # time AND on the boot-time remount, where the @swap mount inherits the fs-wide
@@ -24,14 +24,14 @@ done
 
 # loop devices must actually work (a locked-down runner may have the tools yet no
 # usable loop device): probe once and skip if attaching fails.
-probe_img="$(mktemp --suffix=.ryoku-swapprobe.img)"
+probe_img="$(mktemp --suffix=.redku-swapprobe.img)"
 truncate -s 8M "$probe_img" 2>/dev/null || { rm -f "$probe_img"; skip "cannot create a sparse file"; }
 probe_loop="$(losetup -f --show "$probe_img" 2>/dev/null || true)"
 [[ -n $probe_loop ]] || { rm -f "$probe_img"; skip "loop devices unavailable"; }
 losetup -d "$probe_loop" 2>/dev/null || true
 rm -f "$probe_img"
 
-# mount options mirror filesystem.sh: RYOKU_BTRFS_OPTS on @ (so @swap inherits
+# mount options mirror filesystem.sh: REDKU_BTRFS_OPTS on @ (so @swap inherits
 # compress at the superblock level), swap sized like a small install.
 BTRFS_OPTS="compress=zstd,noatime"
 SWAP_SIZE=256m
@@ -46,13 +46,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-IMG="$(mktemp --suffix=.ryoku-swap.img)"
+IMG="$(mktemp --suffix=.redku-swap.img)"
 truncate -s 2G "$IMG"
 LOOP="$(losetup -f --show "$IMG")"
-mkfs.btrfs -f -L ryoku "$LOOP" >/dev/null 2>&1 || fail "could not mkfs.btrfs the loop device"
+mkfs.btrfs -f -L redku "$LOOP" >/dev/null 2>&1 || fail "could not mkfs.btrfs the loop device"
 MNT="$(mktemp -d)"
 
-# lay out @ + @swap exactly like ryoku_filesystems, then mount like ryoku_mount:
+# lay out @ + @swap exactly like redku_filesystems, then mount like redku_mount:
 # @ first (sets the superblock's compress=zstd), @swap second (inherits it).
 mount "$LOOP" "$MNT"
 btrfs subvolume create "$MNT/@" >/dev/null || fail "could not create @"
@@ -64,7 +64,7 @@ mount -o noatime,subvol=@swap "$LOOP" "$MNT/swap" || fail "could not mount @swap
 
 # ── install phase: create the swapfile the installer's way + activate it ──
 btrfs filesystem mkswapfile --size "$SWAP_SIZE" "$MNT/swap/swapfile" >/dev/null \
-  || fail "btrfs filesystem mkswapfile failed (the installer's ryoku_swapfile command)"
+  || fail "btrfs filesystem mkswapfile failed (the installer's redku_swapfile command)"
 
 # Arch btrfs swapfiles MUST be NOCOW (+C); mkswapfile sets it. without it swapon
 # fails with EINVAL and the boot logs "Failed to activate swap".
@@ -76,7 +76,7 @@ swapon --show=NAME --noheadings | grep -qF "$MNT/swap/swapfile" \
 echo "  install phase: mkswapfile set +C, swapon activated $SWAP_SIZE swap [ok]"
 
 # resume offset the cmdline uses (map-swapfile -r) must match the verbose map's
-# "Resume offset" field -- the value ryoku_cmdline bakes into resume_offset=.
+# "Resume offset" field -- the value redku_cmdline bakes into resume_offset=.
 off_short="$(btrfs inspect-internal map-swapfile -r "$MNT/swap/swapfile")"
 off_full="$(btrfs inspect-internal map-swapfile "$MNT/swap/swapfile" | awk '/Resume offset/{print $NF}')"
 [[ -n $off_short ]] || fail "map-swapfile -r returned no resume offset (btrfs-progs too old?)"

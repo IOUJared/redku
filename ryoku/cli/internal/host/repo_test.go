@@ -23,7 +23,7 @@ func TestFilteredRyokuDNS(t *testing.T) {
 	if !FilteredRyokuDNS("https://repo.ryoku.dev/stable/$arch") {
 		t.Fatal("private sinkhole address was not classified as filtered DNS")
 	}
-	if FilteredRyokuDNS("https://mirror.example.org/ryoku/$arch") {
+	if FilteredRyokuDNS("https://mirror.example.org/redku/$arch") {
 		t.Fatal("a custom mirror must not probe ryoku.dev")
 	}
 
@@ -45,7 +45,7 @@ func TestFilteredRyokuDNS(t *testing.T) {
 func TestRepoChannelAndSetChannelPacman(t *testing.T) {
 	dir := t.TempDir()
 	conf := filepath.Join(dir, "pacman.conf")
-	body := "[options]\nHoldPkg = pacman\n\n[ryoku]\nSigLevel = Required\nServer = " + RepoURLFor(Pacman, "stable") + "\n"
+	body := "[options]\nHoldPkg = pacman\n\n[redku]\nSigLevel = Required\nServer = " + RepoURLFor(Pacman, "stable") + "\n"
 	if err := os.WriteFile(conf, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -53,10 +53,10 @@ func TestRepoChannelAndSetChannelPacman(t *testing.T) {
 	if err := os.MkdirAll(syncDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(syncDir, "ryoku.db"), []byte("old"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(syncDir, "redku.db"), []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app, _, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, _, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	app.cfg.PacmanConf = conf
 	app.cfg.PacmanSyncDir = syncDir
 
@@ -69,21 +69,21 @@ func TestRepoChannelAndSetChannelPacman(t *testing.T) {
 	if got, err := app.RepoChannel(); err != nil || got != "testing" {
 		t.Fatalf("channel after set = %q, %v", got, err)
 	}
-	if _, err := os.Stat(filepath.Join(syncDir, "ryoku.db")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(syncDir, "redku.db")); !os.IsNotExist(err) {
 		t.Fatalf("stale sync database survived: %v", err)
 	}
 }
 
 func TestRepoChannelAndSetChannelXBPS(t *testing.T) {
 	dir := t.TempDir()
-	shipped := filepath.Join(dir, "usr", "20-ryoku.conf")
+	shipped := filepath.Join(dir, "usr", "20-redku.conf")
 	if err := os.MkdirAll(filepath.Dir(shipped), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(shipped, []byte("repository="+RepoURLFor(XBPS, "stable")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app, _, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "xbps"})
+	app, _, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "xbps"})
 	app.cfg.XBPSConfigDir = filepath.Join(dir, "etc")
 	app.cfg.XBPSShippedConfig = shipped
 
@@ -112,7 +112,7 @@ func TestRepoChannelAndSetChannelXBPS(t *testing.T) {
 }
 
 func TestRepoReleaseBaseOverrideForBothManagers(t *testing.T) {
-	t.Setenv("RYOKU_RELEASE_BASE", "http://127.0.0.1:8080/bucket/")
+	t.Setenv("REDKU_RELEASE_BASE", "http://127.0.0.1:8080/bucket/")
 	build := "v0.94.1-beta.20.dev.12+g1234567"
 	buildDir := "v0.94.1-beta.20.dev.12_g1234567"
 	for _, manager := range []PackageManager{Pacman, XBPS, DNF} {
@@ -148,15 +148,15 @@ func TestRepoReleaseBaseOverrideForBothManagers(t *testing.T) {
 
 func TestRepoSetStableHonorsReleaseBaseOverride(t *testing.T) {
 	const base = "http://127.0.0.1:8080/bucket"
-	t.Setenv("RYOKU_RELEASE_BASE", base)
+	t.Setenv("REDKU_RELEASE_BASE", base)
 
 	t.Run("pacman", func(t *testing.T) {
 		dir := t.TempDir()
 		conf := filepath.Join(dir, "pacman.conf")
-		if err := os.WriteFile(conf, []byte("[ryoku]\nServer = "+PacmanRepoBase+"/$arch\n"), 0o644); err != nil {
+		if err := os.WriteFile(conf, []byte("[redku]\nServer = "+PacmanRepoBase+"/$arch\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		app, _, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+		app, _, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 		app.cfg.PacmanConf = conf
 		app.cfg.PacmanSyncDir = filepath.Join(dir, "sync")
 		if err := app.RepoSetChannel("stable"); err != nil {
@@ -178,7 +178,7 @@ func TestRepoSetStableHonorsReleaseBaseOverride(t *testing.T) {
 		if err := os.WriteFile(shipped, []byte("repository="+XBPSRepoBase+"/x86_64\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		app, _, _ := testApp(&fakeRunner{}, map[string]string{"RYOKU_HOST_PKGMGR": "xbps"})
+		app, _, _ := testApp(&fakeRunner{}, map[string]string{"REDKU_HOST_PKGMGR": "xbps"})
 		app.cfg.XBPSConfigDir = filepath.Join(dir, "etc")
 		app.cfg.XBPSShippedConfig = shipped
 		if err := app.RepoSetChannel("stable"); err != nil {
@@ -196,7 +196,7 @@ func TestRepoSetStableHonorsReleaseBaseOverride(t *testing.T) {
 }
 
 func TestRepoProductionBasesWithoutOverride(t *testing.T) {
-	t.Setenv("RYOKU_RELEASE_BASE", "")
+	t.Setenv("REDKU_RELEASE_BASE", "")
 	if got := RepoURLFor(Pacman, "stable"); got != PacmanRepoBase+"/$arch" {
 		t.Fatalf("Pacman stable URL = %q", got)
 	}
@@ -210,7 +210,7 @@ func TestRepoProductionBasesWithoutOverride(t *testing.T) {
 
 func TestRepoCommandExitAndSync(t *testing.T) {
 	runner := &fakeRunner{}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps"})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps"})
 	app.cfg.XBPSConfigDir = t.TempDir()
 	app.cfg.XBPSShippedConfig = filepath.Join(t.TempDir(), "missing")
 	if code := app.Repo([]string{"channel"}); code != ExitAbsent {
@@ -228,14 +228,14 @@ func TestRepoCommandExitAndSync(t *testing.T) {
 }
 
 func TestParseXBPSRepoPackagesAndInstalledSet(t *testing.T) {
-	listing := "[-] ryoku-desktop-0.75.0_1 Desktop\n[-] ryoku-desktop-niri-0.75.0_1 Desktop\n[-] ryogami-2.4.1_3 Wallpaper\n"
+	listing := "[-] redku-desktop-0.75.0_1 Desktop\n[-] redku-desktop-niri-0.75.0_1 Desktop\n[-] ryogami-2.4.1_3 Wallpaper\n"
 	packages := parseXBPSRepoPackages(listing, "/repo")
-	if got := []string{packages[0].Name, packages[1].Name, packages[2].Name}; !reflect.DeepEqual(got, []string{"ryogami", "ryoku-desktop", "ryoku-desktop-niri"}) {
+	if got := []string{packages[0].Name, packages[1].Name, packages[2].Name}; !reflect.DeepEqual(got, []string{"redku-desktop", "redku-desktop-niri", "ryogami"}) {
 		t.Fatalf("packages = %v", got)
 	}
 
 	dir := t.TempDir()
-	conf := filepath.Join(dir, "20-ryoku.conf")
+	conf := filepath.Join(dir, "20-redku.conf")
 	if err := os.WriteFile(conf, []byte("repository=/repo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +244,10 @@ func TestParseXBPSRepoPackagesAndInstalledSet(t *testing.T) {
 		switch {
 		case strings.Contains(joined, "--repository /repo -Rs"):
 			return Result{Output: listing}
-		case joined == "xbps-query -p pkgver ryoku-desktop":
-			return Result{Output: "ryoku-desktop-0.74.0_1\n"}
-		case joined == "xbps-query -p pkgver ryoku-desktop-niri":
-			return Result{Output: "ryoku-desktop-niri-0.76.0_1\n"}
+		case joined == "xbps-query -p pkgver redku-desktop":
+			return Result{Output: "redku-desktop-0.74.0_1\n"}
+		case joined == "xbps-query -p pkgver redku-desktop-niri":
+			return Result{Output: "redku-desktop-niri-0.76.0_1\n"}
 		case joined == "xbps-query -p pkgver ryogami":
 			return Result{Code: 2}
 		case strings.HasPrefix(joined, "xbps-uhelper cmpver 0.74.0_1"):
@@ -258,20 +258,20 @@ func TestParseXBPSRepoPackagesAndInstalledSet(t *testing.T) {
 			return Result{Code: 1}
 		}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps"})
 	app.cfg.XBPSConfigDir = dir
 	app.cfg.XBPSShippedConfig = filepath.Join(t.TempDir(), "missing")
 	set, held, err := app.RepoInstalledSet(false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(set, []string{"ryoku-desktop"}) || held != 1 {
+	if !reflect.DeepEqual(set, []string{"redku-desktop"}) || held != 1 {
 		t.Fatalf("set = %v, held = %d", set, held)
 	}
 }
 
 func TestDNFRepoURLRoundTrips(t *testing.T) {
-	t.Setenv("RYOKU_RELEASE_BASE", "")
+	t.Setenv("REDKU_RELEASE_BASE", "")
 	build := "v0.94.1-beta.20.dev.12+g1234567"
 	channels := []string{"stable", "testing", "v1.2.3", build}
 	for _, channel := range channels {
@@ -291,7 +291,7 @@ func TestDNFRepoURLRoundTrips(t *testing.T) {
 		t.Fatalf("DNF stable URL = %q", got)
 	}
 
-	t.Setenv("RYOKU_RELEASE_BASE", "http://127.0.0.1:8080/fedora/$releasever/")
+	t.Setenv("REDKU_RELEASE_BASE", "http://127.0.0.1:8080/fedora/$releasever/")
 	for _, channel := range channels {
 		url := RepoURLFor(DNF, channel)
 		if !strings.HasPrefix(url, "http://127.0.0.1:8080/fedora/$releasever/") {
@@ -308,7 +308,7 @@ func TestExpandDNFRepoURL(t *testing.T) {
 	if err := os.WriteFile(osRelease, []byte("ID=fedora\nVERSION_ID=\"44\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_OS_RELEASE", osRelease)
+	t.Setenv("REDKU_OS_RELEASE", osRelease)
 	raw := "https://repo.example/fedora/$releasever/channels/testing/$basearch/$arch"
 	want := "https://repo.example/fedora/44/channels/testing/x86_64/x86_64"
 	if got := ExpandRepoURL(raw); got != want {
@@ -317,15 +317,15 @@ func TestExpandDNFRepoURL(t *testing.T) {
 }
 
 func TestDNFRepoConfigRewritesOnlyRyokuBaseURL(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ryoku.repo")
-	old := "[other]\nbaseurl=https://other.invalid/repo\n\n[ryoku]\nname=Ryoku\nbaseurl = https://old.invalid/repo\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku\n"
+	path := filepath.Join(t.TempDir(), "redku.repo")
+	old := "[other]\nbaseurl=https://other.invalid/repo\n\n[redku]\nname=Redku\nbaseurl = https://old.invalid/repo\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ryoku\n"
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	app, _, _ := testApp(&fakeRunner{}, map[string]string{
-		"RYOKU_HOST_PKGMGR":     "dnf",
-		"RYOKU_DNF_REPO_CONFIG": path,
-		"RYOKU_DNF_CACHE_DIR":   t.TempDir(),
+		"REDKU_HOST_PKGMGR":     "dnf",
+		"REDKU_DNF_REPO_CONFIG": path,
+		"REDKU_DNF_CACHE_DIR":   t.TempDir(),
 	})
 	wantURL := RepoURLFor(DNF, "testing")
 	if err := app.RepoSetChannel("testing"); err != nil {
@@ -348,8 +348,8 @@ func TestDNFRepoConfigRewritesOnlyRyokuBaseURL(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "missing.repo")
 	app, _, _ = testApp(&fakeRunner{}, map[string]string{
-		"RYOKU_HOST_PKGMGR":     "dnf",
-		"RYOKU_DNF_REPO_CONFIG": missing,
+		"REDKU_HOST_PKGMGR":     "dnf",
+		"REDKU_DNF_REPO_CONFIG": missing,
 	})
 	if err := app.RepoSetURL(wantURL); err != ErrRepoAbsent {
 		t.Fatalf("missing RepoSetURL error = %v, want ErrRepoAbsent", err)
@@ -358,12 +358,12 @@ func TestDNFRepoConfigRewritesOnlyRyokuBaseURL(t *testing.T) {
 
 func TestDNFRepoURLChangeDropsRyokuCacheIncludingPubring(t *testing.T) {
 	dir := t.TempDir()
-	repo := filepath.Join(dir, "ryoku.repo")
-	if err := os.WriteFile(repo, []byte("[ryoku]\nbaseurl=https://old.invalid/repo\n"), 0o644); err != nil {
+	repo := filepath.Join(dir, "redku.repo")
+	if err := os.WriteFile(repo, []byte("[redku]\nbaseurl=https://old.invalid/repo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cache := filepath.Join(dir, "cache")
-	stale := filepath.Join(cache, "ryoku-deadbeef", "pubring")
+	stale := filepath.Join(cache, "redku-deadbeef", "pubring")
 	other := filepath.Join(cache, "fedora-deadbeef", "repodata")
 	for _, path := range []string{stale, other} {
 		if err := os.MkdirAll(path, 0o755); err != nil {
@@ -375,15 +375,15 @@ func TestDNFRepoURLChangeDropsRyokuCacheIncludingPubring(t *testing.T) {
 	}
 
 	app, _, _ := testApp(&fakeRunner{}, map[string]string{
-		"RYOKU_HOST_PKGMGR":     "dnf",
-		"RYOKU_DNF_REPO_CONFIG": repo,
-		"RYOKU_DNF_CACHE_DIR":   cache,
+		"REDKU_HOST_PKGMGR":     "dnf",
+		"REDKU_DNF_REPO_CONFIG": repo,
+		"REDKU_DNF_CACHE_DIR":   cache,
 	})
 	if err := app.RepoSetURL("https://new.invalid/repo"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(cache, "ryoku-deadbeef")); !os.IsNotExist(err) {
-		t.Fatalf("stale Ryoku cache survived URL change: %v", err)
+	if _, err := os.Stat(filepath.Join(cache, "redku-deadbeef")); !os.IsNotExist(err) {
+		t.Fatalf("stale Redku cache survived URL change: %v", err)
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Fatalf("unrelated DNF cache was removed: %v", err)
@@ -415,8 +415,8 @@ func TestParseDNFRepoPackagesHandlesRealDNF5AndDNF4Rows(t *testing.T) {
 				{Name: "glibc", Version: packages[1].Version, Repository: packages[1].Repository},
 			}
 			want := []RepoPackage{
-				{Name: "bash", Version: map[string]string{"dnf5": "0:5.3.9-3.fc44", "dnf4": "0:5.1.8-9.el9"}[tc.name], Repository: "ryoku"},
-				{Name: "glibc", Version: map[string]string{"dnf5": "0:2.43-9.fc44", "dnf4": "0:2.34-285.el9"}[tc.name], Repository: "ryoku"},
+				{Name: "bash", Version: map[string]string{"dnf5": "0:5.3.9-3.fc44", "dnf4": "0:5.1.8-9.el9"}[tc.name], Repository: "redku"},
+				{Name: "glibc", Version: map[string]string{"dnf5": "0:2.43-9.fc44", "dnf4": "0:2.34-285.el9"}[tc.name], Repository: "redku"},
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("packages = %v, want %v", got, want)
@@ -436,7 +436,7 @@ func TestDNFRepoArgvForDNF5AndDNF4(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := &fakeRunner{paths: tc.paths, answer: func(command Command) Result {
 				if command.Args[0] == "repoquery" {
-					output := "ryoku\t0:1.0-1.fc44\n"
+					output := "redku\t0:1.0-1.fc44\n"
 					if tc.name == "dnf4" {
 						output += "\n"
 					}
@@ -444,13 +444,13 @@ func TestDNFRepoArgvForDNF5AndDNF4(t *testing.T) {
 				}
 				return Result{}
 			}}
-			app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+			app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 			app.cfg.UID = 0
 			command := "dnf"
-			query := " repoquery -y --repo=ryoku --qf %{name}\t%{epoch}:%{version}-%{release}\n"
+			query := " repoquery -y --repo=redku --qf %{name}\t%{epoch}:%{version}-%{release}\n"
 			if tc.name == "dnf5" {
 				command = "dnf5"
-				query = " repoquery -y --available --repo=ryoku --qf %{name}\t%{epoch}:%{version}-%{release}\n"
+				query = " repoquery -y --available --repo=redku --qf %{name}\t%{epoch}:%{version}-%{release}\n"
 			}
 			if err := app.RepoSync(false); err != nil {
 				t.Fatal(err)
@@ -460,7 +460,7 @@ func TestDNFRepoArgvForDNF5AndDNF4(t *testing.T) {
 			}
 			got := []string{argv(runner.commands[0]), argv(runner.commands[1])}
 			want := []string{
-				command + " makecache -y --refresh --repo=ryoku",
+				command + " makecache -y --refresh --repo=redku",
 				command + query,
 			}
 			if !reflect.DeepEqual(got, want) {
@@ -496,14 +496,14 @@ func TestDNFStatusUsesRootRefreshedCacheWithoutSudo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := &fakeRunner{paths: tc.paths, answer: func(command Command) Result {
 				if strings.Contains(argv(command), "-C --setopt=cachedir="+tc.cacheDir) {
-					return Result{Output: "ryoku-desktop\t0:2.0-1.fc44\n"}
+					return Result{Output: "redku-desktop\t0:2.0-1.fc44\n"}
 				}
-				return Result{Output: "ryoku-desktop\t0:1.0-1.fc44\n"}
+				return Result{Output: "redku-desktop\t0:1.0-1.fc44\n"}
 			}}
-			app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+			app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 			app.cfg.UID = 1000
 
-			version, err := app.RepoAvailableVersion("ryoku-desktop")
+			version, err := app.RepoAvailableVersion("redku-desktop")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -511,7 +511,7 @@ func TestDNFStatusUsesRootRefreshedCacheWithoutSudo(t *testing.T) {
 				t.Fatalf("available version = %q, want root-refreshed cache version", version)
 			}
 			want := tc.command + " -C --setopt=cachedir=" + tc.cacheDir + " " + tc.query +
-				" --repo=ryoku --qf %{name}\t%{epoch}:%{version}-%{release}\n"
+				" --repo=redku --qf %{name}\t%{epoch}:%{version}-%{release}\n"
 			if len(runner.commands) != 1 || argv(runner.commands[0]) != want {
 				t.Fatalf("status commands = %v, want only %q", runner.commands, want)
 			}
@@ -524,12 +524,12 @@ func TestDNFStatusFallsBackWhenSystemCacheIsAbsent(t *testing.T) {
 		if strings.Contains(argv(command), "-C --setopt=cachedir=/var/cache/libdnf5") {
 			return Result{}
 		}
-		return Result{Output: "ryoku-desktop\t0:1.0-1.fc44\n"}
+		return Result{Output: "redku-desktop\t0:1.0-1.fc44\n"}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 	app.cfg.UID = 1000
 
-	version, err := app.RepoAvailableVersion("ryoku-desktop")
+	version, err := app.RepoAvailableVersion("redku-desktop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +545,7 @@ func TestDNFRepoSyncAndInstalledSet(t *testing.T) {
 	listing := "up\t0:2.0-1.fc44\ndown\t0:2.0-1.fc44\nequal\t(none):2.0-1.fc44\nabsent\t0:1.0-1.fc44\n"
 	runner := &fakeRunner{paths: map[string]bool{"dnf5": true}, answer: func(command Command) Result {
 		switch argv(command) {
-		case "sudo dnf5 repoquery -y --available --repo=ryoku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
+		case "sudo dnf5 repoquery -y --available --repo=redku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
 			return Result{Output: listing}
 		case "rpm -q --whatprovides --qf %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n up":
 			return Result{Output: "0:1.0-1.fc44\n"}
@@ -559,12 +559,12 @@ func TestDNFRepoSyncAndInstalledSet(t *testing.T) {
 			return Result{}
 		}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 	app.cfg.UID = 1000
 	if err := app.RepoSync(false); err != nil {
 		t.Fatal(err)
 	}
-	if got := argv(runner.commands[0]); got != "dnf5 makecache -y --refresh --repo=ryoku" {
+	if got := argv(runner.commands[0]); got != "dnf5 makecache -y --refresh --repo=redku" {
 		t.Fatalf("RepoSync argv = %q", got)
 	}
 	runner.commands = nil
@@ -600,7 +600,7 @@ func TestDNFInstalledSetTakesEpochOverResetVersion(t *testing.T) {
 	runner := &fakeRunner{paths: map[string]bool{"dnf5": true}, answer: func(command Command) Result {
 		const query = "rpm -q --whatprovides --qf %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n "
 		switch line := argv(command); {
-		case line == "sudo dnf5 repoquery -y --available --repo=ryoku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
+		case line == "sudo dnf5 repoquery -y --available --repo=redku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
 			return Result{Output: "testing\t" + served + "\nstable\t" + served + "\n"}
 		case strings.HasPrefix(line, query):
 			return Result{Output: installed[strings.TrimPrefix(line, query)] + "\n"}
@@ -608,7 +608,7 @@ func TestDNFInstalledSetTakesEpochOverResetVersion(t *testing.T) {
 			return Result{}
 		}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 	app.cfg.UID = 1000
 	set, skipped, err := app.RepoInstalledSet(false, nil)
 	if err != nil {
@@ -624,21 +624,21 @@ func TestDNFRepoInstalledSetIncludesUpToDatePackages(t *testing.T) {
 	const version = "0:2.0-1.fc44"
 	runner := &fakeRunner{paths: map[string]bool{"dnf5": true}, answer: func(command Command) Result {
 		switch argv(command) {
-		case "sudo dnf5 repoquery -y --available --repo=ryoku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
-			return Result{Output: "ryoku\t" + version + "\n"}
-		case "rpm -q --whatprovides --qf %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n ryoku":
+		case "sudo dnf5 repoquery -y --available --repo=redku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
+			return Result{Output: "redku\t" + version + "\n"}
+		case "rpm -q --whatprovides --qf %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n redku":
 			return Result{Output: version + "\n"}
 		default:
 			return Result{}
 		}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 	app.cfg.UID = 1000
 	set, skipped, err := app.RepoInstalledSet(false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(set, []string{"ryoku-" + version}) || skipped != 0 {
+	if !reflect.DeepEqual(set, []string{"redku-" + version}) || skipped != 0 {
 		t.Fatalf("up-to-date set = %v, skipped = %d", set, skipped)
 	}
 }
@@ -650,24 +650,24 @@ func TestDNFInstalledSetUsesTransactionMetadataCache(t *testing.T) {
 	)
 	runner := &fakeRunner{paths: map[string]bool{"dnf5": true}, answer: func(command Command) Result {
 		switch argv(command) {
-		case "dnf5 repoquery -y --available --repo=ryoku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
-			return Result{Output: "ryoku-desktop\t" + oldVersion + "\n"}
-		case "sudo dnf5 repoquery -y --available --repo=ryoku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
-			return Result{Output: "ryoku-desktop\t" + newVersion + "\n"}
-		case "rpm -q --whatprovides --qf %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n ryoku-desktop":
+		case "dnf5 repoquery -y --available --repo=redku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
+			return Result{Output: "redku-desktop\t" + oldVersion + "\n"}
+		case "sudo dnf5 repoquery -y --available --repo=redku --qf %{name}\t%{epoch}:%{version}-%{release}\n":
+			return Result{Output: "redku-desktop\t" + newVersion + "\n"}
+		case "rpm -q --whatprovides --qf %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n redku-desktop":
 			return Result{Output: oldVersion + "\n"}
 		default:
 			return Result{Code: 1}
 		}
 	}}
-	app, _, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf"})
+	app, _, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf"})
 	app.cfg.UID = 1000
 
 	set, skipped, err := app.RepoInstalledSet(false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"ryoku-desktop-" + newVersion}; !reflect.DeepEqual(set, want) || skipped != 0 {
+	if want := []string{"redku-desktop-" + newVersion}; !reflect.DeepEqual(set, want) || skipped != 0 {
 		t.Fatalf("installed set = %v, skipped = %d, want %v from root's refreshed metadata", set, skipped, want)
 	}
 	if got := argv(runner.commands[0]); !strings.HasPrefix(got, "sudo dnf5 repoquery ") {

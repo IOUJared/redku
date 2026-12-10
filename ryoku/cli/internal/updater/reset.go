@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// Reset drops user overrides from ~/.config/ryoku/user_edits so a customization
-// returns to the Ryoku-shipped default. With paths it resets exactly those
+// Reset drops user overrides from ~/.config/redku/user_edits so a customization
+// returns to the Redku-shipped default. With paths it resets exactly those
 // (relative to ~/.config, e.g. hypr/modules/binds.lua); with none it clears the
 // whole overlay after a confirm (-y skips it). It touches only overlay files, not
 // the Hub's stores.
@@ -19,7 +19,7 @@ import (
 // On a packaged box the live copy is removed and the base re-laid, so a base file
 // is re-copied, a seed re-seeds, and an additive overlay (no base default) simply
 // stays gone. On a dev checkout there is no base tree to re-lay from, so the
-// override is dropped and `ryoku deploy` re-composes live from the repo.
+// override is dropped and `redku deploy` re-composes live from the repo.
 func Reset(args []string) error {
 	yes := false
 	var paths []string
@@ -39,7 +39,7 @@ func Reset(args []string) error {
 
 	var targets []string
 	if len(paths) == 0 {
-		if !yes && !confirmReset(fmt.Sprintf(i18n.T("Reset ALL user edits under %s to Ryoku defaults?"), edits)) {
+		if !yes && !confirmReset(fmt.Sprintf(i18n.T("Reset ALL user edits under %s to Redku defaults?"), edits)) {
 			fmt.Println(i18n.T("cancelled"))
 			return nil
 		}
@@ -71,7 +71,7 @@ func Reset(args []string) error {
 		}
 		pruneEmptyParents(edits, filepath.Dir(rel))
 		// on a packaged box, clear the live copy so the re-materialize restores the
-		// shipped default; on dev, leave it for `ryoku deploy` to re-lay.
+		// shipped default; on dev, leave it for `redku deploy` to re-lay.
 		if baseOK {
 			_ = os.Remove(filepath.Join(sys.ConfigHome(), rel))
 		}
@@ -86,10 +86,10 @@ func Reset(args []string) error {
 		if err := Materialize(); err != nil {
 			return err
 		}
-		fmt.Println(i18n.T("reverted; run `ryoku reload` to apply it to the running session"))
+		fmt.Println(i18n.T("reverted; run `redku reload` to apply it to the running session"))
 		return nil
 	}
-	fmt.Println(i18n.T("run `ryoku deploy` (dev) or `ryoku materialize` to re-lay the base"))
+	fmt.Println(i18n.T("run `redku deploy` (dev) or `redku materialize` to re-lay the base"))
 	return nil
 }
 

@@ -70,7 +70,7 @@ func startWatcher(t *testing.T, path string, hub *paletteHub) {
 }
 
 func TestBridgeWaitsForAPaletteWrittenAfterStart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cache", "ryoku", "colors.json")
+	path := filepath.Join(t.TempDir(), "cache", "redku", "colors.json")
 	hub := newPaletteHub()
 	startWatcher(t, path, hub)
 	rec := httptest.NewRecorder()
@@ -83,7 +83,7 @@ func TestBridgeWaitsForAPaletteWrittenAfterStart(t *testing.T) {
 }
 
 func TestPaletteWatcherReadsPaletteAlreadyPresentWhenAttaching(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cache", "ryoku", "colors.json")
+	path := filepath.Join(t.TempDir(), "cache", "redku", "colors.json")
 	// Simulate the first write landing after main's initial read and before attach.
 	hub := newPaletteHub()
 	if err := hub.readFile(path); !errors.Is(err, os.ErrNotExist) {
@@ -98,7 +98,7 @@ func TestPaletteWatcherRecoversReplacedDirectories(t *testing.T) {
 	for _, mode := range []string{"rename", "delete", "ancestor"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
-			dir := filepath.Join(root, "cache", "ryoku")
+			dir := filepath.Join(root, "cache", "redku")
 			path := filepath.Join(dir, "colors.json")
 			hub := newPaletteHub()
 			startWatcher(t, path, hub)

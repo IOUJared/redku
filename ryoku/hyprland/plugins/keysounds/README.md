@@ -4,9 +4,9 @@ A Hyprland plugin that plays a keyboard sound on every key press. The
 compositor sees every key before any application does, so one plugin covers
 every window with no per-app hook and nothing grabbing your input.
 
-Turn it on under Ryoku Settings > Plugins > Key sounds. The package is
-`ryoku-keysounds`; the plugin loads as `keysounds.so`. On niri, which has no
-plugins, the same feature comes from the optional `ryoku-keysounds-niri` engine
+Turn it on under Redku Settings > Plugins > Key sounds. The package is
+`redku-keysounds`; the plugin loads as `keysounds.so`. On niri, which has no
+plugins, the same feature comes from the optional `redku-keysounds-niri` engine
 under Settings > Window Manager > Behaviour.
 
 ## Settings
@@ -26,8 +26,8 @@ Every shipped profile is a recording of the real switch, cut from the
 MIT-licensed [Mechvibes](https://github.com/hainguyents13/mechvibes) packs at
 build time (`ryoku/keysounds/profiles.txt` maps each to its pack; the licence
 ships beside the samples). The samples are their own package,
-`ryoku-keysounds-profiles`, shared with niri's key-sounds daemon; this plugin
-depends on it and reads the profiles from `/usr/share/ryoku/keysounds`. Named
+`redku-keysounds-profiles`, shared with niri's key-sounds daemon; this plugin
+depends on it and reads the profiles from `/usr/share/redku/keysounds`. Named
 for the switch, nothing more:
 
 | Profile | Switch | Character |
@@ -46,9 +46,9 @@ for the switch, nothing more:
 
 ### Any Mechvibes pack
 
-`ryoku-keysounds-import <pack-dir> [--name <profile>]` turns a pack from
+`redku-keysounds-import <pack-dir> [--name <profile>]` turns a pack from
 [mechvibes.com](https://mechvibes.com) (a folder with `config.json`) into a
-profile under `~/.local/share/ryoku/keysounds/`, slicing sprite packs and
+profile under `~/.local/share/redku/keysounds/`, slicing sprite packs and
 copying per-key packs, release sounds included when the pack has them, every
 sample normalised to one level. Pick the name as the profile and it plays on
 the next key.
@@ -58,7 +58,7 @@ the next key.
 A profile is a directory of short `.wav`, `.oga` or `.ogg` files named by role:
 
 ```
-~/.local/share/ryoku/keysounds/<name>/
+~/.local/share/redku/keysounds/<name>/
   down-1.wav down-2.wav ...     any key press (one is picked at random)
   up-1.wav ...                  key release (with `release` on)
   space-1.wav ...               optional: Space
@@ -68,8 +68,8 @@ A profile is a directory of short `.wav`, `.oga` or `.ogg` files named by role:
 ```
 
 A missing role falls back to `down` (or `up`). Lookup order:
-`$XDG_DATA_HOME/ryoku/keysounds` (yours), `keysounds/` beside the loaded `.so`
-(a local build), then `/usr/share/ryoku/keysounds` (the package), so a profile
+`$XDG_DATA_HOME/redku/keysounds` (yours), `keysounds/` beside the loaded `.so`
+(a local build), then `/usr/share/redku/keysounds` (the package), so a profile
 of yours shadows a shipped one of the same name. A profile that no longer
 exists falls back to `cherry-mx-brown` with a notice.
 
@@ -85,9 +85,9 @@ decoded or scheduled on Hyprland's thread.
 `make keysounds.so` builds the plugin against the installed Hyprland headers.
 `make all` also lays the profiles into `sounds/` for a local build: it clones
 Mechvibes at the pinned commit (or uses `MECHVIBES=<checkout>`) and runs
-`ryoku-keysounds-import` on each line of `ryoku/keysounds/profiles.txt`
+`redku-keysounds-import` on each line of `ryoku/keysounds/profiles.txt`
 (`IMPORTER=` overrides which copy). `hyprpm.toml` names the `.so` step, which is
-what `ryoku-hub desktop plugins rebuild keysounds` runs (from a checkout, or
-from the copy `ryoku-keysounds` lays under `/usr/share/ryoku/hypr-plugins`).
+what `redku-hub desktop plugins rebuild keysounds` runs (from a checkout, or
+from the copy `redku-keysounds` lays under `/usr/share/redku/hypr-plugins`).
 Depends on `hyprland` (headers), `libcanberra`, and `git` + `ffmpeg` to cut the
 profiles.

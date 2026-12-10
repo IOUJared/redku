@@ -5,7 +5,7 @@ import Quickshell
 import Quickshell.Io
 
 // QML view of the daemon `clipboard` topic. The selection watcher and the whole
-// history live in ryoku-shell (clipboard.go), so QML never runs an external
+// history live in redku-shell (clipboard.go), so QML never runs an external
 // history tool: `subscribe clipboard` streams a full {entries:[...]} frame,
 // newest first, on every change, and copy/delete/clear intents ride back over a
 // second connection. Each entry already carries its resolved view: a "text"
@@ -18,7 +18,7 @@ Singleton {
     id: root
 
     property var entries: []
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     function apply(line) {
         try {

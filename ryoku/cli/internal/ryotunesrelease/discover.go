@@ -240,7 +240,7 @@ func (c *Client) fetchReleasePage(ctx context.Context, page int) ([]ghRelease, e
 	}
 	// GitHub 403s an API request with no User-Agent; the media type pins the
 	// response shape.
-	req.Header.Set("User-Agent", "ryoku-cli")
+	req.Header.Set("User-Agent", "redku-cli")
 	req.Header.Set("Accept", "application/vnd.github+json")
 
 	resp, err := c.HTTP.Do(req)

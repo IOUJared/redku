@@ -17,7 +17,7 @@ var (
 )
 
 // upgradeRyotunes follows the independently published Arch package between
-// repository imports. DNF and XBPS receive Ryotunes through their normal Ryoku
+// repository imports. DNF and XBPS receive Ryotunes through their normal Redku
 // repositories, so their ordinary package transaction owns every update and
 // this standalone pacman package lane stays inactive.
 //
@@ -44,7 +44,7 @@ func upgradeRyotunes() {
 	}
 }
 
-// addRyotunesUpdate folds a pending standalone Arch release into the Ryoku-lane
+// addRyotunesUpdate folds a pending standalone Arch release into the Redku-lane
 // report. DNF and XBPS already report their repository package through the
 // normal edition lane and never query the GitHub package channel here.
 func addRyotunesUpdate(r *statusReport) {

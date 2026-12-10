@@ -1451,7 +1451,7 @@
             "expandedRadius": 28,
             "figureWeight": "bold",
             "fontFamily": "",
-            "frontend": "ryoku",
+            "frontend": "redku",
             "glass": {
               "blur": 100,
               "mode": "off",
@@ -2378,17 +2378,17 @@
             "note": false,
             "quickLaunch": [
               {
-                "cmd": "ryoku-app files",
+                "cmd": "redku-app files",
                 "icon": "folder",
                 "name": "Files"
               },
               {
-                "cmd": "ryoku-app terminal",
+                "cmd": "redku-app terminal",
                 "icon": "terminal",
                 "name": "Terminal"
               },
               {
-                "cmd": "ryoku-app browser",
+                "cmd": "redku-app browser",
                 "icon": "web",
                 "name": "Browser"
               }
@@ -3827,7 +3827,7 @@
       "markImage": "",
       "markText": "力",
       "markTint": true,
-      "name": "Ryoku"
+      "name": "Redku"
     },
     "input": {
       "accelProfile": "",

@@ -5,7 +5,7 @@ import Ryoku.Ui.Singletons
 
 // One launcher for XDG desktop entries. Quickshell parses Terminal=true into
 // runInTerminal but spawns no terminal for it, so a TUI (btop, yazi, nvim) got no
-// tty and died at once; ryoku-app owns which terminal the user picked.
+// tty and died at once; redku-app owns which terminal the user picked.
 //
 // Launching goes through Spawn rather than DesktopEntry.execute(): execute()
 // hands the child the desktop's whole environment, and a Quickshell app that
@@ -26,7 +26,7 @@ Singleton {
             return;
         }
         const command = entry && entry.runInTerminal
-            ? ["ryoku-app", "terminal", "--"].concat(argv)
+            ? ["redku-app", "terminal", "--"].concat(argv)
             : argv;
         Spawn.runApp(command, {
             cwd: entry ? entry.workingDirectory : "",

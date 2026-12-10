@@ -9,7 +9,7 @@ import Ryoku.Ui.Singletons
 // rounding, gap to screen edges, state affordances, spacing, typography
 // scale, and bar dimensions.
 //
-// Ryoku's shared tokens own geometry and motion so the kit behaves the same
+// Redku's shared tokens own geometry and motion so the kit behaves the same
 // under every window manager. Typography, spacing, bar dimensions and
 // control-state styling still come from theme/shell.toml.
 //

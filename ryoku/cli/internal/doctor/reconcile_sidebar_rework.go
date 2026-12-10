@@ -11,7 +11,7 @@ import (
 )
 
 func reconcileSidebarRework(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet (seeded on first shell run)"))
@@ -26,10 +26,10 @@ func reconcileSidebarRework(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("shell.json still carries retired sidebar settings")).
-			withFix(i18n.T("ryoku doctor removes them in place"))
+			withFix(i18n.T("redku doctor removes them in place"))
 	}
 
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, migrated, 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}

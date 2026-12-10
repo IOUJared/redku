@@ -26,7 +26,7 @@ func TestForCachyOSDropsReplacedNamesFromEveryLane(t *testing.T) {
 		Dev:             []string{"go", "linux"},
 		AUR:             []string{"paru-bin", "yay-bin"},
 		Hardware:        map[string][]string{"intel": {"linux", "thermald"}},
-		FirstParty:      []string{"ryoku-desktop"},
+		FirstParty:      []string{"redku-desktop"},
 		Provisioned:     []string{"kitty"},
 		CachyOSReplaces: []string{"linux", "yay-bin"},
 	}

@@ -128,7 +128,7 @@ func TestIdleDimDoesNotReplaceOrRestoreSavedBrightness(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	saveBacklight(8000)
 
-	idleDir := filepath.Join(runtimeDir, "ryoku-idle-brightness")
+	idleDir := filepath.Join(runtimeDir, "redku-idle-brightness")
 	if err := os.MkdirAll(idleDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

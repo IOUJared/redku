@@ -27,7 +27,7 @@ func TestRecoveryRunsLocalScript(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("RYOKU_REPO", repo)
+	t.Setenv("REDKU_REPO", repo)
 	if err := cmdRecovery([]string{"--ping"}); err != nil {
 		t.Fatalf("cmdRecovery: %v", err)
 	}

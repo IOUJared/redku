@@ -144,7 +144,7 @@ ShellRoot {
     property bool fromFile: false
     readonly property string homeDir: Quickshell.env("HOME")
     readonly property string shotsDir: (Quickshell.env("XDG_PICTURES_DIR") || (homeDir + "/Pictures")) + "/Screenshots"
-    readonly property string pinDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku/pins"
+    readonly property string pinDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku/pins"
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
     readonly property string phoneTempDir: runtimeDir.length > 0 ? runtimeDir + "/ryoshot" : ""
 
@@ -646,13 +646,13 @@ ShellRoot {
         case "edit":
             root.exported = true;
             Quickshell.execDetached(["sh", "-c",
-                "sleep 0.4; exec env RYOSHOT_OPEN=\"$1\" ryoku-cmd-ryoshot",
+                "sleep 0.4; exec env RYOSHOT_OPEN=\"$1\" redku-cmd-ryoshot",
                 "sh", path]);
             root.quitSoon();
             break;
         case "ocr":
             root.exported = true;
-            Quickshell.execDetached(["ryoku-cmd-ocr", "--file", path]);
+            Quickshell.execDetached(["redku-cmd-ocr", "--file", path]);
             root.quitSoon();
             break;
         case "search":
@@ -709,7 +709,7 @@ ShellRoot {
     function doRecordRegion() {
         var region = layoutRegion();
         if (!region) { Qt.quit(); return; }
-        var args = ["ryoku-shell", "record", "start", "--region", "--geometry", region.record];
+        var args = ["redku-shell", "record", "start", "--region", "--geometry", region.record];
         if (root.recordAudio) args.push("--with-desktop-audio");
         if (Config.recordMic) args.push("--with-microphone-audio");
         root.exported = true;
@@ -825,20 +825,20 @@ ShellRoot {
 
     // shutter cue: the daemon owns the shell's event sounds, so a completed
     // capture asks it to play rather than shipping an asset in this config.
-    function shutter() { Quickshell.execDetached(["ryoku-shell", "sound", "shutter"]); }
+    function shutter() { Quickshell.execDetached(["redku-shell", "sound", "shutter"]); }
 
     Timer { id: quitTimer; interval: 250; onTriggered: Qt.quit() }
     function quitSoon() { quitTimer.restart(); }
 
     function notifySend(title, body) {
         Quickshell.execDetached(body && body.length > 0
-            ? ["notify-send", "-a", "ryoku", title, body]
-            : ["notify-send", "-a", "ryoku", title]);
+            ? ["notify-send", "-a", "redku", title, body]
+            : ["notify-send", "-a", "redku", title]);
     }
 
     /** A saved shot carries its own thumbnail, so the toast shows the result. */
     function notifyShot(title, path) {
-        Quickshell.execDetached(["notify-send", "-a", "ryoku", "-i", path, title, path]);
+        Quickshell.execDetached(["notify-send", "-a", "redku", "-i", path, title, path]);
     }
 
     /**
@@ -876,7 +876,7 @@ ShellRoot {
 
     function notifyColorCopied(value) {
         Quickshell.execDetached(["sh", "-c",
-            "sw=$(mktemp --suffix=.png); if magick -size 96x96 xc:\"$1\" \"$sw\" 2>/dev/null; then notify-send -a ryoku -i \"$sw\" \"$2\" \"$1\"; (sleep 5; rm -f \"$sw\") & else notify-send -a ryoku \"$2\" \"$1\"; fi",
+            "sw=$(mktemp --suffix=.png); if magick -size 96x96 xc:\"$1\" \"$sw\" 2>/dev/null; then notify-send -a redku -i \"$sw\" \"$2\" \"$1\"; (sleep 5; rm -f \"$sw\") & else notify-send -a redku \"$2\" \"$1\"; fi",
             "sh", value, I18n.tr("Colour copied")]);
     }
 
@@ -922,7 +922,7 @@ ShellRoot {
             savedPath = savedPath_;
             successValue = value_;
             tempFile = tempFile_;
-            command = ["ryoku-shell", "clip-copy", mime, file];
+            command = ["redku-shell", "clip-copy", mime, file];
             running = true;
         }
 
@@ -1185,7 +1185,7 @@ ShellRoot {
         ov.grabRegion({ x: gx - s.x, y: gy - s.y, w: w, h: h }, tmp, function (ok) {
             if (!ok) { root.notifySend(I18n.tr("Could not read that region"), ""); return; }
             root.exported = true;
-            Quickshell.execDetached(["ryoku-cmd-ocr", "--file", tmp]);
+            Quickshell.execDetached(["redku-cmd-ocr", "--file", tmp]);
             root.quitSoon();
         });
         bumpAnn();
@@ -1264,7 +1264,7 @@ ShellRoot {
 
     FileView {
         id: beautifyCfg
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/ryoshot-beautify.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/ryoshot-beautify.json"
         blockLoading: true
         printErrors: false
         watchChanges: true
@@ -1327,7 +1327,7 @@ ShellRoot {
             action = pendingAction;
             outputFile = outputPath;
             command = ["sh", "-c",
-                "mkdir -p \"$(dirname \"$2\")\" && exec ryoku-cmd-grim -g \"$1\" \"$2\"",
+                "mkdir -p \"$(dirname \"$2\")\" && exec redku-cmd-grim -g \"$1\" \"$2\"",
                 "sh", geometry, outputPath];
             running = true;
         }
@@ -1488,7 +1488,7 @@ ShellRoot {
     QtObject {
         id: searchProc
         function run(file, removeInput) {
-            var args = ["ryoku-cmd-google-lens", "--file", file];
+            var args = ["redku-cmd-google-lens", "--file", file];
             if (removeInput) args.push("--remove-input");
             Spawn.runApp(args, { label: "image-search" });
         }

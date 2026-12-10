@@ -47,12 +47,12 @@ func compositorVariantGapNames(gaps []compositorVariantGap) string {
 func reconcileCompositorVariants(checkOnly bool) recResult {
 	gaps := offeredCompositorVariantGaps()
 	if len(gaps) == 0 {
-		return okRes(i18n.T("every compositor offered at login has its Ryoku desktop variant"))
+		return okRes(i18n.T("every compositor offered at login has its Redku desktop variant"))
 	}
 
 	manager, err := doctorPackageManager()
 	if err != nil || manager != host.Pacman && manager != host.XBPS && manager != host.DNF {
-		return warnRes(i18n.T("could not determine how to install the missing Ryoku desktop variant for %s"), compositorVariantGapNames(gaps))
+		return warnRes(i18n.T("could not determine how to install the missing Redku desktop variant for %s"), compositorVariantGapNames(gaps))
 	}
 
 	var installable, unavailable []compositorVariantGap
@@ -65,11 +65,11 @@ func reconcileCompositorVariants(checkOnly bool) recResult {
 	}
 
 	if checkOnly && len(installable) > 0 {
-		detail := i18n.Tf("login entries without Ryoku desktop variants: %s; those sessions will be bare", compositorVariantGapNames(installable))
+		detail := i18n.Tf("login entries without Redku desktop variants: %s; those sessions will be bare", compositorVariantGapNames(installable))
 		if len(unavailable) > 0 {
-			detail += i18n.Tf("; unavailable in this distribution's Ryoku repository: %s", compositorVariantGapNames(unavailable))
+			detail += i18n.Tf("; unavailable in this distribution's Redku repository: %s", compositorVariantGapNames(unavailable))
 		}
-		return warnRes("%s", detail).withFix(i18n.T("run `ryoku doctor` to install the missing desktop variant"))
+		return warnRes("%s", detail).withFix(i18n.T("run `redku doctor` to install the missing desktop variant"))
 	}
 
 	if len(installable) > 0 {
@@ -78,7 +78,7 @@ func reconcileCompositorVariants(checkOnly bool) recResult {
 			pkgs = append(pkgs, gap.pkg)
 		}
 		if code := doctorPackageInstall(pkgs...); code != host.ExitOK {
-			return warnRes(i18n.T("could not install the missing Ryoku desktop variant for %s"), compositorVariantGapNames(installable)).
+			return warnRes(i18n.T("could not install the missing Redku desktop variant for %s"), compositorVariantGapNames(installable)).
 				withFix("%s", doctorInstallAdvice(pkgs...))
 		}
 		var missed []compositorVariantGap
@@ -88,13 +88,13 @@ func reconcileCompositorVariants(checkOnly bool) recResult {
 			}
 		}
 		if len(missed) > 0 {
-			return warnRes(i18n.T("the Ryoku desktop variant did not land for %s"), compositorVariantGapNames(missed)).
+			return warnRes(i18n.T("the Redku desktop variant did not land for %s"), compositorVariantGapNames(missed)).
 				withFix("%s", doctorInstallAdvice(pkgs...))
 		}
 	}
 
 	if len(unavailable) > 0 {
-		return noteRes(i18n.T("Ryoku desktop variants are not available in this distribution's repository for %s; those login sessions will be bare"), compositorVariantGapNames(unavailable))
+		return noteRes(i18n.T("Redku desktop variants are not available in this distribution's repository for %s; those login sessions will be bare"), compositorVariantGapNames(unavailable))
 	}
-	return fixedRes(i18n.T("installed the missing Ryoku desktop variant for %s"), compositorVariantGapNames(installable))
+	return fixedRes(i18n.T("installed the missing Redku desktop variant for %s"), compositorVariantGapNames(installable))
 }

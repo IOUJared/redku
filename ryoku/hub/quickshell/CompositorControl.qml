@@ -6,9 +6,9 @@ import Quickshell.Io
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
 
-// The compositor picker on the Global page: every window manager Ryoku can run,
+// The compositor picker on the Global page: every window manager Redku can run,
 // the active one marked, available alternatives offered as switches, and
-// unavailable rows explaining why. Driven entirely by `ryoku-hub wm list`, so
+// unavailable rows explaining why. Driven entirely by `redku-hub wm list`, so
 // it never names a compositor: rows, packages and config dirs arrive as data.
 Column {
     id: ctl
@@ -38,7 +38,7 @@ Column {
 
     Process {
         id: listProc
-        command: ["ryoku-hub", "wm", "list"]
+        command: ["redku-hub", "wm", "list"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try { ctl.providers = JSON.parse(this.text); }

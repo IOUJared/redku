@@ -21,12 +21,12 @@ const (
 	PacmanRepoBase = "https://repo.ryoku.dev/stable"
 	XBPSRepoBase   = "https://repo.ryoku.dev/stable/void"
 	DNFRepoBase    = "https://repo.ryoku.dev/stable/fedora/$releasever"
-	ryokuRepoName  = "ryoku"
-	xbpsRepoConfig = "20-ryoku.conf"
-	dnfRepoConfig  = "/etc/yum.repos.d/ryoku.repo"
+	ryokuRepoName  = "redku"
+	xbpsRepoConfig = "20-redku.conf"
+	dnfRepoConfig  = "/etc/yum.repos.d/redku.repo"
 )
 
-var ErrRepoAbsent = errors.New("no Ryoku package repository is configured")
+var ErrRepoAbsent = errors.New("no Redku package repository is configured")
 
 const FilteredDNSAdvice = "DNS for ryoku.dev is being filtered on this network; see https://github.com/Ryoku-dev/ryoku/blob/main/docs/updates.md#filtered-dns"
 
@@ -63,7 +63,7 @@ func FilteredRyokuDNS(repository string) bool {
 }
 
 func repoBaseFor(manager PackageManager) string {
-	if base := strings.TrimSpace(os.Getenv("RYOKU_RELEASE_BASE")); base != "" {
+	if base := strings.TrimSpace(os.Getenv("REDKU_RELEASE_BASE")); base != "" {
 		return strings.TrimSuffix(base, "/")
 	}
 	switch manager {
@@ -227,7 +227,7 @@ func decimalRelease(value string) bool {
 	return true
 }
 func ExpandRepoURL(raw string) string {
-	path := strings.TrimSpace(os.Getenv("RYOKU_OS_RELEASE"))
+	path := strings.TrimSpace(os.Getenv("REDKU_OS_RELEASE"))
 	if path == "" {
 		path = "/etc/os-release"
 	}
@@ -256,20 +256,20 @@ func osReleaseVersion(path string) string {
 }
 
 func (a *App) xbpsConfigDir() string {
-	if path := a.getenv("RYOKU_XBPS_CONFIG_DIR"); path != "" {
+	if path := a.getenv("REDKU_XBPS_CONFIG_DIR"); path != "" {
 		return path
 	}
 	return a.cfg.XBPSConfigDir
 }
 
 func (a *App) xbpsShippedConfig() string {
-	if path := a.getenv("RYOKU_XBPS_SHIPPED_CONFIG"); path != "" {
+	if path := a.getenv("REDKU_XBPS_SHIPPED_CONFIG"); path != "" {
 		return path
 	}
 	return a.cfg.XBPSShippedConfig
 }
 func (a *App) dnfRepoPath() string {
-	if path := a.getenv("RYOKU_DNF_REPO_CONFIG"); path != "" {
+	if path := a.getenv("REDKU_DNF_REPO_CONFIG"); path != "" {
 		return path
 	}
 	return dnfRepoConfig
@@ -292,7 +292,7 @@ func (a *App) RepoURL() (string, error) {
 	}
 	if manager == Pacman {
 		path := a.cfg.PacmanConf
-		if override := a.getenv("RYOKU_PACMAN_CONF"); override != "" {
+		if override := a.getenv("REDKU_PACMAN_CONF"); override != "" {
 			path = override
 		}
 		body, err := os.ReadFile(path)
@@ -324,7 +324,7 @@ func pacmanRepoURL(body string) string {
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(line, "[") {
-			inRepo = line == "[ryoku]"
+			inRepo = line == "[redku]"
 			continue
 		}
 		if inRepo && strings.HasPrefix(line, "Server") {
@@ -341,7 +341,7 @@ func dnfRepoURL(body string) string {
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(line, "[") {
-			inRepo = strings.EqualFold(line, "[ryoku]")
+			inRepo = strings.EqualFold(line, "[redku]")
 			continue
 		}
 		if !inRepo {
@@ -392,14 +392,14 @@ func (a *App) RepoSetChannel(channel string) error {
 	}
 	url := RepoURLFor(manager, channel)
 	if url == "" {
-		return fmt.Errorf("unknown Ryoku package channel %q", channel)
+		return fmt.Errorf("unknown Redku package channel %q", channel)
 	}
 	if manager == XBPS {
-		override := strings.TrimSpace(a.getenv("RYOKU_XBPS_REPO"))
+		override := strings.TrimSpace(a.getenv("REDKU_XBPS_REPO"))
 		if override != "" {
 			return a.RepoSetURL(override)
 		}
-		if channel == "stable" && strings.TrimSpace(os.Getenv("RYOKU_RELEASE_BASE")) == "" {
+		if channel == "stable" && strings.TrimSpace(os.Getenv("REDKU_RELEASE_BASE")) == "" {
 			path := filepath.Join(a.xbpsConfigDir(), xbpsRepoConfig)
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				return err
@@ -438,7 +438,7 @@ func (a *App) RepoSetURL(url string) error {
 		return replaceFile(path, "repository="+strings.TrimSpace(url)+"\n", 0o644)
 	}
 	path := a.cfg.PacmanConf
-	if override := a.getenv("RYOKU_PACMAN_CONF"); override != "" {
+	if override := a.getenv("REDKU_PACMAN_CONF"); override != "" {
 		path = override
 	}
 	body, err := os.ReadFile(path)
@@ -450,7 +450,7 @@ func (a *App) RepoSetURL(url string) error {
 	for index, raw := range lines {
 		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "[") {
-			inRepo = line == "[ryoku]"
+			inRepo = line == "[redku]"
 			continue
 		}
 		if inRepo && strings.HasPrefix(line, "Server") && strings.Contains(line, "=") {
@@ -464,7 +464,7 @@ func (a *App) RepoSetURL(url string) error {
 	if err := replaceFile(path, strings.Join(lines, "\n"), 0o644); err != nil {
 		return err
 	}
-	for _, name := range []string{"ryoku.db", "ryoku.db.sig", "ryoku.files", "ryoku.files.sig"} {
+	for _, name := range []string{"redku.db", "redku.db.sig", "redku.files", "redku.files.sig"} {
 		if err := os.Remove(filepath.Join(a.cfg.PacmanSyncDir, name)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -477,7 +477,7 @@ func rewriteDNFRepoURL(body, url string) (string, bool) {
 	for index, raw := range lines {
 		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "[") {
-			inRepo = strings.EqualFold(line, "[ryoku]")
+			inRepo = strings.EqualFold(line, "[redku]")
 			continue
 		}
 		if !inRepo {
@@ -499,7 +499,7 @@ func replaceFile(path, body string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".ryoku-repo-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".redku-repo-*")
 	if err != nil {
 		return err
 	}
@@ -566,7 +566,7 @@ func (a *App) RepoPackages() ([]RepoPackage, error) {
 			}
 		}
 		if len(packages) == 0 {
-			return nil, fmt.Errorf("the [ryoku] repository package list is empty")
+			return nil, fmt.Errorf("the [redku] repository package list is empty")
 		}
 		return packages, nil
 	}
@@ -580,7 +580,7 @@ func (a *App) RepoPackages() ([]RepoPackage, error) {
 	}
 	packages := parseXBPSRepoPackages(result.Output, url)
 	if len(packages) == 0 {
-		return nil, fmt.Errorf("the Ryoku XBPS repository package list is empty")
+		return nil, fmt.Errorf("the Redku XBPS repository package list is empty")
 	}
 	return packages, nil
 }
@@ -621,7 +621,7 @@ func (a *App) queryDNFRepoPackages(command string, args []string) ([]RepoPackage
 	}
 	packages := parseDNFRepoPackages(result.Output)
 	if len(packages) == 0 {
-		return nil, fmt.Errorf("the Ryoku DNF repository package list is empty")
+		return nil, fmt.Errorf("the Redku DNF repository package list is empty")
 	}
 	return packages, nil
 }
@@ -671,7 +671,7 @@ func repoPackageVersion(packages []RepoPackage, name string) (string, error) {
 			return pkg.Version, nil
 		}
 	}
-	return "", fmt.Errorf("%s is not served by the Ryoku repository", name)
+	return "", fmt.Errorf("%s is not served by the Redku repository", name)
 }
 
 func (a *App) RepoAvailableVersion(name string) (string, error) {

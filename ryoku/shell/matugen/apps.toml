@@ -1,7 +1,7 @@
 [config]
 
-# Ryoku Arch Matugen App Templates
-# Configured and toggled via Ryoku Settings (Hub) -> Appearance -> Matugen
+# Redku Arch Matugen App Templates
+# Configured and toggled via Redku Settings (Hub) -> Appearance -> Matugen
 
 [templates.gtk3]
 input_path = "~/.config/matugen/templates/gtk3-colors.css"
@@ -47,11 +47,11 @@ input_path = "~/.config/matugen/templates/cava.ini"
 output_path = "~/.config/cava/config"
 
 # ghostty/config is the user's own file; matugen writes only the palette to a
-# sibling the config includes (`config-file = ryoku-colors`), so a retint never
+# sibling the config includes (`config-file = redku-colors`), so a retint never
 # clobbers it -- the same split kitty uses with current-theme.conf.
 [templates.ghostty]
 input_path = "~/.config/matugen/templates/ghostty.conf"
-output_path = "~/.config/ghostty/ryoku-colors"
+output_path = "~/.config/ghostty/redku-colors"
 
 [templates.micro]
 input_path = "~/.config/matugen/templates/micro.micro"
@@ -80,13 +80,13 @@ output_path = "~/.config/alacritty/colors.toml"
 
 [templates.tmux]
 input_path = "~/.config/matugen/templates/tmux.conf"
-output_path = "~/.config/tmux/ryoku-colors.conf"
+output_path = "~/.config/tmux/redku-colors.conf"
 
 [templates.sidra]
 input_path = "~/.config/matugen/templates/sidra.css"
 output_path = "~/.config/Sidra/custom.css"
 
-# Ryotunes (the native music client) reads its palette as a Ryoku skin: matugen
+# Ryotunes (the native music client) reads its palette as a Redku skin: matugen
 # renders the skin manifest into the user skins dir, where the client's Skin
 # singleton picks it up as the "matugen" skin (the Settings "System" source).
 [templates.ryotunes]
@@ -97,5 +97,5 @@ output_path = "~/.config/ryotunes/skins/matugen/skin.json"
 # palette sibling, then asks the Hub backend to refresh the composed config.
 [templates.starship]
 input_path = "~/.config/matugen/templates/starship-colors.toml"
-output_path = "~/.config/starship/ryoku-colors.toml"
-post_hook = "ryoku-hub starship refresh"
+output_path = "~/.config/starship/redku-colors.toml"
+post_hook = "redku-hub starship refresh"

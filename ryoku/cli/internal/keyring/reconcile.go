@@ -24,7 +24,7 @@ type Drift struct {
 // scoped to the user's own files: it records the inferred mode when nothing is
 // recorded yet, and repoints the default keyring at login for unlock-on-login.
 // The one root edit it makes is dropping duplicate pam_gnome_keyring lines an
-// older Ryoku setup added to /etc/pam.d/sddm; any other PAM drift, or a keyring
+// older Redku setup added to /etc/pam.d/sddm; any other PAM drift, or a keyring
 // that needs a password, surfaces as a warning with the command that resolves
 // it. checkOnly reports the intended fixes without applying them.
 func Reconcile(checkOnly bool) Drift {
@@ -56,28 +56,28 @@ func Reconcile(checkOnly bool) Drift {
 		}
 	}
 
-	// PAM drift: the stack is a root file, so doctor only heals duplicates Ryoku
+	// PAM drift: the stack is a root file, so doctor only heals duplicates Redku
 	// itself wrote and otherwise hands over the exact privileged command.
 	wantPAM := st.Mode == ModeUnlockOnLogin
 	switch {
 	case wantPAM && !st.PamWired:
 		d.Warnings = append(d.Warnings, fmt.Sprintf(i18n.T("the SDDM PAM stack does not carry both pam_gnome_keyring lines but mode is %s"), st.Mode))
-		d.Remedy = fmt.Sprintf("sudo ryoku keyring apply-pam %s", st.Mode)
+		d.Remedy = fmt.Sprintf("sudo redku keyring apply-pam %s", st.Mode)
 	case wantPAM && st.PamDuplicates && pamDuplicatesHealable():
 		if checkOnly {
 			d.Fixes = append(d.Fixes, i18n.T("drop the duplicate pam_gnome_keyring lines from the SDDM PAM stack"))
 		} else if err := healPAMDuplicates(st.Mode); err != nil {
 			d.Warnings = append(d.Warnings, fmt.Sprintf(i18n.T("could not drop the duplicate pam_gnome_keyring lines from the SDDM PAM stack: %v"), err))
-			d.Remedy = fmt.Sprintf("sudo ryoku keyring apply-pam %s", st.Mode)
+			d.Remedy = fmt.Sprintf("sudo redku keyring apply-pam %s", st.Mode)
 		} else {
 			d.Fixes = append(d.Fixes, i18n.T("dropped the duplicate pam_gnome_keyring lines from the SDDM PAM stack"))
 		}
 	case wantPAM && st.PamDuplicates:
 		d.Warnings = append(d.Warnings, i18n.T("the SDDM PAM stack carries duplicate pam_gnome_keyring lines"))
-		d.Remedy = fmt.Sprintf("sudo ryoku keyring apply-pam %s", st.Mode)
+		d.Remedy = fmt.Sprintf("sudo redku keyring apply-pam %s", st.Mode)
 	case !wantPAM && st.PamPresent:
 		d.Warnings = append(d.Warnings, fmt.Sprintf(i18n.T("the SDDM PAM stack still carries pam_gnome_keyring but mode is %s"), st.Mode))
-		d.Remedy = fmt.Sprintf("sudo ryoku keyring apply-pam %s", st.Mode)
+		d.Remedy = fmt.Sprintf("sudo redku keyring apply-pam %s", st.Mode)
 	}
 
 	// autologin + unlock-on-login cannot work: there is no login password for
@@ -85,7 +85,7 @@ func Reconcile(checkOnly bool) Drift {
 	if st.Autologin && st.Mode == ModeUnlockOnLogin {
 		d.Warnings = append(d.Warnings, i18n.T("autologin is configured but mode is unlock-on-login, which has no login password to reuse; switch to never-ask"))
 		if d.Remedy == "" {
-			d.Remedy = "ryoku keyring set never-ask"
+			d.Remedy = "redku keyring set never-ask"
 		}
 	}
 
@@ -96,7 +96,7 @@ func Reconcile(checkOnly bool) Drift {
 			if k.Role == "default" && k.Format == fmtEncrypted {
 				d.Warnings = append(d.Warnings, fmt.Sprintf(i18n.T("the %q keyring is still password-protected but mode is never-ask; convert or reset it"), k.Name))
 				if d.Remedy == "" {
-					d.Remedy = "ryoku keyring set never-ask --convert  (or --reset to start fresh)"
+					d.Remedy = "redku keyring set never-ask --convert  (or --reset to start fresh)"
 				}
 			}
 		}
@@ -116,7 +116,7 @@ func pamDuplicatesHealable() bool {
 
 func healPAMDuplicates(mode string) error {
 	path := pamFilePath()
-	if os.Getenv("RYOKU_PAM_FILE") != "" && pamWritable(path) {
+	if os.Getenv("REDKU_PAM_FILE") != "" && pamWritable(path) {
 		return applyPAMFile(path, mode)
 	}
 	return sys.Sudo(selfExe(), "keyring", "apply-pam", mode)

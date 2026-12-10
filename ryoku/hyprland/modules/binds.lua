@@ -16,7 +16,7 @@ hl.bind(K(mod .. " + T"),         hl.dsp.group.toggle())                        
 hl.bind(K(mod .. " + D"),         hl.dsp.window.fullscreen({ mode = "maximized" })) -- Maximise
 hl.bind(K(mod .. " + C"),         hl.dsp.window.center())                           -- Centre
 hl.bind(K("ALT + Tab"),           hl.dsp.focus({ last = true }))                    -- Last window
-hl.bind(K(mod .. " + P"),         hl.dsp.exec_cmd("ryoku-monitor toggle"))         -- mirror or extend displays (monitor layout)
+hl.bind(K(mod .. " + P"),         hl.dsp.exec_cmd("redku-monitor toggle"))         -- mirror or extend displays (monitor layout)
 
 -- Directional focus keeps working while a window is maximized or fullscreen.
 -- With the default (off) the compositor refuses every direction focus from an
@@ -106,26 +106,26 @@ hl.bind(K(mod .. " + CTRL + ALT + Up"),     hl.dsp.workspace.move({ monitor = "u
 hl.bind(K(mod .. " + CTRL + ALT + Down"),   hl.dsp.workspace.move({ monitor = "d" })) -- Send workspace to screen down
 
 -- Apps
-hl.bind(K(mod .. " + Return"),    hl.dsp.exec_cmd("ryoku-app terminal"))           -- terminal
-hl.bind(K(mod .. " + E"),         hl.dsp.exec_cmd("ryoku-app files"))              -- file manager
-hl.bind(K(mod .. " + B"),         hl.dsp.exec_cmd("ryoku-app browser"))            -- browser
-hl.bind(K(mod .. " + N"),         hl.dsp.exec_cmd("ryoku-app editor"))             -- editor
-hl.bind(K(mod .. " + O"),         hl.dsp.exec_cmd("ryoku-app notes"))              -- notes
+hl.bind(K(mod .. " + Return"),    hl.dsp.exec_cmd("redku-app terminal"))           -- terminal
+hl.bind(K(mod .. " + E"),         hl.dsp.exec_cmd("redku-app files"))              -- file manager
+hl.bind(K(mod .. " + B"),         hl.dsp.exec_cmd("redku-app browser"))            -- browser
+hl.bind(K(mod .. " + N"),         hl.dsp.exec_cmd("redku-app editor"))             -- editor
+hl.bind(K(mod .. " + O"),         hl.dsp.exec_cmd("redku-app notes"))              -- notes
 hl.bind(K(mod .. " + ALT + E"),   hl.dsp.exec_cmd("kitty -e yazi"))               -- yazi file manager
 hl.bind(K(mod .. " + J"),         hl.dsp.exec_cmd("ryotunes"))                     -- open Ryotunes (single-instance: a second press focuses it)
 
 -- Shell surfaces and tools
-hl.bind(K(mod .. " + Space"),     hl.dsp.global("ryoku:launcher"))                 -- open the app launcher
-hl.bind(K(mod .. " + K"),         hl.dsp.exec_cmd("ryoku-shell cheatsheet"))          -- Kit, or the bar style's own cheatsheet
-hl.bind(K(mod .. " + L"),         hl.dsp.exec_cmd("ryoku-shell lock"))             -- lock the screen
-hl.bind(K(mod .. " + Escape"),    hl.dsp.global("ryoku:quicksettings"), { dont_inhibit = true }) -- quick settings: power, logout, restart, shutdown, wifi
-hl.bind(K(mod .. " + W"),         hl.dsp.exec_cmd("ryoku-shell wallpaper"))     -- wallpaper picker: the bar's image picker; hyprpaper paints the still
-hl.bind(K(mod .. " + V"),         hl.dsp.global("ryoku:clipboard")) -- clipboard (sidebar deep link)
-hl.bind(K(mod .. " + Tab"),       hl.dsp.global("ryoku:overview")) -- workspace overview (expo: live previews, drag windows between workspaces, cycle)
-hl.bind(K(mod .. " + ALT + Tab"), hl.dsp.global("ryoku:overview")) -- workspace overview, stepping desktops (Alt+Tab again inside cycles desktops)
-hl.bind(K(mod .. " + grave"),     hl.dsp.exec_cmd("ryoku-shell voice"))             -- voice typing: speech-to-text with a mic wave (tap again to stop)
-hl.bind(K(mod .. " + comma"),     hl.dsp.exec_cmd("ryoku-shell settings"))      -- settings
-hl.bind(K(mod .. " + SHIFT + S"), hl.dsp.exec_cmd("ryoku-cmd-ryoshot")) -- screenshot: capture, annotate and beautify
+hl.bind(K(mod .. " + Space"),     hl.dsp.global("redku:launcher"))                 -- open the app launcher
+hl.bind(K(mod .. " + K"),         hl.dsp.exec_cmd("redku-shell cheatsheet"))          -- Kit, or the bar style's own cheatsheet
+hl.bind(K(mod .. " + L"),         hl.dsp.exec_cmd("redku-shell lock"))             -- lock the screen
+hl.bind(K(mod .. " + Escape"),    hl.dsp.global("redku:quicksettings"), { dont_inhibit = true }) -- quick settings: power, logout, restart, shutdown, wifi
+hl.bind(K(mod .. " + W"),         hl.dsp.exec_cmd("redku-shell wallpaper"))     -- wallpaper picker: the bar's image picker; hyprpaper paints the still
+hl.bind(K(mod .. " + V"),         hl.dsp.global("redku:clipboard")) -- clipboard (sidebar deep link)
+hl.bind(K(mod .. " + Tab"),       hl.dsp.global("redku:overview")) -- workspace overview (expo: live previews, drag windows between workspaces, cycle)
+hl.bind(K(mod .. " + ALT + Tab"), hl.dsp.global("redku:overview")) -- workspace overview, stepping desktops (Alt+Tab again inside cycles desktops)
+hl.bind(K(mod .. " + grave"),     hl.dsp.exec_cmd("redku-shell voice"))             -- voice typing: speech-to-text with a mic wave (tap again to stop)
+hl.bind(K(mod .. " + comma"),     hl.dsp.exec_cmd("redku-shell settings"))      -- settings
+hl.bind(K(mod .. " + SHIFT + S"), hl.dsp.exec_cmd("redku-cmd-ryoshot")) -- screenshot: capture, annotate and beautify
 hl.bind(K(mod .. " + SHIFT + C"), hl.dsp.exec_cmd("hyprpicker -a"))                 -- pick a color
 
 -- Move/resize with the mouse
@@ -133,12 +133,12 @@ hl.bind(K(mod .. " + mouse:272"), hl.dsp.window.drag(),   { mouse = true })
 hl.bind(K(mod .. " + mouse:273"), hl.dsp.window.resize(), { mouse = true })
 
 -- Workspaces. Super+N focuses the Nth workspace OF THE CURRENT DESKTOP (a
--- desktop is a block of 10 workspace ids; see scripts/ryoku-workspace and the
+-- desktop is a block of 10 workspace ids; see scripts/redku-workspace and the
 -- overview). On desktop 2, Super+3 -> ws13, never ws3, so each desktop keeps its
 -- own 1..10 and windows never jump desktops. The helper also pulls the target to
 -- the monitor under the cursor, so the keys drive whichever screen the mouse is
 -- on. Super+Alt+N sends the active window to that slot, staying on this desktop.
-local ws_helper = (os.getenv("HOME") or "") .. "/.config/hypr/scripts/ryoku-workspace"
+local ws_helper = (os.getenv("HOME") or "") .. "/.config/hypr/scripts/redku-workspace"
 
 hl.bind(K(mod .. " + H"),          hl.dsp.exec_cmd(ws_helper .. " hide"))          -- hide the focused window in the scratchpad (press again on it to bring it back)
 -- Through the helper, not toggle_special directly: hiding the scratchpad has to
@@ -168,24 +168,24 @@ for i = 1, 10 do
     hl.bind(K(mod .. " + SHIFT + " .. kp_off[i]), hl.dsp.exec_cmd(ws_helper .. " movesilent " .. i))  -- move window quietly to workspace 1-10, number pad NumLock off
 end
 
--- Media and volume keys. ryoku-volume honours the volume panel's BOOST toggle
+-- Media and volume keys. redku-volume honours the volume panel's BOOST toggle
 -- (Config.qsbar.audioBoost in shell.json): off = safe 100% cap, on = 150%.
-hl.bind(K("XF86AudioRaiseVolume"), hl.dsp.exec_cmd("ryoku-volume up"),   { locked = true, repeating = true }) -- raise the volume
-hl.bind(K("XF86AudioLowerVolume"), hl.dsp.exec_cmd("ryoku-volume down"), { locked = true, repeating = true }) -- lower the volume
+hl.bind(K("XF86AudioRaiseVolume"), hl.dsp.exec_cmd("redku-volume up"),   { locked = true, repeating = true }) -- raise the volume
+hl.bind(K("XF86AudioLowerVolume"), hl.dsp.exec_cmd("redku-volume down"), { locked = true, repeating = true }) -- lower the volume
 hl.bind(K("XF86AudioMute"),        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),     { locked = true })
 hl.bind(K("XF86AudioMicMute"),     hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),   { locked = true })
--- headphones send both keys for one tap (ryoku-media drops the echo) and pause when taken off
-hl.bind(K("XF86AudioPlay"),        hl.dsp.exec_cmd("ryoku-media play-pause"),                         { locked = true })
-hl.bind(K("XF86AudioPause"),       hl.dsp.exec_cmd("ryoku-media pause"),                              { locked = true })
+-- headphones send both keys for one tap (redku-media drops the echo) and pause when taken off
+hl.bind(K("XF86AudioPlay"),        hl.dsp.exec_cmd("redku-media play-pause"),                         { locked = true })
+hl.bind(K("XF86AudioPause"),       hl.dsp.exec_cmd("redku-media pause"),                              { locked = true })
 hl.bind(K("XF86AudioNext"),        hl.dsp.exec_cmd("playerctl next"),                                 { locked = true })
 hl.bind(K("XF86AudioPrev"),        hl.dsp.exec_cmd("playerctl previous"),                             { locked = true })
-hl.bind(K(mod .. " + SHIFT + A"), hl.dsp.exec_cmd("ryoku-restart-audio")) -- recover audio when sound stops coming back
+hl.bind(K(mod .. " + SHIFT + A"), hl.dsp.exec_cmd("redku-restart-audio")) -- recover audio when sound stops coming back
 
 -- Brightness keys (laptop backlight + external DDC monitors)
-hl.bind(K("XF86MonBrightnessUp"),   hl.dsp.exec_cmd("ryoku-cmd-brightness +5"), { locked = true, repeating = true }) -- raise screen brightness
-hl.bind(K("XF86MonBrightnessDown"), hl.dsp.exec_cmd("ryoku-cmd-brightness -5"), { locked = true, repeating = true }) -- lower screen brightness
+hl.bind(K("XF86MonBrightnessUp"),   hl.dsp.exec_cmd("redku-cmd-brightness +5"), { locked = true, repeating = true }) -- raise screen brightness
+hl.bind(K("XF86MonBrightnessDown"), hl.dsp.exec_cmd("redku-cmd-brightness -5"), { locked = true, repeating = true }) -- lower screen brightness
 
 -- Touchpad lock (the FN touchpad key), through the window-manager seam
-hl.bind(K("XF86TouchpadToggle"), hl.dsp.exec_cmd("ryoku wm act input.touchpad toggle"), { locked = true }) -- toggle the touchpad
-hl.bind(K("XF86TouchpadOn"),     hl.dsp.exec_cmd("ryoku wm act input.touchpad on"),     { locked = true }) -- enable the touchpad
-hl.bind(K("XF86TouchpadOff"),    hl.dsp.exec_cmd("ryoku wm act input.touchpad off"),    { locked = true }) -- disable the touchpad
+hl.bind(K("XF86TouchpadToggle"), hl.dsp.exec_cmd("redku wm act input.touchpad toggle"), { locked = true }) -- toggle the touchpad
+hl.bind(K("XF86TouchpadOn"),     hl.dsp.exec_cmd("redku wm act input.touchpad on"),     { locked = true }) -- enable the touchpad
+hl.bind(K("XF86TouchpadOff"),    hl.dsp.exec_cmd("redku wm act input.touchpad off"),    { locked = true }) -- disable the touchpad

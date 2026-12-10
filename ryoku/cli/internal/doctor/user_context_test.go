@@ -42,7 +42,7 @@ func TestConfigureDoctorUserResolvesSudoUserHome(t *testing.T) {
 	if got := sys.ConfigHome(); got != "/home/desktop/.config" {
 		t.Fatalf("config home = %q, want desktop user's config", got)
 	}
-	if got := sys.StateDir(); got != "/home/desktop/.local/state/ryoku" {
+	if got := sys.StateDir(); got != "/home/desktop/.local/state/redku" {
 		t.Fatalf("state dir = %q, want desktop user's state", got)
 	}
 	if got := filepath.Clean(os.Getenv("XDG_RUNTIME_DIR")); got != "/run/user/1007" {

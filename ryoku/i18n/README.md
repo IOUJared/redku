@@ -1,8 +1,8 @@
 # ryoku/i18n
 
 One catalog of English source strings and their translations, read by every
-Ryoku surface: the shell, the Hub, the apps, the wallpaper picker, the greeter,
-both installers and the `ryoku` CLI.
+Redku surface: the shell, the Hub, the apps, the wallpaper picker, the greeter,
+both installers and the `redku` CLI.
 
 The developer-facing guide is `docs/i18n.md`. This file is the map of the
 directory.
@@ -15,12 +15,12 @@ directory.
 |`catalog/catalog.go`|The catalogs as an `embed.FS`, for a binary with no catalog on disk.|
 |`i18n.go`|The Go runtime: `T`, `Tf`, `Use`, language resolution, catalog loading.|
 |`langs.go`|`langs.json` compiled in: `Languages()`, `Find()`, `IsRTL()`.|
-|`tools/sync.py`|extract / sync / check / cost / llm / langs. Ships as `/usr/bin/ryoku-i18n`.|
+|`tools/sync.py`|extract / sync / check / cost / llm / langs. Ships as `/usr/bin/redku-i18n`.|
 |`tools/wrap.py`|AST wrapper: finds displayed literals in QML and wraps them in `I18n.tr`.|
 |`tools/install.sh`|Puts the catalog where a dev checkout looks for it.|
 
 The tools live in `tools/` and not here because this directory is a Go module
-(`ryoku-i18n`), and `go mod vendor` in a consumer copies every file beside the
+(`redku-i18n`), and `go mod vendor` in a consumer copies every file beside the
 package's sources. Keeping the module root to Go and `langs.json` keeps a
 vendored copy down to three small files.
 

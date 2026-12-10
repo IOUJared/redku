@@ -77,7 +77,7 @@ func TestReconcileCaptureMenu(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

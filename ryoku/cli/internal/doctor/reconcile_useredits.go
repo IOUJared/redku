@@ -11,8 +11,8 @@ import (
 	wm "ryoku-wm"
 )
 
-// The user overlay (~/.config/ryoku/user_edits) is where a user's config edits
-// live, laid over the Ryoku-owned base on every update. This reconciler seeds
+// The user overlay (~/.config/redku/user_edits) is where a user's config edits
+// live, laid over the Redku-owned base on every update. This reconciler seeds
 // the how-to guide and, for boxes upgraded from the retired "adopt" step, moves
 // the tool's own user files (user.lua, monitors_user.lua, kitty/user.conf) back
 // OUT of the overlay. Those are edited in place; a frozen overlay copy of one
@@ -27,7 +27,7 @@ func reconcileUserEdits(checkOnly bool) recResult {
 
 	// The guide names the active provider's own files, so refresh it whenever it
 	// drifts from what this box should say: missing, an older wording, or a stale
-	// compositor's paths after a switch. The README is Ryoku-owned (a .md the
+	// compositor's paths after a switch. The README is Redku-owned (a .md the
 	// overlay never lays), so rewriting it loses nothing a user was told to keep.
 	active := wm.Detect().Name
 	canonical := userEditsGuide(active)
@@ -45,7 +45,7 @@ func reconcileUserEdits(checkOnly bool) recResult {
 	if checkOnly {
 		if len(stale) > 0 {
 			return wouldRes(i18n.T("a stale overlay copy of %s overrides your live edits on every update"), strings.Join(stale, ", ")).
-				withFix(i18n.T("ryoku doctor moves it back out so the live file is the only copy"))
+				withFix(i18n.T("redku doctor moves it back out so the live file is the only copy"))
 		}
 		msg := i18n.T("the overlay is missing its how-to guide")
 		if len(cur) > 0 {
@@ -53,10 +53,10 @@ func reconcileUserEdits(checkOnly bool) recResult {
 		}
 		hands := strings.Join(handEditFiles(active), ", ")
 		if hands == "" {
-			return wouldRes("%s", msg).withFix(i18n.T("ryoku doctor writes %s"), guide)
+			return wouldRes("%s", msg).withFix(i18n.T("redku doctor writes %s"), guide)
 		}
 		return wouldRes("%s", msg).
-			withFix(i18n.T("ryoku doctor writes %s, the hand-edit guide for this box (%s)"), guide, hands)
+			withFix(i18n.T("redku doctor writes %s, the hand-edit guide for this box (%s)"), guide, hands)
 	}
 	if err := os.MkdirAll(edits, 0o755); err != nil {
 		return failRes(i18n.T("could not create the overlay dir %s: %v"), edits, err)
@@ -65,7 +65,7 @@ func reconcileUserEdits(checkOnly bool) recResult {
 	var did []string
 	if needGuide {
 		if err := os.WriteFile(guide, canonical, 0o644); err != nil {
-			return failRes(i18n.T("could not write the overlay guide: %v"), err).withFix("ryoku doctor")
+			return failRes(i18n.T("could not write the overlay guide: %v"), err).withFix("redku doctor")
 		}
 		did = append(did, i18n.T("wrote the guide"))
 	}
@@ -73,7 +73,7 @@ func reconcileUserEdits(checkOnly bool) recResult {
 	for _, rel := range stale {
 		if err := retireOverlayCopy(rel, cfg, edits); err != nil {
 			return failRes(i18n.T("could not move %s out of the overlay: %v"), rel, err).
-				withFix(i18n.T("move ~/.config/ryoku/user_edits/%s to ~/.config/%s by hand"), rel, rel)
+				withFix(i18n.T("move ~/.config/redku/user_edits/%s to ~/.config/%s by hand"), rel, rel)
 		}
 		freed = append(freed, rel)
 	}
@@ -131,15 +131,15 @@ func retireOverlayCopy(rel, cfg, edits string) error {
 // lays into the live config.
 func userEditsGuide(active string) []byte {
 	var b strings.Builder
-	b.WriteString(`# The overlay: ~/.config/ryoku/user_edits
+	b.WriteString(`# The overlay: ~/.config/redku/user_edits
 
-This folder mirrors ~/.config. A file you put here is laid on top of Ryoku's own
-copy on every update, so it wins and survives while Ryoku's base file keeps
+This folder mirrors ~/.config. A file you put here is laid on top of Redku's own
+copy on every update, so it wins and survives while Redku's base file keeps
 getting fixes underneath. Empty is fine.
 
-Use the overlay to FORK a whole Ryoku file you want to fully own: copy it here at
-the same path and edit it. ryoku doctor then warns when an update changes the
-original, and ryoku reset <path> hands it back.
+Use the overlay to FORK a whole Redku file you want to fully own: copy it here at
+the same path and edit it. redku doctor then warns when an update changes the
+original, and redku reset <path> hands it back.
 `)
 	if gen := liveGeneratedFiles(active); len(gen) > 0 {
 		b.WriteString("\nRyoku Settings (Super + ,) writes these here; change them in the GUI, not by\nhand:\n\n")
@@ -150,7 +150,7 @@ original, and ryoku reset <path> hands it back.
 	b.WriteString(`
 --- Simple tweaks do NOT go here -----------------------------------------
 
-Edit the tool's own user file at its normal place. Ryoku never overwrites these,
+Edit the tool's own user file at its normal place. Redku never overwrites these,
 so your edits always survive an update:
 
 `)
@@ -161,13 +161,13 @@ so your edits always survive an update:
 
 Putting one of those in this overlay is the old, broken way: the overlay froze a
 copy and re-laid it over your live file every update, wiping later edits. If you
-find one here, move it back to the path above; ryoku doctor does this for you.
+find one here, move it back to the path above; redku doctor does this for you.
 
 --- Commands -------------------------------------------------------------
 
-    ryoku reset <path>   drop one forked file, back to Ryoku's default
-    ryoku reset          drop everything here (asks first)
-    ryoku recovery       last resort: wipe all edits and settings, pure Ryoku
+    redku reset <path>   drop one forked file, back to Redku's default
+    redku reset          drop everything here (asks first)
+    redku recovery       last resort: wipe all edits and settings, pure Redku
 
 --- Notes ----------------------------------------------------------------
 
@@ -183,7 +183,7 @@ your own notes beside your edits.
 func liveGeneratedFiles(active string) []string {
 	var out []string
 	for _, p := range wm.GeneratedConfig(active) {
-		if strings.HasPrefix(p, "ryoku/user_edits/") {
+		if strings.HasPrefix(p, "redku/user_edits/") {
 			continue
 		}
 		out = append(out, p)
@@ -193,7 +193,7 @@ func liveGeneratedFiles(active string) []string {
 
 // handEditFiles are the provider's user-owned config files a user edits in place:
 // the escape hatches that are also seeds, so an update never overwrites them. A
-// fork target among the escape hatches (Ryoku-owned base a user may copy up) is
+// fork target among the escape hatches (Redku-owned base a user may copy up) is
 // left out, since it is not edited in place. Empty for an unknown provider.
 func handEditFiles(active string) []string {
 	owned := map[string]bool{}

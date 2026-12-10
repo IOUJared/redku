@@ -222,8 +222,8 @@ func BootImageTime() (time.Time, string) {
 	return newest, which
 }
 
-// BootKeymapStamp holds the sha256 of vconsole.conf at Ryoku's last rebuild.
-var BootKeymapStamp = "/var/lib/ryoku/boot-keymap"
+// BootKeymapStamp holds the sha256 of vconsole.conf at Redku's last rebuild.
+var BootKeymapStamp = "/var/lib/redku/boot-keymap"
 
 func vconsoleDigest() string {
 	b, err := os.ReadFile(VconsolePath)
@@ -300,7 +300,7 @@ func ApplySystem(l Layout) error {
 		return fmt.Errorf(i18n.T("no layout to apply"))
 	}
 	if code := applySystemKeymap(l.list(), l.Variant, l.Options); code != host.ExitOK {
-		return fmt.Errorf(i18n.T("set the greeter and console keymap: ryoku-host exited %d"), code)
+		return fmt.Errorf(i18n.T("set the greeter and console keymap: redku-host exited %d"), code)
 	}
 	return nil
 }

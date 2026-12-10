@@ -17,12 +17,12 @@ import (
 // Package transactions and the per-update raw log. A transaction streams its
 // output untouched to stdout: inside an update the console has pointed stdout
 // at the raw log and shows its own curated view (console.go), and with
-// `ryoku update -v` (or `ryoku track`) the raw stream is the point. The scan
+// `redku update -v` (or `redku track`) the raw stream is the point. The scan
 // in between only collects what a failed transaction needs to heal or explain
 // itself.
 
 // verboseLog forces raw output instead of the curated console; set from
-// `ryoku update --verbose` / `-v`.
+// `redku update --verbose` / `-v`.
 var verboseLog bool
 
 // sleepInhibitOK probes once whether this session may take a sleep/idle
@@ -30,17 +30,17 @@ var verboseLog bool
 // transaction from running.
 var sleepInhibitOK = sync.OnceValue(func() bool {
 	if updateInitSystem() == host.Runit {
-		if !sys.Has("ryoku-host") {
+		if !sys.Has("redku-host") {
 			return false
 		}
-		return exec.Command("ryoku-host", "inhibit", "--what=sleep:idle",
-			"--who=ryoku update", "--why=probe", "--mode=block", "true").Run() == nil
+		return exec.Command("redku-host", "inhibit", "--what=sleep:idle",
+			"--who=redku update", "--why=probe", "--mode=block", "true").Run() == nil
 	}
 	if !sys.Has("systemd-inhibit") {
 		return false
 	}
 	return exec.Command("systemd-inhibit", "--what=sleep:idle",
-		"--who=ryoku update", "--why=probe", "--mode=block", "true").Run() == nil
+		"--who=redku update", "--why=probe", "--mode=block", "true").Run() == nil
 })
 
 // runUpgradeCollecting runs a package transaction sleep-inhibited, streaming
@@ -118,10 +118,10 @@ func inhibited(why string, argv []string) []string {
 	}
 	prefix := []string{"systemd-inhibit"}
 	if updateInitSystem() == host.Runit {
-		prefix = []string{"ryoku-host", "inhibit"}
+		prefix = []string{"redku-host", "inhibit"}
 	}
 	prefix = append(prefix, "--what=sleep:idle",
-		"--who=ryoku update", "--why="+why, "--mode=block")
+		"--who=redku update", "--why="+why, "--mode=block")
 	return append(prefix, argv...)
 }
 
@@ -228,7 +228,7 @@ var updateLogFile *os.File
 
 // updateLogPath is where the per-update raw log lives.
 func updateLogPath() string {
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "update-log.txt")
+	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "update-log.txt")
 }
 
 // startUpdateLog opens the per-update raw log. The process that starts the

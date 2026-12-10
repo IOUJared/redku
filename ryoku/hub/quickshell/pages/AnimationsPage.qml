@@ -8,7 +8,7 @@ import "../Singletons"
 import ".."
 
 // Animations, ported to the monochrome instrument. The Hyprland animation tree
-// (its inventory comes from the provider defaults, `ryoku-hub desktop defaults`)
+// (its inventory comes from the provider defaults, `redku-hub desktop defaults`)
 // plus a bezier curve editor; per-leaf overrides and user curves persist through
 // the shell's hypr store, which previews them live on the desktop and restores
 // on revert.
@@ -159,10 +159,10 @@ Item {
     function setMotion(key, v) { Settings.patch("theme.motion." + key, v); }
 
     // Hyprland animation personality: the preset the loader picks. Read from the
-    // backend at load; setAnimPreset writes ~/.config/ryoku/anim-preset + reloads.
-    property string animPreset: "ryoku"
+    // backend at load; setAnimPreset writes ~/.config/redku/anim-preset + reloads.
+    property string animPreset: "redku"
     readonly property var animPresets: [
-        { "id": "ryoku", "label": "Ryoku" },
+        { "id": "redku", "label": "Redku" },
         { "id": "dusky", "label": "Dusky" },
         { "id": "bounce", "label": "Bounce" },
         { "id": "fade", "label": "Fade" },
@@ -177,13 +177,13 @@ Item {
         { "id": "disable", "label": "Off" }
     ]
     readonly property var animPresetLabels: pg.animPresets.map(p => p.label)
-    function animPresetLabel(id) { for (var i = 0; i < pg.animPresets.length; i++) if (pg.animPresets[i].id === id) return pg.animPresets[i].label; return "Ryoku"; }
-    function animPresetId(label) { for (var i = 0; i < pg.animPresets.length; i++) if (pg.animPresets[i].label === label) return pg.animPresets[i].id; return "ryoku"; }
-    function setAnimPreset(id) { pg.animPreset = id; animPresetSet.command = ["ryoku-hub", "desktop", "anim-preset", id]; animPresetSet.running = true; }
+    function animPresetLabel(id) { for (var i = 0; i < pg.animPresets.length; i++) if (pg.animPresets[i].id === id) return pg.animPresets[i].label; return "Redku"; }
+    function animPresetId(label) { for (var i = 0; i < pg.animPresets.length; i++) if (pg.animPresets[i].label === label) return pg.animPresets[i].id; return "redku"; }
+    function setAnimPreset(id) { pg.animPreset = id; animPresetSet.command = ["redku-hub", "desktop", "anim-preset", id]; animPresetSet.running = true; }
 
     Process {
         id: animPresetGet
-        command: ["ryoku-hub", "desktop", "anim-preset"]
+        command: ["redku-hub", "desktop", "anim-preset"]
         running: true
         stdout: StdioCollector { onStreamFinished: { try { var d = JSON.parse(this.text); if (d && d.preset) pg.animPreset = d.preset; } catch (e) {} } }
     }
@@ -699,7 +699,7 @@ Item {
                     width: parent.width
                     leftPadding: Tokens.s4; rightPadding: Tokens.s4
                     topPadding: Tokens.s3; bottomPadding: Tokens.s1
-                    text: I18n.tr("How fast the shell's own panels, menus and transitions move. Speed scales every Ryoku animation live; Reduce motion snaps them into place for comfort.") + (pg.hasWindowAnims ? " " + I18n.tr("Separate from the window animations below.") : "")
+                    text: I18n.tr("How fast the shell's own panels, menus and transitions move. Speed scales every Redku animation live; Reduce motion snaps them into place for comfort.") + (pg.hasWindowAnims ? " " + I18n.tr("Separate from the window animations below.") : "")
                     color: Tokens.inkMuted; font.family: Tokens.ui
                     font.pixelSize: Tokens.fSmall; wrapMode: Text.WordWrap
                 }

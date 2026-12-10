@@ -2,7 +2,7 @@
 # Verify the SDDM setup wires pam_gnome_keyring once, on any init system.
 set -euo pipefail
 
-repo=${RYOKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
+repo=${REDKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
 setup=$repo/ryoku/lockscreen/sddm/setup
 
 fail() { printf 'sddm-keyring-pam: %s\n' "$*" >&2; exit 1; }

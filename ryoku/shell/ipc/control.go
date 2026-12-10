@@ -20,7 +20,7 @@ import (
 // barEdges are the four frame edges plus "all". The reference offered per-edge
 // toggles and a toggle/reveal/hide-all trio whose -x flag excluded bars marked
 // hidden-by-default; that flag's meaning was inverted from its name (with -x set
-// it acted ONLY on reveal-by-default bars). Ryoku drops the flag for an explicit
+// it acted ONLY on reveal-by-default bars). Redku drops the flag for an explicit
 // edge list, so "all" is every edge (the reference's default, non-excluding
 // path) and a named edge is just that one.
 var barEdges = map[string]bool{"top": true, "bottom": true, "left": true, "right": true, "all": true}
@@ -52,7 +52,7 @@ func audioArgv(sub string) ([]string, bool) {
 	return nil, false
 }
 
-// brightnessArgv maps a brightness subcommand to a ryoku-cmd-brightness step.
+// brightnessArgv maps a brightness subcommand to a redku-cmd-brightness step.
 // The reference stepped brightness by 5 on a 0..100 scale (5%); the helper
 // drives both the laptop backlight and any DDC/CI external monitor at once.
 func brightnessArgv(sub string) ([]string, bool) {
@@ -88,7 +88,7 @@ func (d *daemon) brightness(sub string) string {
 	if !ok {
 		return "err brightness: expected up or down"
 	}
-	if err := exec.Command("ryoku-cmd-brightness", argv...).Run(); err != nil {
+	if err := exec.Command("redku-cmd-brightness", argv...).Run(); err != nil {
 		return "err brightness: " + err.Error()
 	}
 	return "ok"
@@ -117,8 +117,8 @@ func (d *daemon) menuClose() string {
 // barToggle drives the per-edge bar reveal state (reference bar toggle/reveal/
 // hide, per edge or across all).
 //
-// ryoku: the shell exposes no setBar IPC function. Its bar reveal is a single
-// whole-bar toggle driven in-process by the global:ryoku:barToggle keybind
+// redku: the shell exposes no setBar IPC function. Its bar reveal is a single
+// whole-bar toggle driven in-process by the global:redku:barToggle keybind
 // (CustomShortcut -> ShellState.barRevealed), with no per-edge reveal/hide
 // grammar. This CLI verb still emits setBar on the shell target, so it is a
 // no-op pending the retire phase (add a shell IPC fn there, or drop the verb).
@@ -128,7 +128,7 @@ func (d *daemon) barToggle(edge, action string) string {
 	return shellIpc("setBar", d.activeMonitor(), edge, action)
 }
 
-// hub opens or closes Ryoku Hub, which replaces the reference settings window.
+// hub opens or closes Redku Hub, which replaces the reference settings window.
 // The Hub is one app: Bar Studio and every other page are sections inside it,
 // reached by in-app navigation, never separate processes. Open on a running
 // Hub navigates (when a section is named) and raises the window; open on a
@@ -174,9 +174,9 @@ func (d *daemon) hub(sub, section string) string {
 			}
 			// -o, or the Hub's own children inherit the locked descriptor:
 			// one detached grandchild (a kitty, xdg-open) then held
-			// /tmp/ryoku-hub.lock for the rest of the session and every later
+			// /tmp/redku-hub.lock for the rest of the session and every later
 			// open silently did nothing.
-			argv := append([]string{"-n", "-o", "/tmp/ryoku-hub.lock", "qs"}, hubSelect()...)
+			argv := append([]string{"-n", "-o", "/tmp/redku-hub.lock", "qs"}, hubSelect()...)
 			cmd := exec.Command("flock", argv...)
 			if err := cmd.Start(); err != nil {
 				return

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Map a recraft line_art SVG onto the Ryoku ramp.
+"""Map a recraft line_art SVG onto the Redku ramp.
 
 Each generation picks its own greys, so matching fills by string silently
 misses some: one file's linework came back rgb(57,58,58) and stayed invisible

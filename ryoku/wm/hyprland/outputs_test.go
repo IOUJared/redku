@@ -6,10 +6,10 @@ import (
 	wm "ryoku-wm"
 )
 
-// The neutral layout maps onto the spec ryoku-monitor reads, and an auto mode or
+// The neutral layout maps onto the spec redku-monitor reads, and an auto mode or
 // scale must become preferred/1 rather than the empty string or 0 the script
-// rejects, a bool VRR must become ryoku-monitor's 0/1, and disabled is the
-// inverse of enabled. A mistake here hands ryoku-monitor a spec it cannot apply.
+// rejects, a bool VRR must become redku-monitor's 0/1, and disabled is the
+// inverse of enabled. A mistake here hands redku-monitor a spec it cannot apply.
 func TestLayoutToSpecs(t *testing.T) {
 	specs := layoutToSpecs([]wm.OutputLayout{
 		{Name: "eDP-1", Enabled: true, Mode: "2560x1600@165", Scale: 1.5, X: 0, Y: 0, Transform: 1, VRR: true, Mirror: "DP-1", ColorMode: "hdr", SdrBrightness: 1.5},
@@ -34,7 +34,7 @@ func TestLayoutToSpecs(t *testing.T) {
 }
 
 // A disabled panel still carries its chosen layout. If the enabled external
-// monitor is unplugged, ryoku-monitor can then bring the panel back without
+// monitor is unplugged, redku-monitor can then bring the panel back without
 // replacing the user's mode, position or scale with generic defaults.
 func TestLayoutToSpecsKeepsDisabledPanelLayout(t *testing.T) {
 	specs := layoutToSpecs([]wm.OutputLayout{{

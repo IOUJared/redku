@@ -8,7 +8,7 @@ Item {
     required property var root
     readonly property color contentColor: root.widgetContentColor("G8", root.seal)
 
-    // "Stay awake" mode active; Theme maps this to the active Ryoku idle backend.
+    // "Stay awake" mode active; Theme maps this to the active Redku idle backend.
     readonly property bool awake: root.stayAwake
 
     visible: awake
@@ -28,7 +28,7 @@ Item {
 
     Process {
         id: toggleProc
-        command: ["bash", "-c", "if command -v ryoku-cmd-caffeine >/dev/null 2>&1; then exec ryoku-cmd-caffeine; fi; exec omarchy toggle idle"]
+        command: ["bash", "-c", "if command -v redku-cmd-caffeine >/dev/null 2>&1; then exec redku-cmd-caffeine; fi; exec omarchy toggle idle"]
         onExited: root.refreshStatusIndicators()
     }
 

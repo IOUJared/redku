@@ -1,4 +1,4 @@
-# Developer toolchains, installed by pacstrap with the base set so every Ryoku
+# Developer toolchains, installed by pacstrap with the base set so every Redku
 # machine has the language runtimes out of the box. One package per line;
 # '#' and blank lines are ignored.
 

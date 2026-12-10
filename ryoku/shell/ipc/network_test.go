@@ -543,23 +543,23 @@ func TestDnsHelperPathUsesExecutableDirectory(t *testing.T) {
 	t.Cleanup(func() { shellDir = previousShellDir })
 
 	// Point the packaged-helper probe at an absent path so the executable-dir
-	// fallback is reachable regardless of whether this host has ryoku-dns.
+	// fallback is reachable regardless of whether this host has redku-dns.
 	previousPackaged := dnsPackagedHelper
-	dnsPackagedHelper = filepath.Join(t.TempDir(), "absent-ryoku-dns")
+	dnsPackagedHelper = filepath.Join(t.TempDir(), "absent-redku-dns")
 	t.Cleanup(func() { dnsPackagedHelper = previousPackaged })
 
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(filepath.Dir(executable), "ryoku-dns")
+	want := filepath.Join(filepath.Dir(executable), "redku-dns")
 	if got := dnsHelperPath(); got != want {
 		t.Errorf("dnsHelperPath() = %q, want %q", got, want)
 	}
 }
 
 func TestDnsHelperPathPrefersPackaged(t *testing.T) {
-	pkg := filepath.Join(t.TempDir(), "ryoku-dns")
+	pkg := filepath.Join(t.TempDir(), "redku-dns")
 	if err := os.WriteFile(pkg, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -644,8 +644,8 @@ func TestFirstAddress(t *testing.T) {
 // NetworkManager and prints the frame, as evidence the topic renders live data.
 // Gated so the default `go test` stays deterministic and bus-free.
 func TestLiveNetworkFrame(t *testing.T) {
-	if os.Getenv("RYOKU_LIVE_DBUS") == "" {
-		t.Skip("set RYOKU_LIVE_DBUS=1 to run the live NetworkManager integration")
+	if os.Getenv("REDKU_LIVE_DBUS") == "" {
+		t.Skip("set REDKU_LIVE_DBUS=1 to run the live NetworkManager integration")
 	}
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {

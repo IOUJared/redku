@@ -10,8 +10,8 @@ import ".."
 import shell.services as Svc
 
 // Script provider: runs user scripts that speak the rofi-script protocol, so the
-// existing ecosystem (rofimoji, rofi-rbw, custom menus) works in Ryoku unchanged.
-// Scripts are declared in ~/.config/ryoku/launcher-scripts.json as
+// existing ecosystem (rofimoji, rofi-rbw, custom menus) works in Redku unchanged.
+// Scripts are declared in ~/.config/redku/launcher-scripts.json as
 // [{ keyword, name, exec }]. Typing "<keyword> <query>" runs the script (pass 1,
 // ROFI_RETV=0), parses its rows, and activating a row re-runs it (ROFI_RETV=1,
 // ROFI_INFO=<row info>). Async + cached per keyword+query.
@@ -20,7 +20,7 @@ Provider {
 
     providerId: "script"
 
-    readonly property string configPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/launcher-scripts.json"
+    readonly property string configPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/launcher-scripts.json"
     property var scripts: []
     onScriptsChanged: {
         script.cachedKey = "";

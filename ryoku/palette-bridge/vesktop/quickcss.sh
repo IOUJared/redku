@@ -6,7 +6,7 @@ vesktop_flatpak_root() {
   printf '%s\n' "$HOME/.var/app/dev.vencord.Vesktop/config/vesktop"
 }
 
-# The Vesktop directory in use under config root $1. Ryoku seeds the native
+# The Vesktop directory in use under config root $1. Redku seeds the native
 # Vencord settings on every box, so the native directory wins only once
 # Vesktop itself has run there (it keeps state.json and sessionData beside
 # them); otherwise the Flathub build's wins when it has settings. Fails when
@@ -30,7 +30,7 @@ vesktop_render_palette() (
   set -e
   local template="$1" carrier="$2" output="$3" temporary
   [[ -f "$carrier" ]] || {
-    printf 'Current Ryoku palette not found: %s. Apply a wallpaper or theme first.\n' "$carrier" >&2
+    printf 'Current Redku palette not found: %s. Apply a wallpaper or theme first.\n' "$carrier" >&2
     exit 1
   }
   command -v matugen >/dev/null || { printf 'matugen is required for --vesktop\n' >&2; exit 1; }
@@ -53,11 +53,11 @@ vesktop_strip_palette() {
   fi
   # Keep incomplete blocks intact; setup rejects them.
   awk -v strict="$strict" '
-    !inside && ($0 == "/* ryoku-palette-bridge:begin */" ||
-                $0 == "/* ryoku-palette-bridge:vesktop-enabled-begin */") {
+    !inside && ($0 == "/* redku-palette-bridge:begin */" ||
+                $0 == "/* redku-palette-bridge:vesktop-enabled-begin */") {
       inside=1; buffer=$0 ORS
-      endmark=($0 == "/* ryoku-palette-bridge:begin */" ?
-        "/* ryoku-palette-bridge:end */" : "/* ryoku-palette-bridge:vesktop-enabled-end */")
+      endmark=($0 == "/* redku-palette-bridge:begin */" ?
+        "/* redku-palette-bridge:end */" : "/* redku-palette-bridge:vesktop-enabled-end */")
       next
     }
     inside {
@@ -86,7 +86,7 @@ vesktop_write_palette() (
   css=$(realpath -m -- "$1")
   [[ -n "$rendered" ]] && strict=1
   [[ -f "$css" || -n "$rendered" ]] || exit 0
-  temporary=$(mktemp -d "$(dirname "$css")/.ryoku-quickcss.XXXXXX")
+  temporary=$(mktemp -d "$(dirname "$css")/.redku-quickcss.XXXXXX")
   trap 'rm -rf "$temporary"' EXIT
   vesktop_strip_palette "$css" "$temporary/custom.css" "$strict"
   if [[ -n "$rendered" ]]; then

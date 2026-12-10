@@ -28,9 +28,9 @@ ShellRoot {
             var item = shim.data[i]
             if (!item)
                 continue
-            if (item.config === "ryoku-lock-pw")
+            if (item.config === "redku-lock-pw")
                 root.passwordPam = item
-            else if (item.config === "ryoku-lock-key")
+            else if (item.config === "redku-lock-key")
                 root.keyPam = item
         }
         if (!root.passwordPam || !root.keyPam) {

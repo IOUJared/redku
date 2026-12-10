@@ -285,7 +285,7 @@ Singleton {
     }
 
     readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME")
-        || (Quickshell.env("HOME") + "/.cache")) + "/ryoku/"
+        || (Quickshell.env("HOME") + "/.cache")) + "/redku/"
 
     FileView {
         id: wallFile

@@ -82,9 +82,9 @@ func shellSandbox(t *testing.T) (cfg, base string) {
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 
-	log := filepath.Join(dir, "state", "ryoku", "surfaces")
+	log := filepath.Join(dir, "state", "redku", "surfaces")
 	if err := os.MkdirAll(log, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestShellLoadPutsAStaleFileBack(t *testing.T) {
 func TestShellLoadMovesABreakingOverrideAside(t *testing.T) {
 	cfg, _ := shellSandbox(t)
 	rel := filepath.Join("quickshell", "shell", "services", "Media.qml")
-	overlay := filepath.Join(cfg, "ryoku", "user_edits", rel)
+	overlay := filepath.Join(cfg, "redku", "user_edits", rel)
 	if err := os.MkdirAll(filepath.Dir(overlay), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestShellLoadReportsAShippedBug(t *testing.T) {
 	if !strings.Contains(res.detail, "shell.services") {
 		t.Fatalf("the report should name what did not load: %s", res.detail)
 	}
-	if !strings.Contains(res.remedy, "ryoku update") || !strings.Contains(res.remedy, "rollback") {
+	if !strings.Contains(res.remedy, "redku update") || !strings.Contains(res.remedy, "rollback") {
 		t.Fatalf("remedy should offer the update and the rollback: %s", res.remedy)
 	}
 }
@@ -192,7 +192,7 @@ func TestShellLoadReportsDefaultEnvPragmaFailureDuringRespawn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cfg, rel), shipped, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	log := filepath.Join(os.Getenv("XDG_STATE_HOME"), "ryoku", "surfaces", "shell.log")
+	log := filepath.Join(os.Getenv("XDG_STATE_HOME"), "redku", "surfaces", "shell.log")
 	if err := os.WriteFile(log, []byte(defaultEnvFailure), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -210,9 +210,9 @@ func TestShellLoadReportsDefaultEnvPragmaFailureDuringRespawn(t *testing.T) {
 // A refused plugin means the system's Qt is older than the build's. The drifted
 // tree is not the cause and must stay as it is; the remedy is the system update.
 func TestShellLoadNamesAQtBehindTheBuild(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	cfg, _ := shellSandbox(t)
-	log := filepath.Join(os.Getenv("XDG_STATE_HOME"), "ryoku", "surfaces", "shell.log")
+	log := filepath.Join(os.Getenv("XDG_STATE_HOME"), "redku", "surfaces", "shell.log")
 	if err := os.WriteFile(log, []byte(qtMismatchFailure), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestShellLoadNamesAQtBehindTheBuild(t *testing.T) {
 
 func TestShellLoadStaysQuietWithALoadedDesktop(t *testing.T) {
 	shellSandbox(t)
-	log := filepath.Join(os.Getenv("XDG_STATE_HOME"), "ryoku", "surfaces", "shell.log")
+	log := filepath.Join(os.Getenv("XDG_STATE_HOME"), "redku", "surfaces", "shell.log")
 	if err := os.WriteFile(log, []byte("INFO: Configuration Loaded\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestShellLoadRepairsWithNoRendererOnPath(t *testing.T) {
 // coming up is not a broken one, and nothing may be touched on its behalf.
 func TestShellLoadWaitsForASlowStart(t *testing.T) {
 	cfg, _ := shellSandbox(t)
-	if err := os.Remove(filepath.Join(os.Getenv("XDG_STATE_HOME"), "ryoku", "surfaces", "shell.log")); err != nil {
+	if err := os.Remove(filepath.Join(os.Getenv("XDG_STATE_HOME"), "redku", "surfaces", "shell.log")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir())

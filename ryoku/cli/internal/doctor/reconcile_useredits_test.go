@@ -15,7 +15,7 @@ func ueSetup(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 	return base
 }
 
@@ -121,7 +121,7 @@ func TestReconcileUserEditsRetiresStaleOverlayCopy(t *testing.T) {
 // switch), so a niri box never reads a guide that points at Hyprland's config.
 func TestReconcileUserEditsGuideNamesActiveProvider(t *testing.T) {
 	ueSetup(t)
-	t.Setenv("RYOKU_WM", "niri")
+	t.Setenv("REDKU_WM", "niri")
 	guide := filepath.Join(sys.UserEditsDir(), "README.md")
 
 	// a guide describing another compositor is stale: doctor flags then rewrites.

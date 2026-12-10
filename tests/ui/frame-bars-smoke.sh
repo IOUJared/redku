@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-shell_bin="${RYOKU_SHELL_BIN:-ryoku-shell}"
+shell_bin="${REDKU_SHELL_BIN:-redku-shell}"
 hyprctl_bin="${HYPRCTL_BIN:-hyprctl}"
 grim_bin="${GRIM_BIN:-grim}"
 output_dir="${1:-$(mktemp -d -t frame-bars-smoke.XXXXXX)}"
@@ -28,7 +28,7 @@ exercise() {
     shift
     local reply
 
-    # ryoku-shell returns only after the daemon response. A bare "ok" is silent;
+    # redku-shell returns only after the daemon response. A bare "ok" is silent;
     # an "err ..." reply makes the client fail, so a zero exit is an affirmative IPC response.
     if ! reply="$("$shell_bin" "$@" 2>&1)"; then
         printf 'frame-bars-smoke: %s rejected: %s\n' "$name" "$reply" >&2

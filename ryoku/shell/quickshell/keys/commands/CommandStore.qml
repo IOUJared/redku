@@ -11,7 +11,7 @@ Scope {
     required property var catalogue
 
     readonly property string dataHome: Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")
-    readonly property string directoryPath: dataHome + "/ryoku/kit"
+    readonly property string directoryPath: dataHome + "/redku/kit"
     readonly property string filePath: directoryPath + "/commands.json"
 
     property var commands: []

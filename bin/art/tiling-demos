@@ -177,7 +177,7 @@ def save_gif(path, frames, dur=60):
 
 
 def main():
-    out = Path(__file__).resolve().parents[2] / "ryoku" / "hub" / "quickshell" / "art"
+    out = Path(__file__).resolve().parents[2] / "redku" / "hub" / "quickshell" / "art"
     out.mkdir(parents=True, exist_ok=True)
     for name, frames in (("dwindle", build(dwindle())),
                          ("master", build(master())),

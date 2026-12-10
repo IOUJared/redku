@@ -255,7 +255,7 @@ type hyprMonitor struct {
 // mode, so a phantom turned off in Displays read as on and the next Apply turned
 // it back on. An output is off when it has no mode, or when Hyprland flags it and
 // it holds no workspace and mirrors nothing (a mirror has no workspace of its
-// own). The same rule lives in ryoku-monitor's monitors_json.
+// own). The same rule lives in redku-monitor's monitors_json.
 func monitorDisabled(m hyprMonitor) bool {
 	if m.Width <= 0 || m.Height <= 0 {
 		return true
@@ -279,9 +279,9 @@ func readMonitors() ([]hyprMonitor, error) {
 }
 
 func configuredHyprVRR() map[string]bool {
-	path := os.Getenv("RYOKU_MONITORS_APPLIED")
+	path := os.Getenv("REDKU_MONITORS_APPLIED")
 	if path == "" {
-		path = filepath.Join(configHome(), "ryoku", "monitors-applied.json")
+		path = filepath.Join(configHome(), "redku", "monitors-applied.json")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

@@ -110,11 +110,11 @@ func portalCaps(t *testing.T, provider, backend string) {
 	bin := t.TempDir()
 	caps := "#!/bin/sh\n[ \"$1\" = caps ] && echo '{\"name\":\"" + provider +
 		"\",\"portalBackend\":\"" + backend + "\",\"supports\":[],\"workspaceModel\":\"dynamic\"}'\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-wm-"+provider), []byte(caps), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-wm-"+provider), []byte(caps), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("RYOKU_WM", provider)
+	t.Setenv("REDKU_WM", provider)
 }
 
 // The point of probing: a frontend that publishes ScreenCast is healthy.

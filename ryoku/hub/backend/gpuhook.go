@@ -1,7 +1,7 @@
 package main
 
 // gpuhook.go: the vfio bind/unbind that libvirt triggers around the VM's life.
-// /etc/libvirt/hooks/qemu calls `ryoku-hub gpu hook prepare|release <name>`; on
+// /etc/libvirt/hooks/qemu calls `redku-hub gpu hook prepare|release <name>`; on
 // prepare we move the dGPU (and its sibling functions) from its host driver to
 // vfio-pci, on release we hand it back. It is dynamic (no boot-time vfio binding),
 // so the dGPU is a normal host device whenever the VM is off. The bind/unbind is a
@@ -92,10 +92,10 @@ func runGpuHook(args []string) error {
 	if len(args) >= 2 {
 		name = args[1]
 	}
-	// libvirt hooks fire for every domain; act only on Ryoku-managed VMs (the
-	// "ryoku-" name prefix). This works even when libvirtd runs us as root with no
+	// libvirt hooks fire for every domain; act only on Redku-managed VMs (the
+	// "redku-" name prefix). This works even when libvirtd runs us as root with no
 	// access to the user's vm.json.
-	if name != "" && !strings.HasPrefix(name, "ryoku-") {
+	if name != "" && !strings.HasPrefix(name, "redku-") {
 		return nil
 	}
 	report, err := detectCapability()
@@ -109,7 +109,7 @@ func runGpuHook(args []string) error {
 	if err != nil {
 		return err
 	}
-	return runActions(acts, os.Getenv("RYOKU_DRYRUN") == "1")
+	return runActions(acts, os.Getenv("REDKU_DRYRUN") == "1")
 }
 
 func runActions(acts []sysAction, dryRun bool) error {

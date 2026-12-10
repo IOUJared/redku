@@ -242,11 +242,11 @@ func TestPrettyModel(t *testing.T) {
 
 func TestGpuRecordsFromToolTimeout(t *testing.T) {
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "ryoku-gpu")
+	bin := filepath.Join(dir, "redku-gpu")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_GPU_BIN", bin)
+	t.Setenv("REDKU_GPU_BIN", bin)
 	old := gpuDetectTimeout
 	gpuDetectTimeout = 150 * time.Millisecond
 	defer func() { gpuDetectTimeout = old }()
@@ -262,12 +262,12 @@ func TestGpuRecordsFromToolTimeout(t *testing.T) {
 
 func TestGpuRecordsFromToolRejectsNonJSON(t *testing.T) {
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "ryoku-gpu")
-	// an out-of-date ryoku-gpu ignores --json and prints its CARD table.
+	bin := filepath.Join(dir, "redku-gpu")
+	// an out-of-date redku-gpu ignores --json and prints its CARD table.
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'CARD    PCI    CLASS'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_GPU_BIN", bin)
+	t.Setenv("REDKU_GPU_BIN", bin)
 	_, err := gpuRecordsFromTool()
 	if err == nil {
 		t.Fatal("expected an error for non-JSON detector output")

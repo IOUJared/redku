@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Deploy the Ryoku shell from this repo into the live config. One way: the repo
+# Deploy the Redku shell from this repo into the live config. One way: the repo
 # is the source, the shell configs replace the matching ones under ~/.config,
-# including the Hyprland config. Builds ryoku-shell and puts it on PATH.
+# including the Hyprland config. Builds redku-shell and puts it on PATH.
 #
 #   deploy.sh              build + install, then apply live (provider config.reload).
 #   deploy.sh --no-reload  build + install + stage the files, but DO NOT touch
@@ -25,25 +25,25 @@ bindir="$HOME/.local/bin"
 repo_root="$(cd "$here/../.." && pwd)"
 say() { printf '  %s\n' "$*"; }
 
-# A piece is one unit of the deploy worth watching: `ryoku update` draws a bar
+# A piece is one unit of the deploy worth watching: `redku update` draws a bar
 # per piece from these markers and remembers how long each took. A plain
 # `bash deploy.sh` prints only the human line.
 current_piece=
 piece() { # piece <key> <label>
   say "$2"
-  if [[ -n ${RYOKU_UPDATE_PROGRESS:-} ]]; then
+  if [[ -n ${REDKU_UPDATE_PROGRESS:-} ]]; then
     printf '::piece:: begin %s %s\n' "$1" "$2"
   fi
   current_piece=$1
 }
 piece_end() { # piece_end [ok|skipped|failed]
-  if [[ -n ${RYOKU_UPDATE_PROGRESS:-} && -n ${current_piece:-} ]]; then
+  if [[ -n ${REDKU_UPDATE_PROGRESS:-} && -n ${current_piece:-} ]]; then
     printf '::piece:: end %s %s\n' "$current_piece" "${1:-ok}"
   fi
   current_piece=
 }
 piece_note() {
-  if [[ -n ${RYOKU_UPDATE_PROGRESS:-} ]]; then
+  if [[ -n ${REDKU_UPDATE_PROGRESS:-} ]]; then
     printf '::piece:: note %s\n' "$*"
   fi
 }
@@ -56,7 +56,7 @@ piece_note() {
 # and the console fills from last time's duration instead.
 build_go() { # build_go <dir> <output> [package]
   local dir=$1 out=$2 pkg=${3:-.} total
-  if [[ -z ${RYOKU_UPDATE_PROGRESS:-} ]]; then
+  if [[ -z ${REDKU_UPDATE_PROGRESS:-} ]]; then
     (cd "$dir" && go build -o "$out" "$pkg")
     return
   fi
@@ -76,8 +76,8 @@ piece_exit() {
 trap 'status=$?; piece_exit "$status"; exit "$status"' EXIT
 
 host_pkgmgr() {
-  if command -v ryoku-host >/dev/null 2>&1; then
-    ryoku-host pkgmgr 2>/dev/null && return
+  if command -v redku-host >/dev/null 2>&1; then
+    redku-host pkgmgr 2>/dev/null && return
   fi
   if command -v pacman >/dev/null 2>&1; then
     printf 'pacman\n'
@@ -92,7 +92,7 @@ package_manager=$(host_pkgmgr)
 
 
 converge_void_packages() {
-  local ledger="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/provisioned"
+  local ledger="${XDG_STATE_HOME:-$HOME/.local/state}/redku/provisioned"
   local table="$repo_root/void/packages/translations.tsv"
   local resolved pkg arch void _lanes notes
   local repo_configured=0
@@ -102,21 +102,21 @@ converge_void_packages() {
   local -a missing_ryoku=()
   local -a missing=()
   local -A checkout_packages=()
-  local -A ryoku_repo_packages=()
+  local -A redku_repo_packages=()
 
   while IFS=$'\t' read -r arch void _lanes notes; do
     [[ $arch != arch && $arch != \#* && -n $arch ]] || continue
     if [[ $void == @repo ]]; then
       checkout_packages["$arch"]=1
-    elif [[ $notes == repo=ryoku ]]; then
+    elif [[ $notes == repo=redku ]]; then
       for pkg in $void; do
-        ryoku_repo_packages["$pkg"]=1
+        redku_repo_packages["$pkg"]=1
       done
     fi
   done <"$table"
 
-  if command -v ryoku-host >/dev/null 2>&1 &&
-     ryoku-host repo channel >/dev/null 2>&1; then
+  if command -v redku-host >/dev/null 2>&1 &&
+     redku-host repo channel >/dev/null 2>&1; then
     repo_configured=1
   fi
 
@@ -135,7 +135,7 @@ converge_void_packages() {
   while IFS= read -r pkg; do
     [[ -n $pkg ]] || continue
     [[ -z ${checkout_packages[$pkg]:-} ]] || continue
-    if [[ -n ${ryoku_repo_packages[$pkg]:-} && $repo_configured -eq 0 ]]; then
+    if [[ -n ${redku_repo_packages[$pkg]:-} && $repo_configured -eq 0 ]]; then
       missing_ryoku+=("$pkg")
       continue
     fi
@@ -149,7 +149,7 @@ converge_void_packages() {
   done <<<"$resolved"
 
   if (( ${#missing_ryoku[@]} > 0 )); then
-    say "Ryoku repository is not configured; continuing without: ${missing_ryoku[*]}"
+    say "Redku repository is not configured; continuing without: ${missing_ryoku[*]}"
   fi
   (( ${#missing_repos[@]} + ${#missing[@]} > 0 )) || return 0
   command -v sudo >/dev/null 2>&1 || {
@@ -203,19 +203,19 @@ install_runit_services() {
     return 1
   }
 
-  sudo install -D -m755 "$init_root/lib/wait-for" /usr/lib/ryoku/runit/wait-for
-  sudo install -D -m755 "$init_root/env/xdg-dirs" /usr/lib/ryoku/runit/xdg-dirs
-  sudo install -D -m755 "$init_root/session/session-start" /usr/lib/ryoku/runit/session-start
-  sudo install -D -m644 "$manifest" /usr/share/ryoku/services.tsv
+  sudo install -D -m755 "$init_root/lib/wait-for" /usr/lib/redku/runit/wait-for
+  sudo install -D -m755 "$init_root/env/xdg-dirs" /usr/lib/redku/runit/xdg-dirs
+  sudo install -D -m755 "$init_root/session/session-start" /usr/lib/redku/runit/session-start
+  sudo install -D -m644 "$manifest" /usr/share/redku/services.tsv
   # environment.d has no reader without a systemd user manager; SDDM's session
   # script sources /etc/profile.d before it execs the compositor.
-  sudo install -D -m644 "$init_root/env/environment-d" /etc/profile.d/ryoku-environment-d.sh
-  sudo install -d -m755 /usr/lib/ryoku/runit/user
-  sudo cp -R "$init_root/user/." /usr/lib/ryoku/runit/user/
+  sudo install -D -m644 "$init_root/env/environment-d" /etc/profile.d/redku-environment-d.sh
+  sudo install -d -m755 /usr/lib/redku/runit/user
+  sudo cp -R "$init_root/user/." /usr/lib/redku/runit/user/
 
-  sudo /usr/bin/ryoku-host session ensure --system
-  /usr/bin/ryoku-host session ensure --user
-  printf %s "$bindir" >"$runit_env_root/RYOKU_BIN_DIR"
+  sudo /usr/bin/redku-host session ensure --system
+  /usr/bin/redku-host session ensure --user
+  printf %s "$bindir" >"$runit_env_root/REDKU_BIN_DIR"
 
   for src in "$init_root/system"/*; do
     [[ -d $src ]] || continue
@@ -227,8 +227,8 @@ install_runit_services() {
     done
   done
 
-  sudo /usr/bin/ryoku-host svc reconcile --system
-  /usr/bin/ryoku-host svc reconcile --user
+  sudo /usr/bin/redku-host svc reconcile --system
+  /usr/bin/redku-host svc reconcile --user
   say "installed runit and Turnstile services"
 }
 
@@ -238,7 +238,7 @@ acquire_power_cutover_lock() {
     say "cannot cut over lid policy: flock is unavailable" >&2
     return 1
   }
-  exec 8>"${XDG_RUNTIME_DIR:-/tmp}/ryoku-power-cutover.lock"
+  exec 8>"${XDG_RUNTIME_DIR:-/tmp}/redku-power-cutover.lock"
   flock 8
   power_cutover_lock_held=1
 }
@@ -262,12 +262,12 @@ cutover_sudo() {
 # daemons stop; without this the session keeps no shell, no idle lock, and
 # no lid policy until the next login.
 recover_cutover() {
-  "$bindir/ryoku-power-cutover" generation-guard-stop || true
-  "$bindir/ryoku-shell" ping >/dev/null 2>&1 || restart_shell || true
+  "$bindir/redku-power-cutover" generation-guard-stop || true
+  "$bindir/redku-shell" ping >/dev/null 2>&1 || restart_shell || true
   start_session_power_units || true
 }
 
-power_cutover_unit=ryoku-power-cutover-guard.service
+power_cutover_unit=redku-power-cutover-guard.service
 stop_power_cutover_guard() {
   if [ -d /run/systemd/system ]; then
     if systemctl --user is-active --quiet "$power_cutover_unit"; then
@@ -295,7 +295,7 @@ start_power_cutover_guard() {
       systemd-run --user --quiet --collect --unit="$power_cutover_unit" \
         --property=Type=exec --property=TimeoutStopSec=5s \
         /usr/bin/systemd-inhibit --what=sleep --mode=block \
-        --who=ryoku-session-cutover \
+        --who=redku-session-cutover \
         --why="keep the desktop awake while suspend owners are replaced" \
         /usr/bin/sleep infinity
     fi
@@ -305,7 +305,7 @@ start_power_cutover_guard() {
       if [[ $package_manager == dnf ]]; then
         inhibitors="$(systemd-inhibit --list --no-legend --no-pager 2>/dev/null || true)"
         while read -r who inhibitor_uid _ _ _ what rest; do
-          if [[ $who == ryoku-session-cutover && $inhibitor_uid == "$uid" &&
+          if [[ $who == redku-session-cutover && $inhibitor_uid == "$uid" &&
                 :$what: == *:sleep:* && $rest =~ (^|[[:space:]])block$ ]]; then
             return 0
           fi
@@ -313,7 +313,7 @@ start_power_cutover_guard() {
       else
         json="$(systemd-inhibit --list --json=short 2>/dev/null || true)"
         if jq -e --argjson uid "$uid" \
-          'any(.[]; .uid == $uid and .who == "ryoku-session-cutover"
+          'any(.[]; .uid == $uid and .who == "redku-session-cutover"
             and .mode == "block" and ((.what | split(":")) | index("sleep")))' \
           >/dev/null <<<"$json"; then
           return 0
@@ -330,7 +330,7 @@ start_power_cutover_guard() {
       return 1
     }
     elogind-inhibit --what=sleep --mode=block \
-      --who=ryoku-session-cutover \
+      --who=redku-session-cutover \
       --why="keep the desktop awake while suspend owners are replaced" \
       sleep infinity 8>&- &
     power_cutover_guard_pid=$!
@@ -345,17 +345,17 @@ start_power_cutover_guard() {
 }
 
 # Lay the user's overrides over the freshly-deployed base: a regular file under
-# ~/.config/ryoku/user_edits wins at the mirrored ~/.config path (a fork), the
-# one-way overlay `ryoku materialize` also applies on an installed box. Symlinks
+# ~/.config/redku/user_edits wins at the mirrored ~/.config path (a fork), the
+# one-way overlay `redku materialize` also applies on an installed box. Symlinks
 # (the store discovery pointers) and the overlay tree itself are skipped. Absent
 # by default, so a box with no user edits sees no change.
 overlay_user_edits() {
-  local root="$cfg/ryoku/user_edits"
+  local root="$cfg/redku/user_edits"
   [[ -d $root ]] || return 0
   local src rel dst n=0
   while IFS= read -r -d '' src; do
     rel="${src#"$root"/}"
-    [[ $rel == ryoku/user_edits/* ]] && continue
+    [[ $rel == redku/user_edits/* ]] && continue
     dst="$cfg/$rel"
     mkdir -p "${dst%/*}"
     cp -f "$src" "$dst"
@@ -373,7 +373,7 @@ check_renderer() {
   if out=$(qs --version 2>&1); then
     return 0
   fi
-  say "ryoku-shell NOT restarted: quickshell cannot start"
+  say "redku-shell NOT restarted: quickshell cannot start"
   printf '%s\n' "$out" | sed 's/^/    /' >&2
   case "$package_manager" in
     pacman)
@@ -396,7 +396,7 @@ EOF
       cat >&2 <<'EOF'
     Quickshell links Qt's private API, so a build made against another Qt will
     not load. Reinstall quickshell against the current Qt:
-        sudo ryoku-host pkg install quickshell
+        sudo redku-host pkg install quickshell
     Then run this deploy again. The desktop you have now was left running.
 EOF
       ;;
@@ -405,17 +405,17 @@ EOF
 }
 
 restart_shell() {
-  local shell=$bindir/ryoku-shell
-  local log="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku-shell.log"
+  local shell=$bindir/redku-shell
+  local log="${XDG_STATE_HOME:-$HOME/.local/state}/redku-shell.log"
   local stopped=0
 
   [[ -x $shell ]] || return 0
   check_renderer || return 1
-  "$bindir/ryoku-reload-cover" begin >/dev/null 2>&1 || true
+  "$bindir/redku-reload-cover" begin >/dev/null 2>&1 || true
   if [ -d /run/systemd/system ]; then
-    systemctl --user stop ryoku-shell 2>/dev/null || true
-  elif runit_service_supervised "$runit_service_root/ryoku-shell"; then
-    sv down "$runit_service_root/ryoku-shell" >/dev/null 2>&1 || true
+    systemctl --user stop redku-shell 2>/dev/null || true
+  elif runit_service_supervised "$runit_service_root/redku-shell"; then
+    sv down "$runit_service_root/redku-shell" >/dev/null 2>&1 || true
   fi
   "$shell" quit >/dev/null 2>&1 || true
   for _ in {1..50}; do
@@ -426,7 +426,7 @@ restart_shell() {
     sleep 0.1
   done
   if (( stopped == 0 )); then
-    say "pre-deploy ryoku-shell did not stop" >&2
+    say "pre-deploy redku-shell did not stop" >&2
     return 1
   fi
 
@@ -444,98 +444,98 @@ restart_shell() {
   # Use the session supervisor when its service directory is live; a first
   # checkout deploy still needs the same detached fallback on either init.
   if [ -d /run/systemd/system ]; then
-    if systemctl --user daemon-reload 2>/dev/null && systemctl --user restart ryoku-shell 2>/dev/null; then
-      say "restarted ryoku-shell daemon (systemd unit)"
+    if systemctl --user daemon-reload 2>/dev/null && systemctl --user restart redku-shell 2>/dev/null; then
+      say "restarted redku-shell daemon (systemd unit)"
     else
       if command -v setsid >/dev/null 2>&1; then
         setsid "$shell" daemon >"$log" 2>&1 < /dev/null 8>&- &
       else
         nohup "$shell" daemon >"$log" 2>&1 < /dev/null 8>&- &
       fi
-      say "restarted ryoku-shell daemon -> $log"
+      say "restarted redku-shell daemon -> $log"
     fi
-  elif runit_restart_service ryoku-shell; then
-    say "restarted ryoku-shell daemon (runit service)"
+  elif runit_restart_service redku-shell; then
+    say "restarted redku-shell daemon (runit service)"
   else
     if command -v setsid >/dev/null 2>&1; then
       setsid "$shell" daemon >"$log" 2>&1 < /dev/null 8>&- &
     else
       nohup "$shell" daemon >"$log" 2>&1 < /dev/null 8>&- &
     fi
-    say "restarted ryoku-shell daemon -> $log"
+    say "restarted redku-shell daemon -> $log"
   fi
   for _ in {1..150}; do
     "$shell" sleep-ready >/dev/null 2>&1 && return 0
     sleep 0.1
   done
-  say "new ryoku-shell sleep guard did not become ready after restart" >&2
+  say "new redku-shell sleep guard did not become ready after restart" >&2
   return 1
 }
 
 start_session_power_units() {
   local status
   if [ -d /run/systemd/system ]; then
-    systemctl --user reset-failed ryoku-idle.service ryoku-clamshell.service >/dev/null 2>&1 || true
-    systemctl --user restart ryoku-idle.service
+    systemctl --user reset-failed redku-idle.service redku-clamshell.service >/dev/null 2>&1 || true
+    systemctl --user restart redku-idle.service
     for _ in {1..40}; do
-      status="$("$bindir/ryoku-idle" status 2>/dev/null || true)"
+      status="$("$bindir/redku-idle" status 2>/dev/null || true)"
       if grep -qxF 'idle=inactive' <<<"$status"; then
         break
       fi
       if grep -qxF 'idle=active' <<<"$status" &&
          grep -qxF 'running=yes' <<<"$status" &&
-         systemctl --user is-active --quiet ryoku-idle.service; then
+         systemctl --user is-active --quiet redku-idle.service; then
         break
       fi
       sleep 0.05
     done
-    status="$("$bindir/ryoku-idle" status 2>/dev/null || true)"
+    status="$("$bindir/redku-idle" status 2>/dev/null || true)"
     if ! grep -qxF 'idle=inactive' <<<"$status" &&
        ! { grep -qxF 'idle=active' <<<"$status" &&
            grep -qxF 'running=yes' <<<"$status" &&
-           systemctl --user is-active --quiet ryoku-idle.service; }; then
+           systemctl --user is-active --quiet redku-idle.service; }; then
       say "new idle policy did not acquire its session service" >&2
       return 1
     fi
 
-    systemctl --user restart ryoku-clamshell.service
-    "$bindir/ryoku-clamshell" is-laptop || return 0
+    systemctl --user restart redku-clamshell.service
+    "$bindir/redku-clamshell" is-laptop || return 0
     for _ in {1..40}; do
-      status="$("$bindir/ryoku-clamshell" status 2>/dev/null || true)"
-      if systemctl --user is-active --quiet ryoku-clamshell.service &&
+      status="$("$bindir/redku-clamshell" status 2>/dev/null || true)"
+      if systemctl --user is-active --quiet redku-clamshell.service &&
          grep -qxF 'inhibitor=held' <<<"$status"; then
         return 0
       fi
       sleep 0.05
     done
   else
-    runit_restart_service ryoku-idle
+    runit_restart_service redku-idle
     for _ in {1..40}; do
-      status="$("$bindir/ryoku-idle" status 2>/dev/null || true)"
+      status="$("$bindir/redku-idle" status 2>/dev/null || true)"
       if grep -qxF 'idle=inactive' <<<"$status"; then
         break
       fi
       if grep -qxF 'idle=active' <<<"$status" &&
          grep -qxF 'running=yes' <<<"$status" &&
-         runit_service_running "$runit_service_root/ryoku-idle"; then
+         runit_service_running "$runit_service_root/redku-idle"; then
         break
       fi
       sleep 0.05
     done
-    status="$("$bindir/ryoku-idle" status 2>/dev/null || true)"
+    status="$("$bindir/redku-idle" status 2>/dev/null || true)"
     if ! grep -qxF 'idle=inactive' <<<"$status" &&
        ! { grep -qxF 'idle=active' <<<"$status" &&
            grep -qxF 'running=yes' <<<"$status" &&
-           runit_service_running "$runit_service_root/ryoku-idle"; }; then
+           runit_service_running "$runit_service_root/redku-idle"; }; then
       say "new idle policy did not acquire its session service" >&2
       return 1
     fi
 
-    runit_restart_service ryoku-clamshell
-    "$bindir/ryoku-clamshell" is-laptop || return 0
+    runit_restart_service redku-clamshell
+    "$bindir/redku-clamshell" is-laptop || return 0
     for _ in {1..40}; do
-      status="$("$bindir/ryoku-clamshell" status 2>/dev/null || true)"
-      if runit_service_running "$runit_service_root/ryoku-clamshell" &&
+      status="$("$bindir/redku-clamshell" status 2>/dev/null || true)"
+      if runit_service_running "$runit_service_root/redku-clamshell" &&
          grep -qxF 'inhibitor=held' <<<"$status"; then
         return 0
       fi
@@ -563,15 +563,15 @@ if ! command -v go >/dev/null 2>&1; then
   case "$package_manager" in
     pacman)
       printf '    install it:  sudo pacman -S --needed go\n' >&2
-      printf '    (a packaged install updates through pacman and does not build from source; check ryoku status.)\n' >&2
+      printf '    (a packaged install updates through pacman and does not build from source; check redku status.)\n' >&2
       ;;
     xbps)
       printf '    install it:  sudo xbps-install -Sy go\n' >&2
-      printf '    (a packaged install does not build from source; check ryoku status.)\n' >&2
+      printf '    (a packaged install does not build from source; check redku status.)\n' >&2
       ;;
     dnf)
-      printf '    install it:  sudo ryoku-host pkg install go\n' >&2
-      printf '    (a packaged install updates through DNF and does not build from source; check ryoku status.)\n' >&2
+      printf '    install it:  sudo redku-host pkg install go\n' >&2
+      printf '    (a packaged install updates through DNF and does not build from source; check redku status.)\n' >&2
       ;;
     *)
       printf '    install it with this host package manager, then run deploy again.\n' >&2
@@ -581,12 +581,12 @@ if ! command -v go >/dev/null 2>&1; then
 fi
 
 # Build the daemon/client and put it on PATH.
-piece shell "ryoku-shell, the desktop daemon"
-build_go "$here/ipc" ryoku-shell
+piece shell "redku-shell, the desktop daemon"
+build_go "$here/ipc" redku-shell
 piece_end
 mkdir -p "$bindir"
-install -m755 "$here/ipc/ryoku-shell" "$bindir/ryoku-shell"
-say "installed $bindir/ryoku-shell"
+install -m755 "$here/ipc/redku-shell" "$bindir/redku-shell"
+say "installed $bindir/redku-shell"
 # Build every window-manager provider the repo carries, not just the running
 # one: a checkout must be able to deploy, then switch compositors and find the
 # other provider already on PATH. deploy routes the config-swap pause and reload
@@ -595,27 +595,27 @@ piece wm "compositor providers"
 for p in "$here/../wm"/*/; do
   [[ -f "$p/main.go" ]] || continue
   name=${p%/}; name=${name##*/}
-  say "building ryoku-wm-$name"
-  build_go "$p" "ryoku-wm-$name"
-  install -m755 "$p/ryoku-wm-$name" "$bindir/ryoku-wm-$name"
-  say "installed $bindir/ryoku-wm-$name"
+  say "building redku-wm-$name"
+  build_go "$p" "redku-wm-$name"
+  install -m755 "$p/redku-wm-$name" "$bindir/redku-wm-$name"
+  say "installed $bindir/redku-wm-$name"
 done
 piece_end
 # Every shell leaf script the bar, launcher, Hub, keybinds, recorder and the
-# daemon call by bare name (ryoku-app, ryoku-cmd-*, ryoku-sysinfo, the recorder
+# daemon call by bare name (redku-app, redku-cmd-*, redku-sysinfo, the recorder
 # helpers, ...). They ride the shell to PATH with no compositor config tree, so
 # a niri box that ships no compositor scripts still gets every one. One glob,
-# mirroring the ryoku-shell package.
-for s in "$here/scripts"/ryoku-*; do
+# mirroring the redku-shell package.
+for s in "$here/scripts"/redku-*; do
   [[ -f $s ]] || continue
   install -m755 "$s" "$bindir/${s##*/}"
 done
-install -m755 "$here/../lockscreen/ryoku-qylock-activate" "$bindir/ryoku-qylock-activate"
-install -m755 "$here/../lockscreen/ryoku-qylock-lock" "$bindir/ryoku-qylock-lock"
+install -m755 "$here/../lockscreen/redku-qylock-activate" "$bindir/redku-qylock-activate"
+install -m755 "$here/../lockscreen/redku-qylock-lock" "$bindir/redku-qylock-lock"
 install -m755 \
-  "$here/../lockscreen/qylock/quickshell-lockscreen/ryoku-qylock-unlock-prepare" \
-  "$bindir/ryoku-qylock-unlock-prepare"
-qylock_installer_root="$HOME/.local/share/ryoku"
+  "$here/../lockscreen/qylock/quickshell-lockscreen/redku-qylock-unlock-prepare" \
+  "$bindir/redku-qylock-unlock-prepare"
+qylock_installer_root="$HOME/.local/share/redku"
 qylock_installer_revision="$(
   {
     sha256sum "$here/../lockscreen/install-qylock"
@@ -650,18 +650,18 @@ done
 # The old depth and parallax helpers are gone from the tree; a checkout box that
 # installed them keeps them on PATH forever otherwise (pacman drops them on
 # packaged boxes).
-rm -f "$bindir"/ryoku-{depth,parallax-engine}
+rm -f "$bindir"/redku-{depth,parallax-engine}
 
-# Build the Ryoku Hub backend (a separate Go binary; the hub's quickshell config
+# Build the Redku Hub backend (a separate Go binary; the hub's quickshell config
 # shells out to it for the keybind legend and its TOML config).
-piece hub "ryoku-hub, the settings backend"
-build_go "$here/../hub/backend" ryoku-hub
+piece hub "redku-hub, the settings backend"
+build_go "$here/../hub/backend" redku-hub
 piece_end
-install -m755 "$here/../hub/backend/ryoku-hub" "$bindir/ryoku-hub"
-say "installed $bindir/ryoku-hub"
-piece cli "the ryoku command"
-build_go "$here/../cli" ryoku
-build_go "$here/../cli" ryoku-host ./cmd/ryoku-host
+install -m755 "$here/../hub/backend/redku-hub" "$bindir/redku-hub"
+say "installed $bindir/redku-hub"
+piece cli "the redku command"
+build_go "$here/../cli" redku
+build_go "$here/../cli" redku-host ./cmd/redku-host
 # An app may carry Go helper(s): a subdir with a go.mod builds to a bin named
 # for the module. They compile with the CLI piece because they are command-line
 # helpers rather than part of the app surface.
@@ -677,18 +677,18 @@ for appdir in "$here"/../apps/*/; do
   done
 done
 piece_end
-install -m755 "$here/../cli/ryoku" "$bindir/ryoku"
+install -m755 "$here/../cli/ryoku" "$bindir/redku"
 # every system helper the package ships to /usr/bin, by the same globs, so a new
 # hardware or container helper reaches a checkout the moment it lands.
-for s in "$here/../../system/hardware"/*/ryoku-* "$here/../../system/containers"/ryoku-*; do
+for s in "$here/../../system/hardware"/*/redku-* "$here/../../system/containers"/redku-*; do
   [[ -f $s && -x $s ]] || continue
   install -m755 "$s" "$bindir/${s##*/}"
 done
-for s in "$here/../../system/extras"/ryoku-*; do
+for s in "$here/../../system/extras"/redku-*; do
   install -m755 "$s" "$bindir/${s##*/}"
 done
-install -m755 "$here/quickshell/plugins/ryoku-plugins-place" "$bindir/ryoku-plugins-place"
-say "installed Ryoku CLI and hardware helpers"
+install -m755 "$here/quickshell/plugins/redku-plugins-place" "$bindir/redku-plugins-place"
+say "installed Redku CLI and hardware helpers"
 
 # Privileged network helpers + their polkit rules. A packaged install ships these
 # to /usr/bin and /usr/share/polkit-1/rules.d; a dev box has neither, so pkexec
@@ -701,11 +701,11 @@ if command -v sudo >/dev/null 2>&1; then
     cmp -s "$1" "$2" && return 0
     sudo install -Dm"$3" "$1" "$2" || true
   }
-  # an unowned copy of a path a newer ryoku-desktop ships blocks a plain pacman -Syu
+  # an unowned copy of a path a newer redku-desktop ships blocks a plain pacman -Syu
   _desktop_install() { # src dest mode
-    if [[ $package_manager == pacman ]] && pacman -Q ryoku-desktop >/dev/null 2>&1; then
+    if [[ $package_manager == pacman ]] && pacman -Q redku-desktop >/dev/null 2>&1; then
       local owned
-      owned=$(pacman -Qlq ryoku-desktop 2>/dev/null) || owned=
+      owned=$(pacman -Qlq redku-desktop 2>/dev/null) || owned=
       if [[ $'\n'$owned$'\n' != *$'\n'"$2"$'\n'* ]]; then
         if [[ -e $2 ]] && ! pacman -Qo "$2" >/dev/null 2>&1; then
           sudo rm -f "$2" || true
@@ -715,52 +715,52 @@ if command -v sudo >/dev/null 2>&1; then
     fi
     _priv_install "$@"
   }
-  _priv_install "$here/../cli/ryoku-host" /usr/bin/ryoku-host 755
-  # `ryoku-host svc` and the doctor read the manifest ryoku-desktop ships; a
+  _priv_install "$here/../cli/redku-host" /usr/bin/redku-host 755
+  # `redku-host svc` and the doctor read the manifest redku-desktop ships; a
   # Fedora checkout box has no such package. Void lays it with its runit tree.
   if [[ $package_manager == dnf ]]; then
     _priv_install "$repo_root/system/services/manifest.tsv" \
-      /usr/share/ryoku/services.tsv 644
+      /usr/share/redku/services.tsv 644
   fi
   if [[ $package_manager == xbps ]]; then
     _priv_install "$repo_root/void/packages/translations.tsv" \
-      /usr/share/ryoku/packages/void.tsv 644
+      /usr/share/redku/packages/void.tsv 644
   elif [[ $package_manager == dnf && -f $repo_root/fedora/packages/translations.tsv ]]; then
     _priv_install "$repo_root/fedora/packages/translations.tsv" \
-      /usr/share/ryoku/packages/fedora.tsv 644
+      /usr/share/redku/packages/fedora.tsv 644
   fi
-  _priv_install "$here/../lockscreen/sddm/ryoku-greeter" \
-    /usr/share/ryoku/lockscreen/ryoku-greeter 755
+  _priv_install "$here/../lockscreen/sddm/redku-greeter" \
+    /usr/share/redku/lockscreen/redku-greeter 755
   # SDDM's [Wayland] SessionCommand: without it a checkout box keeps the
   # package's older wrapper and logs in with its startup and failure rules.
-  _priv_install "$here/../lockscreen/sddm/ryoku-wayland-session" \
-    /usr/share/ryoku/lockscreen/ryoku-wayland-session 755
+  _priv_install "$here/../lockscreen/sddm/redku-wayland-session" \
+    /usr/share/redku/lockscreen/redku-wayland-session 755
   # The login screen guard: restarts SDDM when it runs with no greeter and no
   # session. The runit copy lands with the other void/init services below.
-  _priv_install "$here/../lockscreen/sddm/ryoku-greeter-guard" \
-    /usr/share/ryoku/lockscreen/ryoku-greeter-guard 755
+  _priv_install "$here/../lockscreen/sddm/redku-greeter-guard" \
+    /usr/share/redku/lockscreen/redku-greeter-guard 755
   if [ -d /run/systemd/system ]; then
-    _desktop_install "$here/systemd/environment.d/98-ryoku-dbus.conf" \
-      /usr/lib/environment.d/98-ryoku-dbus.conf 644
+    _desktop_install "$here/systemd/environment.d/98-redku-dbus.conf" \
+      /usr/lib/environment.d/98-redku-dbus.conf 644
     _desktop_install "$here/xdg/dbus-1/services/org.freedesktop.secrets.service" \
-      /usr/share/ryoku/xdg/dbus-1/services/org.freedesktop.secrets.service 644
-    _priv_install "$here/../lockscreen/sddm/ryoku-greeter-guard.service" \
-      /usr/lib/systemd/system/ryoku-greeter-guard.service 644
-    sudo systemctl enable --quiet ryoku-greeter-guard.service || true
+      /usr/share/redku/xdg/dbus-1/services/org.freedesktop.secrets.service 644
+    _priv_install "$here/../lockscreen/sddm/redku-greeter-guard.service" \
+      /usr/lib/systemd/system/redku-greeter-guard.service 644
+    sudo systemctl enable --quiet redku-greeter-guard.service || true
   fi
   # Wayfire composes its whole config from the shipped baseline, so every later
   # apply (a Hub save, materialize) reads it from the config base the variant
   # package installs. A checkout box has no variant package: lay the baseline
   # and the portal routing the doctor reads where the package would.
   _priv_install "$here/../wayfire/wayfire.ini" \
-    /usr/share/ryoku/config/wayfire/wayfire.ini 644
+    /usr/share/redku/config/wayfire/wayfire.ini 644
   _priv_install "$here/../wayfire/wayfire-portals.conf" \
-    /usr/share/ryoku/config/xdg-desktop-portal/wayfire-portals.conf 644
-  # Wayfire's rounded corners, borders and shadows come from Ryoku's own window
+    /usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf 644
+  # Wayfire's rounded corners, borders and shadows come from Redku's own window
   # decor plugin, which the variant package builds. A checkout box builds it
   # here; a failed build leaves square corners, never a stopped deploy.
   decor_src="$here/../wm/wayfire/decor"
-  decor_build="${XDG_CACHE_HOME:-$HOME/.cache}/ryoku/build/wayfire-decor"
+  decor_build="${XDG_CACHE_HOME:-$HOME/.cache}/redku/build/wayfire-decor"
   if command -v meson >/dev/null 2>&1 && pkg-config --exists wayfire 2>/dev/null; then
     mkdir -p "$(dirname "$decor_build")"
     decor_setup=(meson setup --buildtype=release)
@@ -778,55 +778,55 @@ if command -v sudo >/dev/null 2>&1; then
   else
     say "skipped the Wayfire window decor plugin (meson or Wayfire's development files missing)"
   fi
-  _priv_install "$netdir/ryoku-dns" /usr/bin/ryoku-dns 755
-  _priv_install "$netdir/50-ryoku-dns.rules" /usr/share/polkit-1/rules.d/50-ryoku-dns.rules 644
-  _priv_install "$netdir/ryoku-wifi-powersave" /usr/bin/ryoku-wifi-powersave 755
-  _priv_install "$netdir/49-ryoku-wifi-powersave.rules" /usr/share/polkit-1/rules.d/49-ryoku-wifi-powersave.rules 644
-  _priv_install "$netdir/ryoku-network-kill" /usr/bin/ryoku-network-kill 755
-  _priv_install "$netdir/55-ryoku-network-kill.rules" /usr/share/polkit-1/rules.d/55-ryoku-network-kill.rules 644
+  _priv_install "$netdir/redku-dns" /usr/bin/redku-dns 755
+  _priv_install "$netdir/50-redku-dns.rules" /usr/share/polkit-1/rules.d/50-redku-dns.rules 644
+  _priv_install "$netdir/redku-wifi-powersave" /usr/bin/redku-wifi-powersave 755
+  _priv_install "$netdir/49-redku-wifi-powersave.rules" /usr/share/polkit-1/rules.d/49-redku-wifi-powersave.rules 644
+  _priv_install "$netdir/redku-network-kill" /usr/bin/redku-network-kill 755
+  _priv_install "$netdir/55-redku-network-kill.rules" /usr/share/polkit-1/rules.d/55-redku-network-kill.rules 644
   if [ -d /run/systemd/system ]; then
-    _priv_install "$netdir/ryoku-network-kill-guard.service" /usr/lib/systemd/system/ryoku-network-kill-guard.service 644
-    _priv_install "$netdir/ryoku-network-kill-disconnect.service" /usr/lib/systemd/system/ryoku-network-kill-disconnect.service 644
-    # The Machine page flips the hardware GPU MUX through ryoku-gpu-mux (a
+    _priv_install "$netdir/redku-network-kill-guard.service" /usr/lib/systemd/system/redku-network-kill-guard.service 644
+    _priv_install "$netdir/redku-network-kill-disconnect.service" /usr/lib/systemd/system/redku-network-kill-disconnect.service 644
+    # The Machine page flips the hardware GPU MUX through redku-gpu-mux (a
     # root-owned firmware knob); this grant lets the one-click path work on a dev
     # box too, mirroring the packaged rule.
-    _priv_install "$here/../../system/hardware/gpu/45-ryoku-gpu-mux.rules" /usr/share/polkit-1/rules.d/45-ryoku-gpu-mux.rules 644
+    _priv_install "$here/../../system/hardware/gpu/45-redku-gpu-mux.rules" /usr/share/polkit-1/rules.d/45-redku-gpu-mux.rules 644
     # Lid-switch policy. logind supplies the sessionless fallback; under either
-    # compositor, ryoku-clamshell's verified session inhibitor takes ownership
+    # compositor, redku-clamshell's verified session inhibitor takes ownership
     # and routes every non-docked close through the secure shell transaction.
-    _priv_install "$here/../../system/hardware/power/logind-ryoku-lid.conf" \
-      /etc/systemd/logind.conf.d/10-ryoku-lid.conf 644
+    _priv_install "$here/../../system/hardware/power/logind-redku-lid.conf" \
+      /etc/systemd/logind.conf.d/10-redku-lid.conf 644
     # The packaged TPM rule: without it systemd fails its NvPCR units on every
-    # boot of a box whose UKI is not PCR-signed, which is every Ryoku box.
-    if ! cmp -s "$here/../../system/hardware/tpm/60-ryoku-tpm-nvpcr.rules" /usr/lib/udev/rules.d/60-ryoku-tpm-nvpcr.rules; then
-      _priv_install "$here/../../system/hardware/tpm/60-ryoku-tpm-nvpcr.rules" \
-        /usr/lib/udev/rules.d/60-ryoku-tpm-nvpcr.rules 644
+    # boot of a box whose UKI is not PCR-signed, which is every Redku box.
+    if ! cmp -s "$here/../../system/hardware/tpm/60-redku-tpm-nvpcr.rules" /usr/lib/udev/rules.d/60-redku-tpm-nvpcr.rules; then
+      _priv_install "$here/../../system/hardware/tpm/60-redku-tpm-nvpcr.rules" \
+        /usr/lib/udev/rules.d/60-redku-tpm-nvpcr.rules 644
       sudo udevadm control --reload 2>/dev/null || true
       sudo udevadm trigger --action=change --subsystem-match=tpmrm --settle 2>/dev/null || true
     fi
     sudo systemctl daemon-reload || true
-    sudo systemctl enable --quiet ryoku-network-kill-guard.service ryoku-network-kill-disconnect.service || true
+    sudo systemctl enable --quiet redku-network-kill-guard.service redku-network-kill-disconnect.service || true
     say "installed privileged network helpers + polkit rules"
     if [[ $package_manager == pacman ]]; then
-      # Boot look: lay the splash theme, Limine art and ryoku-boot-apply, then apply
+      # Boot look: lay the splash theme, Limine art and redku-boot-apply, then apply
       # them (set the splash, deploy the ESP wallpaper + globals, rebuild initramfs).
       bootsrc="$here/../../system/boot"
-      sudo install -d /usr/share/plymouth/themes/ryoku
-      sudo cp -a "$bootsrc/plymouth/ryoku/." /usr/share/plymouth/themes/ryoku/
-      sudo install -Dm644 "$bootsrc/limine/limine.conf" /usr/share/ryoku/boot/limine.conf
-      sudo install -Dm644 "$bootsrc/limine/default.conf" /usr/share/ryoku/boot/default.conf
-      sudo install -Dm755 "$bootsrc/ryoku-boot-apply" /usr/bin/ryoku-boot-apply
+      sudo install -d /usr/share/plymouth/themes/redku
+      sudo cp -a "$bootsrc/plymouth/redku/." /usr/share/plymouth/themes/redku/
+      sudo install -Dm644 "$bootsrc/limine/limine.conf" /usr/share/redku/boot/limine.conf
+      sudo install -Dm644 "$bootsrc/limine/default.conf" /usr/share/redku/boot/default.conf
+      sudo install -Dm755 "$bootsrc/redku-boot-apply" /usr/bin/redku-boot-apply
       # the mkinitcpio install hook the HOOKS drop-in names: mkinitcpio aborts on a
-      # hook it cannot find, and ryoku-boot-apply rebuilds the images right below.
-      sudo install -Dm644 "$bootsrc/mkinitcpio/install/ryoku-gpu-trim" \
-        /usr/lib/initcpio/install/ryoku-gpu-trim
-      sudo ryoku-boot-apply || true
+      # hook it cannot find, and redku-boot-apply rebuilds the images right below.
+      sudo install -Dm644 "$bootsrc/mkinitcpio/install/redku-gpu-trim" \
+        /usr/lib/initcpio/install/redku-gpu-trim
+      sudo redku-boot-apply || true
       say "installed and applied the boot splash + Limine theme"
     fi
   else
-    _priv_install "$here/../../system/hardware/gpu/45-ryoku-gpu-mux.rules" /usr/share/polkit-1/rules.d/45-ryoku-gpu-mux.rules 644
-    _priv_install "$here/../../system/hardware/power/logind-ryoku-lid.conf" \
-      /etc/elogind/logind.conf.d/10-ryoku-lid.conf 644
+    _priv_install "$here/../../system/hardware/gpu/45-redku-gpu-mux.rules" /usr/share/polkit-1/rules.d/45-redku-gpu-mux.rules 644
+    _priv_install "$here/../../system/hardware/power/logind-redku-lid.conf" \
+      /etc/elogind/logind.conf.d/10-redku-lid.conf 644
     install_runit_services
     say "installed privileged network helpers + polkit rules"
     say "elogind lid policy will apply at the next boot"
@@ -837,17 +837,17 @@ elif [ ! -d /run/systemd/system ]; then
 fi
 
 # Record the checkout this deploy came from and the commit it laid down, so the
-# deployed `ryoku` binary (on PATH, far from the repo) can track the update
-# channel in `ryoku status`: it compares this commit (what is now running)
+# deployed `redku` binary (on PATH, far from the repo) can track the update
+# channel in `redku status`: it compares this commit (what is now running)
 # against origin/main. One way, like every step: the repo is the source.
-state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/redku"
 mkdir -p "$state_dir"
 printf '%s\n' "$repo_root" > "$state_dir/repo"
 git -C "$repo_root" rev-parse HEAD > "$state_dir/deployed" 2>/dev/null || rm -f "$state_dir/deployed"
 say "recorded update-channel checkout -> $state_dir/repo"
 
 # Build the Ryoku.Blobs QML plugin (the frame's blob renderer) and install the
-# module onto the user's QML import path. ryoku-shell points QML2_IMPORT_PATH
+# module onto the user's QML import path. redku-shell points QML2_IMPORT_PATH
 # there for the quickshell processes it supervises. Needs cmake + ninja +
 # qt6-shadertools (build-time only); skip cleanly when the toolchain is absent so
 # a plain config deploy still succeeds (the module ships prebuilt on installs).
@@ -867,7 +867,7 @@ qtstamp="$qmldir/Ryoku/Blobs/.qt-version"
 piece blobs "Ryoku.Blobs, the frame renderer"
 if command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1; then
   if [ -z "$qtver" ] || [ "$(cat "$qtstamp" 2>/dev/null)" != "$qtver" ]; then
-    rm -rf "${RYOKU_BLOBS_BUILD:-$here/plugin/build}"
+    rm -rf "${REDKU_BLOBS_BUILD:-$here/plugin/build}"
   fi
   "$here/plugin/build.sh" "$qmldir"
   [ -n "$qtver" ] && printf '%s\n' "$qtver" > "$qtstamp"
@@ -881,9 +881,9 @@ fi
 
 # Build the optional Hyprland compositor plugins (dynamic-cursors, hyprbars,
 # hyprfocus, hyprglass, imgborders, and this repo's keysounds) through the one
-# builder the Hub's Plugins page and the doctor use, `ryoku-hub desktop plugins
+# builder the Hub's Plugins page and the doctor use, `redku-hub desktop plugins
 # rebuild` (built above, which forwards to the provider): it clones each upstream into
-# ~/.cache/ryoku/hypr-plugins-src, checks out the commit its hyprpm.toml pins
+# ~/.cache/redku/hypr-plugins-src, checks out the commit its hyprpm.toml pins
 # for the installed Hyprland, runs the manifest's build steps against the
 # installed headers, and lays the .so with its .abi receipt under the user
 # plugin path the generated settings.lua loads from (no root, the way the QML
@@ -892,20 +892,20 @@ fi
 # Hyprland or aquamarine bump), one that is missing, or keysounds when its
 # source changed, so a redeploy is quick. A plugin that fails to build is
 # skipped, never fatal: its toggle degrades to off (settings.lua leaves the load
-# out and the Plugins page says why). Packaged installs get these from [ryoku]
-# as ryoku-desktop deps.
+# out and the Plugins page says why). Packaged installs get these from [redku]
+# as redku-desktop deps.
 rm -f "$HOME/.local/lib/hyprland/plugins/.hyprland-version"   # the pre-receipt stamp; receipts carry the ABI now
 piece hypr-plugins "Hyprland compositor plugins"
 if pkg-config --exists hyprland 2>/dev/null; then
-  mkdir -p "$HOME/.cache/ryoku"
-  if _out="$("$bindir/ryoku-hub" desktop plugins rebuild --stale --checkout "$here/../.." 2>"$HOME/.cache/ryoku/hypr-plugins-build.log")"; then
+  mkdir -p "$HOME/.cache/redku"
+  if _out="$("$bindir/redku-hub" desktop plugins rebuild --stale --checkout "$here/../.." 2>"$HOME/.cache/redku/hypr-plugins-build.log")"; then
     _plugin_summary="$(jq -r '"built: " + (.built|join(", ")|if .=="" then "none" else . end) + "  skipped: " + (.skipped|length|tostring) + "  failed: " + ((.failed|keys)|join(", ")|if .=="" then "none" else . end)' <<<"$_out")"
     say "  $_plugin_summary"
     piece_note "$_plugin_summary"
-    say "  log: ~/.cache/ryoku/hypr-plugins-build.log"
+    say "  log: ~/.cache/redku/hypr-plugins-build.log"
     piece_end
   else
-    say "  plugin build could not run (see ~/.cache/ryoku/hypr-plugins-build.log); toggles stay off"
+    say "  plugin build could not run (see ~/.cache/redku/hypr-plugins-build.log); toggles stay off"
     piece_end failed
   fi
 else
@@ -921,7 +921,7 @@ compile_app() { # compile_app <dir/> <name>: builds into <dir>/build
   piece "app-$appname" "the $appname app"
   if command -v cmake >/dev/null 2>&1; then
     cmake -S "$appdir" -B "${appdir}build" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
-    if [[ -n ${RYOKU_UPDATE_PROGRESS:-} ]]; then
+    if [[ -n ${REDKU_UPDATE_PROGRESS:-} ]]; then
       cmake --build "${appdir}build"
     else
       cmake --build "${appdir}build" >/dev/null
@@ -949,34 +949,34 @@ say "installing Ryoku.Ui module"
 "$here/../ui/install.sh" "$qmldir"
 
 # Install the translation catalog + langs.json where every surface's I18n looks
-# first on a dev box (~/.local/share/ryoku/i18n). Without this the shell and Hub
+# first on a dev box (~/.local/share/redku/i18n). Without this the shell and Hub
 # fall back to an empty language table -- the Hub's language and regional-format
 # pickers then show only Auto and the two English locales. A packaged system
-# gets the same files at /usr/share/ryoku/i18n from the ryoku-desktop PKGBUILD.
-say "installing Ryoku i18n catalog"
+# gets the same files at /usr/share/redku/i18n from the redku-desktop PKGBUILD.
+say "installing Redku i18n catalog"
 "$here/../i18n/tools/install.sh"
 
 
-# Install the Ryoku.PluginKit QML module (the signature kit a plugin imports for
+# Install the Redku.PluginKit QML module (the signature kit a plugin imports for
 # its content) onto the same import path. Pure QML, so a plain copy, no toolchain.
-say "installing Ryoku.PluginKit module"
+say "installing Redku.PluginKit module"
 "$here/quickshell/plugins/kit/install.sh" "$qmldir"
-say "installed Ryoku.PluginKit -> $qmldir/Ryoku/PluginKit"
+say "installed Redku.PluginKit -> $qmldir/Redku/PluginKit"
 
-# Install the Ryoku.FrameBars QML module (the shared frame-bar config schema and
+# Install the Redku.FrameBars QML module (the shared frame-bar config schema and
 # catalogs every config root and the Hub Bar Studio import). Pure QML + JS, a
 # plain copy, no toolchain.
-say "installing Ryoku.FrameBars module"
+say "installing Redku.FrameBars module"
 "$here/framebars/install.sh" "$qmldir"
-say "installed Ryoku.FrameBars -> $qmldir/Ryoku/FrameBars"
+say "installed Redku.FrameBars -> $qmldir/Redku/FrameBars"
 
-# Install the Ryoku.Wm.Hyprland QML module (the provider's global-shortcut and
+# Install the Redku.Wm.Hyprland QML module (the provider's global-shortcut and
 # focus-grab bridges the shell imports instead of Quickshell.Hyprland). Pure QML.
-say "installing Ryoku.Wm.Hyprland module"
-rm -rf "$qmldir/Ryoku/Wm/Hyprland"
-mkdir -p "$qmldir/Ryoku/Wm/Hyprland"
-cp -a "$here/../wm/hyprland/qml/." "$qmldir/Ryoku/Wm/Hyprland/"
-say "installed Ryoku.Wm.Hyprland -> $qmldir/Ryoku/Wm/Hyprland"
+say "installing Redku.Wm.Hyprland module"
+rm -rf "$qmldir/Redku/Wm/Hyprland"
+mkdir -p "$qmldir/Redku/Wm/Hyprland"
+cp -a "$here/../wm/hyprland/qml/." "$qmldir/Redku/Wm/Hyprland/"
+say "installed Redku.Wm.Hyprland -> $qmldir/Redku/Wm/Hyprland"
 
 # Quickshell components: a deployed daemon runs `qs -c <name>`, reading
 # ~/.config/quickshell/<name>.
@@ -986,10 +986,10 @@ mkdir -p "$cfg/quickshell"
 cp -a "$here/quickshell/." "$cfg/quickshell/"
 
 # The single-instance shell ships as ryoku/shell/quickshell/shell and lands at
-# $cfg/quickshell/shell via the copy above; the ryoku-shell daemon launches it as
+# $cfg/quickshell/shell via the copy above; the redku-shell daemon launches it as
 # `qs -c shell`, the live desktop.
 
-# Ryoku Hub's quickshell config (qs -c hub), kept beside the shell's components.
+# Redku Hub's quickshell config (qs -c hub), kept beside the shell's components.
 mkdir -p "$cfg/quickshell/hub"
 cp -a "$here/../hub/quickshell/." "$cfg/quickshell/hub/"
 piece_end
@@ -1016,14 +1016,14 @@ for appdir in "$here"/../apps/*/; do
   install -Dm644 "$icon" "$appshare/icons/hicolor/scalable/apps/$appname.svg"
   say "installed app $appname"
 done
-# Ryoku Hub (hub/): the surface is deployed above; ship a launcher entry so it
+# Redku Hub (hub/): the surface is deployed above; ship a launcher entry so it
 # shows in the app launcher search too, next to the Super+comma keybind.
-install -Dm644 "$here/../hub/ryoku-hub.desktop" "$appshare/applications/ryoku-hub.desktop"
-install -Dm644 "$here/../assets/brand/logo.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-hub.svg"
-say "installed ryoku-hub launcher entry"
+install -Dm644 "$here/../hub/redku-hub.desktop" "$appshare/applications/redku-hub.desktop"
+install -Dm644 "$here/../assets/brand/logo.svg" "$appshare/icons/hicolor/scalable/apps/redku-hub.svg"
+say "installed redku-hub launcher entry"
 
 # In-session lockscreen (qylock). Every deploy stages the complete replacement
-# beside the running client. ryoku-shell.service promotes it only after the old
+# beside the running client. redku-shell.service promotes it only after the old
 # daemon has stopped and before the matching daemon starts.
 stage_qylock_user() {
   local guarded=${1:-0}
@@ -1032,19 +1032,19 @@ stage_qylock_user() {
     say "cannot stage the in-session lockscreen: installer is missing" >&2
     return 1
   }
-  RYOKU_QYLOCK_USER_ONLY=1 RYOKU_QYLOCK_MODE=stage \
-    RYOKU_QYLOCK_GENERATION_GUARDED="$guarded" "$installer"
+  REDKU_QYLOCK_USER_ONLY=1 REDKU_QYLOCK_MODE=stage \
+    REDKU_QYLOCK_GENERATION_GUARDED="$guarded" "$installer"
   say "staged in-session lockscreen for the next daemon start"
 }
 
 # Packaged externals on a checkout box. ryotunes (and every other package
-# release/packages pins to an upstream commit) is a [ryoku] package users get
+# release/packages pins to an upstream commit) is a [redku] package users get
 # from pacman; a dev box takes the same signed package from the channel its
 # branch publishes to (unstable-dev -> testing, main -> stable) rather than
 # spending minutes on a local makepkg that could differ from what ships. The
-# release key is in the checkout (release/packages/ryoku-keyring), so trusting
+# release key is in the checkout (release/packages/redku-keyring), so trusting
 # it needs no network; the stanza is added once and repointed when the tracked
-# branch changes, and a [ryoku] that points somewhere Ryoku does not publish
+# branch changes, and a [redku] that points somewhere Redku does not publish
 # (a private mirror) is left alone. Skipped cleanly without sudo (CI).
 # The Chromium wrapper this script once laid into ~/.local/bin is retired
 # first so it can never shadow the app.
@@ -1055,48 +1055,48 @@ if [[ -f "$bindir/ryotunes" ]] && [[ "$(head -c 2 "$bindir/ryotunes" 2>/dev/null
   say "retired the ryotunes chromium wrapper"
 fi
 # a locally built copy from the interim makepkg path shadows the package on PATH
-if [[ -x "$bindir/ryotunes" ]] && [[ -f "$HOME/.local/share/ryoku/ryotunes.commit" ]]; then
+if [[ -x "$bindir/ryotunes" ]] && [[ -f "$HOME/.local/share/redku/ryotunes.commit" ]]; then
   rm -f "$bindir/ryotunes" "$appshare/applications/ryotunes.desktop" \
-    "$HOME/.local/share/ryoku/ryotunes.commit" "$appshare"/icons/hicolor/*/apps/ryotunes.png
+    "$HOME/.local/share/redku/ryotunes.commit" "$appshare"/icons/hicolor/*/apps/ryotunes.png
   say "retired the locally built ryotunes (the package takes over)"
 fi
 if command -v sudo >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
   _rkey=EB6D3C0F55A7B3CABA6B2838847B274F025DD6E3
   _rbase="https://repo.ryoku.dev/stable"
-  case "${RYOKU_CHANNEL:-$(sed -n 's/^RYOKU_CHANNEL=//p' "$HOME/.config/environment.d/ryoku.conf" 2>/dev/null)}" in
+  case "${REDKU_CHANNEL:-$(sed -n 's/^REDKU_CHANNEL=//p' "$HOME/.config/environment.d/redku.conf" 2>/dev/null)}" in
     unstable-dev) _rserver="$_rbase/channels/testing/\$arch" ;;
     *)            _rserver="$_rbase/\$arch" ;;
   esac
-  _rcur="$(awk '/^\[ryoku\]/{f=1;next} /^\[/{f=0} f && /^Server/{sub(/^Server *= */,""); print; exit}' /etc/pacman.conf)"
+  _rcur="$(awk '/^\[redku\]/{f=1;next} /^\[/{f=0} f && /^Server/{sub(/^Server *= */,""); print; exit}' /etc/pacman.conf)"
   if [[ -z "$_rcur" ]]; then
-    say "adding the [ryoku] repo ($_rserver) so packaged externals install from it"
-    sudo pacman-key --add "$repo_root/release/packages/ryoku-keyring/ryoku.gpg" >/dev/null 2>&1 || true
+    say "adding the [redku] repo ($_rserver) so packaged externals install from it"
+    sudo pacman-key --add "$repo_root/release/packages/redku-keyring/redku.gpg" >/dev/null 2>&1 || true
     sudo pacman-key --lsign-key "$_rkey" >/dev/null 2>&1 || true
-    printf '\n[ryoku]\nSigLevel = Required\nServer = %s\n' "$_rserver" | sudo tee -a /etc/pacman.conf >/dev/null
+    printf '\n[redku]\nSigLevel = Required\nServer = %s\n' "$_rserver" | sudo tee -a /etc/pacman.conf >/dev/null
   elif [[ "$_rcur" != "$_rserver" ]] && [[ "$_rcur" == "$_rbase"/* ]]; then
-    say "repointing the [ryoku] repo at $_rserver"
-    sudo sed -i "/^\[ryoku\]/,/^\[/ s|^Server *=.*|Server = $_rserver|" /etc/pacman.conf
+    say "repointing the [redku] repo at $_rserver"
+    sudo sed -i "/^\[redku\]/,/^\[/ s|^Server *=.*|Server = $_rserver|" /etc/pacman.conf
   fi
   # -Syu, not -Sy + -S: a refreshed db with an un-upgraded system is the
   # partial-upgrade trap, and a packaged box upgrades on every update anyway.
-  _plog="$HOME/.cache/ryoku/deploy-pacman.log"
+  _plog="$HOME/.cache/redku/deploy-pacman.log"
   mkdir -p "$(dirname "$_plog")"
   # the redirect is the user's file, which is the intent (shellcheck SC2024 is
   # about root-owned targets); pacman's own output goes to the log for -v.
-  # --overwrite the ryoku-owned paths the ISO installer and this script seed
+  # --overwrite the redku-owned paths the ISO installer and this script seed
   # unowned (privileged helpers, systemd units, polkit rules, the plymouth theme,
-  # the boot configs); once ryoku-desktop packages them an unowned copy otherwise
+  # the boot configs); once redku-desktop packages them an unowned copy otherwise
   # aborts the whole -Syu with "exists in filesystem" and nothing upgrades.
   # Mirrors updater.RyokuOverwriteGlob / the doctor's ryokuSystemGlobs.
-  _rovw='/usr/bin/ryoku-*,/usr/lib/systemd/system/ryoku-*,/usr/lib/initcpio/install/ryoku-*,/usr/lib/wayfire/libryoku-*,/usr/share/polkit-1/rules.d/*ryoku*.rules,/usr/share/plymouth/themes/ryoku/*,/usr/share/ryoku/boot/*,/usr/share/ryoku/lockscreen/ryoku-*,/usr/share/ryoku/lockscreen/install-qylock,/usr/share/ryoku/config/wayfire/*,/usr/share/ryoku/config/xdg-desktop-portal/wayfire-portals.conf,/usr/share/wayfire/metadata/ryoku-*,/etc/systemd/logind.conf.d/10-ryoku-lid.conf,/etc/boot/hooks/post.d/*ryoku*,/etc/modules-load.d/*ryoku*,/usr/lib/udev/rules.d/*ryoku*.rules,/usr/local/share/applications/mimeapps.list,/usr/lib/environment.d/*ryoku*,/usr/share/ryoku/xdg/dbus-1/services/*'
+  _rovw='/usr/bin/redku-*,/usr/lib/systemd/system/redku-*,/usr/lib/initcpio/install/redku-*,/usr/lib/wayfire/libryoku-*,/usr/share/polkit-1/rules.d/*redku*.rules,/usr/share/plymouth/themes/redku/*,/usr/share/redku/boot/*,/usr/share/redku/lockscreen/redku-*,/usr/share/redku/lockscreen/install-qylock,/usr/share/redku/config/wayfire/*,/usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf,/usr/share/wayfire/metadata/redku-*,/usr/share/wayfire/metadata/ryoku-decor.xml,/etc/systemd/logind.conf.d/10-redku-lid.conf,/etc/boot/hooks/post.d/*redku*,/etc/modules-load.d/*redku*,/usr/lib/udev/rules.d/*redku*.rules,/usr/local/share/applications/mimeapps.list,/usr/lib/environment.d/*redku*,/usr/share/redku/xdg/dbus-1/services/*'
   # LC_ALL=C: the stray parse below reads pacman's English "exists in filesystem"
   _pac_ryotunes() { sudo env LC_ALL=C pacman -Syu --needed --noconfirm --overwrite "$_rovw" ryotunes; }
   # shellcheck disable=SC2024
   if _pac_ryotunes >"$_plog" 2>&1; then
-    say "ryotunes from [ryoku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}')"
+    say "ryotunes from [redku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}')"
   elif grep -q 'exists in filesystem' "$_plog"; then
     # a new package now claims files that exist unowned (an installer/deploy
-    # stray for any package, not just ryoku): remove the ones no package owns and
+    # stray for any package, not just redku): remove the ones no package owns and
     # retry once. A file another package owns is a real conflict, left in place.
     _strays=()
     while IFS= read -r _f; do
@@ -1105,15 +1105,15 @@ if command -v sudo >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
     done < <(sed -n 's/.*: \(\/[^ ]*\) exists in filesystem.*/\1/p' "$_plog")
     # shellcheck disable=SC2024
     if [ "${#_strays[@]}" -gt 0 ] && sudo rm -f "${_strays[@]}" && _pac_ryotunes >>"$_plog" 2>&1; then
-      say "ryotunes from [ryoku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}') (cleared ${#_strays[@]} unowned file(s))"
+      say "ryotunes from [redku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}') (cleared ${#_strays[@]} unowned file(s))"
     else
-      say "  ryotunes not installed from [ryoku] (file conflicts remain; see $_plog)"
+      say "  ryotunes not installed from [redku] (file conflicts remain; see $_plog)"
     fi
   else
-    say "  ryotunes not installed from [ryoku] (channel unreachable or not published yet); see $_plog"
+    say "  ryotunes not installed from [redku] (channel unreachable or not published yet); see $_plog"
   fi
 elif [[ $package_manager == dnf ]]; then
-  say "skipping packaged externals that are not in the Fedora Ryoku package set"
+  say "skipping packaged externals that are not in the Fedora Redku package set"
 else
   say "skipping packaged externals (sudo or pacman not available)"
 fi
@@ -1139,23 +1139,23 @@ done
 say "seeded decor art -> $decordir"
 
 # Nautilus stash actions (a nautilus-python extension). Installs ship it system-wide
-# from the ryoku-desktop package; the dev loop drops it in the user extensions dir.
-install -Dm644 "$here/../apps/nautilus/ryoku-stash-menu.py" \
-  "$appshare/nautilus-python/extensions/ryoku-stash-menu.py"
+# from the redku-desktop package; the dev loop drops it in the user extensions dir.
+install -Dm644 "$here/../apps/nautilus/redku-stash-menu.py" \
+  "$appshare/nautilus-python/extensions/redku-stash-menu.py"
 say "installed nautilus stash menu -> $appshare/nautilus-python/extensions"
 
 # The compositor config comes from the ACTIVE provider's payload, so a checkout
 # on niri deploys ryoku/niri exactly the way one on Hyprland deploys
-# ryoku/hyprland. `ryoku wm config` is the single source for the config dir name
+# ryoku/hyprland. `redku wm config` is the single source for the config dir name
 # and the seed list: a second copy of that table here would drift from
 # ryoku/wm/detect.go, which is the one place allowed to know it.
-wm_conf=$("$bindir/ryoku" wm config 2>/dev/null || true)
+wm_conf=$("$bindir/redku" wm config 2>/dev/null || true)
 wm_name=$(jq -r '.name // empty' <<<"$wm_conf" 2>/dev/null)
 wm_dir=$(jq -r '.dir // empty' <<<"$wm_conf" 2>/dev/null)
 mapfile -t seeds < <(jq -r '.seeds[]? | sub("^[^/]+/"; "")' <<<"$wm_conf" 2>/dev/null)
-wm_bin="$bindir/ryoku-wm-$wm_name"
+wm_bin="$bindir/redku-wm-$wm_name"
 
-# Only the LIVE compositor's leaf scripts (ryoku-monitor and friends) land here,
+# Only the LIVE compositor's leaf scripts (redku-monitor and friends) land here,
 # its own payload the way the package ships it: a niri box gets none, a Hyprland
 # box gets Hyprland's. Laying every provider's regardless of the live one is what
 # let a niri checkout look fine while a packaged niri box had them all missing,
@@ -1163,13 +1163,13 @@ wm_bin="$bindir/ryoku-wm-$wm_name"
 for d in "$here/../wm"/*/; do
   other=${d%/}; other=${other##*/}
   [[ $other != "$wm_name" ]] || continue
-  for s in "$here/../$other/scripts"/ryoku-*; do
+  for s in "$here/../$other/scripts"/redku-*; do
     [[ -f $s ]] || continue
     rm -f "$bindir/${s##*/}"
   done
 done
 if [[ -n $wm_name && -d "$here/../$wm_name/scripts" ]]; then
-  for s in "$here/../$wm_name/scripts"/ryoku-*; do
+  for s in "$here/../$wm_name/scripts"/redku-*; do
     [[ -f $s ]] || continue
     install -m755 "$s" "$bindir/${s##*/}"
   done
@@ -1194,13 +1194,13 @@ if [[ -z $wm_dir || ! -d "$here/../$wm_name" ]]; then
 else
 # The repo tree replaces the base, but the user's own files and the per-machine
 # generated drop-ins must survive a redeploy, exactly the way a packaged
-# `ryoku materialize` preserves every unshipped file (docs/updates.md). Two
+# `redku materialize` preserves every unshipped file (docs/updates.md). Two
 # classes survive: (1) anything the repo tree does NOT ship (the hand-edit
 # display file, the generated settings, and anything else the user dropped in)
 # is user-owned and carried across untouched; (2) the seed drop-ins the repo
 # ships a default for but the machine owns after first boot (the display and GPU
 # pins the runtime rewrites, the keyboard and user files) keep their live copy
-# over the shipped default. Shipped files stay Ryoku-owned: the repo copy wins,
+# over the shipped default. Shipped files stay Redku-owned: the repo copy wins,
 # matching materialize clobbering them.
 #
 # Build the new config in a staging dir on the same filesystem, then rename it
@@ -1218,7 +1218,7 @@ cp -a "$here/../$wm_name/." "$staging/"
 if [[ -d $cfg/$wm_dir ]]; then
   while IFS= read -r -d '' f; do
     rel=${f#"$cfg/$wm_dir/"}
-    [[ -e "$staging/$rel" ]] && continue   # shipped -> Ryoku-owned, repo copy wins
+    [[ -e "$staging/$rel" ]] && continue   # shipped -> Redku-owned, repo copy wins
     mkdir -p "$staging/$(dirname "$rel")"
     cp -a "$f" "$staging/$rel"
     # -type l too: a user who symlinks a user-owned file from a dotfiles repo
@@ -1255,7 +1255,7 @@ mv "$staging" "$cfg/$wm_dir"
 # the inactive providers below are; an absent store renders the defaults. A
 # provider that composes over a shipped baseline reads it from this checkout:
 # the copy laid under /usr/share above needs sudo, and may be absent.
-if [[ -x $wm_bin ]] && ! RYOKU_CONFIG_BASE="$here/.." "$wm_bin" apply "$cfg/ryoku/desktop.json" >/dev/null; then
+if [[ -x $wm_bin ]] && ! REDKU_CONFIG_BASE="$here/.." "$wm_bin" apply "$cfg/redku/desktop.json" >/dev/null; then
   say "the $wm_name provider could not write its generated config" >&2
 fi
 fi
@@ -1265,7 +1265,7 @@ fi
 # into, and the greeter would offer a session that starts a bare desktop.
 #
 # Same ownership rule as the active swap above, so an inactive tree does not go
-# stale as the repo gains files: shipped files are Ryoku-owned and the repo copy
+# stale as the repo gains files: shipped files are Redku-owned and the repo copy
 # wins, while a seed or a hand-edited file that already exists is kept. Each
 # provider then authors its own generated config, because a missing include is
 # fatal on a compositor with no optional-include escape.
@@ -1273,7 +1273,7 @@ for d in "$here/../wm"/*/; do
   other=${d%/}; other=${other##*/}
   [[ $other == "$wm_name" ]] && continue
   [[ -d "$here/../$other" ]] || continue
-  other_conf=$("$bindir/ryoku" wm config "$other" 2>/dev/null || true)
+  other_conf=$("$bindir/redku" wm config "$other" 2>/dev/null || true)
   other_dir=$(jq -r '.dir // empty' <<<"$other_conf" 2>/dev/null)
   [[ -n $other_dir ]] || continue
   mapfile -t other_seeds < <(jq -r '.seeds[]? | sub("^[^/]+/"; "")' <<<"$other_conf" 2>/dev/null)
@@ -1286,18 +1286,18 @@ for d in "$here/../wm"/*/; do
   for f in "${other_seeds[@]}"; do
     [[ -e "$cfg/$other_dir/$f.keep" ]] && mv "$cfg/$other_dir/$f.keep" "$cfg/$other_dir/$f"
   done
-  if [[ -x "$bindir/ryoku-wm-$other" ]]; then
-    RYOKU_CONFIG_BASE="$here/.." "$bindir/ryoku-wm-$other" apply "$cfg/ryoku/desktop.json" >/dev/null 2>&1 || true
+  if [[ -x "$bindir/redku-wm-$other" ]]; then
+    REDKU_CONFIG_BASE="$here/.." "$bindir/redku-wm-$other" apply "$cfg/redku/desktop.json" >/dev/null 2>&1 || true
   fi
   say "laid the $other config tree -> $cfg/$other_dir"
 done
 
-wireplumber_policy="$cfg/wireplumber/wireplumber.conf.d/51-ryoku-bluetooth.conf"
+wireplumber_policy="$cfg/wireplumber/wireplumber.conf.d/51-redku-bluetooth.conf"
 wireplumber_before=
 [[ -f $wireplumber_policy ]] && wireplumber_before=$(<"$wireplumber_policy")
 
 # Files the machine owns after first boot are seeded once and never re-laid,
-# matching `ryoku materialize`: the Hub and stores edit Fastfetch and Starship
+# matching `redku materialize`: the Hub and stores edit Fastfetch and Starship
 # in place, while Matugen owns their palette siblings and kitty's generated
 # theme. Re-copying any of them on deploy would silently undo the user's choice
 # or the current wallpaper palette.
@@ -1308,7 +1308,7 @@ mkdir -p "$cfg/matugen"; cp -a "$here/matugen/." "$cfg/matugen/"
 mkdir -p "$cfg/fish/conf.d"
 cp -a "$here/../apps/fish/config.fish" "$cfg/fish/config.fish"
 cp -a "$here/../apps/fish/conf.d/." "$cfg/fish/conf.d/"
-mkdir -p "$cfg/ryoku-terminal"; cp -a "$here/../apps/terminal-shell/." "$cfg/ryoku-terminal/"
+mkdir -p "$cfg/redku-terminal"; cp -a "$here/../apps/terminal-shell/." "$cfg/redku-terminal/"
 mkdir -p "$cfg/bash"; cp -a "$here/../apps/bash/." "$cfg/bash/"
 mkdir -p "$cfg/zsh"; cp -a "$here/../apps/zsh/." "$cfg/zsh/"
 mkdir -p "$cfg/qt6ct"; cp -a "$here/qt6ct/qt6ct.conf" "$cfg/qt6ct/qt6ct.conf"
@@ -1320,21 +1320,21 @@ mkdir -p "$cfg/btop"; cp -a "$here/../apps/btop/btop.conf" "$cfg/btop/btop.conf"
 mkdir -p "$cfg/starship/layouts"
 cp -a "$here/../apps/starship/layouts/." "$cfg/starship/layouts/"
 seed_once "$here/../apps/starship/starship.toml" "$cfg/starship.toml"
-seed_once "$here/../apps/starship/ryoku-colors.toml" "$cfg/starship/ryoku-colors.toml"
+seed_once "$here/../apps/starship/redku-colors.toml" "$cfg/starship/redku-colors.toml"
 mkdir -p "$cfg/fastfetch"
 seed_once "$here/../apps/fastfetch/config.jsonc" "$cfg/fastfetch/config.jsonc"
-seed_once "$here/../apps/fastfetch/ryoku-colors.json" "$cfg/fastfetch/ryoku-colors.json"
-# the emblem config.jsonc draws, laid where ryoku-desktop ships it; without it
+seed_once "$here/../apps/fastfetch/redku-colors.json" "$cfg/fastfetch/redku-colors.json"
+# the emblem config.jsonc draws, laid where redku-desktop ships it; without it
 # fastfetch falls back to the wide distro ASCII logo and the readout wraps
 install -m644 "$here/../assets/brand/fastfetch-emblem.png" "$cfg/fastfetch/fastfetch-emblem.png"
-install -m755 "$here/../apps/fastfetch/ryoku-fastfetch" "$bindir/ryoku-fastfetch"
+install -m755 "$here/../apps/fastfetch/redku-fastfetch" "$bindir/redku-fastfetch"
 mkdir -p "$cfg/kitty"
 cp -a "$here/../apps/kitty/kitty.conf" "$cfg/kitty/kitty.conf"
 seed_once "$here/../apps/kitty/current-theme.conf" "$cfg/kitty/current-theme.conf"
-# ghostty: config is the user's (seeded once, editable); matugen owns ryoku-colors.
+# ghostty: config is the user's (seeded once, editable); matugen owns redku-colors.
 mkdir -p "$cfg/ghostty"
 seed_once "$here/../apps/ghostty/config" "$cfg/ghostty/config"
-seed_once "$here/../apps/ghostty/ryoku-colors" "$cfg/ghostty/ryoku-colors"
+seed_once "$here/../apps/ghostty/redku-colors" "$cfg/ghostty/redku-colors"
 for discord in vesktop equibop; do
   mkdir -p "$cfg/$discord/themes" "$cfg/$discord/settings"
   cp -a "$here/../apps/vesktop/themes/ryoku-discord.theme.css" "$cfg/$discord/themes/"
@@ -1342,14 +1342,14 @@ for discord in vesktop equibop; do
 done
 mkdir -p "$cfg/wireplumber"; cp -a "$here/../apps/wireplumber/." "$cfg/wireplumber/"
 # session environment: read at the next login (by the systemd user manager, or
-# by /etc/profile.d/ryoku-environment-d.sh on runit), so niri and its spawns
+# by /etc/profile.d/redku-environment-d.sh on runit), so niri and its spawns
 # carry what env.lua gives a Hyprland session
 mkdir -p "$cfg/environment.d"; cp -a "$here/environment.d/." "$cfg/environment.d/"
 if [ -d /run/systemd/system ]; then
   mkdir -p "$cfg/systemd/user"; cp -a "$here/systemd/user/." "$cfg/systemd/user/"
   # The dev deploy runs these units' binaries from ~/.local/bin; the package ships
   # /usr/bin. The unit stays byte-for-byte as shipped and a drop-in repoints its
-  # Exec lines: an edited copy reads as a hand edit to `ryoku materialize`, which
+  # Exec lines: an edited copy reads as a hand edit to `redku materialize`, which
   # forks it into user_edits, and that fork outlives the ~/.local/bin build it
   # names once the box is back on packages, so the shell never starts again.
   dev_bin_dropin() {
@@ -1363,19 +1363,19 @@ if [ -d /run/systemd/system ]; then
       printf '%s\n' "$@"
     } >"$dir/ryoku-dev-bin.conf"
   }
-  dev_bin_dropin ryoku-shell.service
-  dev_bin_dropin ryoku-idle.service
-  dev_bin_dropin ryoku-clamshell.service
-  dev_bin_dropin ryoku-bt-agent.service
+  dev_bin_dropin redku-shell.service
+  dev_bin_dropin redku-idle.service
+  dev_bin_dropin redku-clamshell.service
+  dev_bin_dropin redku-bt-agent.service
   systemctl --user daemon-reload 2>/dev/null || true
   # the BlueZ pairing agent (#308): the unit rides the materialized config dir;
   # start it now so a converted dev box pairs BLE HID without a relogin.
-  systemctl --user enable --now ryoku-bt-agent.service 2>/dev/null || true
+  systemctl --user enable --now redku-bt-agent.service 2>/dev/null || true
 else
   # runit boxes carry no systemd user units to repoint.
   :
 fi
-# pip (PEP 668 --user): Ryoku-owned, so a dev box tracks it the way the package
+# pip (PEP 668 --user): Redku-owned, so a dev box tracks it the way the package
 # materializes it for an installed one.
 mkdir -p "$cfg/pip"; cp -a "$here/../apps/pip/pip.conf" "$cfg/pip/pip.conf"
 # Default apps go to the site layer the package uses, never to
@@ -1387,7 +1387,7 @@ if command -v sudo >/dev/null 2>&1; then
   cmp -s "$here/../apps/mimeapps.list" /usr/local/share/applications/mimeapps.list ||
     sudo install -Dm644 "$here/../apps/mimeapps.list" /usr/local/share/applications/mimeapps.list || true
   # retire the old copy this script seeded before the move; a packaged box
-  # owns that path through ryoku-desktop, whose upgrade removes it, so only
+  # owns that path through redku-desktop, whose upgrade removes it, so only
   # an unowned (dev-seeded) file is touched here.
   if [ -d /run/systemd/system ] && [[ -e /usr/share/applications/mimeapps.list ]]; then
     case "$package_manager" in
@@ -1396,7 +1396,7 @@ if command -v sudo >/dev/null 2>&1; then
           sudo rm -f /usr/share/applications/mimeapps.list
         ;;
       dnf)
-        ryoku-host pkg owner /usr/share/applications/mimeapps.list >/dev/null 2>&1 ||
+        redku-host pkg owner /usr/share/applications/mimeapps.list >/dev/null 2>&1 ||
           sudo rm -f /usr/share/applications/mimeapps.list
         ;;
     esac
@@ -1407,7 +1407,7 @@ fi
 cp -a "$here/../apps/chromium-flags.conf" "$cfg/chromium-flags.conf"
 cp -a "$here/../apps/chromium-flags.conf" "$cfg/chrome-flags.conf"
 # the screen-share source chooser xdph launches (hypr/xdph.conf names it). Its
-# stylesheet is matugen's, rendered to ~/.cache/ryoku/share-picker.css.
+# stylesheet is matugen's, rendered to ~/.cache/redku/share-picker.css.
 mkdir -p "$cfg/hyprland-preview-share-picker"
 cp -a "$here/../apps/hyprland-preview-share-picker/config.yaml" \
   "$cfg/hyprland-preview-share-picker/config.yaml"
@@ -1425,12 +1425,12 @@ if [ -d /run/systemd/system ]; then
   command -v systemctl >/dev/null 2>&1 && systemctl --user daemon-reload 2>/dev/null || true
 fi
 
-# Re-emit settings.lua from hypr.json through the freshly built ryoku-hub, so a
+# Re-emit settings.lua from hypr.json through the freshly built redku-hub, so a
 # genLua change (like the compositor-plugin load path above) reaches an existing
-# box on `ryoku update` with no manual Hub save. Derived from hypr.json (the
+# box on `redku update` with no manual Hub save. Derived from hypr.json (the
 # editable truth), so idempotent; guarded, since a box may have no overrides yet.
 # Runs before overlay_user_edits so a user_edits/hypr/settings.lua still wins.
-"$bindir/ryoku-hub" desktop get >/dev/null 2>&1 || true
+"$bindir/redku-hub" desktop get >/dev/null 2>&1 || true
 
 # User overrides win over the base just laid, for hypr and every other surface.
 overlay_user_edits
@@ -1473,13 +1473,13 @@ if (( wm_live && reload )); then
     # Hold a durable login1 block and the qylock generation writer gate before
     # stopping the old daemon. Existing locks can finish first; new launches
     # cannot cross into a half-replaced generation.
-    if [[ ! -x $bindir/ryoku-idle || ! -x $bindir/ryoku-clamshell ]]; then
+    if [[ ! -x $bindir/redku-idle || ! -x $bindir/redku-clamshell ]]; then
       say "cannot cut over lid policy: installed power helpers are missing" >&2
       piece_end failed
       exit 1
     fi
-    if ! cmp -s "$here/../../system/hardware/power/logind-ryoku-lid.conf" \
-      /etc/systemd/logind.conf.d/10-ryoku-lid.conf; then
+    if ! cmp -s "$here/../../system/hardware/power/logind-redku-lid.conf" \
+      /etc/systemd/logind.conf.d/10-redku-lid.conf; then
       say "cannot activate the guarded lid policy: the logind drop-in is not installed" >&2
       piece_end failed
       exit 1
@@ -1489,68 +1489,68 @@ if (( wm_live && reload )); then
     # with the durable sleep block still live, denying every suspend until a
     # reboot (#282). The stop is a no-op once the success path released it.
     trap 'status=$?; piece_exit "$status"; (( status == 0 )) || recover_cutover; stop_power_cutover_guard || true; exit "$status"' EXIT
-    "$bindir/ryoku-power-cutover" generation-guard-start
-    "$bindir/ryoku-power-cutover" shell-quiesce
+    "$bindir/redku-power-cutover" generation-guard-start
+    "$bindir/redku-power-cutover" shell-quiesce
     stage_qylock_user 1
     if ! sudo systemctl reload systemd-logind; then
       say "could not activate logind's guarded lid policy" >&2
       piece_end failed
       exit 1
     fi
-    "$bindir/ryoku-clamshell" stop
-    "$bindir/ryoku-idle" stop
-    "$bindir/ryoku-power-cutover" session-bind
+    "$bindir/redku-clamshell" stop
+    "$bindir/redku-idle" stop
+    "$bindir/redku-power-cutover" session-bind
     restart_shell
     wm_reload_rc=0
-    "$bindir/ryoku" wm act config.reload >/dev/null || wm_reload_rc=$?
+    "$bindir/redku" wm act config.reload >/dev/null || wm_reload_rc=$?
     if (( wm_reload_rc != 0 && wm_reload_rc != 4 )); then
       say "window-manager config reload failed with exit $wm_reload_rc" >&2
       piece_end failed
       exit "$wm_reload_rc"
     fi
     start_session_power_units
-    "$bindir/ryoku-power-cutover" session-check
-    "$bindir/ryoku-power-cutover" generation-guard-stop
+    "$bindir/redku-power-cutover" session-check
+    "$bindir/redku-power-cutover" generation-guard-stop
     stop_power_cutover_guard
     release_power_cutover_lock
     say "deployed and reloaded the compositor."
     piece_end
   else
-    if [[ ! -x $bindir/ryoku-idle || ! -x $bindir/ryoku-clamshell ]]; then
+    if [[ ! -x $bindir/redku-idle || ! -x $bindir/redku-clamshell ]]; then
       say "cannot cut over lid policy: installed power helpers are missing" >&2
       piece_end failed
       exit 1
     fi
-    if ! cmp -s "$here/../../system/hardware/power/logind-ryoku-lid.conf" \
-      /etc/elogind/logind.conf.d/10-ryoku-lid.conf; then
+    if ! cmp -s "$here/../../system/hardware/power/logind-redku-lid.conf" \
+      /etc/elogind/logind.conf.d/10-redku-lid.conf; then
       say "cannot activate the guarded lid policy: the elogind drop-in is not installed" >&2
       piece_end failed
       exit 1
     fi
     start_power_cutover_guard
     trap 'status=$?; piece_exit "$status"; (( status == 0 )) || recover_cutover; stop_power_cutover_guard || true; exit "$status"' EXIT
-    "$bindir/ryoku-power-cutover" generation-guard-start
-    "$bindir/ryoku-power-cutover" shell-quiesce
+    "$bindir/redku-power-cutover" generation-guard-start
+    "$bindir/redku-power-cutover" shell-quiesce
     stage_qylock_user 1
     if ! sudo loginctl reload; then
       say "could not activate elogind's guarded lid policy" >&2
       piece_end failed
       exit 1
     fi
-    "$bindir/ryoku-clamshell" stop
-    "$bindir/ryoku-idle" stop
-    "$bindir/ryoku-power-cutover" session-bind
+    "$bindir/redku-clamshell" stop
+    "$bindir/redku-idle" stop
+    "$bindir/redku-power-cutover" session-bind
     restart_shell
     wm_reload_rc=0
-    "$bindir/ryoku" wm act config.reload >/dev/null || wm_reload_rc=$?
+    "$bindir/redku" wm act config.reload >/dev/null || wm_reload_rc=$?
     if (( wm_reload_rc != 0 && wm_reload_rc != 4 )); then
       say "window-manager config reload failed with exit $wm_reload_rc" >&2
       piece_end failed
       exit "$wm_reload_rc"
     fi
     start_session_power_units
-    "$bindir/ryoku-power-cutover" session-check
-    "$bindir/ryoku-power-cutover" generation-guard-stop
+    "$bindir/redku-power-cutover" session-check
+    "$bindir/redku-power-cutover" generation-guard-stop
     stop_power_cutover_guard
     release_power_cutover_lock
     say "deployed and reloaded the compositor."

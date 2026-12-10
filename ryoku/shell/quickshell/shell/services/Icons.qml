@@ -9,25 +9,25 @@ import Quickshell.Io
 // (libqsvgicon under QIcon) and re-rasterised on a fractional-scale change --
 // a path that raced the dock's icon warm-up and segfaulted the surface when a
 // monitor's DPR arrived after the surfaces first mapped. This singleton loads a
-// flat name -> absolute-path index once from `ryoku-shell icons` (icons.go, which
+// flat name -> absolute-path index once from `redku-shell icons` (icons.go, which
 // walks the theme inheritance chain), and path() hands QML a plain file:// URL so
 // the ordinary image plugin decodes the SVG/PNG, size-stable across DPR changes.
 Singleton {
     id: root
 
     // The loaded index: { "<name>": "/abs/path", ... }. Empty until the first
-    // `ryoku-shell icons` run lands.
+    // `redku-shell icons` run lands.
     property var index: ({})
     // Bumped on every (re)load. A binding that calls path()/has() reads rev inside
     // the function, so it re-evaluates the moment a fresh index arrives.
     property int rev: 0
 
     // Resolve the binary the way the shell does elsewhere: a checkout runs it out
-    // of RYOKU_SHELL_DIR/ipc, a deployed box finds it on PATH.
-    readonly property string _shellDir: Quickshell.env("RYOKU_SHELL_DIR")
+    // of REDKU_SHELL_DIR/ipc, a deployed box finds it on PATH.
+    readonly property string _shellDir: Quickshell.env("REDKU_SHELL_DIR")
     readonly property string _bin: (root._shellDir && root._shellDir.length > 0)
-        ? root._shellDir + "/ipc/ryoku-shell"
-        : "ryoku-shell"
+        ? root._shellDir + "/ipc/redku-shell"
+        : "redku-shell"
 
     // path(name, fallback): Quickshell.iconPath's semantics, resolved against the
     // index instead of Qt's icon engine.

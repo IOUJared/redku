@@ -14,8 +14,8 @@ import (
 	"ryoku-cli/internal/sys"
 )
 
-// packagedConf points sys.PacmanConf at a fixture whose [ryoku] Server names
-// channel (no [ryoku] stanza when channel==""), plus a temp sync dir, so the
+// packagedConf points sys.PacmanConf at a fixture whose [redku] Server names
+// channel (no [redku] stanza when channel==""), plus a temp sync dir, so the
 // channel writers and readers stay hermetic under a temp HOME and never touch
 // /etc or /var.
 func packagedConf(t *testing.T, channel string) {
@@ -24,13 +24,13 @@ func packagedConf(t *testing.T, channel string) {
 	conf := filepath.Join(dir, "pacman.conf")
 	body := "[options]\nHoldPkg = pacman\n"
 	if channel != "" {
-		body += "\n[ryoku]\nSigLevel = Required\nServer = " + sys.ChannelServer(channel) + "\n"
+		body += "\n[redku]\nSigLevel = Required\nServer = " + sys.ChannelServer(channel) + "\n"
 	}
 	if err := os.WriteFile(conf, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_PACMAN_CONF", conf)
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_PACMAN_CONF", conf)
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	oldConf, oldSync := sys.PacmanConf, sys.PacmanSyncDir
 	sys.PacmanConf = conf
 	sys.PacmanSyncDir = t.TempDir()
@@ -49,19 +49,19 @@ func initRyokuArchClone(t *testing.T, dir string) {
 }
 
 // isolateHome points HOME and the XDG roots at fresh temp dirs and clears
-// RYOKU_REPO, so a track test never reads or writes this box's real state.
+// REDKU_REPO, so a track test never reads or writes this box's real state.
 func isolateHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("RYOKU_REPO", "")
+	t.Setenv("REDKU_REPO", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
-	t.Setenv("RYOKU_CHANNEL", "")
+	t.Setenv("REDKU_CHANNEL", "")
 	return home
 }
 
-// retargetChannel is the transactional pin: it rewrites the [ryoku] Server to
+// retargetChannel is the transactional pin: it rewrites the [redku] Server to
 // the channel, runs the move, and reports where the box landed. A packaged box
 // has nothing to migrate.
 func TestRetargetChannelPinsServer(t *testing.T) {
@@ -83,7 +83,7 @@ func TestRetargetChannelPinsServer(t *testing.T) {
 	}
 }
 
-// The #291 invariant: when the move fails, the previous [ryoku] Server is put
+// The #291 invariant: when the move fails, the previous [redku] Server is put
 // back exactly and the databases are re-synced, so the pin never drifts from the
 // packages. The old boot guard left the pin on the target after a failed
 // downgrade -- this test fails on that behaviour.
@@ -113,13 +113,13 @@ func TestRetargetChannelRestoresOnFailure(t *testing.T) {
 }
 
 // tracking a channel on a box whose updates come from a checkout (a recorded pointer plus
-// a RYOKU_CHANNEL=unstable-dev env file) migrates it onto packages: both are
+// a REDKU_CHANNEL=unstable-dev env file) migrates it onto packages: both are
 // removed so the update path resolves to packages, not the checkout, while the
 // clone directory itself is left on disk. The pin is the caller's separate,
 // transactional step, so this touches only the checkout.
 func TestMigrateOffCheckout(t *testing.T) {
 	home := isolateHome(t)
-	packagedConf(t, "testing") // a checkout box with a leftover [ryoku] stanza
+	packagedConf(t, "testing") // a checkout box with a leftover [redku] stanza
 
 	clone := filepath.Join(home, "ryoku-arch")
 	initRyokuArchClone(t, clone)
@@ -129,11 +129,11 @@ func TestMigrateOffCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sys.StateDir(), "repo"), []byte(clone+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	envFile := filepath.Join(sys.ConfigHome(), "environment.d", "ryoku.conf")
+	envFile := filepath.Join(sys.ConfigHome(), "environment.d", "redku.conf")
 	if err := os.MkdirAll(filepath.Dir(envFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(envFile, []byte("RYOKU_CHANNEL=unstable-dev\n"), 0o644); err != nil {
+	if err := os.WriteFile(envFile, []byte("REDKU_CHANNEL=unstable-dev\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -215,7 +215,7 @@ func TestTrackPinsPacmanToUnstableBuild(t *testing.T) {
 	if intent := sys.ReadChannelIntent(); intent != olderUnstableBuild {
 		t.Fatalf("recorded intent = %q, want %q", intent, olderUnstableBuild)
 	}
-	if !strings.Contains(output, "`ryoku track unstable` switches to the source checkout") {
+	if !strings.Contains(output, "`redku track unstable` switches to the source checkout") {
 		t.Fatalf("track output did not explain how to resume unstable: %q", output)
 	}
 }
@@ -248,11 +248,11 @@ func TestReleaseChoicesIncludeUnstableLedgerOnlyForUnstablePins(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			isolateHome(t)
 			packagedConf(t, test.channel)
-			t.Setenv("RYOKU_RELEASE_BASE", server.URL)
+			t.Setenv("REDKU_RELEASE_BASE", server.URL)
 			if err := repoSetURL(host.RepoURLFor(host.Pacman, test.channel)); err != nil {
 				t.Fatal(err)
 			}
-			releaseFile := filepath.Join(t.TempDir(), "ryoku-release")
+			releaseFile := filepath.Join(t.TempDir(), "redku-release")
 			if err := os.WriteFile(releaseFile, []byte("RELEASE="+test.running+"\nNAME=Onogoro\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -294,7 +294,7 @@ func TestUnstableLedgerReportsEmptyAndUnreachable(t *testing.T) {
 				_, _ = io.WriteString(w, test.body)
 			}))
 			defer server.Close()
-			t.Setenv("RYOKU_RELEASE_BASE", server.URL)
+			t.Setenv("REDKU_RELEASE_BASE", server.URL)
 
 			output := captureUpdaterOutput(t, printUnstableBuilds)
 			if !strings.Contains(output, test.want) {
@@ -311,11 +311,11 @@ func TestPackagedStatusUsesUnstableBuildName(t *testing.T) {
 		fmt.Fprintf(w, `{"release":%q,"name":"Onogoro"}`, olderUnstableBuild)
 	}))
 	defer server.Close()
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL)
+	t.Setenv("REDKU_RELEASE_BASE", server.URL)
 	if err := repoSetURL(host.RepoURLFor(host.Pacman, olderUnstableBuild)); err != nil {
 		t.Fatal(err)
 	}
-	releaseFile := filepath.Join(t.TempDir(), "ryoku-release")
+	releaseFile := filepath.Join(t.TempDir(), "redku-release")
 	if err := os.WriteFile(releaseFile, []byte("RELEASE="+olderUnstableBuild+"\nNAME=Onogoro\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -339,11 +339,11 @@ func TestPackagedStatusDetectsStaleUnstableBuildPin(t *testing.T) {
 		fmt.Fprintf(w, `{"release":%q,"name":"Onogoro"}`, olderUnstableBuild)
 	}))
 	defer server.Close()
-	t.Setenv("RYOKU_RELEASE_BASE", server.URL)
+	t.Setenv("REDKU_RELEASE_BASE", server.URL)
 	if err := repoSetURL(host.RepoURLFor(host.Pacman, olderUnstableBuild)); err != nil {
 		t.Fatal(err)
 	}
-	releaseFile := filepath.Join(t.TempDir(), "ryoku-release")
+	releaseFile := filepath.Join(t.TempDir(), "redku-release")
 	if err := os.WriteFile(releaseFile, []byte("RELEASE="+newerUnstableBuild+"\nNAME=Onogoro\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -365,13 +365,13 @@ func TestPackagedStatusDetectsStaleUnstableBuildPin(t *testing.T) {
 }
 
 func TestFedoraReleaseURLsExpandDNFVariables(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "dnf")
-	t.Setenv("RYOKU_RELEASE_BASE", "")
+	t.Setenv("REDKU_HOST_PKGMGR", "dnf")
+	t.Setenv("REDKU_RELEASE_BASE", "")
 	osRelease := filepath.Join(t.TempDir(), "os-release")
 	if err := os.WriteFile(osRelease, []byte("ID=fedora\nVERSION_ID=44\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_OS_RELEASE", osRelease)
+	t.Setenv("REDKU_OS_RELEASE", osRelease)
 
 	base := "https://repo.ryoku.dev/stable/fedora/44"
 	if got := repoBase(); got != base {

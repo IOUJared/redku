@@ -22,7 +22,7 @@ var touchpadStampPath = func() string {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "ryoku-touchpad-toggle")
+	return filepath.Join(dir, "redku-touchpad-toggle")
 }
 
 // TouchpadToggleIsEcho reports whether a toggle arriving now is the second half

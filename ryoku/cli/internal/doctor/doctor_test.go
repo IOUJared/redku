@@ -123,8 +123,8 @@ func TestReportPathOverride(t *testing.T) {
 		t.Errorf("explicit path = %q, want /tmp/x.txt", got)
 	}
 	t.Setenv("XDG_STATE_HOME", "/state")
-	if got := reportPath(""); got != "/state/ryoku/doctor-report.txt" {
-		t.Errorf("default path = %q, want /state/ryoku/doctor-report.txt", got)
+	if got := reportPath(""); got != "/state/redku/doctor-report.txt" {
+		t.Errorf("default path = %q, want /state/redku/doctor-report.txt", got)
 	}
 }
 
@@ -137,9 +137,9 @@ func TestRecStatusLabels(t *testing.T) {
 }
 
 func TestGatherReportIncludesFindings(t *testing.T) {
-	fs := []finding{{"swap kept out of snapshots", warnRes("swapfile in @").withFix("ryoku doctor")}}
+	fs := []finding{{"swap kept out of snapshots", warnRes("swapfile in @").withFix("redku doctor")}}
 	rep := gatherReport(fs)
-	for _, want := range []string{"Ryoku diagnostic report", "swap kept out of snapshots", "swapfile in @", "fix: ryoku doctor", "## system", "## memory", "## packages"} {
+	for _, want := range []string{"Redku diagnostic report", "swap kept out of snapshots", "swapfile in @", "fix: redku doctor", "## system", "## memory", "## packages"} {
 		if !strings.Contains(rep, want) {
 			t.Errorf("report missing %q", want)
 		}
@@ -152,7 +152,7 @@ func TestShellDaemonReachable(t *testing.T) {
 	if shellDaemonReachable() {
 		t.Fatal("with no socket the daemon must read as unreachable")
 	}
-	ln, err := net.Listen("unix", filepath.Join(dir, "ryoku-shell.sock"))
+	ln, err := net.Listen("unix", filepath.Join(dir, "redku-shell.sock"))
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
@@ -206,12 +206,12 @@ func TestDaemonBinaryReplaced(t *testing.T) {
 		name, cmdline, exe string
 		want               bool
 	}{
-		{"packaged daemon on deleted binary", "/usr/bin/ryoku-shell\x00daemon\x00", "/usr/bin/ryoku-shell (deleted)", true},
-		{"bare name on deleted binary", "ryoku-shell\x00daemon\x00", "/home/u/.local/bin/ryoku-shell (deleted)", true},
-		{"daemon on live binary", "/usr/bin/ryoku-shell\x00daemon\x00", "/usr/bin/ryoku-shell", false},
-		{"other subcommand", "/usr/bin/ryoku-shell\x00quit\x00", "/usr/bin/ryoku-shell (deleted)", false},
+		{"packaged daemon on deleted binary", "/usr/bin/redku-shell\x00daemon\x00", "/usr/bin/redku-shell (deleted)", true},
+		{"bare name on deleted binary", "redku-shell\x00daemon\x00", "/home/u/.local/bin/redku-shell (deleted)", true},
+		{"daemon on live binary", "/usr/bin/redku-shell\x00daemon\x00", "/usr/bin/redku-shell", false},
+		{"other subcommand", "/usr/bin/redku-shell\x00quit\x00", "/usr/bin/redku-shell (deleted)", false},
 		{"other binary", "/usr/bin/other-shell\x00daemon\x00", "/usr/bin/other-shell (deleted)", false},
-		{"doctor's own grep-alike shell", "bash\x00-c\x00ryoku-shell daemon\x00", "/usr/bin/bash", false},
+		{"doctor's own grep-alike shell", "bash\x00-c\x00redku-shell daemon\x00", "/usr/bin/bash", false},
 	}
 	for _, c := range cases {
 		if got := daemonBinaryReplaced(c.cmdline, c.exe); got != c.want {
@@ -227,23 +227,23 @@ func TestReconcileShellDaemonStale(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-shell"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-shell"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// A fake provider whose caps report a live instance handle, resolved
-	// hermetically through RYOKU_WM so the test needs no session.
+	// hermetically through REDKU_WM so the test needs no session.
 	caps := `#!/bin/sh
 if [ "$1" = caps ]; then
   echo '{"name":"hyprland","instance":"live-instance","supports":[],"workspaceModel":"fixed"}'
 fi
 `
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-wm-hyprland"), []byte(caps), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-wm-hyprland"), []byte(caps), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	t.Setenv("RYOKU_WM", "hyprland")
+	t.Setenv("REDKU_WM", "hyprland")
 
-	ln, err := net.Listen("unix", filepath.Join(dir, "ryoku-shell.sock"))
+	ln, err := net.Listen("unix", filepath.Join(dir, "redku-shell.sock"))
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestHyprLuaSane(t *testing.T) {
 		want bool
 	}{
 		{"valid monitor", "hl.monitor({ output = \"\", mode = \"highrr\", scale = 1 })\n", true},
-		{"comment only", "-- managed by ryoku-monitor\n", true},
+		{"comment only", "-- managed by redku-monitor\n", true},
 		{"truncated mid-call", "hl.monitor({ output = \"DP-1\", mode = \"hi", false},
 		{"empty", "   \n\n", false},
 	}
@@ -291,10 +291,10 @@ func TestHyprLuaSane(t *testing.T) {
 
 // torn generated drop-in -> detected and repaired to a parseable safe seed;
 // a valid sibling stays untouched, and the fix is idempotent. PATH is wiped
-// so the test never touches luac/the provider/ryoku-monitor: just the structural
+// so the test never touches luac/the provider/redku-monitor: just the structural
 // check + the safe-seed fallback, deterministically.
 func TestReconcileHyprlandConfigRepairsCorruptDropin(t *testing.T) {
-	t.Setenv("RYOKU_WM", "hyprland") // this reconciler is Hyprland's; pin the provider
+	t.Setenv("REDKU_WM", "hyprland") // this reconciler is Hyprland's; pin the provider
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
@@ -343,7 +343,7 @@ func TestReconcileHyprlandConfigRepairsCorruptDropin(t *testing.T) {
 }
 
 func TestReconcileHyprlandConfigNoConfig(t *testing.T) {
-	t.Setenv("RYOKU_WM", "hyprland") // this reconciler is Hyprland's; pin the provider
+	t.Setenv("REDKU_WM", "hyprland") // this reconciler is Hyprland's; pin the provider
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
@@ -472,7 +472,7 @@ func TestPlanSnapper(t *testing.T) {
 }
 
 func TestPlanSnapperVoidUsesHostSnapshotStack(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	base := snapperState{
 		manager:             host.XBPS,
 		rootIsBtrfs:         true,
@@ -508,7 +508,7 @@ func TestPlanSnapperVoidUsesHostSnapshotStack(t *testing.T) {
 	disabled.limineSyncEnabled = false
 	got, problems = planSnapper(disabled)
 	joined = strings.Join(problems, " ")
-	if got != snapperWarnInconsistent || !strings.Contains(joined, "ryoku-host svc --system enable --now limine-snapper-sync.service") {
+	if got != snapperWarnInconsistent || !strings.Contains(joined, "redku-host svc --system enable --now limine-snapper-sync.service") {
 		t.Fatalf("disabled sync = %v %q, want host service advice", got, joined)
 	}
 	if strings.Contains(joined, "systemctl") {
@@ -547,8 +547,8 @@ func TestMergedConfdRoot(t *testing.T) {
 	}
 }
 
-// reconcileDisplayModes gates on a live session and delegates to `ryoku-monitor
-// settle`; drive detection and stub ryoku-monitor so the outcomes are deterministic.
+// reconcileDisplayModes gates on a live session and delegates to `redku-monitor
+// settle`; drive detection and stub redku-monitor so the outcomes are deterministic.
 func TestReconcileDisplayModes(t *testing.T) {
 	bin := t.TempDir()
 	mkExec := func(name, body string) {
@@ -557,12 +557,12 @@ func TestReconcileDisplayModes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// ryoku-monitor stub: `settle --check` exits $CHK, `settle` exits $SET.
-	mkExec("ryoku-monitor", "#!/bin/sh\n"+
+	// redku-monitor stub: `settle --check` exits $CHK, `settle` exits $SET.
+	mkExec("redku-monitor", "#!/bin/sh\n"+
 		"if [ \"$1\" = settle ] && [ \"$2\" = --check ]; then exit ${CHK:-0}; fi\n"+
 		"if [ \"$1\" = settle ]; then exit ${SET:-0}; fi\nexit 0\n")
 	t.Setenv("PATH", bin)
-	t.Setenv("RYOKU_WM", "")
+	t.Setenv("REDKU_WM", "")
 	t.Setenv("XDG_CURRENT_DESKTOP", "hyprland") // a live session for wm.Detect()
 
 	t.Setenv("CHK", "0") // every display at its best available mode
@@ -581,7 +581,7 @@ func TestReconcileDisplayModes(t *testing.T) {
 	if r := reconcileDisplayModes(false); r.status != recWarn {
 		t.Fatalf("settle failed: got %s, want warn", r.status.label())
 	}
-	t.Setenv("RYOKU_WM", "none") // no live session for wm.Detect()
+	t.Setenv("REDKU_WM", "none") // no live session for wm.Detect()
 	if r := reconcileDisplayModes(false); r.status != recOK {
 		t.Fatalf("no session: got %s, want ok", r.status.label())
 	}
@@ -675,7 +675,7 @@ func TestReconcileCursorThemeConverge(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, ".local", "share", "icons", defaultCursorTheme, "cursors"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	store := filepath.Join(home, ".config", "ryoku", "desktop.json")
+	store := filepath.Join(home, ".config", "redku", "desktop.json")
 	if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -773,7 +773,7 @@ func TestGreeterCompositorSoftwareCursorOnNVIDIA(t *testing.T) {
 }
 
 // the login-screen pointer break: the greeter and weston fall back to the cursor
-// theme literally named "default", and Ryoku shipped none. The stub must be a
+// theme literally named "default", and Redku shipped none. The stub must be a
 // valid index.theme that inherits the shipped Bibata set so the fallback lands
 // on a real cursor.
 func TestDefaultCursorIndexInheritsShipped(t *testing.T) {
@@ -797,8 +797,8 @@ func TestDefaultCursorIndexInheritsShipped(t *testing.T) {
 // configs shaped like the old installer's shadow file and like
 // limine-mkinitcpio-hook's generated tree.
 func TestPlanLimineLayout(t *testing.T) {
-	treeConf := "timeout: 3\ndefault_entry: 2\n\n/+Ryoku\n    comment: Ryoku\n//linux\n    protocol: efi\n"
-	flatConf := "timeout: 3\ndefault_entry: 1\n\n/Ryoku Linux\n    protocol: linux\n"
+	treeConf := "timeout: 3\ndefault_entry: 2\n\n/+Redku\n    comment: Redku\n//linux\n    protocol: efi\n"
+	flatConf := "timeout: 3\ndefault_entry: 1\n\n/Redku Linux\n    protocol: linux\n"
 
 	cases := []struct {
 		name       string
@@ -848,35 +848,35 @@ func TestPlanLimineLayout(t *testing.T) {
 	}
 }
 
-// mergeLimineConf must (a) never lose generated entries, (b) put the Ryoku
+// mergeLimineConf must (a) never lose generated entries, (b) put the Redku
 // branding in charge of the globals, (c) keep foreign globals a user or the
 // tool added, and (d) pick a bootable default_entry for the resulting menu
 // shape.
 func TestMergeLimineConf(t *testing.T) {
-	shadow := `# Ryoku limine config = global look + branding only.
+	shadow := `# Redku limine config = global look + branding only.
 timeout: 3
 default_entry: 1
-interface_branding: Ryoku Bootloader
+interface_branding: Redku Bootloader
 term_background: 171717
 
-/Ryoku Linux
+/Redku Linux
     protocol: linux
     kernel_path: boot():/vmlinuz-linux
 
-# >>> ryoku-windows-entry (managed) >>>
+# >>> redku-windows-entry (managed) >>>
 /Windows
     comment: Boot into Windows
     protocol: efi_chainload
     path: uuid(abc):/EFI/Microsoft/Boot/bootmgfw.efi
-# <<< ryoku-windows-entry (managed) <<<
+# <<< redku-windows-entry (managed) <<<
 `
 	tree := `### Read more at the config document
 timeout: 3
 default_entry: 2
 remember_last_entry: yes
 
-/+Ryoku
-    comment: Ryoku
+/+Redku
+    comment: Redku
 //linux
     protocol: efi
     path: boot():/EFI/Linux/ryoku_linux.efi
@@ -887,12 +887,12 @@ remember_last_entry: yes
 
 	t.Run("tool tree as base keeps entries and snapshots", func(t *testing.T) {
 		got := mergeLimineConf(tree, shadow)
-		for _, want := range []string{"/+Ryoku", "//+Snapshots", "interface_branding: Ryoku Bootloader", "remember_last_entry: yes", "default_entry: Ryoku/linux"} {
+		for _, want := range []string{"/+Redku", "//+Snapshots", "interface_branding: Redku Bootloader", "remember_last_entry: yes", "default_entry: Redku/linux"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("merged config missing %q:\n%s", want, got)
 			}
 		}
-		if strings.Contains(got, "/Ryoku Linux") {
+		if strings.Contains(got, "/Redku Linux") {
 			t.Errorf("flat shadow entry leaked into the tool-managed merge:\n%s", got)
 		}
 		if strings.Count(got, "default_entry:") != 1 || strings.Count(got, "timeout:") != 1 {
@@ -902,7 +902,7 @@ remember_last_entry: yes
 
 	t.Run("flat shadow as base stays bootable with default 1", func(t *testing.T) {
 		got := mergeLimineConf("", shadow)
-		for _, want := range []string{"/Ryoku Linux", "/Windows", "default_entry: 1", "# >>> ryoku-windows-entry (managed) >>>"} {
+		for _, want := range []string{"/Redku Linux", "/Windows", "default_entry: 1", "# >>> redku-windows-entry (managed) >>>"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("merged config missing %q:\n%s", want, got)
 			}
@@ -919,7 +919,7 @@ Timeout: 1 seconds
 BootOrder: 0003,0001,0000
 Boot0000* Windows Boot Manager	HD(1,GPT,aaa)/\EFI\Microsoft\Boot\bootmgfw.efi
 Boot0001* Limine	HD(1,GPT,bbb)/\EFI\limine\limine_x64.efi
-Boot0003* Ryoku	HD(1,GPT,bbb)/\EFI\limine\limine.efi
+Boot0003* Redku	HD(1,GPT,bbb)/\EFI\limine\limine.efi
 `
 	got := staleLimineBootNums(out)
 	if len(got) != 1 || got[0] != "0003" {
@@ -931,8 +931,8 @@ Boot0003* Ryoku	HD(1,GPT,bbb)/\EFI\limine\limine.efi
 }
 
 func TestLimineConfProbes(t *testing.T) {
-	tree := "default_entry: 2\n/+Ryoku\n//linux\n"
-	flat := "default_entry: 1\n/Ryoku Linux\n    protocol: linux\n"
+	tree := "default_entry: 2\n/+Redku\n//linux\n"
+	flat := "default_entry: 1\n/Redku Linux\n    protocol: linux\n"
 	if !limineHasBootTree(tree) || limineHasBootTree(flat) {
 		t.Error("boot-tree probe must key on the /+ directory marker only")
 	}
@@ -945,7 +945,7 @@ func TestLimineConfProbes(t *testing.T) {
 // config the reconciler keys on. it must read the value verbatim, skip a
 // "source" that only appears inside a // comment, and report absence rather
 // than guess -- an absent source is how the reconciler recognizes a box with
-// no Ryoku fastfetch logo to defend.
+// no Redku fastfetch logo to defend.
 func TestFastfetchLogoSource(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -1033,7 +1033,7 @@ func TestReconcileFastfetchEmblem(t *testing.T) {
 		t.Setenv("HOME", home)
 		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 		t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
-		t.Setenv("RYOKU_CONFIG_BASE", base)
+		t.Setenv("REDKU_CONFIG_BASE", base)
 		return dirs{home: home, base: base}
 	}
 	writeConfig := func(t *testing.T, home, source string) {
@@ -1098,8 +1098,8 @@ func TestReconcileFastfetchEmblem(t *testing.T) {
 		if r.status != recWouldFix {
 			t.Fatalf("status=%s detail=%q, want todo", r.status.label(), r.detail)
 		}
-		if r.remedy != "ryoku materialize" {
-			t.Errorf("remedy = %q, want \"ryoku materialize\"", r.remedy)
+		if r.remedy != "redku materialize" {
+			t.Errorf("remedy = %q, want \"redku materialize\"", r.remedy)
 		}
 		if dst := expandTilde(emblemSrc); sys.Exists(dst) {
 			t.Errorf("check-only must not create the emblem at %s", dst)
@@ -1158,8 +1158,8 @@ func TestReconcileFastfetchEmblem(t *testing.T) {
 		if r.status != recWarn {
 			t.Fatalf("status=%s detail=%q, want warn", r.status.label(), r.detail)
 		}
-		if r.remedy != "ryoku update" {
-			t.Errorf("remedy = %q, want \"ryoku update\"", r.remedy)
+		if r.remedy != "redku update" {
+			t.Errorf("remedy = %q, want \"redku update\"", r.remedy)
 		}
 		if dst := expandTilde(emblemSrc); sys.Exists(dst) {
 			t.Errorf("nothing to copy: must not create %s", dst)
@@ -1168,7 +1168,7 @@ func TestReconcileFastfetchEmblem(t *testing.T) {
 }
 
 // hasRyokuBootEntry answers the boot-critical guard: does some ACTIVE NVRAM
-// entry already boot the package-refreshed limine, so `ryoku update` may retire
+// entry already boot the package-refreshed limine, so `redku update` may retire
 // the legacy entry / the healing reconciler can stand down? "present" means an
 // active entry (BootXXXX* ...) either loads \limine_x64.efi or carries the
 // limine-install label "Limine" (VenHw, no file path). The legacy \limine.efi
@@ -1177,7 +1177,7 @@ func TestReconcileFastfetchEmblem(t *testing.T) {
 // line with a TAB between label and device path.
 func TestHasRyokuBootEntry(t *testing.T) {
 	const header = "BootCurrent: 0004\nTimeout: 3\nBootOrder: 0004,0002\n"
-	const legacy = "Boot0003* Ryoku\tHD(1,GPT,abcd)/File(\\EFI\\limine\\limine.efi)\n"
+	const legacy = "Boot0003* Redku\tHD(1,GPT,abcd)/File(\\EFI\\limine\\limine.efi)\n"
 	cases := []struct {
 		name       string
 		efibootmgr string
@@ -1189,8 +1189,8 @@ func TestHasRyokuBootEntry(t *testing.T) {
 			true,
 		},
 		{
-			"installer Ryoku entry loading limine_x64.efi",
-			header + "Boot0002* Ryoku\tHD(1,GPT,abcd)/File(\\EFI\\limine\\limine_x64.efi)\n",
+			"installer Redku entry loading limine_x64.efi",
+			header + "Boot0002* Redku\tHD(1,GPT,abcd)/File(\\EFI\\limine\\limine_x64.efi)\n",
 			true,
 		},
 		{
@@ -1235,7 +1235,7 @@ func TestLimineBootLabel(t *testing.T) {
 		want string
 	}{
 		{"limine-install label", "Boot0004* Limine\tVenHw(99e275e7-75a0-4b37-a2e6-c5385e6c00cb)", "Limine"},
-		{"installer label", "Boot0002* Ryoku\tHD(1,GPT,abcd)/File(\\EFI\\limine\\limine_x64.efi)", "Ryoku"},
+		{"installer label", "Boot0002* Redku\tHD(1,GPT,abcd)/File(\\EFI\\limine\\limine_x64.efi)", "Redku"},
 		{"spaced label runs to the tab", "Boot0000* Windows Boot Manager\tHD(1,GPT,aaa)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)", "Windows Boot Manager"},
 		{"space-separated fallback, no tab", "Boot0006* Limine VenHw(x)", "Limine"},
 		{"BootOrder header is not an entry", "BootOrder: 0004,0002", ""},
@@ -1309,7 +1309,7 @@ func TestHyprFollowMouseNotDefault(t *testing.T) {
 
 func TestMigrateShellConfig(t *testing.T) {
 	legacy := []byte(`{
-        "barEnabled": false, "barPosition": "bottom", "barHeight": 26, "atollVariant": "ryoku",
+        "barEnabled": false, "barPosition": "bottom", "barHeight": 26, "atollVariant": "redku",
         "sidebarLeftPanes": ["stash"], "sidebarRightPanes": ["weather", "calendar", "media"], "sidebarWidth": 360
     }`)
 	out, changes, err := migrateShellConfig(legacy)
@@ -1457,7 +1457,7 @@ func TestMigrateShellConfigAcceptsLiveFrameBarsSchema(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1630,35 +1630,35 @@ func TestBarStyleConvergesToQSBar(t *testing.T) {
 func TestLimineDropFlat(t *testing.T) {
 	conf := "timeout: 3\n" +
 		"default_entry: 1\n" +
-		"/Ryoku Linux\n" +
+		"/Redku Linux\n" +
 		"    protocol: linux\n" +
 		"    kernel_path: boot():/vmlinuz-linux\n" +
-		"/Ryoku Linux (CachyOS)\n" +
+		"/Redku Linux (CachyOS)\n" +
 		"    protocol: linux\n" +
-		"/+Ryoku\n" +
+		"/+Redku\n" +
 		"//linux (UKI)\n" +
 		"    protocol: efi\n"
 	out, changed := limineDropFlat(conf)
 	if !changed {
 		t.Fatal("flat placeholders present; must report a change")
 	}
-	if strings.Contains(out, "/Ryoku Linux") {
+	if strings.Contains(out, "/Redku Linux") {
 		t.Errorf("flat entries survived:\n%s", out)
 	}
 	if strings.Contains(out, "kernel_path: boot():/vmlinuz-linux\n") {
 		t.Errorf("flat entry options survived:\n%s", out)
 	}
-	if !strings.Contains(out, "default_entry: Ryoku/linux (UKI)") {
+	if !strings.Contains(out, "default_entry: Redku/linux (UKI)") {
 		t.Errorf("default_entry not promoted past the tree directory:\n%s", out)
 	}
-	if !strings.Contains(out, "/+Ryoku") || !strings.Contains(out, "//linux (UKI)") || !strings.Contains(out, "timeout: 3") {
+	if !strings.Contains(out, "/+Redku") || !strings.Contains(out, "//linux (UKI)") || !strings.Contains(out, "timeout: 3") {
 		t.Errorf("tree or globals damaged:\n%s", out)
 	}
 
 	if _, changed := limineDropFlat(out); changed {
 		t.Error("promoted config must be a fixed point")
 	}
-	if !limineHasUKITree(out) || limineHasUKITree("timeout: 3\n/Ryoku Linux\n") {
+	if !limineHasUKITree(out) || limineHasUKITree("timeout: 3\n/Redku Linux\n") {
 		t.Error("limineHasUKITree misreads the tree marker")
 	}
 }
@@ -1667,7 +1667,7 @@ func TestLimineDropFlat(t *testing.T) {
 // entry must survive promotion, only default_entry moves off the directory.
 func TestLimineDropFlatAdoptedLayout(t *testing.T) {
 	conf := "default_entry: 1\n" +
-		"/Ryoku Linux\n" +
+		"/Redku Linux\n" +
 		"    kernel_path: boot():/vmlinuz-linux\n" +
 		"\n" +
 		"  //linux\n" +
@@ -1677,10 +1677,10 @@ func TestLimineDropFlatAdoptedLayout(t *testing.T) {
 	if !changed {
 		t.Fatal("default_entry: 1 on a directory must count as a change")
 	}
-	if !strings.Contains(out, "/Ryoku Linux") || !strings.Contains(out, "kernel_path: boot():/vmlinuz-linux") {
+	if !strings.Contains(out, "/Redku Linux") || !strings.Contains(out, "kernel_path: boot():/vmlinuz-linux") {
 		t.Errorf("adopted tree root must survive:\n%s", out)
 	}
-	if !strings.Contains(out, "default_entry: Ryoku Linux/linux") {
+	if !strings.Contains(out, "default_entry: Redku Linux/linux") {
 		t.Errorf("default_entry not moved off the directory:\n%s", out)
 	}
 	if _, changed := limineDropFlat(out); changed {
@@ -1821,11 +1821,11 @@ func TestReconcilePortalRoutingHealsUserHijack(t *testing.T) {
 		t.Fatal(err)
 	}
 	caps := "#!/bin/sh\n[ \"$1\" = caps ] && echo '{\"name\":\"hyprland\",\"portalBackend\":\"hyprland\",\"supports\":[],\"workspaceModel\":\"fixed\"}'\n"
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-wm-hyprland"), []byte(caps), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-wm-hyprland"), []byte(caps), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	t.Setenv("RYOKU_WM", "hyprland")
+	t.Setenv("REDKU_WM", "hyprland")
 	// no session env: the token falls back to the provider name (hyprland).
 	t.Setenv("XDG_CURRENT_DESKTOP", "")
 	userDir := filepath.Join(home, ".config/xdg-desktop-portal")
@@ -1854,8 +1854,8 @@ func TestReconcilePortalRoutingHealsUserHijack(t *testing.T) {
 	if sys.Exists(hijack) {
 		t.Error("hijacking portals.conf still in place after the fix")
 	}
-	if !sys.Exists(hijack + ".ryoku-bak") {
-		t.Error("hijacking portals.conf must be kept as .ryoku-bak, not deleted")
+	if !sys.Exists(hijack + ".redku-bak") {
+		t.Error("hijacking portals.conf must be kept as .redku-bak, not deleted")
 	}
 	if r := reconcilePortalRouting(true); r.status != recOK {
 		t.Errorf("healed box must be ok, got %q: %s", r.status.label(), r.detail)
@@ -1880,11 +1880,11 @@ func TestReconcilePortalRoutingNiriPackaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	caps := "#!/bin/sh\n[ \"$1\" = caps ] && echo '{\"name\":\"niri\",\"portalBackend\":\"gnome\",\"supports\":[],\"workspaceModel\":\"dynamic\"}'\n"
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-wm-niri"), []byte(caps), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-wm-niri"), []byte(caps), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	t.Setenv("RYOKU_WM", "niri")
+	t.Setenv("REDKU_WM", "niri")
 	t.Setenv("XDG_CURRENT_DESKTOP", "niri")
 	packaged := filepath.Join(data, "xdg-desktop-portal")
 	if err := os.MkdirAll(packaged, 0o755); err != nil {
@@ -1901,16 +1901,16 @@ func TestReconcilePortalRoutingNiriPackaged(t *testing.T) {
 }
 
 // limineAdoptedDirty mirrors a live /boot/limine.conf after limine-entry-tool
-// 1.37+ adopts the flat "/Ryoku Linux" placeholder as the menu directory: the
+// 1.37+ adopts the flat "/Redku Linux" placeholder as the menu directory: the
 // placeholder's boot stanza (protocol/kernel_path/cmdline/module_path) is left
 // wedged between the directory title and its first "//" sub-entry, where
 // Limine allows only a comment. that malformed "directory that is also a boot
 // entry" cannot autoboot, so the timeout countdown restarts forever.
 const limineAdoptedDirty = `timeout: 3
 default_entry: 2
-interface_branding: Ryoku Bootloader
+interface_branding: Redku Bootloader
 
-/Ryoku Linux
+/Redku Linux
     protocol: linux
     kernel_path: boot():/vmlinuz-linux
     cmdline: root=UUID=x rw quiet splash
@@ -1936,7 +1936,7 @@ func TestStripLiminePlaceholderBody(t *testing.T) {
 	}
 	// the directory title and every sub-entry survive verbatim.
 	for _, want := range []string{
-		"/Ryoku Linux",
+		"/Redku Linux",
 		"  //linux",
 		"comment: Kernel version: 7.0.12",
 		"path: boot():/EFI/Linux/ryoku_linux.efi",
@@ -1960,9 +1960,9 @@ func TestStripLiminePlaceholderBody(t *testing.T) {
 }
 
 func TestStripLiminePlaceholderBodyLeavesFlatPlaceholder(t *testing.T) {
-	// offline install: "/Ryoku Linux" is a bootable leaf, not a directory (no
+	// offline install: "/Redku Linux" is a bootable leaf, not a directory (no
 	// "//" sub-entry). its boot body is legitimate and must not be touched.
-	flat := "timeout: 3\ndefault_entry: 1\n\n/Ryoku Linux\n    protocol: linux\n    kernel_path: boot():/vmlinuz-linux\n    module_path: boot():/initramfs-linux.img\n"
+	flat := "timeout: 3\ndefault_entry: 1\n\n/Redku Linux\n    protocol: linux\n    kernel_path: boot():/vmlinuz-linux\n    module_path: boot():/initramfs-linux.img\n"
 	if got := stripLiminePlaceholderBody(flat); got != flat {
 		t.Errorf("flat placeholder must be left intact, got:\n%s", got)
 	}
@@ -1993,9 +1993,9 @@ func TestMergeLimineConfHealsAdoptedRoot(t *testing.T) {
 		t.Errorf("merge left the placeholder boot stanza:\n%s", merged)
 	}
 	for _, want := range []string{
-		"default_entry: Ryoku Linux/linux", // entry path into the boot directory autoboots the kernel
+		"default_entry: Redku Linux/linux", // entry path into the boot directory autoboots the kernel
 		"  //linux",
-		"interface_branding: Ryoku Bootloader",
+		"interface_branding: Redku Bootloader",
 		"/EFI fallback",
 	} {
 		if !strings.Contains(merged, want) {
@@ -2011,9 +2011,9 @@ func TestLimineEnsureAutoboot(t *testing.T) {
 	const conf = `timeout: 3
 default_entry: 2
 remember_last_entry: yes
-interface_branding: Ryoku Bootloader
+interface_branding: Redku Bootloader
 
-/Ryoku Linux
+/Redku Linux
   //linux
   protocol: efi
   path: boot():/EFI/Linux/ryoku_linux.efi
@@ -2031,14 +2031,14 @@ interface_branding: Ryoku Bootloader
 	if !limineRemembersLastEntry(conf) {
 		t.Fatal("remember_last_entry: yes was not recognized")
 	}
-	if p := limineFirstKernelPath(conf); p != "Ryoku Linux/linux" {
-		t.Fatalf("first kernel path = %q, want Ryoku Linux/linux", p)
+	if p := limineFirstKernelPath(conf); p != "Redku Linux/linux" {
+		t.Fatalf("first kernel path = %q, want Redku Linux/linux", p)
 	}
 	got, changed := limineEnsureAutoboot(conf)
 	if !changed {
 		t.Fatal("expected a change: default_entry: 2 loops on the EFI fallback")
 	}
-	if !strings.Contains(got, "default_entry: Ryoku Linux/linux") {
+	if !strings.Contains(got, "default_entry: Redku Linux/linux") {
 		t.Errorf("default_entry not repointed at the kernel path:\n%s", got)
 	}
 	if strings.Contains(got, "default_entry: 2") {
@@ -2054,7 +2054,7 @@ interface_branding: Ryoku Bootloader
 		t.Error("limineEnsureAutoboot is not idempotent")
 	}
 	// a flat menu (no nested kernel) keeps default_entry: 1, the bootable placeholder.
-	const flat = "timeout: 3\ndefault_entry: 2\n\n/Ryoku Linux\n    protocol: linux\n    path: boot():/vmlinuz-linux\n"
+	const flat = "timeout: 3\ndefault_entry: 2\n\n/Redku Linux\n    protocol: linux\n    path: boot():/vmlinuz-linux\n"
 	if p := limineFirstKernelPath(flat); p != "" {
 		t.Errorf("flat menu should have no nested kernel path, got %q", p)
 	}
@@ -2066,9 +2066,9 @@ interface_branding: Ryoku Bootloader
 func TestReconcileStaleUpdateRun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", dir)
-	path := filepath.Join(dir, "ryoku-update.json")
+	path := filepath.Join(dir, "redku-update.json")
 
-	// hermetic: a dev box's real `ryoku update` (or a sandbox where process
+	// hermetic: a dev box's real `redku update` (or a sandbox where process
 	// scans stall) must not steer the result.
 	prev := runOwnerLive
 	runOwnerLive = func(int) bool { return false }
@@ -2087,7 +2087,7 @@ func TestReconcileStaleUpdateRun(t *testing.T) {
 		t.Errorf("idle phase = %v (%s), want ok", res.status, res.detail)
 	}
 
-	// a crashed run (phase running, no live `ryoku update`) is flagged...
+	// a crashed run (phase running, no live `redku update`) is flagged...
 	if err := os.WriteFile(path, []byte(`{"phase":"running","label":"x"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2124,7 +2124,7 @@ func TestReconcileBrandLogo(t *testing.T) {
 		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 		return home
 	}
-	brandPath := func() string { return filepath.Join(sys.ConfigHome(), "ryoku", "brand.json") }
+	brandPath := func() string { return filepath.Join(sys.ConfigHome(), "redku", "brand.json") }
 	writeBrand := func(t *testing.T, body string) {
 		p := brandPath()
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -2152,7 +2152,7 @@ func TestReconcileBrandLogo(t *testing.T) {
 
 	t.Run("empty markImage uses the text seal", func(t *testing.T) {
 		setup(t)
-		writeBrand(t, `{"markText":"力","markImage":"","markTint":true,"name":"Ryoku"}`)
+		writeBrand(t, `{"markText":"力","markImage":"","markTint":true,"name":"Redku"}`)
 		if r := reconcileBrandLogo(false); r.status != recOK {
 			t.Fatalf("status=%s detail=%q, want ok", r.status.label(), r.detail)
 		}
@@ -2179,7 +2179,7 @@ func TestReconcileBrandLogo(t *testing.T) {
 	t.Run("file:// url with tilde resolves ok", func(t *testing.T) {
 		home := setup(t)
 		writeBlob(t, filepath.Join(home, ".local", "logo.svg"))
-		writeBrand(t, `{"markText":"力","markImage":"file://~/.local/logo.svg","markTint":true,"name":"Ryoku"}`)
+		writeBrand(t, `{"markText":"力","markImage":"file://~/.local/logo.svg","markTint":true,"name":"Redku"}`)
 		if r := reconcileBrandLogo(false); r.status != recOK {
 			t.Fatalf("status=%s detail=%q, want ok", r.status.label(), r.detail)
 		}
@@ -2187,7 +2187,7 @@ func TestReconcileBrandLogo(t *testing.T) {
 
 	t.Run("check-only reports the fix without touching the file", func(t *testing.T) {
 		setup(t)
-		body := `{"markText":"力","markImage":"~/gone.png","markTint":true,"name":"Ryoku"}`
+		body := `{"markText":"力","markImage":"~/gone.png","markTint":true,"name":"Redku"}`
 		writeBrand(t, body)
 		r := reconcileBrandLogo(true)
 		if r.status != recWouldFix {
@@ -2348,7 +2348,7 @@ func TestStripLegacyStyleKnobs(t *testing.T) {
 // mode with no way back (a snapshot restores /, not ~/.config on /home).
 // doctor must reseed it like any other drop-in.
 func TestReconcileHyprlandConfigRepairsCorruptKeyboard(t *testing.T) {
-	t.Setenv("RYOKU_WM", "hyprland") // this reconciler is Hyprland's; pin the provider
+	t.Setenv("REDKU_WM", "hyprland") // this reconciler is Hyprland's; pin the provider
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
@@ -2405,7 +2405,7 @@ func TestTransientAppUnitsAreFilteredFromFailedServices(t *testing.T) {
 	real := []string{
 		"app-daemon.service",
 		"app-missing-instance@.service",
-		"ryoku-shell.service",
+		"redku-shell.service",
 		"session-2.scope",
 		"user@1000.service",
 		"sshd.service",
@@ -2427,40 +2427,40 @@ func TestTransientAppUnitsAreFilteredFromFailedServices(t *testing.T) {
 func TestStrayRyokuFilesSelectsUnownedOnly(t *testing.T) {
 	glob := func(pat string) ([]string, error) {
 		switch pat {
-		case "/usr/bin/ryoku-*":
-			return []string{"/usr/bin/ryoku-dns", "/usr/bin/ryoku-gpu"}, nil
-		case "/usr/share/polkit-1/rules.d/*ryoku*.rules":
-			return []string{"/usr/share/polkit-1/rules.d/50-ryoku-dns.rules"}, nil
-		case "/usr/share/plymouth/themes/ryoku/*":
-			return []string{"/usr/share/plymouth/themes/ryoku/bullet.png", "/usr/share/plymouth/themes/ryoku/logo.png"}, nil
-		case "/usr/lib/systemd/system/ryoku-*":
-			return []string{"/usr/lib/systemd/system/ryoku-network-kill-guard.service"}, nil
-		case "/usr/share/ryoku/boot/*":
-			return []string{"/usr/share/ryoku/boot/default.conf"}, nil
-		case "/etc/systemd/logind.conf.d/10-ryoku-lid.conf":
-			return []string{"/etc/systemd/logind.conf.d/10-ryoku-lid.conf"}, nil
-		case "/usr/lib/environment.d/*ryoku*":
-			return []string{"/usr/lib/environment.d/98-ryoku-dbus.conf", "/usr/lib/environment.d/99-ryoku-session.conf"}, nil
-		case "/usr/share/ryoku/xdg/dbus-1/services/*":
-			return []string{"/usr/share/ryoku/xdg/dbus-1/services/org.freedesktop.secrets.service"}, nil
+		case "/usr/bin/redku-*":
+			return []string{"/usr/bin/redku-dns", "/usr/bin/redku-gpu"}, nil
+		case "/usr/share/polkit-1/rules.d/*redku*.rules":
+			return []string{"/usr/share/polkit-1/rules.d/50-redku-dns.rules"}, nil
+		case "/usr/share/plymouth/themes/redku/*":
+			return []string{"/usr/share/plymouth/themes/redku/bullet.png", "/usr/share/plymouth/themes/redku/logo.png"}, nil
+		case "/usr/lib/systemd/system/redku-*":
+			return []string{"/usr/lib/systemd/system/redku-network-kill-guard.service"}, nil
+		case "/usr/share/redku/boot/*":
+			return []string{"/usr/share/redku/boot/default.conf"}, nil
+		case "/etc/systemd/logind.conf.d/10-redku-lid.conf":
+			return []string{"/etc/systemd/logind.conf.d/10-redku-lid.conf"}, nil
+		case "/usr/lib/environment.d/*redku*":
+			return []string{"/usr/lib/environment.d/98-redku-dbus.conf", "/usr/lib/environment.d/99-redku-session.conf"}, nil
+		case "/usr/share/redku/xdg/dbus-1/services/*":
+			return []string{"/usr/share/redku/xdg/dbus-1/services/org.freedesktop.secrets.service"}, nil
 		}
 		return nil, nil
 	}
 	// packaged; the rest are seeded unowned by the installer / a dev deploy.
 	owned := func(p string) bool {
-		return p == "/usr/bin/ryoku-gpu" || p == "/usr/share/plymouth/themes/ryoku/logo.png" ||
-			p == "/usr/lib/environment.d/99-ryoku-session.conf"
+		return p == "/usr/bin/redku-gpu" || p == "/usr/share/plymouth/themes/redku/logo.png" ||
+			p == "/usr/lib/environment.d/99-redku-session.conf"
 	}
 	got := strayRyokuFiles(ryokuSystemGlobs, glob, owned)
 	want := map[string]bool{
-		"/usr/bin/ryoku-dns":                                                   true,
-		"/usr/share/polkit-1/rules.d/50-ryoku-dns.rules":                       true,
-		"/usr/share/plymouth/themes/ryoku/bullet.png":                          true,
-		"/usr/lib/systemd/system/ryoku-network-kill-guard.service":             true,
-		"/usr/share/ryoku/boot/default.conf":                                   true,
-		"/etc/systemd/logind.conf.d/10-ryoku-lid.conf":                         true,
-		"/usr/lib/environment.d/98-ryoku-dbus.conf":                            true,
-		"/usr/share/ryoku/xdg/dbus-1/services/org.freedesktop.secrets.service": true,
+		"/usr/bin/redku-dns":                                                   true,
+		"/usr/share/polkit-1/rules.d/50-redku-dns.rules":                       true,
+		"/usr/share/plymouth/themes/redku/bullet.png":                          true,
+		"/usr/lib/systemd/system/redku-network-kill-guard.service":             true,
+		"/usr/share/redku/boot/default.conf":                                   true,
+		"/etc/systemd/logind.conf.d/10-redku-lid.conf":                         true,
+		"/usr/lib/environment.d/98-redku-dbus.conf":                            true,
+		"/usr/share/redku/xdg/dbus-1/services/org.freedesktop.secrets.service": true,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("strayRyokuFiles = %v, want exactly the unowned paths", got)
@@ -2475,7 +2475,7 @@ func TestStrayRyokuFilesSelectsUnownedOnly(t *testing.T) {
 // resolveGtkThemeName maps the theme.json GTK choice + session mode to the exact
 // gsettings gtk-theme name the daemon writes (C3), so the GTK session reconciler
 // converges to a name the next repaint will not immediately flip. system means
-// Ryoku never owns gtk-theme, so it resolves to the empty name, and an absent
+// Redku never owns gtk-theme, so it resolves to the empty name, and an absent
 // choice reads as adw.
 func TestResolveGtkThemeName(t *testing.T) {
 	cases := []struct {
@@ -2499,16 +2499,16 @@ func TestResolveGtkThemeName(t *testing.T) {
 }
 
 func TestUpgradeFastfetchOSLine(t *testing.T) {
-	old := `{ "type": "command", "key": "OS",     "text": "echo \"Ryoku $(ryoku version 2>/dev/null || echo dev)\"" },
-{ "type": "command", "key": "BRANCH", "text": "ryoku version --branch 2>/dev/null || echo main" },`
+	old := `{ "type": "command", "key": "OS",     "text": "echo \"Redku $(redku version 2>/dev/null || echo dev)\"" },
+{ "type": "command", "key": "BRANCH", "text": "redku version --branch 2>/dev/null || echo main" },`
 	got, changed := upgradeFastfetchOSLine(old)
 	if !changed {
 		t.Fatal("the pre-release OS line must be upgraded")
 	}
-	if !strings.Contains(got, `ryoku version --pretty 2>/dev/null || echo dev`) {
+	if !strings.Contains(got, `redku version --pretty 2>/dev/null || echo dev`) {
 		t.Fatalf("OS line not moved to --pretty:\n%s", got)
 	}
-	if !strings.Contains(got, `ryoku version --branch 2>/dev/null || echo main`) {
+	if !strings.Contains(got, `redku version --branch 2>/dev/null || echo main`) {
 		t.Fatalf("BRANCH line must be untouched:\n%s", got)
 	}
 	if again, changed := upgradeFastfetchOSLine(got); changed || again != got {
@@ -2517,9 +2517,9 @@ func TestUpgradeFastfetchOSLine(t *testing.T) {
 	if _, changed := upgradeFastfetchOSLine(`{ "key": "OS", "text": "echo mine" }`); changed {
 		t.Fatal("a user-rewritten OS line must be left alone")
 	}
-	saved := `"text": "echo \"Ryoku $(ryoku version 2\u003e/dev/null || echo dev)\""`
+	saved := `"text": "echo \"Redku $(redku version 2\u003e/dev/null || echo dev)\""`
 	got, changed = upgradeFastfetchOSLine(saved)
-	if !changed || !strings.Contains(got, `ryoku version --pretty 2\u003e/dev/null`) {
+	if !changed || !strings.Contains(got, `redku version --pretty 2\u003e/dev/null`) {
 		t.Fatalf("a Hub-saved config (JSON-escaped >) must be upgraded too:\n%s", got)
 	}
 }
@@ -2536,8 +2536,8 @@ func TestStaleUserRyotunesSpotsTheWrapperOnly(t *testing.T) {
 	if got := staleUserRyotunes(bin); got != "" {
 		t.Fatalf("a user's own binary must be left alone, got %q", got)
 	}
-	os.MkdirAll(filepath.Join(dir, "share", "ryoku"), 0o755)
-	os.WriteFile(filepath.Join(dir, "share", "ryoku", "ryotunes.commit"), []byte("abc\n"), 0o644)
+	os.MkdirAll(filepath.Join(dir, "share", "redku"), 0o755)
+	os.WriteFile(filepath.Join(dir, "share", "redku", "ryotunes.commit"), []byte("abc\n"), 0o644)
 	if got := staleUserRyotunes(bin); got != "a locally built ryotunes" {
 		t.Fatalf("dev-deploy build not recognised: %q", got)
 	}
@@ -2549,7 +2549,7 @@ func TestStaleUserRyotunesSpotsTheWrapperOnly(t *testing.T) {
 // The portal frontend a session needs is the one its compositor declares
 // (wm.Caps.PortalBackend): a niri box must not be told to install Hyprland's.
 func TestPortalFrontendCheckFollowsTheDeclaredBackend(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
 	cases := []struct{ provider, backend, wantPkg string }{
 		{"niri", "gnome", "xdg-desktop-portal-gnome"},
 		{"hyprland", "hyprland", "xdg-desktop-portal-hyprland"},
@@ -2564,11 +2564,11 @@ func TestPortalFrontendCheckFollowsTheDeclaredBackend(t *testing.T) {
 		}
 		caps := "#!/bin/sh\n[ \"$1\" = caps ] && echo '{\"name\":\"" + c.provider +
 			"\",\"portalBackend\":\"" + c.backend + "\",\"supports\":[],\"workspaceModel\":\"fixed\"}'\nexit 0\n"
-		if err := os.WriteFile(filepath.Join(bin, "ryoku-wm-"+c.provider), []byte(caps), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, "redku-wm-"+c.provider), []byte(caps), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", bin)
-		t.Setenv("RYOKU_WM", c.provider)
+		t.Setenv("REDKU_WM", c.provider)
 
 		fix, pkgs := portalFrontendCheck()
 		if len(pkgs) != 1 || pkgs[0] != c.wantPkg {
@@ -2581,7 +2581,7 @@ func TestPortalFrontendCheckFollowsTheDeclaredBackend(t *testing.T) {
 
 	// Without a provider answer, the check cannot name a portal package without
 	// risking a recommendation for a different session.
-	t.Setenv("RYOKU_WM", "none")
+	t.Setenv("REDKU_WM", "none")
 	t.Setenv("PATH", t.TempDir())
 	fix, pkgs := portalFrontendCheck()
 	if fix != "" || len(pkgs) != 0 {
@@ -2638,10 +2638,10 @@ func TestVoidPackageChannelUsesXBPSRepository(t *testing.T) {
 	})
 	doctorPackageManager = func() (host.PackageManager, error) { return host.XBPS, nil }
 	doctorPackageInstalled = func(string) bool { return true }
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	configDir := t.TempDir()
-	t.Setenv("RYOKU_XBPS_CONFIG_DIR", configDir)
-	if err := os.WriteFile(filepath.Join(configDir, "20-ryoku.conf"), []byte("repository="+sys.VoidChannelURL(sys.ChannelStable)+"\n"), 0o644); err != nil {
+	t.Setenv("REDKU_XBPS_CONFIG_DIR", configDir)
+	if err := os.WriteFile(filepath.Join(configDir, "20-redku.conf"), []byte("repository="+sys.VoidChannelURL(sys.ChannelStable)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2666,9 +2666,9 @@ func TestVoidBootGuardUsesHostServiceSeam(t *testing.T) {
 		bootGuardShipped = oldShipped
 		bootGuardWritable = oldWritable
 	})
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	doctorPackageManager = func() (host.PackageManager, error) { return host.XBPS, nil }
-	doctorPackageInstalled = func(name string) bool { return name == "ryoku-desktop" }
+	doctorPackageInstalled = func(name string) bool { return name == "redku-desktop" }
 	bootGuardCheckout = func() bool { return false }
 	bootGuardShipped = func(manager host.PackageManager) bool { return manager == host.XBPS }
 	bootGuardWritable = func() bool { return true }
@@ -2679,13 +2679,13 @@ func TestVoidBootGuardUsesHostServiceSeam(t *testing.T) {
 	}
 
 	result := reconcileBootGuard(true)
-	if result.status != recWouldFix || !strings.Contains(result.remedy, "ryoku-host svc --system enable ryoku-boot-guard.service") {
+	if result.status != recWouldFix || !strings.Contains(result.remedy, "redku-host svc --system enable redku-boot-guard.service") {
 		t.Fatalf("result = %+v", result)
 	}
 	if strings.Contains(result.remedy, "systemctl") || strings.Contains(result.remedy, "pacman") {
 		t.Fatalf("Void remedy leaked an Arch command: %q", result.remedy)
 	}
-	wantArgs := []string{"--system", "is-enabled", "ryoku-boot-guard.service"}
+	wantArgs := []string{"--system", "is-enabled", "redku-boot-guard.service"}
 	if !reflect.DeepEqual(serviceArgs, wantArgs) {
 		t.Fatalf("service args = %q, want %q", serviceArgs, wantArgs)
 	}
@@ -2757,13 +2757,13 @@ func TestIconFontAcceptsFontconfigVisibleCopy(t *testing.T) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	provider := filepath.Join(bin, "ryoku-wm-test")
+	provider := filepath.Join(bin, "redku-wm-test")
 	if err := os.WriteFile(provider, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin)
-	t.Setenv("RYOKU_WM", "test")
+	t.Setenv("REDKU_WM", "test")
 	oldVisible, oldInstall := doctorMaterialSymbolsVisible, doctorPackageInstall
 	t.Cleanup(func() {
 		doctorMaterialSymbolsVisible = oldVisible

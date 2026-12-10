@@ -36,7 +36,7 @@ reflector_ok='reflector() { printf "Server = https://t1a.example/\$repo/os/\$arc
 reflector_timeout='reflector() { return 124; }'
 
 # run_rank <mock> [env-pre]: seed a temp mirrorlist ($shipped) + a stock-ish
-# pacman.conf, run ryoku_rank_mirrors with the mock applied. resulting list in
+# pacman.conf, run redku_rank_mirrors with the mock applied. resulting list in
 # $ranked, log in $out, tuned pacman.conf in $conf_out. timeout runs its tail
 # in-shell so the reflector *function* mock is reachable; curl defaults to a
 # succeeding status API.
@@ -45,7 +45,7 @@ run_rank() {
   list="$(mktemp)"; conf="$(mktemp)"
   printf '%s\n' "$shipped" >"$list"
   printf '[options]\n#ParallelDownloads = 5\nArchitecture = auto\n' >"$conf"
-  out="$(RYOKU_MIRRORLIST="$list" RYOKU_PACMAN_CONF="$conf" ROOT="$root" \
+  out="$(REDKU_MIRRORLIST="$list" REDKU_PACMAN_CONF="$conf" ROOT="$root" \
         MOCK="$mock" ENVPRE="$env_pre" STATUS_JSON="$status_json" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/mirrors.sh"
@@ -54,7 +54,7 @@ run_rank() {
     eval "$ENVPRE"
     eval "$MOCK"
     set -euo pipefail                       # ranking must never abort the install
-    ryoku_rank_mirrors
+    redku_rank_mirrors
   ')"
   ranked="$(cat "$list")"; conf_out="$(cat "$conf")"
   rm -f "$list" "$conf"
@@ -101,14 +101,14 @@ grep -qF 'tier 3' <<<"$out" || fail "did not announce tier 3"
 assert_emergency "$ranked" "tier 3"
 
 # --- offline: never ranks, keeps the shipped list, still appends emergency ----
-run_rank "$reflector_ok" 'RYOKU_ONLINE=0'
+run_rank "$reflector_ok" 'REDKU_ONLINE=0'
 grep -qF 'shippedA.example' <<<"$ranked" || fail "offline dropped the shipped list"
 grep -qF 't1a.example' <<<"$ranked" && fail "offline ran reflector"
 grep -qF 'offline install' <<<"$out" || fail "did not announce the offline skip"
 assert_emergency "$ranked" "offline"
 
 # --- dry run: narrates the plan, mutates nothing ------------------------------
-run_rank "$reflector_ok" 'RYOKU_DRYRUN=1'
+run_rank "$reflector_ok" 'REDKU_DRYRUN=1'
 grep -qF 'geo.mirror.pkgbuild.com' <<<"$ranked" && fail "dry run mutated the mirrorlist"
 grep -qF 'would' <<<"$out" || fail "dry run did not narrate the plan"
 grep -qE '^[[:space:]]*#[[:space:]]*ParallelDownloads' <<<"$conf_out" || fail "dry run tuned pacman.conf"
@@ -119,7 +119,7 @@ grep -qE '^[[:space:]]*#[[:space:]]*ParallelDownloads' <<<"$conf_out" || fail "d
 
 # run_pacstrap <pacstrap-stub>: source pacstrap + mirrors + common, neutralize
 # the cache-clear rm, let the tier-2 fallback (curl) succeed, and run
-# ryoku_pacstrap_install with two fake packages. combined output in $pout, exit
+# redku_pacstrap_install with two fake packages. combined output in $pout, exit
 # in $prc, one line per pacstrap invocation in $calls.
 run_pacstrap() {
   local stub=$1 d
@@ -134,13 +134,13 @@ run_pacstrap() {
     source "$ROOT/installation/backend/lib/pacstrap.sh"
     run_sh() { :; }                         # neutralize the /mnt cache-clear
     curl() { printf "%s" "$STATUS_JSON"; }  # tier-2 fallback succeeds
-    RYOKU_MIRRORLIST="$MLIST"
-    RYOKU_MIRROR_SHIPPED="$MSHIP"
-    RYOKU_MIRROR_TIER=1
-    RYOKU_MIRROR_TIERS_TRIED="tier 1 (reflector)"
+    REDKU_MIRRORLIST="$MLIST"
+    REDKU_MIRROR_SHIPPED="$MSHIP"
+    REDKU_MIRROR_TIER=1
+    REDKU_MIRROR_TIERS_TRIED="tier 1 (reflector)"
     eval "$STUB"
     set -euo pipefail
-    ryoku_pacstrap_install fake-base fake-linux
+    redku_pacstrap_install fake-base fake-linux
   ' 2>&1)"
   prc=$?
   set -e
@@ -185,14 +185,14 @@ run_pacstrap "$stub_conflict_resumable"
 # ============================================================================
 
 # run_pacstrap_offline <stub>: the offline path -- source offline.sh, point
-# RYOKU_OFFLINE_REPO at a fake baked repo (a stub offline.db makes
-# ryoku_offline_active true) and set RYOKU_ONLINE=0, so ryoku_pacstrap_install
-# takes the offline branch. ryoku_mirrors_fallback is stubbed to a tripwire: the
+# REDKU_OFFLINE_REPO at a fake baked repo (a stub offline.db makes
+# redku_offline_active true) and set REDKU_ONLINE=0, so redku_pacstrap_install
+# takes the offline branch. redku_mirrors_fallback is stubbed to a tripwire: the
 # offline path must never call it. output in $opout, exit in $oprc, calls in $ocalls.
 run_pacstrap_offline() {
   local stub=$1 d
   d="$(mktemp -d)"
-  mkdir -p "$d/repo"; : >"$d/repo/offline.db"        # glob target for ryoku_offline_active
+  mkdir -p "$d/repo"; : >"$d/repo/offline.db"        # glob target for redku_offline_active
   printf '[offline]\nServer = file://%s/repo\n' "$d" >"$d/off.conf"
   set +e
   opout="$(CALLS="$d/calls" ROOT="$root" STUB="$stub" REPO="$d/repo" OFFCONF="$d/off.conf" bash -c '
@@ -201,13 +201,13 @@ run_pacstrap_offline() {
     source "$ROOT/installation/backend/lib/offline.sh"
     source "$ROOT/installation/backend/lib/pacstrap.sh"
     run_sh() { :; }
-    ryoku_mirrors_fallback() { echo "MIRROR-FALLBACK-RAN"; }   # tripwire: never offline
-    RYOKU_ONLINE=0
-    RYOKU_OFFLINE_REPO="$REPO"
-    RYOKU_PACMAN_CONF="$OFFCONF"
+    redku_mirrors_fallback() { echo "MIRROR-FALLBACK-RAN"; }   # tripwire: never offline
+    REDKU_ONLINE=0
+    REDKU_OFFLINE_REPO="$REPO"
+    REDKU_PACMAN_CONF="$OFFCONF"
     eval "$STUB"
     set -euo pipefail
-    ryoku_pacstrap_install fake-base fake-linux
+    redku_pacstrap_install fake-base fake-linux
   ' 2>&1)"
   oprc=$?
   set -e

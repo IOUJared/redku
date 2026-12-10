@@ -1,11 +1,11 @@
 name: Bug
-description: Report a reproducible Ryoku bug
+description: Report a reproducible Redku bug
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping test Ryoku. Please include enough detail for the issue to be reproduced.
+        Thanks for helping test Redku. Please include enough detail for the issue to be reproduced.
 
   - type: dropdown
     id: edition
@@ -47,8 +47,8 @@ body:
   - type: textarea
     id: version
     attributes:
-      label: Ryoku version
-      description: Paste the output of `ryoku status`, or the ISO file name if you are installing
+      label: Redku version
+      description: Paste the output of `redku status`, or the ISO file name if you are installing
       render: text
     validations:
       required: true
@@ -65,6 +65,6 @@ body:
     id: steps
     attributes:
       label: What's wrong?
-      description: Describe the issue, include steps to recreate it if possible, and attach the output of `ryoku debug` if possible
+      description: Describe the issue, include steps to recreate it if possible, and attach the output of `redku debug` if possible
     validations:
       required: true

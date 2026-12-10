@@ -19,7 +19,7 @@ import (
 // overlays user values on. A write is followed by a reload of the running
 // Wayfire (reloadRunning), so ReloadNeeded stays false: the caller has nothing
 // left to do. With --preview apply writes nothing and only reports the losses,
-// which is what `ryoku wm use wayfire` shows a user as the cost of switching.
+// which is what `redku wm use wayfire` shows a user as the cost of switching.
 
 // runApply composes wayfire.ini and prints an ApplyReport. With --preview it
 // writes nothing (empty Written) but still walks the store for the unhonored
@@ -118,7 +118,7 @@ func compose(s wayfireStore) ([]byte, error) {
 	defaultsPath := shareDefaultsPath()
 	base, err := os.ReadFile(defaultsPath)
 	if err != nil {
-		return nil, fmt.Errorf("shipped wayfire defaults at %s (ryoku-desktop-wayfire ships them): %w", defaultsPath, err)
+		return nil, fmt.Errorf("shipped wayfire defaults at %s (redku-desktop-wayfire ships them): %w", defaultsPath, err)
 	}
 	layers := []iniDoc{parseIni(base)}
 	layers = append(layers, renderStoreIni(s))
@@ -156,7 +156,7 @@ func renderStoreIni(s wayfireStore) iniDoc {
 	d.set("core", "focus_button_with_modifiers", boolText(w.Focus.WithModifiers))
 	d.set("core", "focus_buttons_passthrough", boolText(w.Focus.PassThrough))
 
-	// Tiling keeps Ryoku's dialogs and full-page apps (the Hub, file pickers)
+	// Tiling keeps Redku's dialogs and full-page apps (the Hub, file pickers)
 	// floating: they are sized by the built-in window rules, which simple-tile
 	// would otherwise override the moment it attaches them.
 	tile := "none"
@@ -266,7 +266,7 @@ func renderStoreIni(s wayfireStore) iniDoc {
 	d.set("vswipe", "fingers", strconv.Itoa(in.SwipeFingers))
 
 	for i, cmd := range s.Autostart {
-		d.set("autostart", fmt.Sprintf("ryoku_%02d", i), strings.TrimSpace(cmd.Command))
+		d.set("autostart", fmt.Sprintf("redku_%02d", i), strings.TrimSpace(cmd.Command))
 	}
 
 	d.overlay(genWindowRules(s))
@@ -360,7 +360,7 @@ func adjustPlugins(d *iniDoc, s wayfireStore) {
 
 	if decorAvailable {
 		// Keep the stock plugin for title bars and buttons on server-decorated
-		// views, but its border would double Ryoku's ring.
+		// views, but its border would double Redku's ring.
 		d.set("decoration", "border_size", "0")
 	}
 }
@@ -587,9 +587,9 @@ func appearanceReason(leaf string) string {
 	case leaf == "rounding" || leaf == "roundingPower" ||
 		leaf == "shadowEnabled" || leaf == "shadowRange" || leaf == "shadowColor" ||
 		leaf == "shadowOffsetX" || leaf == "shadowOffsetY" || leaf == "shadowSpread":
-		return "The Ryoku window decor plugin is missing; it ships with ryoku-desktop-wayfire."
+		return "The Redku window decor plugin is missing; it ships with redku-desktop-wayfire."
 	case strings.HasPrefix(leaf, "shadow"):
-		return "The Ryoku window decor plugin has no matching control for this shadow setting."
+		return "The Redku window decor plugin has no matching control for this shadow setting."
 	case leaf == "inactiveOpacity":
 		return "Wayfire can set one opacity when a window opens, but cannot change it when focus moves."
 	case strings.HasSuffix(leaf, "Opacity") || leaf == "fullscreenOpacity":

@@ -16,7 +16,7 @@ import (
 // session the daemon puts that newest entry back. A new session (a login, a
 // reboot, a compositor switch) starts with an empty clipboard as usual.
 
-const clipSessionFile = "ryoku-clip-session"
+const clipSessionFile = "redku-clip-session"
 
 // clipSessionKey names the compositor session the selection lives in. Every
 // compositor start creates its Wayland socket afresh, so the socket's inode and

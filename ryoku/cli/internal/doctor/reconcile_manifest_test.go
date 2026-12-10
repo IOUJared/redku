@@ -17,16 +17,16 @@ func TestManifestConvergedCheckAndApply(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local/state"))
-	t.Setenv("RYOKU_REPO", "")
-	t.Setenv("RYOKU_CHANNEL", "")
-	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
-	t.Setenv("RYOKU_OS_RELEASE", filepath.Join(home, "os-release"))
+	t.Setenv("REDKU_REPO", "")
+	t.Setenv("REDKU_CHANNEL", "")
+	t.Setenv("REDKU_HOST_PKGMGR", "pacman")
+	t.Setenv("REDKU_OS_RELEASE", filepath.Join(home, "os-release"))
 	oldConf, oldInstalled, oldPacman := sys.PacmanConf, updater.PacmanInstalled, hasPacman
 	t.Cleanup(func() {
 		sys.PacmanConf, updater.PacmanInstalled, hasPacman = oldConf, oldInstalled, oldPacman
 	})
 	sys.PacmanConf = filepath.Join(home, "pacman.conf")
-	if err := os.WriteFile(sys.PacmanConf, []byte("[ryoku]\nServer = "+sys.ChannelServer("stable")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(sys.PacmanConf, []byte("[redku]\nServer = "+sys.ChannelServer("stable")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	hasPacman = func() bool { return true }
@@ -76,7 +76,7 @@ func TestManifestConvergedCheckAndApply(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("fake HOME ryoku doctor %s:\n%s", strings.Join(args, " "), out)
+		t.Logf("fake HOME redku doctor %s:\n%s", strings.Join(args, " "), out)
 		if len(args) > 0 && args[0] == "--json" {
 			var fs []findingJSON
 			if err := json.Unmarshal([]byte(out), &fs); err != nil || len(fs) != 1 || fs[0].Status != "ok" {

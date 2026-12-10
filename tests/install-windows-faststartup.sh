@@ -57,7 +57,7 @@ esac
 EOF
 chmod +x "$stub/ntfsresize"
 # run_gate: the gate in a clean shell over the real loop disk; the caller's env
-# (NTFS_STUB_STATE, RYOKU_ALLOW_DIRTY_NTFS) rides along on the env command.
+# (NTFS_STUB_STATE, REDKU_ALLOW_DIRTY_NTFS) rides along on the env command.
 run_gate() {
   # the inner script expands its own vars; shellcheck must not see them here
   # shellcheck disable=SC2016
@@ -65,17 +65,17 @@ run_gate() {
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
     source "$ROOT/installation/backend/lib/preflight.sh"
-    ryoku_windows_faststartup_gate "$DISK"
+    redku_windows_faststartup_gate "$DISK"
   ' 2>&1
 }
-# run_dirty_list: what ryoku_dirty_ntfs_on reports for the disk.
+# run_dirty_list: what redku_dirty_ntfs_on reports for the disk.
 run_dirty_list() {
   # the inner script expands its own vars; shellcheck must not see them here
   # shellcheck disable=SC2016
   env PATH="$stub:$PATH" ROOT="$root" DISK="$loop" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
-    ryoku_dirty_ntfs_on "$DISK"
+    redku_dirty_ntfs_on "$DISK"
   ' 2>&1
 }
 
@@ -85,10 +85,10 @@ grep -qi "Fast Startup" <<<"$out" \
   || fail "the refusal must name Fast Startup, got: $out"
 
 list="$(NTFS_STUB_STATE=dirty run_dirty_list)"
-[[ $list == "${loop}p2" ]] || fail "ryoku_dirty_ntfs_on listed '$list', want ${loop}p2"
+[[ $list == "${loop}p2" ]] || fail "redku_dirty_ntfs_on listed '$list', want ${loop}p2"
 
-out="$(NTFS_STUB_STATE=dirty RYOKU_ALLOW_DIRTY_NTFS=1 run_gate)" \
-  || fail "RYOKU_ALLOW_DIRTY_NTFS=1 must override the gate, got: $out"
+out="$(NTFS_STUB_STATE=dirty REDKU_ALLOW_DIRTY_NTFS=1 run_gate)" \
+  || fail "REDKU_ALLOW_DIRTY_NTFS=1 must override the gate, got: $out"
 
 out="$(NTFS_STUB_STATE=clean run_gate)" \
   || fail "a clean Windows volume must not stop the install, got: $out"

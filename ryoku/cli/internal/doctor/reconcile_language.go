@@ -21,7 +21,7 @@ import (
 // their own shell.json should be the one the picker writes today, and a name
 // that leaves the table later would silently fall back to the system locale.
 func reconcileShellLanguage(checkOnly bool) recResult {
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "shell.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "shell.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return okRes(i18n.T("no shell.json yet; the shell seeds language on first run"))
@@ -47,8 +47,8 @@ func reconcileShellLanguage(checkOnly bool) recResult {
 	// Resolve falls through to the environment when it cannot place the value,
 	// so only rewrite when the stored value itself named a language.
 	if code == "en" && !namesEnglish(name) {
-		return warnRes(i18n.Tf("shell.json language %q is not a language Ryoku ships", name)).
-			withFix(i18n.T("pick one again in Ryoku Settings > Global > Language"))
+		return warnRes(i18n.Tf("shell.json language %q is not a language Redku ships", name)).
+			withFix(i18n.T("pick one again in Redku Settings > Global > Language"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.Tf("shell.json language is the old name %q, not the code %q", name, code))
@@ -62,7 +62,7 @@ func reconcileShellLanguage(checkOnly bool) recResult {
 	if err != nil {
 		return failRes(i18n.T("could not re-encode shell.json: %v"), err)
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, append(out, '\n'), 0o644); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), tmp, err)
 	}

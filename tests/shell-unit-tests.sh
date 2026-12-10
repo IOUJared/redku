@@ -7,7 +7,7 @@
 # every ryoku/{shell,hub,ui}/**/*.test.mjs, so a new file is picked up on landing.
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 
 if ! command -v node >/dev/null 2>&1; then
   echo "::error::node is required to run the shell unit tests" >&2

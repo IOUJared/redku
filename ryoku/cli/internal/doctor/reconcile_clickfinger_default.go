@@ -26,7 +26,7 @@ func reconcileClickfingerDefault(checkOnly bool) recResult {
 		return okRes(i18n.T("clickfinger default already reconciled"))
 	}
 
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	raw, err := os.ReadFile(store)
 	if errors.Is(err, os.ErrNotExist) {
 		if checkOnly {
@@ -39,13 +39,13 @@ func reconcileClickfingerDefault(checkOnly bool) recResult {
 	}
 	if err != nil {
 		return warnRes(i18n.T("could not read %s for the clickfinger migration: %v"), store, err).
-			withFix(i18n.T("fix the file permissions, then run `ryoku doctor`"))
+			withFix(i18n.T("fix the file permissions, then run `redku doctor`"))
 	}
 
 	migrated, changed, err := migrateClickfingerDefault(raw)
 	if err != nil {
 		return warnRes(i18n.T("desktop.json cannot be safely migrated (%v); it was left untouched"), err).
-			withFix(i18n.T("repair desktop.input.clickfinger, then run `ryoku doctor`"))
+			withFix(i18n.T("repair desktop.input.clickfinger, then run `redku doctor`"))
 	}
 	if changed && checkOnly {
 		return wouldRes(i18n.T("desktop input still uses the retired clickfinger default"))
@@ -62,11 +62,11 @@ func reconcileClickfingerDefault(checkOnly bool) recResult {
 
 	if err := replaceClickfingerStore(store, migrated); err != nil {
 		return failRes(i18n.T("could not migrate %s: %v"), store, err).
-			withFix(i18n.T("fix the file permissions, then run `ryoku doctor`"))
+			withFix(i18n.T("fix the file permissions, then run `redku doctor`"))
 	}
 	if err := markMigration(marker); err != nil {
 		return failRes(i18n.T("clickfinger was updated, but its migration marker could not be written: %v"), err).
-			withFix(i18n.T("run `ryoku doctor` again"))
+			withFix(i18n.T("run `redku doctor` again"))
 	}
 	return fixedRes(i18n.T("enabled clickfinger for buttonless touchpads"))
 }
@@ -145,7 +145,7 @@ func replaceClickfingerStore(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".desktop.json.ryoku-*")
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".desktop.json.redku-*")
 	if err != nil {
 		return err
 	}

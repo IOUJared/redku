@@ -2,8 +2,8 @@ package host
 
 import "fmt"
 
-const Usage = `Usage: ryoku-host <verb> [arguments]
-       ryoku-host --help
+const Usage = `Usage: redku-host <verb> [arguments]
+       redku-host --help
 
 Host detection:
   init
@@ -56,9 +56,9 @@ Users:
   users set-password <name>
   users set-limit <name> <bytes|0>
 
-Packages (names use the Arch/Ryoku catalogue):
-  pkg [--overlay TABLE] <verb> ...   TABLE (or RYOKU_HOST_PKG_OVERLAY) maps names
-                                     Ryoku's edition table does not list
+Packages (names use the Arch/Redku catalogue):
+  pkg [--overlay TABLE] <verb> ...   TABLE (or REDKU_HOST_PKG_OVERLAY) maps names
+                                     Redku's edition table does not list
   pkg installed <name>...
   pkg installed-at <name>
   pkg available [--aur] <name>...

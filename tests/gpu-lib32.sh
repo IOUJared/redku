@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Hermetic behavior checks for ryoku-gpu-lib32. A fake DRM tree selects the
+# Hermetic behavior checks for redku-gpu-lib32. A fake DRM tree selects the
 # vendors and a fake host seam records the packages the helper requests.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-cmd="$here/../system/hardware/gpu/ryoku-gpu-lib32"
+cmd="$here/../system/hardware/gpu/redku-gpu-lib32"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -14,23 +14,23 @@ fakebin="$tmp/bin"
 mkdir -p "$fakebin"
 capture="$tmp/packages"
 
-cat >"$fakebin/ryoku-host" <<'EOF'
+cat >"$fakebin/redku-host" <<'EOF'
 #!/bin/sh
 case "${1:-}" in
   pkgmgr)
-    printf '%s\n' "${RYOKU_TEST_PKGMGR:-pacman}"
+    printf '%s\n' "${REDKU_TEST_PKGMGR:-pacman}"
     ;;
   pkg)
     shift
     if [ "${1:-}" = --overlay ]; then
-      printf '%s\n' "$2" >"$RYOKU_HOST_CAPTURE.overlay"
+      printf '%s\n' "$2" >"$REDKU_HOST_CAPTURE.overlay"
       shift 2
     fi
     case "${1:-}" in
       status)
         shift
         for name in "$@"; do
-          case " ${RYOKU_TEST_PROVIDED:-} " in
+          case " ${REDKU_TEST_PROVIDED:-} " in
             *" $name "*) printf '%s\tavailable\trepo\t\n' "$name" ;;
             *) printf '%s\tunavailable\t\tNot packaged here.\n' "$name" ;;
           esac
@@ -39,8 +39,8 @@ case "${1:-}" in
       install)
         shift
         while [ "$#" -gt 0 ] && [ "${1#--}" != "$1" ]; do shift; done
-        printf '%s\n' "$@" >"$RYOKU_HOST_CAPTURE"
-        exit "${RYOKU_HOST_INSTALL_EXIT:-0}"
+        printf '%s\n' "$@" >"$REDKU_HOST_CAPTURE"
+        exit "${REDKU_HOST_INSTALL_EXIT:-0}"
         ;;
       *) exit 2 ;;
     esac
@@ -50,7 +50,7 @@ case "${1:-}" in
     ;;
 esac
 EOF
-chmod +x "$fakebin/ryoku-host"
+chmod +x "$fakebin/redku-host"
 
 cat >"$fakebin/sudo" <<'EOF'
 #!/bin/sh
@@ -62,8 +62,8 @@ chmod +x "$fakebin/sudo"
 # no owner set, nvidia-utils is not installed at all.
 cat >"$fakebin/pacman" <<'EOF'
 #!/bin/sh
-[ "${1:-}" = -Qq ] && [ "${2:-}" = nvidia-utils ] && [ -n "${RYOKU_TEST_NVIDIA_UTILS:-}" ] || exit 1
-printf '%s\n' "$RYOKU_TEST_NVIDIA_UTILS"
+[ "${1:-}" = -Qq ] && [ "${2:-}" = nvidia-utils ] && [ -n "${REDKU_TEST_NVIDIA_UTILS:-}" ] || exit 1
+printf '%s\n' "$REDKU_TEST_NVIDIA_UTILS"
 EOF
 chmod +x "$fakebin/pacman"
 
@@ -75,8 +75,8 @@ mk_card() { # <drm-root> <cardN> <driver>
 
 packages_for() { # <drm-root>
   : >"$capture"
-  RYOKU_PACMAN_CONF="$conf" RYOKU_GPU_DRM_ROOT="$1" \
-    RYOKU_HOST_CAPTURE="$capture" PATH="$fakebin:/usr/bin:/bin" \
+  REDKU_PACMAN_CONF="$conf" REDKU_GPU_DRM_ROOT="$1" \
+    REDKU_HOST_CAPTURE="$capture" PATH="$fakebin:/usr/bin:/bin" \
     bash "$cmd" >/dev/null || return
   cat "$capture"
 }
@@ -100,10 +100,10 @@ grep -qx 'lib32-nvidia-utils' <<<"$(packages_for "$root")" \
 # A pre-Turing card runs a legacy branch whose utils provide nvidia-utils: the
 # helper asks for that branch's 32-bit half, never the conflicting Turing+ one.
 root="$tmp/nvidia-legacy"; mk_card "$root" card0 nvidia
-out="$(RYOKU_TEST_NVIDIA_UTILS=nvidia-580xx-utils packages_for "$root")"
+out="$(REDKU_TEST_NVIDIA_UTILS=nvidia-580xx-utils packages_for "$root")"
 grep -qx 'lib32-nvidia-580xx-utils' <<<"$out" || fail "legacy nvidia: missing the branch's 32-bit userspace"
 grep -qx 'lib32-nvidia-utils' <<<"$out" && fail "legacy nvidia: requested the conflicting Turing+ userspace"
-out="$(RYOKU_TEST_NVIDIA_UTILS=nvidia-utils packages_for "$root")"
+out="$(REDKU_TEST_NVIDIA_UTILS=nvidia-utils packages_for "$root")"
 grep -qx 'lib32-nvidia-utils' <<<"$out" || fail "turing nvidia: missing NVIDIA userspace"
 
 root="$tmp/hybrid"; mk_card "$root" card0 i915; mk_card "$root" card1 nvidia
@@ -120,10 +120,10 @@ grep -qE '^lib32-vulkan-(radeon|intel|nouveau)$|^lib32-nvidia-utils$' <<<"$out" 
 
 offconf="$tmp/pacman-noml.conf"
 printf '[core]\nInclude = /dev/null\n' >"$offconf"
-printf '#!/bin/sh\nexit 0\n' >"$fakebin/ryoku-pkg-multilib"
-chmod +x "$fakebin/ryoku-pkg-multilib"
-if RYOKU_PACMAN_CONF="$offconf" RYOKU_GPU_DRM_ROOT="$root" \
-    RYOKU_HOST_CAPTURE="$capture" PATH="$fakebin:/usr/bin:/bin" \
+printf '#!/bin/sh\nexit 0\n' >"$fakebin/redku-pkg-multilib"
+chmod +x "$fakebin/redku-pkg-multilib"
+if REDKU_PACMAN_CONF="$offconf" REDKU_GPU_DRM_ROOT="$root" \
+    REDKU_HOST_CAPTURE="$capture" PATH="$fakebin:/usr/bin:/bin" \
     bash "$cmd" >/dev/null 2>&1; then
   fail "multilib off: should have exited non-zero"
 fi
@@ -133,15 +133,15 @@ fi
 # names what it skips instead of failing on Arch-only names.
 root="$tmp/void"; mk_card "$root" card0 amdgpu
 : >"$capture"
-out="$(RYOKU_TEST_PKGMGR=xbps RYOKU_TEST_PROVIDED="lib32-vulkan-radeon" RYOKU_HOST_PKG_OVERLAY=/tables/void.tsv \
-    RYOKU_GPU_DRM_ROOT="$root" RYOKU_HOST_CAPTURE="$capture" \
+out="$(REDKU_TEST_PKGMGR=xbps REDKU_TEST_PROVIDED="lib32-vulkan-radeon" REDKU_HOST_PKG_OVERLAY=/tables/void.tsv \
+    REDKU_GPU_DRM_ROOT="$root" REDKU_HOST_CAPTURE="$capture" \
     PATH="$fakebin:/usr/bin:/bin" bash "$cmd" 2>&1)" || fail "Void lib32 install failed: $out"
 [[ $(cat "$capture") == lib32-vulkan-radeon ]] || fail "Void: installed $(tr '\n' ' ' <"$capture") instead of the provided ICD only"
 grep -Fq 'lib32-mesa has no package on this distribution' <<<"$out" || fail "Void: skipped baseline not named"
 [[ $(cat "$capture.overlay") == /tables/void.tsv ]] || fail "Void: catalogue table not forwarded across sudo"
 
 : >"$capture"
-if ! out="$(RYOKU_TEST_PKGMGR=xbps RYOKU_GPU_DRM_ROOT="$root" RYOKU_HOST_CAPTURE="$capture" \
+if ! out="$(REDKU_TEST_PKGMGR=xbps REDKU_GPU_DRM_ROOT="$root" REDKU_HOST_CAPTURE="$capture" \
     PATH="$fakebin:/usr/bin:/bin" bash "$cmd" 2>&1)"; then
   fail "no Void libraries at all should be non-fatal"
 fi

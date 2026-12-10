@@ -6,8 +6,8 @@ import "widgets" as Widgets
 ShellRoot {
     id: root
 
-    readonly property string shellDir: Quickshell.env("RYOKU_SHELL_DIR")
-        || (Quickshell.env("HOME") + "/.local/share/ryoku/shell")
+    readonly property string shellDir: Quickshell.env("REDKU_SHELL_DIR")
+        || (Quickshell.env("HOME") + "/.local/share/redku/shell")
     property var plugins: []
     property var entry: plugins.find(plugin => plugin.id === "fixture") || null
     readonly property string versionQuery: entry && entry.version

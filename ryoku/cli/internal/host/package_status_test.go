@@ -17,13 +17,13 @@ func writeTable(t *testing.T, distribution, rows string) string {
 	return path
 }
 
-// The catalogue overlay fills names the edition table does not list; Ryoku's
+// The catalogue overlay fills names the edition table does not list; Redku's
 // own row still wins for a name both tables map.
 func TestPackageOverlayFillsUnderTheEditionTable(t *testing.T) {
 	edition := writeTable(t, "void", "shared\tvoid-shared\tdesktop\t\n")
 	overlay := writeTable(t, "void", "obs-studio\tobs\tmedia\t\nshared\twrong-name\tmedia\t\nheroic\t-\tgaming\tHeroic is not packaged for Void.\n")
 	runner := &fakeRunner{}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": edition})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": edition})
 
 	if code := app.Package([]string{"--overlay", overlay, "local", "obs-studio", "shared", "plain"}); code != ExitOK {
 		t.Fatal(code)
@@ -48,14 +48,14 @@ func TestPackageOverlayFromEnvironmentMissingAndMalformed(t *testing.T) {
 	edition := writeTable(t, "void", "")
 	overlay := writeTable(t, "void", "obs-studio\tobs\tmedia\t\n")
 	runner := &fakeRunner{}
-	env := map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": edition, "RYOKU_HOST_PKG_OVERLAY": overlay}
+	env := map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": edition, "REDKU_HOST_PKG_OVERLAY": overlay}
 	app, stdout, stderr := testApp(runner, env)
 	if code := app.Package([]string{"local", "obs-studio"}); code != ExitOK || stdout.String() != "obs\n" {
 		t.Fatalf("env overlay = %d %q", code, stdout.String())
 	}
 
 	stdout.Reset()
-	env["RYOKU_HOST_PKG_OVERLAY"] = filepath.Join(t.TempDir(), "gone.tsv")
+	env["REDKU_HOST_PKG_OVERLAY"] = filepath.Join(t.TempDir(), "gone.tsv")
 	if code := app.Package([]string{"local", "obs-studio"}); code != ExitOK || stdout.String() != "obs-studio\n" {
 		t.Fatalf("missing overlay = %d %q", code, stdout.String())
 	}
@@ -111,7 +111,7 @@ func TestXBPSStatusAndInstallEnableTheRepositoriesARowNeeds(t *testing.T) {
 		}
 		return Result{}
 	}}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "xbps", "RYOKU_HOST_PKG_TABLE": edition})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": edition})
 
 	if code := app.Package([]string{"--overlay", overlay, "status", "steam", "firefox", "obs-studio", "heroic", "pair", "nothing-here"}); code != ExitOK {
 		t.Fatal(code)
@@ -156,7 +156,7 @@ func TestXBPSStatusAndInstallEnableTheRepositoriesARowNeeds(t *testing.T) {
 
 func TestDNFStatusBatchesTheRepositoryQuery(t *testing.T) {
 	edition := writeTable(t, "fedora", "")
-	overlay := writeTable(t, "fedora", "obs-studio\tobs-studio\tmedia\t\nsteam\t-\tgaming\tSteam needs RPM Fusion, which Ryoku does not enable.\nprovided\tvirtual-name\tmedia\t\n")
+	overlay := writeTable(t, "fedora", "obs-studio\tobs-studio\tmedia\t\nsteam\t-\tgaming\tSteam needs RPM Fusion, which Redku does not enable.\nprovided\tvirtual-name\tmedia\t\n")
 	var batches, providers []string
 	runner := &fakeRunner{paths: map[string]bool{"dnf5": true, "rpm": true}, answer: func(command Command) Result {
 		switch {
@@ -176,13 +176,13 @@ func TestDNFStatusBatchesTheRepositoryQuery(t *testing.T) {
 		}
 		return Result{}
 	}}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf", "RYOKU_HOST_PKG_TABLE": edition})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf", "REDKU_HOST_PKG_TABLE": edition})
 	if code := app.Package([]string{"--overlay", overlay, "status", "obs-studio", "steam", "bash", "provided", "missing"}); code != ExitOK {
 		t.Fatal(code)
 	}
 	want := strings.Join([]string{
 		"obs-studio\tavailable\trepo\t",
-		"steam\tunavailable\t\tSteam needs RPM Fusion, which Ryoku does not enable.",
+		"steam\tunavailable\t\tSteam needs RPM Fusion, which Redku does not enable.",
 		"bash\tinstalled\trepo\t",
 		"provided\tavailable\trepo\t",
 		"missing\tunavailable\t\tNot in the Fedora repositories.",
@@ -221,7 +221,7 @@ func TestDNFStatusMatchesArchitectureQualifiedNames(t *testing.T) {
 		}
 		return Result{Code: 1}
 	}}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "dnf", "RYOKU_HOST_PKG_TABLE": edition})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "dnf", "REDKU_HOST_PKG_TABLE": edition})
 	if code := app.Package([]string{"status", "lib32-mesa", "lib32-gamemode"}); code != ExitOK {
 		t.Fatal(code)
 	}
@@ -240,7 +240,7 @@ func TestPacmanStatusSplitsRepositoriesFromTheAUR(t *testing.T) {
 		}
 		return Result{}
 	}}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	if code := app.Package([]string{"status", "steam", "lutris", "heroic-games-launcher-bin"}); code != ExitOK {
 		t.Fatal(code)
 	}
@@ -252,7 +252,7 @@ func TestPacmanStatusSplitsRepositoriesFromTheAUR(t *testing.T) {
 
 func TestPackageStatusFailsWhenTheManagerCannotBeQueried(t *testing.T) {
 	runner := &fakeRunner{answer: func(command Command) Result { return Result{Code: 1} }}
-	app, stdout, _ := testApp(runner, map[string]string{"RYOKU_HOST_PKGMGR": "pacman"})
+	app, stdout, _ := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 	if code := app.Package([]string{"status", "steam"}); code != ExitFailure || stdout.Len() != 0 {
 		t.Fatalf("status with a broken pacman = %d %q", code, stdout.String())
 	}

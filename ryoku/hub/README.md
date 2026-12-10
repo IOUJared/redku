@@ -1,12 +1,12 @@
 # ryoku/hub/
 
-Ryoku Settings: the desktop's central GUI control center. A native Qt6/QML app
+Redku Settings: the desktop's central GUI control center. A native Qt6/QML app
 (Quickshell, not a webview) with a grouped, Kirigami-style sidebar and a global
 fuzzy search, opened with `Super + ,`. It floats and centres on top of the
-current windows. The product name is **Ryoku Settings**; the internal binary,
+current windows. The product name is **Redku Settings**; the internal binary,
 config directory, and `qs -c hub` invocation keep the original `hub` name.
 
-It is where you edit anything the Hyprland (Lua) config drives, plus the Ryoku
+It is where you edit anything the Hyprland (Lua) config drives, plus the Redku
 shell, in one place: monitors, appearance, input, keybinds, window rules,
 autostart, environment, the shell's look, the lock screen, and the update channel.
 
@@ -18,26 +18,26 @@ changing a page's look.
 
 ## Layout
 
-- `backend/` One Go program, `ryoku-hub`, the data plane. The QML front end shells
-  out to it the same way the rest of the desktop talks to `ryoku-shell`:
-  - `ryoku-hub keybinds` parses the live Hyprland binds
+- `backend/` One Go program, `redku-hub`, the data plane. The QML front end shells
+  out to it the same way the rest of the desktop talks to `redku-shell`:
+  - `redku-hub keybinds` parses the live Hyprland binds
     (`~/.config/hypr/modules/binds.lua`) into categorised, display-ready JSON.
-  - `ryoku-hub desktop get|defaults|save|preview|restore` reads and writes the
+  - `redku-hub desktop get|defaults|save|preview|restore` reads and writes the
     neutral desktop-settings document. `cursors`, `icons` and `layouts`
     enumerate installed choices for their pickers; `icon-theme set <theme>`
     validates and applies one icon theme to every GTK, Qt and shell consumer.
-  - `ryoku-hub config get|set <key> [value]` persists hub UI state as TOML at
-    `~/.config/ryoku/hub.toml` (last open section, update-check cadence).
-  - `ryoku-hub reload-cover import <path>` copies a supported local image,
+  - `redku-hub config get|set <key> [value]` persists hub UI state as TOML at
+    `~/.config/redku/hub.toml` (last open section, update-check cadence).
+  - `redku-hub reload-cover import <path>` copies a supported local image,
     animation, or video into managed user data and prints its descriptor;
-    `ryoku-hub reload-cover prune [<managed-path>]` removes every managed
+    `redku-hub reload-cover prune [<managed-path>]` removes every managed
     reload-cover asset, or all but the validated managed path when given.
-  - `ryoku-hub clipboard stats|prune` reports what the clipboard history
+  - `redku-hub clipboard stats|prune` reports what the clipboard history
     occupies (items, text bytes, image bytes) as read from the shell daemon, and
     prunes it: `prune` drops every unstarred entry with its files and prints the
     refreshed report. The daemon owns the entries, so the Hub never measures or
     deletes around it.
-  - `ryoku-hub wifi connect <ssid>` joins a Wi-Fi network with the passphrase
+  - `redku-hub wifi connect <ssid>` joins a Wi-Fi network with the passphrase
     read from stdin, through the shell daemon's `network.wifiConnect` (the
     bar's join). The SSID's saved profiles, which the new passphrase replaces,
     are deleted only once the daemon's socket answers. It exits 1 when the
@@ -45,11 +45,11 @@ changing a page's look.
     and 3 when the daemon did not run the join (it never answered, with
     nothing touched, or answered with any other error), so Connections joins
     through nmcli instead.
-  - `ryoku-hub lock list|set|apply-greeter` manages installed qylock themes:
+  - `redku-hub lock list|set|apply-greeter` manages installed qylock themes:
     `list` is the local inventory, `set` writes the in-session preference and
     applies the SDDM greeter, and `apply-greeter` carries the global 12/24-hour
     preference through the privileged install under
-    `/usr/share/sddm/themes/ryoku`. Settings owns activation only; themes are
+    `/usr/share/sddm/themes/redku`. Settings owns activation only; themes are
     installed by hand.
 - `quickshell/` The UI, hand-written Quickshell (QML), deployed to
   `~/.config/quickshell/hub` and launched with `qs -c hub`:
@@ -72,14 +72,14 @@ changing a page's look.
 - **General** holds language and regional formats, location, fonts, sounds, the
   installed icon-theme picker, and local user accounts. Its Users tab reads the
   host account capability, keeps standard accounts read-only, and sends
-  administrator changes through `pkexec ryoku-host users`; passwords travel on
+  administrator changes through `pkexec redku-host users`; passwords travel on
   stdin, never in process arguments.
 - **Displays** detect every connected monitor and arrange them on a drag canvas
-  (edges snap), with per-monitor resolution, refresh, scale, Ryoku interface
+  (edges snap), with per-monitor resolution, refresh, scale, Redku interface
   scale, bar and desktop-widget visibility, rotation, adaptive sync, mirroring,
   and enable/disable. Apply to the live session, or save a named
   profile keyed to the connected displays' hardware identity so it returns
-  automatically when you plug them in again. Backed by `ryoku-monitor`.
+  automatically when you plug them in again. Backed by `redku-monitor`.
 - **Appearance** window gaps, rounding and corner softness, border thickness,
   active/inactive opacity, inactive dimming, blur (size, passes, X-ray,
   vibrancy, noise), shadows (range, sharpness), the window glow, tiling layout
@@ -114,11 +114,11 @@ changing a page's look.
   suppression.
 - **Layer Rules** blur, dim, X-ray, or disable animations on layer-shell
   surfaces (bars, launchers, notification daemons) matched by namespace.
-- **Autostart** commands run at login, after the base Ryoku autostart.
+- **Autostart** commands run at login, after the base Redku autostart.
 - **Environment** environment variables for the Hyprland session.
 - **Shell** the live editor for the screen frame, the top island (its style: the
   classic fused island, a floating pill, or none, each with an optional
-  reveal-on-hover), and the desktop visualiser (writes `~/.config/ryoku/shell.json`
+  reveal-on-hover), and the desktop visualiser (writes `~/.config/redku/shell.json`
   and `visualizer.json`).
 - **Updates** the commits the checkout is behind on its channel, with an
   auto-check cadence.
@@ -126,11 +126,11 @@ changing a page's look.
 ## The override model
 
 The Lua-editing sections never touch the shipped Hyprland modules (those are
-re-laid by `ryoku materialize` on update). Instead:
+re-laid by `redku materialize` on update). Instead:
 
 - The editable source of truth is one JSON document at
-  `~/.config/ryoku/hypr.json`, owned by `ryoku-hub`.
-- From it, `ryoku-hub` generates `~/.config/hypr/settings.lua`, written only with
+  `~/.config/redku/hypr.json`, owned by `redku-hub`.
+- From it, `redku-hub` generates `~/.config/hypr/settings.lua`, written only with
   the values that diverge from the shipped defaults, so an untouched setting falls
   through to the base module. `hyprland.lua` `require`s it after the base modules
   and before `user.lua`, so the GUI's tweaks override the defaults while a
@@ -141,8 +141,8 @@ re-laid by `ryoku materialize` on update). Instead:
   autostart) that an eval cannot undo. Revert and leaving a page restore the saved
   state.
 
-Monitors are the exception: they are owned by `ryoku-monitor`, which writes
-`monitors.lua` and stores profiles under `~/.config/ryoku/monitors/`. Displays
+Monitors are the exception: they are owned by `redku-monitor`, which writes
+`monitors.lua` and stores profiles under `~/.config/redku/monitors/`. Displays
 edits stage in the canvas and only touch the live screens on Apply.
 
 ## Search
@@ -155,7 +155,7 @@ is a small subsequence scorer in `quickshell/fuzzy.js`.
 
 ## Deploy
 
-`ryoku/shell/deploy.sh` builds `ryoku-hub` onto `PATH` and copies the quickshell
+`ryoku/shell/deploy.sh` builds `redku-hub` onto `PATH` and copies the quickshell
 config to `~/.config/quickshell/hub`. The installer installs the prebuilt binary
 and the config; `installation/iso/build.sh` prebuilds the binary into the image
 payload. The `Super + ,` keybind and the float/centre window rule live in

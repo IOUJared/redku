@@ -66,7 +66,7 @@ Singleton {
 
     FileView {
         id: store
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/shell.json"
         blockLoading: true
         watchChanges: true
         printErrors: false
@@ -78,7 +78,7 @@ Singleton {
     Socket {
         id: ctl
         property string queued: ""
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
         function flushQueued() {
             if (!connected || !queued.length) return;
             write(queued); flush(); queued = "";

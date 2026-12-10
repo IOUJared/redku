@@ -1,9 +1,9 @@
 package doctor
 
-// A Ryoku session is Ryoku because ~/.config/<compositor>/ holds Ryoku's tree:
+// A Redku session is Redku because ~/.config/<compositor>/ holds Redku's tree:
 // its keybinds and the autostart line that starts the session target and the
 // shell daemon. A package lays that tree under
-// /usr/share/ryoku/config and writes nothing into ~/.config, and only the
+// /usr/share/redku/config and writes nothing into ~/.config, and only the
 // installer, the dev deploy, and an update on a box that already has it ever
 // materialize -- so a plain package install boots a bare compositor: the
 // compositor's own default keybinds, no shell, grey desktop, and nothing that
@@ -26,7 +26,7 @@ import (
 	wm "ryoku-wm"
 )
 
-// materializeNow is the config delivery `ryoku update` and the installer run.
+// materializeNow is the config delivery `redku update` and the installer run.
 // A var so a test drives the layout without a packaged base tree.
 var materializeNow = updater.Materialize
 
@@ -39,7 +39,7 @@ var sessionLive = func() bool { return wm.Detect().Live }
 // lifecycle entry point compositor autostart uses. A var keeps tests from
 // restarting the desktop they run on.
 var startSession = func() error {
-	return sys.Run("ryoku-power-cutover", "session-start")
+	return sys.Run("redku-power-cutover", "session-start")
 }
 
 // shippedProviders lists the providers whose tree the packaged base carries, i.e.
@@ -104,7 +104,7 @@ func generatedIncludesMissing(name string) bool {
 
 func reconcileConfigTree(checkOnly bool) recResult {
 	if !sys.Exists(sys.BaseConfigDir()) {
-		// A checkout box deploys its own tree (`ryoku deploy`): no packaged base
+		// A checkout box deploys its own tree (`redku deploy`): no packaged base
 		// to compare against, and nothing here to lay down.
 		return okRes(i18n.T("no packaged config tree on this box"))
 	}
@@ -114,19 +114,19 @@ func reconcileConfigTree(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes("%s", configGapDetail(live, other)).
-			withFix(i18n.T("ryoku doctor"))
+			withFix(i18n.T("redku doctor"))
 	}
 
 	if err := materializeNow(); err != nil {
 		return failRes(i18n.T("could not lay down the compositor config: %v"), err).
-			withFix(i18n.T("ryoku materialize"))
+			withFix(i18n.T("redku materialize"))
 	}
 	// The layout is proven by the entry points, not by materialize's exit code: a
 	// base that no longer ships a tree leaves the compositor bare either way.
 	stillLive, stillOther := missingConfigTrees()
 	if len(stillLive) > 0 {
 		return failRes("%s", configGapDetail(stillLive, stillOther)).
-			withFix(i18n.T("install that desktop's package, then run `ryoku doctor` again"))
+			withFix(i18n.T("install that desktop's package, then run `redku doctor` again"))
 	}
 	if len(live) > 0 && sessionLive() {
 		// The session came up before the tree existed, so the compositor already
@@ -135,7 +135,7 @@ func reconcileConfigTree(checkOnly bool) recResult {
 		if err := startSession(); err != nil {
 			return failRes(i18n.T("laid down the %s config but could not safely start the desktop: %v"),
 				strings.Join(live, ", "), err).
-				withFix(i18n.T("run `ryoku doctor` again from the live desktop"))
+				withFix(i18n.T("run `redku doctor` again from the live desktop"))
 		}
 		return fixedRes(i18n.T("laid down the %s config and started the desktop; log out and back in if a surface is still missing"),
 			strings.Join(live, ", "))

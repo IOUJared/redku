@@ -20,7 +20,7 @@ func TestCrashEnvScrub(t *testing.T) {
 	for _, name := range crashVars {
 		t.Setenv(name, "42")
 	}
-	t.Setenv("RYOKU_CRASHENV_KEEP", "keep-me")
+	t.Setenv("REDKU_CRASHENV_KEEP", "keep-me")
 
 	scrubQuickshellCrashEnv()
 
@@ -42,7 +42,7 @@ func TestCrashEnvScrub(t *testing.T) {
 			t.Errorf("child inherited %s=%q, want it unset", name, v)
 		}
 	}
-	if got := child["RYOKU_CRASHENV_KEEP"]; got != "keep-me" {
+	if got := child["REDKU_CRASHENV_KEEP"]; got != "keep-me" {
 		t.Errorf("unrelated var = %q, want %q", got, "keep-me")
 	}
 }

@@ -51,7 +51,7 @@ func reconcileMultilibRepo(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("%d 32-bit package(s) are installed but [multilib] is disabled, so `pacman -Syu` fails"), len(lib32)).
-			withFix(i18n.T("ryoku doctor re-enables [multilib] in %s"), conf)
+			withFix(i18n.T("redku doctor re-enables [multilib] in %s"), conf)
 	}
 	out, ok := enableMultilibSection(string(body))
 	if !ok {

@@ -10,10 +10,10 @@ import (
 
 const (
 	snapshotsUnavailableReason = "Snapshots are not available on this host, so updates cannot be rolled back."
-	snapshotPreviewReason      = "This boot runs %s read-only and keeps its changes in RAM. Run `sudo ryoku boot-menu restore` to make it the system, or reboot to go back."
+	snapshotPreviewReason      = "This boot runs %s read-only and keeps its changes in RAM. Run `sudo redku boot-menu restore` to make it the system, or reboot to go back."
 )
 
-// Snapshots reports whether this host provides Ryoku's snapper-based safety net.
+// Snapshots reports whether this host provides Redku's snapper-based safety net.
 // A snapshot look boot does not: its root is an overlay snapper cannot open, and
 // a snapshot taken or a config changed there would be gone at the next boot.
 func (a *App) Snapshots() (supported bool, reason string) {
@@ -27,15 +27,15 @@ func (a *App) Snapshots() (supported bool, reason string) {
 	return true, ""
 }
 
-// SnapshotPreview names the subvolume this boot looks at (rd.ryoku.preview,
-// set by the Ryoku snapshots boot menu), or "" for an ordinary boot.
+// SnapshotPreview names the subvolume this boot looks at (rd.redku.preview,
+// set by the Redku snapshots boot menu), or "" for an ordinary boot.
 func (a *App) SnapshotPreview() string {
 	data, err := os.ReadFile(a.cfg.ProcCmdline)
 	if err != nil {
 		return ""
 	}
 	for _, field := range strings.Fields(string(data)) {
-		if value, ok := strings.CutPrefix(field, "rd.ryoku.preview="); ok {
+		if value, ok := strings.CutPrefix(field, "rd.redku.preview="); ok {
 			return value
 		}
 	}

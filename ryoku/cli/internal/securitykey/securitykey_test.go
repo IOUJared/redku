@@ -99,7 +99,7 @@ func TestFakeFIDOStatusAndEnroll(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	t.Setenv("USER", "nero")
-	t.Setenv("RYOKU_FAKE_FIDO", "1")
+	t.Setenv("REDKU_FAKE_FIDO", "1")
 	st := gatherStatus()
 	if !st.Supported || !st.DevicePresent || st.DeviceName == "" {
 		t.Fatalf("fake FIDO status missing device: %#v", st)
@@ -161,7 +161,7 @@ func TestStatusJSONReflectsPamAndCredentials(t *testing.T) {
 	pamRoot := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	t.Setenv("USER", "nero")
-	t.Setenv("RYOKU_SECURITY_KEY_PAM_ROOT", pamRoot)
+	t.Setenv("REDKU_SECURITY_KEY_PAM_ROOT", pamRoot)
 	for _, name := range []string{"sudo", "polkit-1", "sddm"} {
 		if err := os.WriteFile(filepath.Join(pamRoot, name), []byte("auth include system-auth\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -205,7 +205,7 @@ func TestSetPolicyRewritesEnabledTargets(t *testing.T) {
 	cfg := t.TempDir()
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
-	t.Setenv("RYOKU_SECURITY_KEY_PAM_ROOT", root)
+	t.Setenv("REDKU_SECURITY_KEY_PAM_ROOT", root)
 	t.Setenv("USER", "nero")
 	if err := writeAuthFile(authFile{creds: []string{"cred-a"}}); err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestSetPolicyRewritesEnabledTargets(t *testing.T) {
 
 func TestRunApplyPAMUsesFixtureRoot(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("RYOKU_SECURITY_KEY_PAM_ROOT", root)
+	t.Setenv("REDKU_SECURITY_KEY_PAM_ROOT", root)
 	path := filepath.Join(root, "sudo")
 	if err := os.WriteFile(path, []byte("auth include system-auth\naccount include system-auth\n"), 0o644); err != nil {
 		t.Fatal(err)

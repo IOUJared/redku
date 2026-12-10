@@ -66,7 +66,7 @@ func TestDirectionalFocusFallsThroughToAdjacentMonitor(t *testing.T) {
 func TestRecoveryBindsBypassShortcutInhibitor(t *testing.T) {
 	rendered, _ := genBinds(loadStore(""))
 	for _, want := range []string{
-		`Super+Escape allow-inhibiting=false { spawn "ryoku-shell" "quicksettings"; }`,
+		`Super+Escape allow-inhibiting=false { spawn "redku-shell" "quicksettings"; }`,
 		`Super+Shift+Escape allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }`,
 	} {
 		if !strings.Contains(rendered, want) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every [ryoku] package must build without resolving dependencies over the
+# Every [redku] package must build without resolving dependencies over the
 # network. Pinned, checksummed source=() downloads are fine; unpinned dependency
 # resolution is not, because it is neither verifiable nor available offline.
 #
@@ -34,7 +34,7 @@ for p in "${gradle_pkgs[@]}"; do
   n=$(basename "$(dirname "$p")")
   body=$(build_body "$p")
   grep -qF 'offline.init.gradle' <<<"$body" || fail "$n: gradle build must pass -I offline.init.gradle"
-  grep -qF 'ryoku.offline.repo' <<<"$body" || fail "$n: gradle build must set ryoku.offline.repo"
+  grep -qF 'redku.offline.repo' <<<"$body" || fail "$n: gradle build must set redku.offline.repo"
 done
 
 # --- the shared vendored repo is present and carries the plugin -------------
@@ -52,8 +52,8 @@ count=$(find "$go/repo" -name '*.jar' | wc -l)
 payload_build_body() {
   sed -n '/^build)/,/^[[:space:]]*;;/p' "$1" | sed -e 's/#.*//' -e '/^[[:space:]]*$/d'
 }
-# shellcheck disable=SC2016  # $RYOKU_BUILD_DIR is matched literally in the payloads
-mapfile -t go_pkgs < <(grep -rlE 'go build .*-o "\$RYOKU_BUILD_DIR' "$pkgs"/*/payload.sh | sort)
+# shellcheck disable=SC2016  # $REDKU_BUILD_DIR is matched literally in the payloads
+mapfile -t go_pkgs < <(grep -rlE 'go build .*-o "\$REDKU_BUILD_DIR' "$pkgs"/*/payload.sh | sort)
 [[ ${#go_pkgs[@]} -gt 0 ]] || fail "no go payload builds found; did the layout change?"
 for p in "${go_pkgs[@]}"; do
   n=$(basename "$(dirname "$p")")

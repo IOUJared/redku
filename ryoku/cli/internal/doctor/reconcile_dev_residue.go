@@ -14,8 +14,8 @@ import (
 
 // ---- reconciler: stale dev/recovery residue ------------------------------------
 
-// reconcileDevResidue clears home-installed Ryoku artifacts off a packaged box.
-// deploy.sh (the dev loop, and `ryoku recovery`) installs binaries into
+// reconcileDevResidue clears home-installed Redku artifacts off a packaged box.
+// deploy.sh (the dev loop, and `redku recovery`) installs binaries into
 // ~/.local/bin and QML modules into ~/.local/lib/qt6/qml; both outrank the
 // packaged copies on PATH and the QML import path, so once the box is back on
 // the pacman channel the leftovers pin it to whatever vintage last deployed
@@ -49,7 +49,7 @@ var (
 		for _, unit := range units {
 			// The bridge is opt-in and has no later doctor check to start it.
 			// Resetting a failed unit alone leaves wallpaper clients disconnected.
-			if unit == "ryoku-palette-bridge.service" &&
+			if unit == "redku-palette-bridge.service" &&
 				(devService([]string{"--user", "is-enabled", unit}) == host.ExitOK ||
 					devService([]string{"--user", "is-active", unit}) == host.ExitOK) {
 				if devService([]string{"--user", "restart", unit}) != host.ExitOK {
@@ -65,7 +65,7 @@ func reconcileDevResidue(checkOnly bool) recResult {
 	if sys.ResolveRepo() != "" {
 		return okRes(i18n.T("checkout box; home-deployed artifacts are the live desktop"))
 	}
-	if !devPackageInstalled("ryoku-desktop") {
+	if !devPackageInstalled("redku-desktop") {
 		return okRes(i18n.T("not a packaged install"))
 	}
 	l := residueLayout{
@@ -86,17 +86,17 @@ func reconcileDevResidue(checkOnly bool) recResult {
 	}
 
 	var residue []string
-	if qml := filepath.Join(sys.Home(), ".local", "lib", "qt6", "qml", "Ryoku"); sys.Exists(qml) {
+	if qml := filepath.Join(sys.Home(), ".local", "lib", "qt6", "qml", "Redku"); sys.Exists(qml) {
 		residue = append(residue, qml)
 	}
-	// every ~/.local/bin entry that shadows a Ryoku-packaged /usr/bin binary.
+	// every ~/.local/bin entry that shadows a Redku-packaged /usr/bin binary.
 	// deploy.sh installs a wide, release-dependent set (shell, CLI, hub,
 	// hardware helpers, app bins), so pacman is the manifest: a
-	// home copy of anything a ryoku package ships is residue. A fixed name
+	// home copy of anything a redku package ships is residue. A fixed name
 	// list here once missed a shipped player and the helpers, leaving stale
 	// copies shadowing every later update. Anything the packages
-	// never shipped (a user's own script) has no ryoku-owned /usr/bin twin
-	// and is left alone; a wrapper deliberately named after a packaged ryoku
+	// never shipped (a user's own script) has no redku-owned /usr/bin twin
+	// and is left alone; a wrapper deliberately named after a packaged redku
 	// tool is treated as residue too -- doctor owns converging the packaged
 	// toolchain, and an intercepted tool is exactly the drift it heals.
 	entries, _ := os.ReadDir(l.localBin)
@@ -118,7 +118,7 @@ func reconcileDevResidue(checkOnly bool) recResult {
 			what = append(what, h.path)
 		}
 		return wouldRes(i18n.T("stale home-deployed artifacts shadow the packaged install: %s"), strings.Join(what, ", ")).
-			withFix(i18n.T("ryoku doctor removes them; the packaged copies take over on the next reload"))
+			withFix(i18n.T("redku doctor removes them; the packaged copies take over on the next reload"))
 	}
 	// report what could not be removed: a survivor keeps shadowing the packaged
 	// install (Hyprland's autostart relaunches it by PATH at next login), so
@@ -136,13 +136,13 @@ func reconcileDevResidue(checkOnly bool) recResult {
 	}
 	if len(kept) > 0 {
 		return failRes(i18n.T("could not remove home-deployed artifact(s) or reload repaired user units: %s"), strings.Join(kept, ", ")).
-			withFix(i18n.T("remove them by hand (check ownership/permissions), then `ryoku reload`"))
+			withFix(i18n.T("remove them by hand (check ownership/permissions), then `redku reload`"))
 	}
-	return fixedRes(i18n.T("removed %d home-deployed artifact(s) shadowing the packaged install and pointed %d user unit file(s) back at the packaged binaries; `ryoku reload` switches to the packaged shell"), len(residue), len(heals))
+	return fixedRes(i18n.T("removed %d home-deployed artifact(s) shadowing the packaged install and pointed %d user unit file(s) back at the packaged binaries; `redku reload` switches to the packaged shell"), len(residue), len(heals))
 }
 
 // packagedTwin reports whether a ~/.local/bin entry of this name shadows a
-// /usr/bin binary a Ryoku package ships.
+// /usr/bin binary a Redku package ships.
 var packagedTwin = func(name string) bool {
 	usr := "/usr/bin/" + name
 	if !devPathExists(usr) {
@@ -153,18 +153,18 @@ var packagedTwin = func(name string) bool {
 		return false
 	}
 	owner = strings.TrimSpace(owner)
-	return strings.HasPrefix(owner, "ryoku")
+	return strings.HasPrefix(owner, "redku")
 }
 
 // homeRyokuCall matches a shell function that runs the CLI from ~/.local/bin,
-// not a ryoku-shell or ryoku-hub path that merely shares the prefix.
-var homeRyokuCall = regexp.MustCompile(`\.local/bin/ryoku(\s|$)`)
+// not a redku-shell or redku-hub path that merely shares the prefix.
+var homeRyokuCall = regexp.MustCompile(`\.local/bin/redku(\s|$)`)
 
 // homeRyokuWrapper names the fish function the retired dev-switch installed to
-// route `ryoku` to the home build. Once that build is cleared it turns every
-// `ryoku` command into "Unknown command", update included, so it goes with it.
+// route `redku` to the home build. Once that build is cleared it turns every
+// `redku` command into "Unknown command", update included, so it goes with it.
 func homeRyokuWrapper(configHome string) string {
-	p := filepath.Join(configHome, "fish", "functions", "ryoku.fish")
+	p := filepath.Join(configHome, "fish", "functions", "redku.fish")
 	if b, err := os.ReadFile(p); err == nil && homeRyokuCall.Match(b) {
 		return p
 	}
@@ -180,7 +180,7 @@ const devBinDropIn = "ryoku-dev-bin.conf"
 type residueLayout struct {
 	localBin   string // ~/.local/bin
 	configHome string // ~/.config
-	editsDir   string // ~/.config/ryoku/user_edits
+	editsDir   string // ~/.config/redku/user_edits
 	baseDir    string // the packaged base config materialize lays
 	usrUnits   string // /usr/lib/systemd/user
 }

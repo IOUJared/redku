@@ -12,7 +12,7 @@ import (
 // greeter parses.
 func TestPublishGreeterNumlock(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "greeter-numlock")
-	t.Setenv("RYOKU_GREETER_NUMLOCK_FILE", file)
+	t.Setenv("REDKU_GREETER_NUMLOCK_FILE", file)
 
 	read := func() string {
 		b, err := os.ReadFile(file)

@@ -58,8 +58,8 @@ func TestReconcileBootSpaceInaccessible(t *testing.T) {
 	if !strings.Contains(res.detail, "cannot inspect kernel images on /boot to verify headroom") {
 		t.Errorf("expected note about inspecting kernel images, got: %s", res.detail)
 	}
-	if res.remedy != "sudo ryoku doctor --check" {
-		t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", res.remedy)
+	if res.remedy != "sudo redku doctor --check" {
+		t.Errorf("expected remedy 'sudo redku doctor --check', got %q", res.remedy)
 	}
 }
 
@@ -136,8 +136,8 @@ func TestReconcileBootSpaceUnknownFreeSpaceWarns(t *testing.T) {
 	if !strings.Contains(res.detail, "cannot measure free space on /boot to verify headroom") {
 		t.Errorf("unexpected detail: %s", res.detail)
 	}
-	if res.remedy != "sudo ryoku doctor --check" {
-		t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", res.remedy)
+	if res.remedy != "sudo redku doctor --check" {
+		t.Errorf("expected remedy 'sudo redku doctor --check', got %q", res.remedy)
 	}
 }
 

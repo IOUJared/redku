@@ -30,7 +30,7 @@ func fakeLocker(t *testing.T, home, body string) {
 		t.Fatal(err)
 	}
 	launcher := "#!/bin/sh\nexec \"$HOME/.local/share/quickshell-lockscreen/lock.sh\" \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ryoku-qylock-lock"), []byte(launcher), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "redku-qylock-lock"), []byte(launcher), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -86,8 +86,8 @@ func TestLockerProcessLookupIncludesSessionWrapper(t *testing.T) {
 	root := t.TempDir()
 	for pid, command := range map[string]string{
 		"101": "bash\x00/home/user/.local/share/quickshell-lockscreen/lock.sh\x00",
-		"102": "bash\x00/home/user/.local/share/ryoku/qylock-next/lockscreen/lock.sh\x00",
-		"103": "bash\x00/usr/bin/ryoku-qylock-lock\x00",
+		"102": "bash\x00/home/user/.local/share/redku/qylock-next/lockscreen/lock.sh\x00",
+		"103": "bash\x00/usr/bin/redku-qylock-lock\x00",
 	} {
 		dir := filepath.Join(root, pid)
 		if err := os.Mkdir(dir, 0o755); err != nil {
@@ -170,7 +170,7 @@ fi
 rm -f "$XDG_RUNTIME_DIR/qylock.$XDG_SESSION_ID.locked"
 : >"$UNLOCK_PREPARED"
 `
-	if err := os.WriteFile(filepath.Join(client, "ryoku-qylock-unlock-prepare"), []byte(prepare), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(client, "redku-qylock-unlock-prepare"), []byte(prepare), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "loginctl"), []byte(loginctl), 0o755); err != nil {
@@ -490,7 +490,7 @@ exit 17
 		}
 		for name, body := range map[string]string{
 			"killall":  "#!/bin/sh\nexit 0\n",
-			"ryoku":    "#!/bin/sh\nexit 0\n",
+			"redku":    "#!/bin/sh\nexit 0\n",
 			"loginctl": liveSessionLoginctl,
 		} {
 			if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
@@ -633,7 +633,7 @@ func TestLockLauncherFlockLeavesActiveMarkerUntouched(t *testing.T) {
 	for name, body := range map[string]string{
 		"quickshell": "#!/bin/sh\nprintf 'x\\n' >> \"$QYLOCK_TEST_STARTS\"\n: > \"$QYLOCK_TEST_READY\"\nwhile [ ! -e \"$QYLOCK_TEST_RELEASE\" ]; do sleep 0.01; done\n",
 		"killall":    "#!/bin/sh\nexit 0\n",
-		"ryoku":      "#!/bin/sh\nexit 0\n",
+		"redku":      "#!/bin/sh\nexit 0\n",
 		"loginctl":   liveSessionLoginctl,
 	} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
@@ -712,7 +712,7 @@ if [ ! -e "$XDG_RUNTIME_DIR/qylock.test.locked" ]; then
 fi
 `,
 		"killall":  "#!/bin/sh\nexit 0\n",
-		"ryoku":    "#!/bin/sh\nexit 0\n",
+		"redku":    "#!/bin/sh\nexit 0\n",
 		"loginctl": liveSessionLoginctl,
 	} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {

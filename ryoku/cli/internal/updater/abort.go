@@ -9,7 +9,7 @@ import (
 )
 
 // A run can be stopped -- Ctrl-C, a closed terminal, or the Hub's Stop on a
-// stalled step (`ryoku update --cancel`). Dying on the signal would leave
+// stalled step (`redku update --cancel`). Dying on the signal would leave
 // whatever the run had quiesced quiesced: no shell, a sleep block that denies
 // every suspend until logout. So a stop unwinds instead: each step that takes
 // something registers how to give it back, the handler runs those in reverse,

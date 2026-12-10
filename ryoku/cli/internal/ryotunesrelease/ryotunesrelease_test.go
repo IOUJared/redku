@@ -206,7 +206,7 @@ func stableFixture() *fixture {
 }
 
 // Check must not touch the network, or install anything, when Ryotunes is not
-// installed: Ryoku tracks an app the box has, it does not resurrect a removed one.
+// installed: Redku tracks an app the box has, it does not resurrect a removed one.
 func TestCheckSkipsUninstalled(t *testing.T) {
 	f := stableFixture()
 	srv := f.server()
@@ -722,7 +722,7 @@ func TestVerifyStagedDigest(t *testing.T) {
 func TestPackageOperationsAreUnavailableWithoutPacman(t *testing.T) {
 	for _, manager := range []string{"dnf", "xbps"} {
 		t.Run(manager, func(t *testing.T) {
-			t.Setenv("RYOKU_HOST_PKGMGR", manager)
+			t.Setenv("REDKU_HOST_PKGMGR", manager)
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			for name, operation := range map[string]func(context.Context) (Status, error){

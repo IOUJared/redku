@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 #
-# install-qylock: install the Ryoku qylock SDDM greeter and in-session lock.
+# install-qylock: install the Redku qylock SDDM greeter and in-session lock.
 #
 # Run this on the target system (during install, or by hand later). It installs
 # the vendored "clockwork/orbital" theme as the SDDM greeter, wires SDDM to use
 # it, and safely installs one complete in-session lock generation. With the
 # activation service present it stages for the next matching daemon start; on a
 # fresh offline system it installs live. Offline provisioning sets
-# `RYOKU_QYLOCK_MODE=live`; guarded updates and deploys set `stage`. The bundle
+# `REDKU_QYLOCK_MODE=live`; guarded updates and deploys set `stage`. The bundle
 # ships next to this script and needs no network.
 #
 # What it does:
-#   1. installs themes/clockwork/orbital to /usr/share/sddm/themes/ryoku
-#   2. writes /etc/sddm.conf.d/99-ryoku.conf with [Theme] Current=ryoku
-#   3. stages quickshell-lockscreen for the next ryoku-shell daemon start
+#   1. installs themes/clockwork/orbital to /usr/share/sddm/themes/redku
+#   2. writes /etc/sddm.conf.d/99-redku.conf with [Theme] Current=redku
+#   3. stages quickshell-lockscreen for the next redku-shell daemon start
 #   4. stages the shipped fallback theme without copying optional themes
 #   5. seeds ~/.config/qylock/theme = clockwork/orbital when absent
 #
@@ -24,7 +24,7 @@
 # Usage:
 #   install-qylock                auto-select a safe staged or offline install
 #   install-qylock --dry-run      print the plan, change nothing
-#   RYOKU_DRYRUN=1 install-qylock  same, via the shared installer switch
+#   REDKU_DRYRUN=1 install-qylock  same, via the shared installer switch
 #
 # Privilege model: system paths (/usr/share/sddm, /etc/sddm.conf.d) need root;
 # the user paths (~/.local, ~/.config) must stay owned by the login user. When
@@ -34,12 +34,12 @@
 
 set -euo pipefail
 
-# --- dry-run switch (shared installer convention: RYOKU_DRYRUN=1) -------------
-RYOKU_DRYRUN="${RYOKU_DRYRUN:-0}"
+# --- dry-run switch (shared installer convention: REDKU_DRYRUN=1) -------------
+REDKU_DRYRUN="${REDKU_DRYRUN:-0}"
 PRINT_GENERATION=0
 for arg in "$@"; do
   case "$arg" in
-    --dry-run) RYOKU_DRYRUN=1 ;;
+    --dry-run) REDKU_DRYRUN=1 ;;
     --print-generation) PRINT_GENERATION=1 ;;
     -h | --help)
       sed -n '2,32p' "$0"
@@ -53,7 +53,7 @@ for arg in "$@"; do
 done
 
 run() {
-  if [[ $RYOKU_DRYRUN == 1 ]]; then
+  if [[ $REDKU_DRYRUN == 1 ]]; then
     printf 'DRYRUN: %s\n' "$*"
     return 0
   fi
@@ -62,7 +62,7 @@ run() {
 
 # --- resolve where things live -----------------------------------------------
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-BUNDLE="${RYOKU_QYLOCK_BUNDLE:-$SCRIPT_DIR/qylock}"
+BUNDLE="${REDKU_QYLOCK_BUNDLE:-$SCRIPT_DIR/qylock}"
 
 if [[ ! -f $BUNDLE/themes/clockwork/orbital/Main.qml ]]; then
   echo "install-qylock: qylock bundle not found at $BUNDLE" >&2
@@ -116,7 +116,7 @@ user() { run "${USER_RUN[@]}" "$@"; }
 write_root() {
   local path="$1" content
   content="$(cat)"
-  if [[ $RYOKU_DRYRUN == 1 ]]; then
+  if [[ $REDKU_DRYRUN == 1 ]]; then
     printf 'DRYRUN: write (root) %s:\n%s\n' "$path" "$content"
     return 0
   fi
@@ -126,7 +126,7 @@ write_root() {
 write_user() {
   local path="$1" content
   content="$(cat)"
-  if [[ $RYOKU_DRYRUN == 1 ]]; then
+  if [[ $REDKU_DRYRUN == 1 ]]; then
     printf 'DRYRUN: write (%s) %s:\n%s\n' "$TARGET_USER" "$path" "$content"
     return 0
   fi
@@ -155,54 +155,54 @@ legacy_tape_manifest() {
 
 QYLOCK_DIR="$TARGET_HOME/.local/share/qylock"
 LIVE_LOCK_DIR="$TARGET_HOME/.local/share/quickshell-lockscreen"
-STAGE_ROOT="$TARGET_HOME/.local/share/ryoku/qylock-next"
+STAGE_ROOT="$TARGET_HOME/.local/share/redku/qylock-next"
 STAGE_TMP="$STAGE_ROOT.staging.$$"
 
-# A locked screen or a Ryoku cutover guard holds these on purpose; say which
+# A locked screen or a Redku cutover guard holds these on purpose; say which
 # lock is busy and who to look at instead of hanging silently, then wait.
 wait_flock() {
   local fd=$1 path=$2
   flock -n "$fd" && return 0
-  echo "install-qylock: waiting for $path; a lock screen or a Ryoku qylock guard holds it (fuser -v $path)" >&2
+  echo "install-qylock: waiting for $path; a lock screen or a Redku qylock guard holds it (fuser -v $path)" >&2
   flock "$fd"
 }
 
 acquire_mutation_guard() {
-  [[ ${RYOKU_QYLOCK_MUTATION_GUARDED:-0} != 1 ]] || return 0
-  (( RYOKU_DRYRUN == 0 )) || return 0
+  [[ ${REDKU_QYLOCK_MUTATION_GUARDED:-0} != 1 ]] || return 0
+  (( REDKU_DRYRUN == 0 )) || return 0
   command -v flock >/dev/null 2>&1 || {
     echo "install-qylock: flock is required for safe generation mutation" >&2
     return 1
   }
-  local runtime_dir="${RYOKU_QYLOCK_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
-  exec 6>"$runtime_dir/ryoku-qylock-mutation.lock"
-  wait_flock 6 "$runtime_dir/ryoku-qylock-mutation.lock"
+  local runtime_dir="${REDKU_QYLOCK_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+  exec 6>"$runtime_dir/redku-qylock-mutation.lock"
+  wait_flock 6 "$runtime_dir/redku-qylock-mutation.lock"
 }
 
 external_generation_guard_ready() {
-  local runtime_dir="${RYOKU_QYLOCK_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
-  [[ -r $runtime_dir/ryoku-qylock-generation-guard.ready ]] || return 1
+  local runtime_dir="${REDKU_QYLOCK_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+  [[ -r $runtime_dir/redku-qylock-generation-guard.ready ]] || return 1
   if command -v systemctl >/dev/null 2>&1; then
-    systemctl --user is-active --quiet ryoku-qylock-generation-guard.service
+    systemctl --user is-active --quiet redku-qylock-generation-guard.service
   else
-    ryoku-power-cutover generation-guard-ready
+    redku-power-cutover generation-guard-ready
   fi
 }
 
 activation_contract_present() {
-  [[ -x /usr/bin/ryoku-qylock-activate ||
-     -x $TARGET_HOME/.local/bin/ryoku-qylock-activate ]] || return 1
+  [[ -x /usr/bin/redku-qylock-activate ||
+     -x $TARGET_HOME/.local/bin/redku-qylock-activate ]] || return 1
   local unit
   if [ -d /run/systemd/system ]; then
-    for unit in "$TARGET_HOME/.config/systemd/user/ryoku-shell.service" \
-      /usr/lib/systemd/user/ryoku-shell.service; do
+    for unit in "$TARGET_HOME/.config/systemd/user/redku-shell.service" \
+      /usr/lib/systemd/user/redku-shell.service; do
       [[ -f $unit ]] || continue
-      grep -Eq '^ExecStartPre=.*ryoku-qylock-activate([[:space:]]|$)' "$unit" && return 0
+      grep -Eq '^ExecStartPre=.*redku-qylock-activate([[:space:]]|$)' "$unit" && return 0
     done
   else
-    unit="$TARGET_HOME/.config/service/ryoku-shell/run"
+    unit="$TARGET_HOME/.config/service/redku-shell/run"
     [[ -f $unit ]] &&
-      grep -Eq '(^|[[:space:]"/])ryoku-qylock-activate([[:space:]"]|$)' "$unit" &&
+      grep -Eq '(^|[[:space:]"/])redku-qylock-activate([[:space:]"]|$)' "$unit" &&
       return 0
   fi
   return 1
@@ -221,7 +221,7 @@ lock_runtime_active() {
   local uid
   uid="$(id -u "$TARGET_USER")" || return 0
   command -v pgrep >/dev/null 2>&1 || return 0
-  pgrep -u "$uid" -x ryoku-shell >/dev/null 2>&1 || lock_client_active
+  pgrep -u "$uid" -x redku-shell >/dev/null 2>&1 || lock_client_active
 }
 
 generation_guard_owned=0
@@ -236,8 +236,8 @@ release_generation_guard() {
 
 acquire_generation_guard() {
   local target_uid runtime_dir
-  [[ ${RYOKU_QYLOCK_GENERATION_GUARDED:-0} != 1 ]] || return 0
-  (( RYOKU_DRYRUN == 0 )) || return 0
+  [[ ${REDKU_QYLOCK_GENERATION_GUARDED:-0} != 1 ]] || return 0
+  (( REDKU_DRYRUN == 0 )) || return 0
   target_uid="$(id -u "$TARGET_USER")"
   if (( EUID == 0 && target_uid != EUID )); then
     if lock_runtime_active; then
@@ -250,23 +250,23 @@ acquire_generation_guard() {
     echo "install-qylock: flock is required for safe generation publication" >&2
     return 1
   }
-  runtime_dir="${RYOKU_QYLOCK_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
-  exec 8>"$runtime_dir/ryoku-qylock-launch.lock"
-  wait_flock 8 "$runtime_dir/ryoku-qylock-launch.lock"
-  exec 7>"$runtime_dir/ryoku-qylock-generation.lock"
-  wait_flock 7 "$runtime_dir/ryoku-qylock-generation.lock"
+  runtime_dir="${REDKU_QYLOCK_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+  exec 8>"$runtime_dir/redku-qylock-launch.lock"
+  wait_flock 8 "$runtime_dir/redku-qylock-launch.lock"
+  exec 7>"$runtime_dir/redku-qylock-generation.lock"
+  wait_flock 7 "$runtime_dir/redku-qylock-generation.lock"
   generation_guard_owned=1
   trap release_generation_guard EXIT
 }
 
-QYLOCK_MODE="${RYOKU_QYLOCK_MODE:-auto}"
+QYLOCK_MODE="${REDKU_QYLOCK_MODE:-auto}"
 case "$QYLOCK_MODE" in
   auto)
     if activation_contract_present; then
       QYLOCK_MODE=stage
     elif lock_runtime_active; then
       echo "install-qylock: a lock daemon is live but no staged activation contract is installed" >&2
-      echo "  deploy or update ryoku-shell before replacing its lock client" >&2
+      echo "  deploy or update redku-shell before replacing its lock client" >&2
       exit 1
     else
       QYLOCK_MODE=live
@@ -274,22 +274,22 @@ case "$QYLOCK_MODE" in
     ;;
   stage | live) ;;
   *)
-    echo "install-qylock: RYOKU_QYLOCK_MODE must be auto, stage, or live" >&2
+    echo "install-qylock: REDKU_QYLOCK_MODE must be auto, stage, or live" >&2
     exit 1
     ;;
 esac
 
 if [[ $QYLOCK_MODE == stage &&
-      ${RYOKU_QYLOCK_GENERATION_GUARDED:-0} != 1 ]] &&
+      ${REDKU_QYLOCK_GENERATION_GUARDED:-0} != 1 ]] &&
    lock_runtime_active; then
   echo "install-qylock: live daemon staging requires the generation cutover helper" >&2
   exit 1
 fi
 
 acquire_mutation_guard
-if [[ ${RYOKU_QYLOCK_GENERATION_GUARDED:-0} == 1 &&
-      ${RYOKU_QYLOCK_INLINE_GENERATION_GUARD:-0} != 1 &&
-      $RYOKU_DRYRUN != 1 ]] &&
+if [[ ${REDKU_QYLOCK_GENERATION_GUARDED:-0} == 1 &&
+      ${REDKU_QYLOCK_INLINE_GENERATION_GUARD:-0} != 1 &&
+      $REDKU_DRYRUN != 1 ]] &&
    ! external_generation_guard_ready; then
   echo "install-qylock: external generation guard was lost before publication" >&2
   exit 1
@@ -326,7 +326,7 @@ Vendored from commit: cde4d11e9e3d385620becdc877a0521e40a55e47
 Author: Darkkal44 and qylock contributors
 License: GNU General Public License version 3; see LICENSE
 
-Ryoku adds assets/preview.gif as catalogue media rendered from the theme. The preview is not installed with the runtime payload.
+Redku adds assets/preview.gif as catalogue media rendered from the theme. The preview is not installed with the runtime payload.
 EOF
   user chmod 0644 \
     "$product_tape/LICENSE" \
@@ -352,30 +352,30 @@ done
 
 echo "Installing qylock clockwork/orbital greeter for $TARGET_USER"
 
-# RYOKU_QYLOCK_USER_ONLY=1 skips the root half (SDDM greeter + its conf):
+# REDKU_QYLOCK_USER_ONLY=1 skips the root half (SDDM greeter + its conf):
 # doctor heals the in-session lock from a user session and must not stop on a
 # sudo prompt. The greeter was set at install time and is unaffected.
 install_greeter() {
-  # --- 1. SDDM greeter theme (system). The fixed "ryoku" name is the one the Hub's
-  # lock picker overwrites (ryoku-hub lock apply-greeter) when the user changes skins.
+  # --- 1. SDDM greeter theme (system). The fixed "redku" name is the one the Hub's
+  # lock picker overwrites (redku-hub lock apply-greeter) when the user changes skins.
   # The host keeps the pointer independent of the selected skin and Weston's
   # hardware-cursor path.
-  echo "  greeter theme -> /usr/share/sddm/themes/ryoku"
+  echo "  greeter theme -> /usr/share/sddm/themes/redku"
   local greeter_clock24h=false
-  if [[ -r $TARGET_HOME/.config/ryoku/shell.json ]] &&
+  if [[ -r $TARGET_HOME/.config/redku/shell.json ]] &&
     grep -Eq '"clock_format_24_h"[[:space:]]*:[[:space:]]*true' \
-      "$TARGET_HOME/.config/ryoku/shell.json"; then
+      "$TARGET_HOME/.config/redku/shell.json"; then
     greeter_clock24h=true
   fi
   priv "$BUNDLE/sddm-host/install-greeter-theme" \
-    "$BUNDLE/themes/clockwork/orbital" /usr/share/sddm/themes/ryoku "$greeter_clock24h"
+    "$BUNDLE/themes/clockwork/orbital" /usr/share/sddm/themes/redku "$greeter_clock24h"
 
   # --- 2. point SDDM at it (system) --------------------------------------------
-  echo "  greeter selection -> /etc/sddm.conf.d/99-ryoku.conf"
+  echo "  greeter selection -> /etc/sddm.conf.d/99-redku.conf"
   priv mkdir -p /etc/sddm.conf.d
-  write_root /etc/sddm.conf.d/99-ryoku.conf <<'EOF'
+  write_root /etc/sddm.conf.d/99-redku.conf <<'EOF'
 [Theme]
-Current=ryoku
+Current=redku
 EOF
 
   if [ ! -d /run/systemd/system ]; then
@@ -394,7 +394,7 @@ EOF
   fi
 }
 
-if [[ ${RYOKU_QYLOCK_USER_ONLY:-0} != 1 ]]; then
+if [[ ${REDKU_QYLOCK_USER_ONLY:-0} != 1 ]]; then
   install_greeter
 fi
 
@@ -416,7 +416,7 @@ user mkdir -p "$TARGET_HOME/.local/share"
 user rm -rf "$LOCK_DIR"
 user cp -a "$BUNDLE/quickshell-lockscreen" "$LOCK_DIR"
 user chmod +x "$LOCK_DIR/lock.sh" "$LOCK_DIR/unlock.sh" \
-  "$LOCK_DIR/ryoku-qylock-unlock-prepare"
+  "$LOCK_DIR/redku-qylock-unlock-prepare"
 
 # --- 4. themes the lock reads, plus the themes_link the lock resolves ---------
 user mkdir -p "$QYLOCK_DIR"
@@ -449,7 +449,7 @@ fi
 
 # --- 5. active lock theme (user, seed once) -----------------------------------
 # only when absent: rerunning the installer (or doctor healing a missing
-# locker) must not reset a theme the user picked in Ryoku Settings.
+# locker) must not reset a theme the user picked in Redku Settings.
 if [[ ! -s $TARGET_HOME/.config/qylock/theme ]]; then
   echo "  lock theme preference -> $TARGET_HOME/.config/qylock/theme"
   user mkdir -p "$TARGET_HOME/.config/qylock"
@@ -466,8 +466,8 @@ if [[ $LOCK_DIR != "$LIVE_LOCK_DIR" ]]; then
   user rm -rf "$STAGE_ROOT"
   user mv "$STAGE_TMP" "$STAGE_ROOT"
 else
-  user mkdir -p "$TARGET_HOME/.local/share/ryoku"
-  write_user "$TARGET_HOME/.local/share/ryoku/qylock-live-generation" \
+  user mkdir -p "$TARGET_HOME/.local/share/redku"
+  write_user "$TARGET_HOME/.local/share/redku/qylock-live-generation" \
     <<<"$BUNDLE_GENERATION"
 fi
 

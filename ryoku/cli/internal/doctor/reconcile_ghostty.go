@@ -13,10 +13,10 @@ import (
 
 // Ghostty's palette used to render straight into ~/.config/ghostty/config, the
 // file the user owns, so every retint wiped their settings. matugen now writes
-// only the colours to a sibling ryoku-colors that the config pulls in with
-// `config-file = ryoku-colors`. This reconciler migrates a box that predates the
+// only the colours to a sibling redku-colors that the config pulls in with
+// `config-file = redku-colors`. This reconciler migrates a box that predates the
 // split: a config that is nothing but the old generated palette is replaced with
-// the wrapper (its colours preserved into ryoku-colors); a config that carries
+// the wrapper (its colours preserved into redku-colors); a config that carries
 // the user's own settings is left intact and only gains the include if it is
 // missing. A config that already opted out (the include removed) is left alone.
 
@@ -27,13 +27,13 @@ var ghosttyScalarKeys = []string{
 	"selection-background", "selection-foreground",
 }
 
-const ghosttyColorsHeader = `# Ryoku palette -> ghostty. Rendered by matugen; do not edit. Your own settings
+const ghosttyColorsHeader = `# Redku palette -> ghostty. Rendered by matugen; do not edit. Your own settings
 # live in ~/.config/ghostty/config, which includes this file for the colours.
 `
 
 // ghosttyConfigWrapper is byte-identical to the shipped ryoku/apps/ghostty/config
 // seed, so a migrated box and a fresh install converge on the same file.
-const ghosttyConfigWrapper = `# Your ghostty config. Ryoku seeds this once and never overwrites it, so
+const ghosttyConfigWrapper = `# Your ghostty config. Redku seeds this once and never overwrites it, so
 # anything you add here survives updates.
 #
 # ghostty applies config-file includes after this file's own keys, so the
@@ -41,13 +41,13 @@ const ghosttyConfigWrapper = `# Your ghostty config. Ryoku seeds this once and n
 # user.conf, which loads last and wins.
 
 # theme palette, written by matugen next to this file
-config-file = ryoku-colors
+config-file = redku-colors
 
 # your overrides; never shipped, loads last. ? = optional, no error if absent
 config-file = ?user.conf
 `
 
-const ghosttyIncludeAppend = "\n# theme palette, written by matugen next to this file\nconfig-file = ryoku-colors\n# your overrides; loads last so they win. ? = optional\nconfig-file = ?user.conf\n"
+const ghosttyIncludeAppend = "\n# theme palette, written by matugen next to this file\nconfig-file = redku-colors\n# your overrides; loads last so they win. ? = optional\nconfig-file = ?user.conf\n"
 
 const ghosttyIncludeMigration = "ghostty-palette-include"
 
@@ -58,7 +58,7 @@ func ghosttyMigrationMarker() string {
 func reconcileGhostty(checkOnly bool) recResult {
 	dir := filepath.Join(sys.ConfigHome(), "ghostty")
 	cfgPath := filepath.Join(dir, "config")
-	colorsPath := filepath.Join(dir, "ryoku-colors")
+	colorsPath := filepath.Join(dir, "redku-colors")
 
 	body, err := os.ReadFile(cfgPath)
 	if err != nil {
@@ -68,27 +68,27 @@ func reconcileGhostty(checkOnly bool) recResult {
 	}
 	content := string(body)
 
-	if ghosttyHasInclude(content, "ryoku-colors") {
+	if ghosttyHasInclude(content, "redku-colors") {
 		if !sys.Exists(ghosttyMigrationMarker()) && !checkOnly {
 			_ = markMigration(ghosttyMigrationMarker())
 		}
-		return okRes(i18n.T("ghostty config includes the Ryoku palette"))
+		return okRes(i18n.T("ghostty config includes the Redku palette"))
 	}
 	// The include is gone. Once the migration has run, that is the user's edit
 	// (or an explicit opt-out kept alongside a user.conf include), so theming is
 	// never forced back on.
 	if sys.Exists(ghosttyMigrationMarker()) || ghosttyHasInclude(content, "user.conf") {
-		return okRes(i18n.T("ghostty config opted out of the Ryoku palette; left as is"))
+		return okRes(i18n.T("ghostty config opted out of the Redku palette; left as is"))
 	}
 
 	render := ghosttyIsRender(content)
 	if checkOnly {
 		if render {
 			return wouldRes(i18n.T("your ghostty config is a generated palette; an update overwrote it wholesale")).
-				withFix(i18n.T("ryoku doctor rewrites it as a wrapper that includes the palette, so your own settings survive"))
+				withFix(i18n.T("redku doctor rewrites it as a wrapper that includes the palette, so your own settings survive"))
 		}
-		return wouldRes(i18n.T("your ghostty config does not include the Ryoku palette")).
-			withFix(i18n.T("ryoku doctor adds `config-file = ryoku-colors`, leaving your settings untouched"))
+		return wouldRes(i18n.T("your ghostty config does not include the Redku palette")).
+			withFix(i18n.T("redku doctor adds `config-file = redku-colors`, leaving your settings untouched"))
 	}
 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -97,7 +97,7 @@ func reconcileGhostty(checkOnly bool) recResult {
 
 	if render {
 		// The whole file is the old render, so it holds no user settings: seed
-		// ryoku-colors from it (keeps the current colours until the next retint)
+		// redku-colors from it (keeps the current colours until the next retint)
 		// and replace the config with the wrapper.
 		if !sys.Exists(colorsPath) {
 			if err := os.WriteFile(colorsPath, []byte(ghosttyColorsHeader+"\n"+strings.TrimSpace(content)+"\n"), 0o644); err != nil {
@@ -108,11 +108,11 @@ func reconcileGhostty(checkOnly bool) recResult {
 			return failRes(i18n.T("could not rewrite %s: %v"), cfgPath, err)
 		}
 		_ = markMigration(ghosttyMigrationMarker())
-		return fixedRes(i18n.T("converted your generated ghostty config to a wrapper; the palette now lives in ryoku-colors and your future edits survive updates"))
+		return fixedRes(i18n.T("converted your generated ghostty config to a wrapper; the palette now lives in redku-colors and your future edits survive updates"))
 	}
 
 	// A config with the user's own settings: leave every byte and only append the
-	// include so the palette reaches ghostty. ryoku-colors must exist first, or
+	// include so the palette reaches ghostty. redku-colors must exist first, or
 	// the (non-optional) include warns; seed it from any colour lines already in
 	// the config so the current look is kept.
 	if !sys.Exists(colorsPath) {
@@ -129,7 +129,7 @@ func reconcileGhostty(checkOnly bool) recResult {
 		return failRes(i18n.T("could not update %s: %v"), cfgPath, err)
 	}
 	_ = markMigration(ghosttyMigrationMarker())
-	return fixedRes(i18n.T("added the Ryoku palette include to your ghostty config; your settings are untouched"))
+	return fixedRes(i18n.T("added the Redku palette include to your ghostty config; your settings are untouched"))
 }
 
 // ghosttyHasInclude reports whether content has a `config-file = <target>` line
@@ -181,7 +181,7 @@ func ghosttyIsRender(content string) bool {
 }
 
 // ghosttyColourLines returns the theme-owned lines (the scalar keys and palette
-// entries) from content, so a migration can seed ryoku-colors with the colours
+// entries) from content, so a migration can seed redku-colors with the colours
 // already in a user's config.
 func ghosttyColourLines(content string) string {
 	owned := map[string]bool{"palette": true}

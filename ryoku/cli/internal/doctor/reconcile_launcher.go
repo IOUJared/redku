@@ -29,7 +29,7 @@ func reconcileLauncherLocalFrostDefault(checkOnly bool) recResult {
 		return okRes(i18n.T("launcher local-frost default already reconciled"))
 	}
 
-	path := filepath.Join(sys.ConfigHome(), "ryoku", "launcher.json")
+	path := filepath.Join(sys.ConfigHome(), "redku", "launcher.json")
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if checkOnly {
@@ -42,17 +42,17 @@ func reconcileLauncherLocalFrostDefault(checkOnly bool) recResult {
 	}
 	if err != nil {
 		return warnRes(i18n.T("could not read %s for the local-frost migration: %v"), path, err).
-			withFix(i18n.T("fix the file permissions, then run `ryoku doctor`"))
+			withFix(i18n.T("fix the file permissions, then run `redku doctor`"))
 	}
 
 	migrated, changed, err := migrateLauncherLocalFrost(raw)
 	if err != nil {
 		return warnRes(i18n.T("launcher.json cannot be safely migrated (%v); it was left untouched"), err).
-			withFix(i18n.T("repair the bgBlur value, then run `ryoku doctor`"))
+			withFix(i18n.T("repair the bgBlur value, then run `redku doctor`"))
 	}
 	if changed && checkOnly {
 		return wouldRes(i18n.T("launcher.json still uses the retired 12 px global-blur default")).
-			withFix(i18n.T("ryoku doctor changes it to the 2 px card-local frost default"))
+			withFix(i18n.T("redku doctor changes it to the 2 px card-local frost default"))
 	}
 	if !changed {
 		if checkOnly {
@@ -66,11 +66,11 @@ func reconcileLauncherLocalFrostDefault(checkOnly bool) recResult {
 
 	if err := replaceLauncherConfig(path, migrated); err != nil {
 		return failRes(i18n.T("could not migrate %s: %v"), path, err).
-			withFix(i18n.T("fix the file permissions, then run `ryoku doctor`"))
+			withFix(i18n.T("fix the file permissions, then run `redku doctor`"))
 	}
 	if err := markMigration(marker); err != nil {
 		return failRes(i18n.T("launcher frost was updated, but its migration marker could not be written: %v"), err).
-			withFix(i18n.T("run `ryoku doctor` again"))
+			withFix(i18n.T("run `redku doctor` again"))
 	}
 	return fixedRes(i18n.T("moved launcher blur from the retired 12 px global default to 2 px local frost"))
 }
@@ -147,7 +147,7 @@ func replaceLauncherConfig(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".launcher.json.ryoku-*")
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".launcher.json.redku-*")
 	if err != nil {
 		return err
 	}

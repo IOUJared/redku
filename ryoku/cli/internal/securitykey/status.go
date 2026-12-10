@@ -159,7 +159,7 @@ func runStatus(args []string) error {
 		if a == "--json" {
 			jsonOut = true
 		} else {
-			return fmt.Errorf(i18n.T("usage: ryoku security-key status [--json]"))
+			return fmt.Errorf(i18n.T("usage: redku security-key status [--json]"))
 		}
 	}
 	st := gatherStatus()

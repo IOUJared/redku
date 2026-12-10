@@ -1,22 +1,22 @@
 #!/bin/bash
-# stash app installer: makes whatever the user dropped in the Ryoku stash
+# stash app installer: makes whatever the user dropped in the Redku stash
 # launchable. an AppImage or self-contained tarball gets a synthesized XDG
 # desktop entry under ~/.local; an Arch package is handed to the host package
 # seam through pkexec so it installs the normal way and the launcher reads the
 # entry the package itself ships.
 # on success we drop the source from the stash so it doesn't sit there as a
-# duplicate (RYOKU_STASH_KEEP=1 keeps it).
+# duplicate (REDKU_STASH_KEEP=1 keeps it).
 # usage: stash-install.sh [file ...] | list | uninstall <id>
 set -u
 
 STASH="${STASH_DIR:-${XDG_DOWNLOAD_DIR:-$HOME/Downloads}/Stash}"
-APPSTORE="$HOME/.local/share/ryoku-apps"        # installed payloads
+APPSTORE="$HOME/.local/share/redku-apps"        # installed payloads
 APPDIR="$HOME/.local/share/applications"         # launcher reads .desktop from here
 ICONDIR="$HOME/.local/share/icons"
 MANIFEST_PREFIX=".stash-"
 # successful install copies/extracts/installs the app out of the stash. the
-# dropped source is then a pure duplicate; nuke it unless RYOKU_STASH_KEEP=1.
-KEEP_SOURCE="${RYOKU_STASH_KEEP:-0}"
+# dropped source is then a pure duplicate; nuke it unless REDKU_STASH_KEEP=1.
+KEEP_SOURCE="${REDKU_STASH_KEEP:-0}"
 mkdir -p "$APPSTORE" "$APPDIR" "$ICONDIR"
 
 LAST_NAME=""
@@ -170,7 +170,7 @@ write_desktop() {
     printf 'Icon=%s\n' "${ic:-$nm}"
     printf 'Terminal=false\n'
     printf 'Categories=%s\n' "$cat"
-    printf 'X-Ryoku-Stash=true\n'
+    printf 'X-Redku-Stash=true\n'
   } > "$out" || return 1
   LAST_DESKTOP="$out"
   LAST_DISPLAY_NAME="$nm"
@@ -227,7 +227,7 @@ remove_desktop() {
   local desktop="$1" icon marker
   safe_child "$desktop" "$APPDIR" || return 0
   icon=$(desktop_get "$desktop" Icon)
-  marker=$(desktop_get "$desktop" X-Ryoku-Stash)
+  marker=$(desktop_get "$desktop" X-Redku-Stash)
   case "$icon" in
     "$ICONDIR"/*) remove_icon_value "$icon" ;;
     *) [ "$marker" = true ] && remove_icon_value "$icon" ;;
@@ -559,10 +559,10 @@ install_deb() {
 install_rpm() {
   local src rawname name dst status
   src="$1"
-  if [ "$(ryoku-host pkgmgr 2>/dev/null)" = dnf ]; then
+  if [ "$(redku-host pkgmgr 2>/dev/null)" = dnf ]; then
     command -v pkexec >/dev/null 2>&1 || return 1
     printf '@AUTH\n'
-    pkexec ryoku-host pkg install-file "$src" >/dev/null 2>&1
+    pkexec redku-host pkg install-file "$src" >/dev/null 2>&1
     status=$?
     [ "$status" -eq 0 ] || return 1
     name=$(rpm -qp --qf '%{NAME}' "$src" 2>/dev/null)
@@ -597,13 +597,13 @@ install_flatpak() {
 # launcher reads, so nothing's synthesized here. sets LAST_NAME.
 install_pacman() {
   local src="$1" name status
-  command -v ryoku-host >/dev/null 2>&1 || return 1
+  command -v redku-host >/dev/null 2>&1 || return 1
   command -v pkexec >/dev/null 2>&1 || return 1
   # tell the shell to step the control deck aside before the polkit prompt.
   # the deck is a top overlay layer with a keyboard grab, so the prompt would
   # land behind it and could not take the password. shell reads this off stdout.
   printf '@AUTH\n'
-  pkexec ryoku-host pkg install-file "$src" >/dev/null 2>&1
+  pkexec redku-host pkg install-file "$src" >/dev/null 2>&1
   status=$?
   if [ "$status" -eq 5 ]; then
     printf 'Arch packages cannot be installed on this system.\n' >&2

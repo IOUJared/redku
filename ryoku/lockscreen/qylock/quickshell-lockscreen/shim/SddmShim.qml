@@ -1,4 +1,4 @@
-// SddmShim.qml - Quickshell shim for Ryoku in-session lock
+// SddmShim.qml - Quickshell shim for Redku in-session lock
 //
 // Exposes the same API as a real SDDM greeter (login, reboot, powerOff,
 // suspend, userModel, sessionModel, keyboard) so themes work unchanged,
@@ -19,7 +19,7 @@
 //   7. A failed scan re-arms after 1s; a wrong password re-prompts immediately
 //      without starving the other method; a password stack that fails before
 //      it ever prompts re-arms on a doubling delay instead of looping
-//   8. With a security key enabled (`ryoku security-key set lock on`), a third
+//   8. With a security key enabled (`redku security-key set lock on`), a third
 //      conversation (pamKey) runs from the user's own PAM file. It arms when
 //      the lock secures and when a key is plugged in. A touch-only key unlocks
 //      beside the password; a key that asks for a PIN takes the field until
@@ -82,7 +82,7 @@ Item {
 
     // ── security key state ──────────────────────────────────────────────────
     readonly property string keyConfigDir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/qylock/pam"
-    property bool keyEnabled: false          // the user's ryoku-lock-key file exists
+    property bool keyEnabled: false          // the user's redku-lock-key file exists
     property bool keyTyped: false            // a PIN was fed to the key conversation
     property bool keyPasswordMode: false     // the user, a miss, or a timeout chose the password
     property string keyState: "off"          // off | pin | verifying | touch
@@ -408,11 +408,11 @@ Item {
             pamKey.respond(pin);
         }
 
-        // ryoku-host picks systemctl or loginctl for the running init, like
+        // redku-host picks systemctl or loginctl for the running init, like
         // the shell's power menus; systemd's loginctl has no power verbs.
-        function reboot() { Quickshell.execDetached(["ryoku-host", "power", "reboot"]); }
-        function powerOff() { Quickshell.execDetached(["ryoku-host", "power", "poweroff"]); }
-        function suspend() { Quickshell.execDetached(["ryoku-shell", "suspend"]); }
+        function reboot() { Quickshell.execDetached(["redku-host", "power", "reboot"]); }
+        function powerOff() { Quickshell.execDetached(["redku-host", "power", "poweroff"]); }
+        function suspend() { Quickshell.execDetached(["redku-shell", "suspend"]); }
     }
 
     // SDDM exposes a writable `keyboard` carrying the lock-key state; skins
@@ -510,7 +510,7 @@ Item {
     // must never receive the password conversation's responses.
     PamContext {
         id: pamFp
-        config: "ryoku-lock"
+        config: "redku-lock"
         configDirectory: Quickshell.shellDir + "/assets/pam"
 
         // Fingerprint conversation. timeout=-1 (in the service file) keeps
@@ -548,7 +548,7 @@ Item {
     PamContext {
         id: pamPw
         property string pendingPassword: ""
-        config: "ryoku-lock-pw"
+        config: "redku-lock-pw"
         configDirectory: Quickshell.shellDir + "/assets/pam"
 
         // Once the secure proof starts this conversation, feed a stashed key
@@ -591,12 +591,12 @@ Item {
         }
     }
 
-    // Security key conversation, from the file `ryoku security-key set lock`
+    // Security key conversation, from the file `redku security-key set lock`
     // writes: pam_u2f, then deny. It starts from armKey() only: the secure
     // lock, a plug-in, sddm.useKey(), or a touch-only wait re-arming itself.
     PamContext {
         id: pamKey
-        config: "ryoku-lock-key"
+        config: "redku-lock-key"
         configDirectory: shim.keyConfigDir
 
         onPamMessage: {
@@ -683,7 +683,7 @@ Item {
     // shell restart, while an altered or unsafe file fails closed.
     Process {
         id: keyProbeProc
-        command: ["ryoku", "security-key", "check-lock"]
+        command: ["redku", "security-key", "check-lock"]
         stderr: StdioCollector {}
         onExited: (code) => {
             shim.keyEnabled = code === 0;

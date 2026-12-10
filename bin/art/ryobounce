@@ -4,7 +4,7 @@
 The animation section's decor is a bouncing ball: the first thing an animator
 draws, and the plainest read on easing. Gravity accelerates the fall, the ball
 squashes on contact, then decelerates on the way up. This writes the grayscale
-source; ryodither bakes it into the Ryoku decor set so it grains like the rest.
+source; ryodither bakes it into the Redku decor set so it grains like the rest.
 
     ryobounce --out /tmp/b.gif && ryodither /tmp/b.gif --name bounce
 

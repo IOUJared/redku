@@ -1,13 +1,13 @@
 # Code of Conduct
 
-Ryoku adopts the [Contributor Covenant](https://www.contributor-covenant.org),
+Redku adopts the [Contributor Covenant](https://www.contributor-covenant.org),
 version 2.1. This page summarizes it; the full text is linked at the bottom and
 governs in case of any difference.
 
 ## Our pledge
 
 We as members, contributors, and leaders pledge to make participation in the
-Ryoku community a harassment-free experience for everyone, regardless of age,
+Redku community a harassment-free experience for everyone, regardless of age,
 body size, visible or invisible disability, ethnicity, sex characteristics,
 gender identity and expression, level of experience, education, socio-economic
 status, nationality, personal appearance, race, religion, or sexual identity and

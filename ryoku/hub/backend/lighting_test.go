@@ -249,10 +249,10 @@ func TestLiftColorKeepsDarkPalettesVisible(t *testing.T) {
 		t.Fatal("a palette already bright enough must pass through untouched")
 	}
 	if got := liftColor("#000000"); got != lightingFallback {
-		t.Fatalf("black = %s, want the Ryoku fallback", got)
+		t.Fatalf("black = %s, want the Redku fallback", got)
 	}
 	if got := liftColor("garbage"); got != lightingFallback {
-		t.Fatalf("nonsense = %s, want the Ryoku fallback", got)
+		t.Fatalf("nonsense = %s, want the Redku fallback", got)
 	}
 }
 
@@ -275,7 +275,7 @@ func TestPunchColorRestoresWashedOutAccents(t *testing.T) {
 		t.Fatalf("dark = %s, want unchanged", got)
 	}
 	if got := punchColor("garbage"); got != lightingFallback {
-		t.Fatalf("nonsense = %s, want the Ryoku fallback", got)
+		t.Fatalf("nonsense = %s, want the Redku fallback", got)
 	}
 }
 
@@ -408,7 +408,7 @@ func TestStateDefaultsToOffAndSurvivesGarbage(t *testing.T) {
 		t.Fatalf("round trip lost settings: %+v", got.Devices["Board#SN1"])
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "ryoku", "lighting.json"), []byte("{{{"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "redku", "lighting.json"), []byte("{{{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if st := loadLighting(); st.Enabled || len(st.Devices) != 0 {
@@ -570,10 +570,10 @@ func TestStateReportDoesNotTouchHardware(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("PATH", dir)
 
-	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ryoku", "hypr-colors.lua"),
+	if err := os.WriteFile(filepath.Join(dir, "redku", "hypr-colors.lua"),
 		[]byte("return {\n    active = \"#dec2a2\",\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

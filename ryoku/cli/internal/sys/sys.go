@@ -1,4 +1,4 @@
-// Package sys holds the low-level infrastructure the ryoku CLI's updater,
+// Package sys holds the low-level infrastructure the redku CLI's updater,
 // doctor, and materialize concerns all share: process exec, package and unit
 // queries, filesystem facts, XDG paths, and terminal styling. It carries no
 // domain logic of its own, only the primitives, defined once so no two
@@ -54,9 +54,9 @@ func UnitEnabled(unit string) bool {
 	return exec.Command("systemctl", "is-enabled", "--quiet", unit).Run() == nil
 }
 
-// InstalledVersion is the installed ryoku-desktop package version, or "".
+// InstalledVersion is the installed redku-desktop package version, or "".
 func InstalledVersion() string {
-	out, err := RunOut("pacman", "-Q", "ryoku-desktop")
+	out, err := RunOut("pacman", "-Q", "redku-desktop")
 	if err != nil {
 		return ""
 	}

@@ -12,7 +12,7 @@ import (
 
 func runEnroll(args []string) error {
 	if len(args) != 0 {
-		return fmt.Errorf(i18n.T("usage: ryoku security-key enroll"))
+		return fmt.Errorf(i18n.T("usage: redku security-key enroll"))
 	}
 	var cred string
 	if fakeFIDO() {
@@ -101,7 +101,7 @@ func parseEnrollment(out string) (string, error) {
 
 func runRemove(args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf(i18n.T("usage: ryoku security-key remove <id|all>"))
+		return fmt.Errorf(i18n.T("usage: redku security-key remove <id|all>"))
 	}
 	left, err := removeCredential(args[0])
 	if err != nil {

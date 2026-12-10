@@ -123,7 +123,7 @@ type pluginBlock struct {
 // hl.plugin.load only declares a path and Hyprland loads the set in a later pass,
 // so the config must wait for the plugin to actually be present. A plugin built
 // for another Hyprland lists itself as "Paused" and registers no keys.
-const luaPluginLoaded = `local function ryoku_plugin_loaded(name)
+const luaPluginLoaded = `local function redku_plugin_loaded(name)
   for _, p in ipairs(hl.get_loaded_plugins()) do
     if p.name == name then
       return not tostring(p.description or ""):find("^Paused")
@@ -135,7 +135,7 @@ end
 `
 
 const luaPluginStartupSync = `hl.on("hyprland.start", function()
-  hl.exec_cmd("ryoku-wm-hyprland plugins sync >/dev/null 2>&1")
+  hl.exec_cmd("redku-wm-hyprland plugins sync >/dev/null 2>&1")
 end)
 
 `
@@ -173,7 +173,7 @@ func (pb pluginBlock) loadLua() string {
 	b.WriteString(pb.configLua("    "))
 	b.WriteString("  end)\n")
 	b.WriteString("  if not ok then\n")
-	fmt.Fprintf(&b, "    print(%s .. tostring(err))\n", luaStr("Ryoku plugin "+pb.id+": "))
+	fmt.Fprintf(&b, "    print(%s .. tostring(err))\n", luaStr("Redku plugin "+pb.id+": "))
 	b.WriteString("  end\n")
 	b.WriteString("end\n\n")
 	return b.String()
@@ -202,7 +202,7 @@ func (pb pluginBlock) configLua(indent string) string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%sif ryoku_plugin_loaded(%s) then\n", indent, luaStr(pb.name))
+	fmt.Fprintf(&b, "%sif redku_plugin_loaded(%s) then\n", indent, luaStr(pb.name))
 	if pb.config != "" {
 		fmt.Fprintf(&b, "%s  hl.config({ plugin = %s })\n", indent, pb.config)
 	}

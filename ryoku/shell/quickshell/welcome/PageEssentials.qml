@@ -9,12 +9,12 @@ Item {
     signal runCommand(var argv)
 
     readonly property var essentials: [
-        { chord: I18n.tr("Super + Space"), title: I18n.tr("Launcher"), description: I18n.tr("Find apps and files."), command: ["ryoku-shell", "launcher"] },
-        { chord: I18n.tr("Super + comma"), title: I18n.tr("Ryoku Hub"), description: I18n.tr("Change system and desktop settings."), command: ["ryoku-shell", "hub", "open"] },
-        { chord: I18n.tr("Super + Escape"), title: I18n.tr("Quick settings"), description: I18n.tr("Open controls and session actions."), command: ["ryoku-shell", "quicksettings"] },
+        { chord: I18n.tr("Super + Space"), title: I18n.tr("Launcher"), description: I18n.tr("Find apps and files."), command: ["redku-shell", "launcher"] },
+        { chord: I18n.tr("Super + comma"), title: I18n.tr("Redku Hub"), description: I18n.tr("Change system and desktop settings."), command: ["redku-shell", "hub", "open"] },
+        { chord: I18n.tr("Super + Escape"), title: I18n.tr("Quick settings"), description: I18n.tr("Open controls and session actions."), command: ["redku-shell", "quicksettings"] },
         { chord: I18n.tr("Super + Shift + S"), title: I18n.tr("Screenshot"), description: I18n.tr("Capture, edit, scan or record."), command: [] },
-        { chord: I18n.tr("Super + Return"), title: I18n.tr("Terminal"), description: I18n.tr("Open the configured terminal."), command: ["ryoku-app", "terminal"] },
-        { chord: I18n.tr("Super + L"), title: I18n.tr("Lock"), description: I18n.tr("Lock the current session."), command: ["ryoku-shell", "lock"] }
+        { chord: I18n.tr("Super + Return"), title: I18n.tr("Terminal"), description: I18n.tr("Open the configured terminal."), command: ["redku-app", "terminal"] },
+        { chord: I18n.tr("Super + L"), title: I18n.tr("Lock"), description: I18n.tr("Lock the current session."), command: ["redku-shell", "lock"] }
     ]
 
     Column {

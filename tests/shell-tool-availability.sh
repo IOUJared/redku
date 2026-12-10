@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Prevent the "feature wired but its tool is not shipped" class: every external
-# program a Ryoku desktop feature depends on must be shipped by a package set
+# program a Redku desktop feature depends on must be shipped by a package set
 # (base/dev/aur). This is a curated feature -> package map; add a row when a new
 # feature starts shelling out to a new tool.
 set -euo pipefail
 
-ROOT=${RYOKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+ROOT=${REDKU_PATH:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 pkgs="$ROOT/system/packages"
 
 ships() {
   grep -qxF "$1" "$pkgs/base.packages" "$pkgs/dev.packages" "$pkgs/aur.packages" 2>/dev/null && return 0
-  # first-party [ryoku] repo packages ship from release/packages, not the
+  # first-party [redku] repo packages ship from release/packages, not the
   # package sets.
   [[ -d "$ROOT/release/packages/$1" ]] && return 0
   # a compositor's own backend (hyprsunset, wlsunset) ships as a hard depend of
@@ -20,17 +20,17 @@ ships() {
 }
 
 # reach: a tool merely in base.packages ships on the ISO (pacstrap) but NEVER
-# reaches an already-installed box on `ryoku update` (that is a pacman -Syu, and
+# reaches an already-installed box on `redku update` (that is a pacman -Syu, and
 # base.packages is not a package) nor a shell-installer box unless it is also a
-# hard depend of the ryoku-desktop umbrella, or of a compositor variant the
-# umbrella pulls through its ryoku-desktop-compositor virtual (a tool only that
+# hard depend of the redku-desktop umbrella, or of a compositor variant the
+# umbrella pulls through its redku-desktop-compositor virtual (a tool only that
 # compositor's features shell out to, like hypridle, reaches every box that can
 # run them that way). hard_depend() checks exactly that: is $1 in a depends=()
 # array of one of those PKGBUILDs (version pin ignored). This is the guard the
 # ddcutil regression slipped past -- ddcutil was added to base.packages but not
 # to depends, so the pill DISPLAY faders were dead on every packaged box.
-desktop_pkgbuilds=("$ROOT/release/packages/ryoku-desktop/PKGBUILD"
-  "$ROOT"/release/packages/ryoku-desktop-*/PKGBUILD)
+desktop_pkgbuilds=("$ROOT/release/packages/redku-desktop/PKGBUILD"
+  "$ROOT"/release/packages/redku-desktop-*/PKGBUILD)
 hard_depend() {
   # capture the block first, then grep a here-string: piping awk into `grep -q`
   # lets grep close the pipe on the first match, and under `set -o pipefail`
@@ -44,7 +44,7 @@ hard_depend() {
   return 1
 }
 # official_repo: shipped from base/dev (an Arch repo), not AUR, not first-party
-# [ryoku]. AUR tools reach boxes via the post-install AUR step; first-party
+# [redku]. AUR tools reach boxes via the post-install AUR step; first-party
 # packages are depends already. Only official-repo tools must be hard depends.
 official_repo() {
   grep -qxF "$1" "$pkgs/base.packages" "$pkgs/dev.packages" 2>/dev/null \
@@ -52,7 +52,7 @@ official_repo() {
     && [[ ! -d "$ROOT/release/packages/$1" ]]
 }
 # shipped_app: the other delivery path. An application a user may delete is not a
-# hard depend (pacman would put it back on the next upgrade); `ryoku doctor`
+# hard depend (pacman would put it back on the next upgrade); `redku doctor`
 # delivers it once and then honours the removal. Membership is the release
 # manifest's own apps table (the doctor's reconciler reads it from there), so a
 # name cannot fall out of delivery and still pass this gate.
@@ -62,14 +62,14 @@ shipped_app() {
 }
 # deliberately neither a hard depend nor a provisioned app (documented exception):
 #   firefox -- the recommended browser is user-swappable; base.packages ships it
-#              and the ryoku-app role resolver tolerates another browser being set.
+#              and the redku-app role resolver tolerates another browser being set.
 declare -A dependExempt=( [firefox]=1 )
 
 # feature -> package that provides it
 declare -A need=(
   [palette]=matugen
-  [palette-bridge]=ryoku-palette-bridge
-  [clipboard-history]=ryoku-shell
+  [palette-bridge]=redku-palette-bridge
+  [clipboard-history]=redku-shell
   [color-picker]=hyprpicker
   # the QS bar's music/voice spectrum strips (AudioBars) shell out to cava.
   [music-spectrum]=cava
@@ -88,10 +88,10 @@ declare -A need=(
   [voice-type]=wtype
   [voice-stt]=voxtype-bin
   # key sounds on niri: the Hub's Window Manager page installs
-  # ryoku-keysounds-niri on demand (the samples come from
-  # ryoku-keysounds-profiles), so neither is a default install but both must
-  # exist in the [ryoku] repo for the button to work.
-  [key-sounds]=ryoku-keysounds-niri
+  # redku-keysounds-niri on demand (the samples come from
+  # redku-keysounds-profiles), so neither is a default install but both must
+  # exist in the [redku] repo for the button to work.
+  [key-sounds]=redku-keysounds-niri
   [media-control]=playerctl
   # the launcher's "@" live radio: mpv plays, mpv-mpris puts it on the players
   # bus (without it every now-playing surface goes blind to the broadcast),
@@ -121,7 +121,7 @@ if ! hard_depend "${need[palette-bridge]}"; then
   echo "::error::Palette Bridge must be a desktop runtime dependency so palette theming can be set up on every install." >&2
   exit 1
 fi
-if ! awk -F '\t' '$1 == "ryoku-palette-bridge" && $2 == "user" && $3 == "on-demand" { found = 1 } END { exit !found }' "$ROOT/system/services/manifest.tsv"; then
+if ! awk -F '\t' '$1 == "redku-palette-bridge" && $2 == "user" && $3 == "on-demand" { found = 1 } END { exit !found }' "$ROOT/system/services/manifest.tsv"; then
   echo "::error::Palette Bridge must remain an on-demand user service after its runtime is installed." >&2
   exit 1
 fi
@@ -136,8 +136,8 @@ if (( ${#missing[@]} )); then
   exit 1
 fi
 
-# reach check: every official-repo feature tool must be a ryoku-desktop hard
-# depend so it lands on the ISO, on `ryoku update`, and via the shell installer
+# reach check: every official-repo feature tool must be a redku-desktop hard
+# depend so it lands on the ISO, on `redku update`, and via the shell installer
 # alike -- one source of truth, no ISO-only tools.
 notreached=()
 for feat in "${!need[@]}"; do
@@ -147,7 +147,7 @@ for feat in "${!need[@]}"; do
   hard_depend "$pkg" || shipped_app "$pkg" || notreached+=("$feat -> $pkg")
 done
 if (( ${#notreached[@]} )); then
-  echo "::error::feature tools in base.packages but NOT a ryoku-desktop hard depend (ISO-only; never reach 'ryoku update' or shell-installer boxes -- the ddcutil-class drift):" >&2
+  echo "::error::feature tools in base.packages but NOT a redku-desktop hard depend (ISO-only; never reach 'redku update' or shell-installer boxes -- the ddcutil-class drift):" >&2
   printf '  %s\n' "${notreached[@]}" | sort >&2
   exit 1
 fi

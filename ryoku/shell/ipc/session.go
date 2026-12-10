@@ -42,7 +42,7 @@ func callLogin1Power(method string) error {
 func (d *daemon) startSession() {
 	d.registerCall("session.logout", func(json.RawMessage) (any, error) {
 		if err := d.wmc.Act(wm.ActionSessionExit); err != nil {
-			log.Printf("ryoku-shell: session logout: %v", err)
+			log.Printf("redku-shell: session logout: %v", err)
 		}
 		return map[string]any{"ok": true}, nil
 	})
@@ -60,12 +60,12 @@ func (d *daemon) startSession() {
 func runSessionAction(action string) {
 	method, ok := sessionActionMethod(action)
 	if !ok {
-		log.Printf("ryoku-shell: unknown session action %q", action)
+		log.Printf("redku-shell: unknown session action %q", action)
 		return
 	}
 	go func() {
 		if err := login1PowerCall(method); err != nil {
-			log.Printf("ryoku-shell: session %s: %v", action, err)
+			log.Printf("redku-shell: session %s: %v", action, err)
 		}
 	}()
 }

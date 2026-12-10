@@ -1,5 +1,5 @@
 # CachyOS layer. Installed by pacstrap on every CachyOS target, on top of
-# base.packages, so Ryoku retains the CachyOS kernel, tools, tuning, and identity.
+# base.packages, so Redku retains the CachyOS kernel, tools, tuning, and identity.
 # One package per line; '#' and blank lines are ignored. The base.packages names
 # this layer replaces are in cachyos.replaces.
 #
@@ -80,13 +80,13 @@ steam
 cachyos-gaming-meta
 
 # Deliberate differences from vanilla CachyOS:
-# shelly-flatpak-backend: Ryoku enables Shelly's Flatpak pages; vanilla leaves
+# shelly-flatpak-backend: Redku enables Shelly's Flatpak pages; vanilla leaves
 # the split backend optional.
-# cachyos-fish-config and cachyos-zsh-config: Ryoku owns shell configuration.
-# cachyos-wallpapers and CachyOS Plymouth themes: Ryoku owns system branding.
-# cachyos-snapper-support: Ryoku owns Snapper and limine-snapper-sync.
-# cachy-update: ryoku update owns system updates.
+# cachyos-fish-config and cachyos-zsh-config: Redku owns shell configuration.
+# cachyos-wallpapers and CachyOS Plymouth themes: Redku owns system branding.
+# cachyos-snapper-support: Redku owns Snapper and limine-snapper-sync.
+# cachy-update: redku update owns system updates.
 # octopi: Shelly replaced it upstream.
-# paru: Ryoku already ships yay.
+# paru: Redku already ships yay.
 # ufw: its default policy would block LocalSend and local services.
-# chwd --autoconfigure: Ryoku's driver scripts own GPU driver selection.
+# chwd --autoconfigure: Redku's driver scripts own GPU driver selection.

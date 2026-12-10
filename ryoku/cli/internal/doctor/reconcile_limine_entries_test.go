@@ -15,10 +15,10 @@ import (
 // the EFI fallback resolves to a binary that is there, and a chainload into
 // another volume is not ours to judge.
 const limineAdoptedConf = `timeout: 3
-default_entry: Ryoku Linux/linux
+default_entry: Redku Linux/linux
 remember_last_entry: yes
 
-/Ryoku Linux
+/Redku Linux
   //linux
     protocol: efi
     path: boot():/EFI/Linux/ryoku_linux.efi#abc
@@ -28,7 +28,7 @@ remember_last_entry: yes
      protocol: efi
      path: boot():/machine/limine_history/ryoku_linux.efi_sha256_x#abc
 
-/Ryoku Linux (CachyOS)
+/Redku Linux (CachyOS)
     protocol: linux
     kernel_path: boot():/vmlinuz-linux-cachyos
     module_path: boot():/initramfs-linux-cachyos.img
@@ -51,9 +51,9 @@ func onESP(present ...string) func(string) bool {
 }
 
 func TestVoidRyokuUEFIBootEntry(t *testing.T) {
-	out := "Boot0007* Ryoku\tHD(1,GPT,...)/File(\\EFI\\ryoku\\BOOTX64.EFI)\n"
+	out := "Boot0007* Redku\tHD(1,GPT,...)/File(\\EFI\\redku\\BOOTX64.EFI)\n"
 	if !hasRyokuBootEntry(out) {
-		t.Fatal("Void's active Ryoku loader entry was not recognized")
+		t.Fatal("Void's active Redku loader entry was not recognized")
 	}
 	if hasRyokuBootEntry(strings.Replace(out, "Boot0007*", "Boot0007 ", 1)) {
 		t.Fatal("an inactive Void loader entry was treated as active")
@@ -74,13 +74,13 @@ func TestLimineDeadEntries(t *testing.T) {
 	if len(inaccessible) != 0 {
 		t.Fatalf("unexpected inaccessible entries: %v", inaccessible)
 	}
-	if len(dead) != 1 || dead[0] != "Ryoku Linux (CachyOS)" {
+	if len(dead) != 1 || dead[0] != "Redku Linux (CachyOS)" {
 		t.Fatalf("dead = %v, want exactly the flat entry whose kernel image is missing", dead)
 	}
 }
 
 func TestLimineDropEntriesKeepsTheRest(t *testing.T) {
-	out, changed := limineDropEntries(limineAdoptedConf, "/boot", []string{"Ryoku Linux (CachyOS)"})
+	out, changed := limineDropEntries(limineAdoptedConf, "/boot", []string{"Redku Linux (CachyOS)"})
 	if !changed {
 		t.Fatal("dropping a dead entry must report a change")
 	}
@@ -89,7 +89,7 @@ func TestLimineDropEntriesKeepsTheRest(t *testing.T) {
 	}
 	for _, keep := range []string{
 		"timeout: 3",
-		"/Ryoku Linux\n",
+		"/Redku Linux\n",
 		"//linux",
 		"////linux",
 		"/EFI fallback",
@@ -109,16 +109,16 @@ func TestLimineDropEntriesKeepsTheRest(t *testing.T) {
 // it has to move onto a kernel that still exists.
 func TestLimineDropEntriesRepointsTheDefault(t *testing.T) {
 	conf := strings.Replace(limineAdoptedConf,
-		"default_entry: Ryoku Linux/linux",
-		"default_entry: Ryoku Linux (CachyOS)", 1)
-	out, changed := limineDropEntries(conf, "/boot", []string{"Ryoku Linux (CachyOS)"})
+		"default_entry: Redku Linux/linux",
+		"default_entry: Redku Linux (CachyOS)", 1)
+	out, changed := limineDropEntries(conf, "/boot", []string{"Redku Linux (CachyOS)"})
 	if !changed {
 		t.Fatal("expected the removal to change the config")
 	}
-	if strings.Contains(out, "default_entry: Ryoku Linux (CachyOS)") {
+	if strings.Contains(out, "default_entry: Redku Linux (CachyOS)") {
 		t.Errorf("default_entry still names the removed entry:\n%s", out)
 	}
-	if !strings.Contains(out, "default_entry: Ryoku Linux/linux") {
+	if !strings.Contains(out, "default_entry: Redku Linux/linux") {
 		t.Errorf("default_entry was not repointed at a kernel that exists:\n%s", out)
 	}
 }
@@ -217,8 +217,8 @@ func TestReconcileLimineDeadEntriesInaccessiblePreventsRepair(t *testing.T) {
 	if !strings.Contains(res.detail, "cannot inspect boot images on /boot") || !strings.Contains(res.detail, "Protected Entry") {
 		t.Errorf("unexpected detail: %s", res.detail)
 	}
-	if res.remedy != "sudo ryoku doctor --check" {
-		t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", res.remedy)
+	if res.remedy != "sudo redku doctor --check" {
+		t.Errorf("expected remedy 'sudo redku doctor --check', got %q", res.remedy)
 	}
 
 	// Verify the configuration file was left untouched

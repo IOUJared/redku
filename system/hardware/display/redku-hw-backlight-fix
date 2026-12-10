@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+#
+# redku-hw-backlight-fix: force amdgpu_bl0 on confirmed ASUS hardware.
+#
+# The kernel selects nvidia_wmi_ec_backlight only after firmware reports that
+# the EC owns brightness. acpi_backlight=native overrides that choice and is
+# safe only on boards where the EC report is known to be wrong.
+#
+# FA506NCG is the one confirmed exception: its panel hangs off the AMD iGPU but
+# the kernel registers only nvidia_wmi_ec_backlight, so brightness changes do
+# not take. Native reveals amdgpu_bl0 there. Ref: basecamp/omarchy#5067.
+#
+# The param goes in a /etc/limine-entry-tool.d drop-in (Redku's cmdline is
+# limine-entry-tool managed, read from /etc/default/limine + that dir), never
+# appended to default.conf directly. Needs a reboot to take effect.
+#
+# idempotent, gated on detection, dry-run via REDKU_DRYRUN (or --dry-run).
+set -euo pipefail
+
+REDKU_DRYRUN="${REDKU_DRYRUN:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) REDKU_DRYRUN=1 ;;
+    -h | --help)
+      echo "Usage: redku-hw-backlight-fix [--dry-run]"
+      echo "Add acpi_backlight=native on the confirmed FA506NCG backlight quirk."
+      exit 0
+      ;;
+    *)
+      echo "redku-hw-backlight-fix: unknown argument: $arg" >&2
+      exit 1
+      ;;
+  esac
+done
+
+backlight_path="${REDKU_BACKLIGHT_PATH:-/sys/class/backlight}"
+dropin="${REDKU_DROPIN:-/etc/limine-entry-tool.d/redku-backlight.conf}"
+param="acpi_backlight=native"
+drm_path="${REDKU_DRM_PATH:-/sys/class/drm}"
+dmi_path="${REDKU_DMI_PATH:-/sys/class/dmi/id}"
+
+# True when a DRM card reports the AMD/ATI PCI vendor (0x1002). acpi_backlight=native
+# only reveals an AMD backlight, so without an AMD GPU the quirk cannot help and
+# must not fire -- on Intel+NVIDIA it just fights the correct i915 DPCD fix (#54).
+amd_gpu_present() {
+  local v
+  for v in "$drm_path"/card[0-9]*/device/vendor; do
+    [[ -r $v && "$(cat "$v" 2>/dev/null)" == "0x1002" ]] && return 0
+  done
+  return 1
+}
+
+# Native overrides the firmware's EC-source report, so default to the kernel's
+# choice and keep only boards with direct evidence that the report is wrong.
+NATIVE_BOARDS=(FA506NCG)
+board_allowed() {
+  local f name allowed
+  for f in product_name board_name; do
+    [[ -r "$dmi_path/$f" ]] || continue
+    name="$(cat "$dmi_path/$f" 2>/dev/null)"
+    for allowed in "${NATIVE_BOARDS[@]}"; do
+      [[ $name == *"$allowed"* ]] && return 0
+    done
+  done
+  return 1
+}
+
+# Bake the cmdline into the boot entries after a drop-in change. offline/chroot-
+# safe: run only a generator that exists, else it applies on the next update.
+regen_cmdline() {
+  if command -v limine-mkinitcpio >/dev/null 2>&1; then
+    run limine-mkinitcpio
+    command -v limine-update >/dev/null 2>&1 && run limine-update
+  elif command -v limine-update >/dev/null 2>&1; then
+    run limine-update
+  else
+    echo "redku-hw-backlight-fix: no limine generator here; drop-in applies on the next kernel/limine update"
+  fi
+}
+
+run() {
+  if [[ $REDKU_DRYRUN == 1 ]]; then
+    printf 'DRYRUN: %s\n' "$*"
+    return 0
+  fi
+  "$@"
+}
+
+write_root() {
+  local path=$1
+  if [[ $REDKU_DRYRUN == 1 ]]; then
+    printf 'DRYRUN: write %s\n' "$path"
+    cat >/dev/null
+    return 0
+  fi
+  if (( EUID == 0 )); then cat >"$path"; else sudo -n tee "$path" >/dev/null; fi
+}
+
+# gate 0: remove the broad quirk an earlier release added unless this exact
+# board is confirmed to need it. This runs before the sysfs gates because the
+# bad parameter may already have exposed an amdgpu backlight.
+if ! board_allowed; then
+  if [[ -f $dropin ]] && grep -qF "$param" "$dropin"; then
+    echo "redku-hw-backlight-fix: this board is not confirmed to need native; removing $dropin (reboot required)"
+    run rm -f "$dropin"
+    regen_cmdline
+  else
+    echo "redku-hw-backlight-fix: this board is not confirmed to need acpi_backlight=native, skipping"
+  fi
+  exit 0
+fi
+
+# gate 1: the confirmed quirk is AMD-specific.
+if ! amd_gpu_present; then
+  echo "redku-hw-backlight-fix: no AMD GPU; acpi_backlight=native is AMD-only, nothing to fix"
+  exit 0
+fi
+
+# gate: the broken case is the EC backlight present with no native AMD one.
+if [[ ! -e "$backlight_path/nvidia_wmi_ec_backlight" ]]; then
+  echo "redku-hw-backlight-fix: no nvidia_wmi_ec_backlight; nothing to fix"
+  exit 0
+fi
+if compgen -G "$backlight_path/amdgpu_bl*" >/dev/null; then
+  echo "redku-hw-backlight-fix: amdgpu_bl* already present; nothing to fix"
+  exit 0
+fi
+
+# idempotent: leave an existing drop-in that already carries the param alone.
+if [[ -f $dropin ]] && grep -qF "$param" "$dropin"; then
+  echo "redku-hw-backlight-fix: $param already set in $dropin"
+  exit 0
+fi
+
+echo "redku-hw-backlight-fix: panel stuck on nvidia_wmi_ec_backlight; adding $param via $dropin (reboot required)"
+run mkdir -p "${dropin%/*}"
+write_root "$dropin" <<EOF
+# Redku: ASUS AMD+NVIDIA panel wired to the AMD iGPU registers only
+# nvidia_wmi_ec_backlight; acpi_backlight=native reveals amdgpu_bl0 so
+# brightness works. Managed by redku-hw-backlight-fix.
+KERNEL_CMDLINE[default]+=" $param"
+EOF
+
+# Bake the new cmdline into the boot entries.
+regen_cmdline

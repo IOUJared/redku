@@ -200,7 +200,7 @@ func main() {
 	if cache == "" {
 		cache = filepath.Join(home, ".cache")
 	}
-	palette := flag.String("palette", filepath.Join(cache, "ryoku/colors.json"), "palette JSON path")
+	palette := flag.String("palette", filepath.Join(cache, "redku/colors.json"), "palette JSON path")
 	listen := flag.String("listen", "127.0.0.1:47616", "HTTP listen address")
 	flag.Parse()
 
@@ -220,7 +220,7 @@ func main() {
 	if config == "" {
 		config = filepath.Join(home, ".config")
 	}
-	preferencesPath := filepath.Join(config, "ryoku", "ryogami.json")
+	preferencesPath := filepath.Join(config, "redku", "ryogami.json")
 	preferences := newPreferencesHub()
 	if err := preferences.readFile(preferencesPath); err != nil {
 		log.Printf("initial preferences ignored: %v", err)

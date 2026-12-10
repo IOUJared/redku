@@ -23,7 +23,7 @@ NATIVE_REV = '5c9b0fbbd8e611d88e47d7e1ebae9bca9b447e8f'
 MODEL_REV = '68f808a5903a0bf12657bca3a2a669d573abfb58'
 MODEL_SHA = '574614b9a4d9f72ab202877a7ad6a1f4bf819dd1d27b9d42dfe8cd429fcebdd5'
 MODEL_URL = f'https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/{MODEL_REV}/redux-packed.gguf'
-OWNER = 'ryoku-redux-v1'
+OWNER = 'redku-redux-v1'
 
 # Where each step sits on the card's single progress bar, as (start, end).
 STEPS = {'fetch': (0, 8), 'configure': (8, 12), 'build': (12, 72), 'download': (72, 97), 'install': (97, 100)}
@@ -84,7 +84,7 @@ def layout():
 
 def log_path():
     state = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state'))
-    return state / 'ryoku/redux-install.log'
+    return state / 'redku/redux-install.log'
 
 
 def read_receipt(paths):
@@ -99,7 +99,7 @@ def read_receipt(paths):
 
 def validate_remove(paths):
     if not paths['receipt'].exists():
-        raise RuntimeError('Redux was not installed from Ryoku Settings, so there is nothing to remove')
+        raise RuntimeError('Redux was not installed from Redku Settings, so there is nothing to remove')
     doc = read_receipt(paths)
     for name, expected in doc['files'].items():
         path = Path(name)
@@ -156,8 +156,8 @@ def missing_tools():
     if not missing:
         return None
     message = f"Building Redux needs {', '.join(missing)}."
-    if shutil.which('ryoku-host'):
-        advice = subprocess.run(['ryoku-host', 'pkg', 'advice', 'base-devel', 'cmake', 'git'],
+    if shutil.which('redku-host'):
+        advice = subprocess.run(['redku-host', 'pkg', 'advice', 'base-devel', 'cmake', 'git'],
                                 capture_output=True, text=True).stdout.strip()
         if advice:
             message += f' Install them with: {advice}'
@@ -266,7 +266,7 @@ def install(paths, stage, progress=None):
     if sys.version_info < (3, 11):
         raise RuntimeError('Redux needs Python 3.11 or newer')
     if any(p.exists() or p.is_symlink() for p in paths.values()):
-        raise RuntimeError('Redux files already exist; remove them before installing it from Ryoku Settings')
+        raise RuntimeError('Redux files already exist; remove them before installing it from Redku Settings')
     log_file = log_path()
     log_file.parent.mkdir(parents=True, exist_ok=True)
     with log_file.open('w') as log:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# add (on) or drop (off) the Ryoku shell keybinds on the live session so the
+# add (on) or drop (off) the Redku shell keybinds on the live session so the
 # real bindings can be exercised from a dev checkout. The compositor's Lua
 # runtime owns binds (plain `hyprctl keyword` is rejected there), and binding
 # a bound chord stacks a second handler, so every change is an explicit
@@ -8,7 +8,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-bin="$here/ipc/ryoku-shell"
+bin="$here/ipc/redku-shell"
 
 chords=("SUPER + Space" "SUPER + L" "SUPER + Escape" "SUPER + W" "SUPER + S" "SUPER + Tab" "SUPER + comma")
 cmds=(

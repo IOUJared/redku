@@ -12,13 +12,13 @@ import (
 // overviewBackdropNamespace is the layer-shell namespace the shell maps its
 // blurred overview-wallpaper surface under. The provider and the shell agree on
 // this exact string: the shell names the surface, this rule routes it.
-const overviewBackdropNamespace = "ryoku-overview-backdrop"
+const overviewBackdropNamespace = "redku-overview-backdrop"
 
 // writeLayerRules lifts the shell's overview-backdrop surface into niri's
 // backdrop, then emits each user layer rule. The backdrop rule is always first
 // and always emitted: it matches nothing until the shell maps that surface (only
 // when the overviewBackdrop capability is live and the user turned it on), and a
-// rule that matches nothing is inert. Ryoku keeps its wallpaper on a separate
+// rule that matches nothing is inert. Redku keeps its wallpaper on a separate
 // opaque surface that already paints every workspace, so unlike a shell whose
 // wallpaper IS the backdrop this needs no transparent workspace background to be
 // seen.
@@ -78,7 +78,7 @@ func writeWindowRules(b *strings.Builder, a Appearance, settingsWindow SettingsW
 	}
 	writeOpacityRules(b, a)
 	if props := settingsWindowRuleProps(settingsWindow); len(props) > 0 {
-		writeRuleBlock(b, "", "^Ryoku Settings$", props)
+		writeRuleBlock(b, "", "^Redku Settings$", props)
 	}
 	for _, r := range builtinWindowRules {
 		writeRuleBlock(b, r.class, r.title, r.props)
@@ -120,7 +120,7 @@ func settingsWindowRuleProps(v SettingsWindow) []string {
 var builtinWindowRules = []builtinRule{
 	// Floating windows open centred. Their own screen-fit maximums clamp these
 	// designed sizes before niri places them on smaller outputs.
-	{class: "", title: "^Welcome to Ryoku$", props: []string{"open-floating true", "default-column-width { fixed 1180; }", "default-window-height { fixed 760; }"}},
+	{class: "", title: "^Welcome to Redku$", props: []string{"open-floating true", "default-column-width { fixed 1180; }", "default-window-height { fixed 760; }"}},
 	{class: "", title: "^ryoku-phone-.*$", props: []string{"open-floating true", "default-column-width { fixed 520; }", "default-window-height { fixed 860; }"}},
 	// ryoport's GUI console clients (RDP, VNC): FreeRDP is asked to carry the
 	// class below via /wm-class, and xwayland-satellite folds the X11 class

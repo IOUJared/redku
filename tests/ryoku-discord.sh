@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hermetic test for bin/ryoku-discord, the one script every workflow uses to post
-# to the Ryoku Discord. It checks what readers and moderators would notice: only
+# to the Redku Discord. It checks what readers and moderators would notice: only
 # the release announcement can ping, and only the configured role; untrusted
 # issue and pull request text cannot hide links or break the layout; every
 # message fits Discord's limits even for a release with hundreds of notes; the
@@ -55,13 +55,13 @@ truthy '.embeds[0].description | contains("the bar (https://evil.example/phish)"
 truthy '.embeds[0].description | startswith("**Steps**")' "$work/issue.out" "a deep heading becomes bold text"
 truthy '.embeds[0].description | ([match("```"; "g")] | length) % 2 == 0' "$work/issue.out" "a cut code block is closed"
 truthy '.embeds[0].description | length < 720' "$work/issue.out" "the excerpt stays short"
-truthy '.embeds[0].fields[0] == {name: "System", value: "Ryoku Amaterasu 1.0.2 | niri"}' "$work/issue.out" "the form's system details become a field"
+truthy '.embeds[0].fields[0] == {name: "System", value: "Redku Amaterasu 1.0.2 | niri"}' "$work/issue.out" "the form's system details become a field"
 
 echo "pull requests"
 template=$(<"$ROOT/.github/PULL_REQUEST_TEMPLATE.md")
 pr() { # pr ACTION MERGED BASE BODY USERTYPE
   jq -n --arg a "$1" --argjson merged "$2" --arg base "$3" --arg body "$4" --arg type "${5:-User}" '{action: $a, pull_request: {
-    number: 77, title: "[ryoku] dock: pin apps", html_url: "https://github.com/Ryoku-dev/ryoku/pull/77", draft: false,
+    number: 77, title: "[redku] dock: pin apps", html_url: "https://github.com/Ryoku-dev/ryoku/pull/77", draft: false,
     created_at: "2026-10-24T10:00:00Z", merged_at: "2026-10-25T10:00:00Z", closed_at: "2026-10-25T10:00:00Z",
     merged: $merged, merged_by: {login: "maintainer"}, base: {ref: $base},
     additions: 10, deletions: 2, changed_files: 1,
@@ -91,9 +91,9 @@ echo "commits and the unstable roundup"
 repo="$work/repo"
 git init -q -b unstable-dev "$repo"
 g() { git -C "$repo" -c user.name="${AUTHOR:-Dev}" -c user.email="${EMAIL:-dev@example.com}" "$@"; }
-g commit -q --allow-empty -m "[ryoku] base"
+g commit -q --allow-empty -m "[redku] base"
 base=$(g rev-parse HEAD)
-g commit -q --allow-empty -m "[ryoku] dock: pin apps" -m "Note: New: pin an app from its menu"
+g commit -q --allow-empty -m "[redku] dock: pin apps" -m "Note: New: pin an app from its menu"
 AUTHOR='github-actions[bot]' EMAIL='41898282+github-actions[bot]@users.noreply.github.com' \
   g commit -q --allow-empty -m "release: bump unstable to 1.0.3"
 g commit -q --allow-empty -m "[system] power: keep the lid closed" -m "Note: Fixed: the lid no longer wakes the screen"
@@ -118,7 +118,7 @@ check "$(cat "$work/unstable-none.out")" "Nothing to announce for this unstable 
 
 echo "release announcement"
 {
-  echo "## Ryoku Amaterasu 1.0.3"
+  echo "## Redku Amaterasu 1.0.3"
   echo
   printf 'The sun came up\nover the islands.\n\n'
   echo "### New"
@@ -129,7 +129,7 @@ echo "release announcement"
   echo "### Removed"
   for i in $(seq 1 40); do echo "- removed thing $i"; done
 } >"$work/notes.md"
-release() { "$SCRIPT" release --tag v1.0.3 --notes-file "$work/notes.md" --title "Ryoku Amaterasu 1.0.3" --live "Arch,CachyOS" --dry-run; }
+release() { "$SCRIPT" release --tag v1.0.3 --notes-file "$work/notes.md" --title "Redku Amaterasu 1.0.3" --live "Arch,CachyOS" --dry-run; }
 DISCORD_RELEASE_ROLE_ID=1541644693295861900 release >"$work/release.out"
 truthy "$fits" "$work/release.out" "a release with 790 notes fits Discord"
 truthy '.allowed_mentions == {parse: [], roles: ["1541644693295861900"]} and (.content | startswith("<@&1541644693295861900> "))' \
@@ -146,7 +146,7 @@ g commit -q --allow-empty -m "[release] cut 1.0.3"
 mkdir -p "$repo/docs/media/showroom" && : >"$repo/docs/media/showroom/one.webp"
 g add docs && g commit -q -m "[docs] showroom"
 g tag v1.0.3
-printf '## Ryoku 1.0.3\n\n### Fixed\n- a fix\n' >"$work/plain.md"
+printf '## Redku 1.0.3\n\n### Fixed\n- a fix\n' >"$work/plain.md"
 (cd "$repo" && "$SCRIPT" release --tag v1.0.3 --notes-file "$work/plain.md" --live Arch --dry-run >"$work/release-plain.out")
 check "$(jq -r '.embeds[0].image.url' "$work/release-plain.out")" \
   "https://raw.githubusercontent.com/Ryoku-dev/ryoku/v1.0.3/docs/media/showroom/one.webp" \
@@ -155,7 +155,7 @@ check "$(jq -r '.embeds[0].image.url' "$work/release-plain.out")" \
 echo "CI alerts"
 "$SCRIPT" gate-failed --sha "$tip" --run https://example.com/run --checks "Delivery, Shell QML lint" --dry-run >"$work/gate.out"
 check "$(jq -r '.embeds[0].fields[0].value' "$work/gate.out")" $'Delivery\nShell QML lint' "the failing checks are listed"
-"$SCRIPT" iso --status success --variant plain --image ryoku.iso --publish true --stage stable --run https://example.com/run --dry-run >"$work/iso.out"
+"$SCRIPT" iso --status success --variant plain --image redku.iso --publish true --stage stable --run https://example.com/run --dry-run >"$work/iso.out"
 check "$(jq -r '.embeds[0].title' "$work/iso.out")" "Arch ISO published" "the plain ISO is the Arch edition"
 truthy '[.embeds[0].fields[] | select(.name == "Image")][0].value | contains("https://iso.ryoku.dev/stable/ryoku.iso")' \
   "$work/iso.out" "a published ISO links its download"

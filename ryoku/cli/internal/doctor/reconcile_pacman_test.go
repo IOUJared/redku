@@ -16,7 +16,7 @@ func stubPacmanHost(t *testing.T, available bool) {
 	}
 	hasPacman = func() bool { return available }
 	doctorPackageManager = func() (host.PackageManager, error) { return manager, nil }
-	t.Setenv("RYOKU_HOST_PKGMGR", string(manager))
+	t.Setenv("REDKU_HOST_PKGMGR", string(manager))
 	t.Cleanup(func() {
 		hasPacman = oldHasPacman
 		doctorPackageManager = oldManager
@@ -52,8 +52,8 @@ func TestEnableILoveCandy(t *testing.T) {
 		},
 		{
 			name:    "a directive in a repo section does not count as active",
-			conf:    "[options]\nHoldPkg = pacman glibc\n\n[ryoku]\nILoveCandy\n",
-			want:    "[options]\nILoveCandy\nHoldPkg = pacman glibc\n\n[ryoku]\nILoveCandy\n",
+			conf:    "[options]\nHoldPkg = pacman glibc\n\n[redku]\nILoveCandy\n",
+			want:    "[options]\nILoveCandy\nHoldPkg = pacman glibc\n\n[redku]\nILoveCandy\n",
 			changed: true, ok: true,
 		},
 		{
@@ -78,7 +78,7 @@ func TestEnableILoveCandy(t *testing.T) {
 }
 
 // Applying the result twice must be stable: the reconciler runs on every
-// `ryoku update`, and a second pass may not stack a duplicate directive.
+// `redku update`, and a second pass may not stack a duplicate directive.
 func TestEnableILoveCandyIdempotent(t *testing.T) {
 	once, _, ok := enableILoveCandy([]byte("[options]\nHoldPkg = pacman glibc\n"))
 	if !ok {
@@ -94,7 +94,7 @@ func TestEnableILoveCandyIdempotent(t *testing.T) {
 }
 
 func TestPacmanHostUsesHostPackageManager(t *testing.T) {
-	t.Setenv("RYOKU_HOST_PKGMGR", "xbps")
+	t.Setenv("REDKU_HOST_PKGMGR", "xbps")
 	if hasPacman() {
 		t.Fatal("xbps host reported pacman")
 	}

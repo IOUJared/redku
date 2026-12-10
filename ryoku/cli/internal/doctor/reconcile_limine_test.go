@@ -12,7 +12,7 @@ import (
 
 // stubLimineBootGates forces the managed-boot and package-installed gates the
 // dependent reconcilers consult, so a direct call reaches its probe logic on a
-// host that has neither the limine tooling nor ryoku-desktop installed (CI).
+// host that has neither the limine tooling nor redku-desktop installed (CI).
 func stubLimineBootGates(t *testing.T) {
 	t.Helper()
 	oldManaged := limineManagedBoot
@@ -166,8 +166,8 @@ func TestGatherLimineLayoutStateDistinguishesEACCESFromENOENT(t *testing.T) {
 		if !strings.Contains(res.detail, "cannot read the limine config under /boot") {
 			t.Errorf("unexpected detail: %s", res.detail)
 		}
-		if res.remedy != "sudo ryoku doctor --check" {
-			t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", res.remedy)
+		if res.remedy != "sudo redku doctor --check" {
+			t.Errorf("expected remedy 'sudo redku doctor --check', got %q", res.remedy)
 		}
 	}
 
@@ -205,7 +205,7 @@ func TestGatherLimineLayoutStateUsesEditionEFIPath(t *testing.T) {
 	if !probed[limineLegacyEFI] {
 		t.Errorf("legacy EFI path was not probed: %v", probed)
 	}
-	if !probed["/boot/EFI/ryoku/BOOTX64.EFI"] {
+	if !probed["/boot/EFI/redku/BOOTX64.EFI"] {
 		t.Errorf("Void EFI path was not probed: %v", probed)
 	}
 	if probed[limineToolEFI] {
@@ -260,8 +260,8 @@ func TestReconcileLimineBootEntryPermissions(t *testing.T) {
 		if !strings.Contains(resDenied.detail, "cannot inspect") {
 			t.Errorf("unexpected detail: %s", resDenied.detail)
 		}
-		if resDenied.remedy != "sudo ryoku doctor --check" {
-			t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", resDenied.remedy)
+		if resDenied.remedy != "sudo redku doctor --check" {
+			t.Errorf("expected remedy 'sudo redku doctor --check', got %q", resDenied.remedy)
 		}
 	}
 }
@@ -282,7 +282,7 @@ func TestLimineDependentChecksStandAsideOnUnreadableConf(t *testing.T) {
 	liminePkgInstalled = func(string) bool { return true }
 
 	defaultsFile := filepath.Join(dir, "default_limine")
-	if err := os.WriteFile(defaultsFile, []byte("ENABLE_UKI=yes\nTARGET_OS_NAME=\"Ryoku\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(defaultsFile, []byte("ENABLE_UKI=yes\nTARGET_OS_NAME=\"Redku\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	limineDefaultsPath = defaultsFile
@@ -340,7 +340,7 @@ func TestLimineUKITreeAcceptsAnotherEntryToolBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	limineESPConf = filepath.Join(dir, "limine.conf")
-	tree := "timeout: 3\ndefault_entry: 2\n\n/+Ryoku\n    comment: Ryoku\n//linux\n    protocol: efi\n"
+	tree := "timeout: 3\ndefault_entry: 2\n\n/+Redku\n    comment: Redku\n//linux\n    protocol: efi\n"
 	if err := os.WriteFile(limineESPConf, []byte(tree), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -402,8 +402,8 @@ func TestGatherLimineLayoutStateInaccessibleEFIBinaries(t *testing.T) {
 	if !strings.Contains(res.detail, "cannot inspect limine bootloader binaries under /boot") {
 		t.Errorf("expected warning mentioning bootloader binaries, got: %s", res.detail)
 	}
-	if res.remedy != "sudo ryoku doctor --check" {
-		t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", res.remedy)
+	if res.remedy != "sudo redku doctor --check" {
+		t.Errorf("expected remedy 'sudo redku doctor --check', got %q", res.remedy)
 	}
 }
 
@@ -452,7 +452,7 @@ func TestReconcileLimineDefaultsUnreadable(t *testing.T) {
 
 	// Create unreadable defaults file (mode 0000)
 	unreadableDef := filepath.Join(dir, "default_limine")
-	if err := os.WriteFile(unreadableDef, []byte("ENABLE_UKI=yes\nTARGET_OS_NAME=\"Ryoku\"\n"), 0o000); err != nil {
+	if err := os.WriteFile(unreadableDef, []byte("ENABLE_UKI=yes\nTARGET_OS_NAME=\"Redku\"\n"), 0o000); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(unreadableDef, 0o600) })
@@ -473,8 +473,8 @@ func TestReconcileLimineDefaultsUnreadable(t *testing.T) {
 	if !strings.Contains(resUKI.detail, "cannot read") || !strings.Contains(resUKI.detail, unreadableDef) {
 		t.Errorf("unexpected detail: %s", resUKI.detail)
 	}
-	if resUKI.remedy != "sudo ryoku doctor --check" {
-		t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", resUKI.remedy)
+	if resUKI.remedy != "sudo redku doctor --check" {
+		t.Errorf("expected remedy 'sudo redku doctor --check', got %q", resUKI.remedy)
 	}
 
 	// reconcileLimineOSName must warn about unreadable defaults, NOT return okRes
@@ -485,7 +485,7 @@ func TestReconcileLimineDefaultsUnreadable(t *testing.T) {
 	if !strings.Contains(resOS.detail, "cannot read") || !strings.Contains(resOS.detail, unreadableDef) {
 		t.Errorf("unexpected detail: %s", resOS.detail)
 	}
-	if resOS.remedy != "sudo ryoku doctor --check" {
-		t.Errorf("expected remedy 'sudo ryoku doctor --check', got %q", resOS.remedy)
+	if resOS.remedy != "sudo redku doctor --check" {
+		t.Errorf("expected remedy 'sudo redku doctor --check', got %q", resOS.remedy)
 	}
 }

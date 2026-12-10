@@ -7,7 +7,7 @@ mkdir -p "$tmp/bin" "$tmp/runtime"
 cp -r "$root/ryoku/lockscreen/qylock/quickshell-lockscreen/shim" "$tmp/shim"
 cp "$root/tests/lock-power-actions.qml" "$tmp/shell.qml"
 # every command the lock may reach records its arguments instead of acting
-for cmd in ryoku-host systemctl loginctl; do
+for cmd in redku-host systemctl loginctl; do
     cat > "$tmp/bin/$cmd" <<EOF
 #!/bin/sh
 printf '%s %s\n' $cmd "\$*" >> "$tmp/calls"
@@ -27,8 +27,8 @@ PATH="$tmp/bin:$PATH" XDG_SESSION_ID=lock-power-actions XDG_RUNTIME_DIR="$tmp/ru
     }
 fail=0
 for action in reboot poweroff; do
-    if ! grep -qx "ryoku-host power $action" "$tmp/calls"; then
-        echo "FAIL: the lock's $action button never reached ryoku-host power $action"
+    if ! grep -qx "redku-host power $action" "$tmp/calls"; then
+        echo "FAIL: the lock's $action button never reached redku-host power $action"
         fail=1
     fi
 done
@@ -42,4 +42,4 @@ if [ "$fail" -ne 0 ]; then
     grep -v 'show-session' "$tmp/calls" || true
     exit 1
 fi
-echo "PASS: reboot and poweroff go through ryoku-host power"
+echo "PASS: reboot and poweroff go through redku-host power"

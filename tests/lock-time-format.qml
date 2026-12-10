@@ -9,7 +9,7 @@ ShellRoot {
     property var sddm: ({fingerprintHint: false})
     property var config: ({})
     property int phase: -1
-    FileView { id: store; path: Quickshell.env("XDG_CONFIG_HOME") + "/ryoku/shell.json"; blockLoading: true; atomicWrites: true }
+    FileView { id: store; path: Quickshell.env("XDG_CONFIG_HOME") + "/redku/shell.json"; blockLoading: true; atomicWrites: true }
     Loader {
         id: theme
         source: "qylock/themes/clockwork/orbital/Main.qml"

@@ -5,7 +5,7 @@ import Quickshell.Io
 import shell.services
 import Ryoku.Ui.Singletons
 
-// The desktop's 10-band equalizer, as the now-playing card sees it. `ryoku-eq`
+// The desktop's 10-band equalizer, as the now-playing card sees it. `redku-eq`
 // owns the audio graph (a WirePlumber smart filter in front of the default sink,
 // see the script's header); this owns the state the UI binds to.
 //
@@ -16,9 +16,9 @@ import Ryoku.Ui.Singletons
 Singleton {
     id: root
 
-    readonly property string bin: (Quickshell.env("RYOKU_SHELL_DIR") || "").length > 0
-        ? Quickshell.env("RYOKU_SHELL_DIR") + "/scripts/ryoku-eq"
-        : "ryoku-eq"
+    readonly property string bin: (Quickshell.env("REDKU_SHELL_DIR") || "").length > 0
+        ? Quickshell.env("REDKU_SHELL_DIR") + "/scripts/redku-eq"
+        : "redku-eq"
 
     readonly property int bandCount: 10
     // ISO octave centres, the labels the card prints under each slider.
@@ -101,7 +101,7 @@ Singleton {
         root.gains = g;
         root.preset = ("" + (d.preset || "Flat"));
         root.on = d.on === true;
-        // `running` is the graph's answer, which only `ryoku-eq get` reports; the
+        // `running` is the graph's answer, which only `redku-eq get` reports; the
         // state file has no opinion on it and must not clear it.
         if (d.running !== undefined)
             root.running = d.running === true;
@@ -134,12 +134,12 @@ Singleton {
     // The script is the state's owner, and it is drivable from a shell, a keybind
     // or a second monitor's card. Watching the file it writes is what keeps every
     // reader honest: without it the card only ever showed the curve it had set
-    // itself, and a `ryoku-eq preset ...` from anywhere else left it displaying a
+    // itself, and a `redku-eq preset ...` from anywhere else left it displaying a
     // curve the speakers had stopped playing.
     FileView {
         id: stateFile
         path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config"))
-            + "/ryoku/equalizer.json"
+            + "/redku/equalizer.json"
         watchChanges: true
         printErrors: false
         onFileChanged: stateFile.reload()

@@ -41,7 +41,7 @@ func TestReconcileObsidianSnippet(t *testing.T) {
 	if r.status != recFixed {
 		t.Fatalf("install: status=%s want fixed (detail=%s)", r.status.label(), r.detail)
 	}
-	link := filepath.Join(vault, ".obsidian", "snippets", "ryoku.css")
+	link := filepath.Join(vault, ".obsidian", "snippets", "redku.css")
 	if tgt, err := os.Readlink(link); err != nil || tgt != generated {
 		t.Fatalf("snippet link=%q err=%v want -> %s", tgt, err, generated)
 	}
@@ -49,7 +49,7 @@ func TestReconcileObsidianSnippet(t *testing.T) {
 	snips, _ := ap["enabledCssSnippets"].([]any)
 	hasRyoku, hasMine := false, false
 	for _, s := range snips {
-		if s == "ryoku" {
+		if s == "redku" {
 			hasRyoku = true
 		}
 		if s == "mine" {
@@ -57,7 +57,7 @@ func TestReconcileObsidianSnippet(t *testing.T) {
 		}
 	}
 	if !hasRyoku || !hasMine {
-		t.Fatalf("enabledCssSnippets=%v want both ryoku and mine", snips)
+		t.Fatalf("enabledCssSnippets=%v want both redku and mine", snips)
 	}
 
 	if r2 := reconcileObsidianSnippet(false); r2.status != recOK {

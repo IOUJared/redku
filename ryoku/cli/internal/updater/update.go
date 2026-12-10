@@ -35,22 +35,22 @@ var (
 		{Key: "doctor", Label: i18n.T("Healing the system")},
 		{Key: "finalize", Label: i18n.T("Finishing up")},
 	}
-	// The Ryoku lane, the default: only the packages Ryoku publishes move (see
+	// The Redku lane, the default: only the packages Redku publishes move (see
 	// ryokuset.go). The base system, its kernel, the AUR and Flatpak are the
 	// user's lane, reported at the end and taken with `sudo pacman -Syu`.
 	pkgSteps = []runStep{
 		{Key: "snapshot", Label: i18n.T("Taking a snapshot")},
-		{Key: "packages", Label: i18n.T("Updating the Ryoku packages")},
+		{Key: "packages", Label: i18n.T("Updating the Redku packages")},
 		{Key: "apply", Label: i18n.T("Applying the new configuration")},
 		{Key: "reload", Label: i18n.T("Reloading the desktop")},
 		{Key: "doctor", Label: i18n.T("Healing the system")},
 		{Key: "finalize", Label: i18n.T("Finishing up")},
 	}
-	// `ryoku update --system`: the same run plus the user's lane, for a box
+	// `redku update --system`: the same run plus the user's lane, for a box
 	// that wants one command. The extra steps sit where they used to.
 	systemSteps = []runStep{
 		{Key: "snapshot", Label: i18n.T("Taking a snapshot")},
-		{Key: "packages", Label: i18n.T("Updating the Ryoku packages")},
+		{Key: "packages", Label: i18n.T("Updating the Redku packages")},
 		{Key: "system", Label: i18n.T("Updating the system packages")},
 		{Key: "aur", Label: i18n.T("Updating AUR packages")},
 		{Key: "flatpak", Label: i18n.T("Updating Flatpak apps")},
@@ -61,7 +61,7 @@ var (
 	}
 )
 
-// updateOptions is every user option `ryoku update` acts on. An option outside
+// updateOptions is every user option `redku update` acts on. An option outside
 // this set used to be ignored, so a mistyped flag, or `--help`, ran a full
 // system update instead of being answered: the password prompt, the whole
 // config tree re-laid, the desktop restarted.
@@ -101,9 +101,9 @@ func readUpdateInvocation(args []string) (stage2, help bool, unknown string) {
 }
 
 func updateUsage() string {
-	return i18n.T(`usage: ryoku update [options]
+	return i18n.T(`usage: redku update [options]
 
-Updates the Ryoku packages, re-lays the configuration, reloads the desktop and
+Updates the Redku packages, re-lays the configuration, reloads the desktop and
 heals what the doctor finds. The base system stays as it is unless --system.
 
   --system, --full    update the base system packages too
@@ -115,17 +115,17 @@ heals what the doctor finds. The base system stays as it is unless --system.
 `)
 }
 
-// Update runs the whole safe update. On hosts that provide Ryoku's snapshot
+// Update runs the whole safe update. On hosts that provide Redku's snapshot
 // stack it wraps the run in a snapper pre/post pair; elsewhere the snapshot
 // step explains why it is skipped. A checkout box follows the git channel and
-// redeploys. A packaged box updates the Ryoku packages, then hands off to the
+// redeploys. A packaged box updates the Redku packages, then hands off to the
 // binary pacman just installed (--stage2) so the new release's deploy and
 // doctor semantics apply during this same update. Stage2 quiesces the shell,
-// materializes, brings the desktop back, and runs `ryoku doctor` before the
+// materializes, brings the desktop back, and runs `redku doctor` before the
 // optional post snapshot. Each stage is published to the run-state file so the
 // update island and Hub show real, determinate progress.
 //
-// It updates the Ryoku set only (ryokuset.go). The base system and its kernel
+// It updates the Redku set only (ryokuset.go). The base system and its kernel
 // come from Arch or CachyOS, whichever the box installed, and stay the user's
 // to take with `sudo pacman -Syu`; the run reports what is waiting there.
 // `--system` runs that lane too, in one command.
@@ -145,7 +145,7 @@ func Update(args []string) (err error) {
 	}
 	stage2, help, unknown := readUpdateInvocation(args)
 	if unknown != "" {
-		return fmt.Errorf(i18n.T("`ryoku update` does not take %s; `ryoku update --help` lists what it does take"), unknown)
+		return fmt.Errorf(i18n.T("`redku update` does not take %s; `redku update --help` lists what it does take"), unknown)
 	}
 	if help {
 		fmt.Print(updateUsage())
@@ -214,7 +214,7 @@ func Update(args []string) (err error) {
 					build = waitForChannelBuild(channel, 45*time.Minute, func(line string) { fmt.Println(line) })
 				}
 				if build.inProgress(time.Now()) {
-					return fmt.Errorf(i18n.T("the %s channel is being rebuilt for %s (started %d min ago): %s. Run again when it finishes, or ryoku update --wait"),
+					return fmt.Errorf(i18n.T("the %s channel is being rebuilt for %s (started %d min ago): %s. Run again when it finishes, or redku update --wait"),
 						sys.DisplayChannel(channel), shortSHA(build.Commit), channelBuildAgeMinutes(build, time.Now()), build.Run)
 				}
 			}
@@ -235,7 +235,7 @@ func Update(args []string) (err error) {
 	// Piece markers are consumed by the captured console; verbose mode has no
 	// capture and would expose those protocol lines as raw output.
 	if con.mode != conVerbose {
-		os.Setenv("RYOKU_UPDATE_PROGRESS", "1")
+		os.Setenv("REDKU_UPDATE_PROGRESS", "1")
 	}
 	defer settleConsole(&err)
 	switch {
@@ -251,7 +251,7 @@ func Update(args []string) (err error) {
 			sys.DisplayChannel(failedBuild.Channel), shortSHA(failedBuild.Commit), failedBuild.Run)
 	}
 	if !checkout && ryokuChannel() == sys.ChannelTesting {
-		progress.logf(i18n.T("unstable now follows the source checkout; ryoku track unstable switches this box to it"))
+		progress.logf(i18n.T("unstable now follows the source checkout; redku track unstable switches this box to it"))
 	}
 	trapStop()
 	if updateUI() == "hub" {
@@ -290,7 +290,7 @@ func Update(args []string) (err error) {
 		offerSnapperHelpers()
 		runFreshDoctor(true)
 		progress.at("finalize")
-		snapperPost(pre, "ryoku-update")
+		snapperPost(pre, "redku-update")
 		return finishRun()
 	}
 
@@ -298,7 +298,7 @@ func Update(args []string) (err error) {
 	// the release this box runs before pacman moves it; stage2 (the new
 	// binary) reads it from the environment to arm the boot guard.
 	if from := sys.ReadRelease().Release; from != "" {
-		os.Setenv("RYOKU_UPDATE_FROM", from)
+		os.Setenv("REDKU_UPDATE_FROM", from)
 	}
 	var set []string
 	if channelSwitch {
@@ -315,7 +315,7 @@ func Update(args []string) (err error) {
 	} else {
 		clearStalePacmanLock()
 		// Refresh first, then read the set: an ordinary update drops names the
-		// box already carries at a newer version than [ryoku] serves (a distro
+		// box already carries at a newer version than [redku] serves (a distro
 		// repo ahead of our vendored copy, a split package whose pinned dep a
 		// forced downgrade would break).
 		if err := sys.Sudo(refreshDBArgs(false)[1:]...); err != nil {
@@ -327,7 +327,7 @@ func Update(args []string) (err error) {
 		}
 		s, held, err := installedRyokuSet(false)
 		if err != nil {
-			e := fmt.Errorf(i18n.T("cannot read the [ryoku] repository, so there is nothing safe to update: %w"), err)
+			e := fmt.Errorf(i18n.T("cannot read the [redku] repository, so there is nothing safe to update: %w"), err)
 			progress.fail(e)
 			return e
 		}
@@ -336,46 +336,46 @@ func Update(args []string) (err error) {
 		case len(set) == 0 && held == 0:
 			message := fedoraReleaseNotice()
 			if message == "" {
-				message = i18n.T("no packages from the [ryoku] repository are installed; `ryoku doctor` checks the repo setup")
+				message = i18n.T("no packages from the [redku] repository are installed; `redku doctor` checks the repo setup")
 			}
 			e := errors.New(message)
 			progress.fail(e)
 			return e
 		case len(set) == 0:
-			// Every served package is already newer here than [ryoku] publishes
+			// Every served package is already newer here than [redku] publishes
 			// (a distro repo ahead of our vendored copies). Forcing them down
 			// would flip-flop versions and churn .pacnew files every run, so the
-			// Ryoku lane has nothing to do; the rest of the update still runs.
-			progress.logf(i18n.T("%d Ryoku package(s) are already newer than the [ryoku] repository serves; leaving them as they are"), held)
+			// Redku lane has nothing to do; the rest of the update still runs.
+			progress.logf(i18n.T("%d Redku package(s) are already newer than the [redku] repository serves; leaving them as they are"), held)
 		default:
 			if held > 0 {
-				progress.logf(i18n.T("Updating %d Ryoku package(s); %d already newer than the repository serves stay as they are"), len(set), held)
+				progress.logf(i18n.T("Updating %d Redku package(s); %d already newer than the repository serves stay as they are"), len(set), held)
 			} else {
-				progress.logf(i18n.T("Updating %d Ryoku package(s); the base system stays as it is"), len(set))
+				progress.logf(i18n.T("Updating %d Redku package(s); the base system stays as it is"), len(set))
 			}
 			if conflicts, err := runRyokuUpgrade(set); err != nil {
 				// One in-place recovery, then a single retry: clear the unowned files a
 				// new package now claims (an installer/deploy stray), or, with nothing to
-				// clear, drop a stale [ryoku] db whose signature no longer matches and
+				// clear, drop a stale [redku] db whose signature no longer matches and
 				// refresh it clean.
 				healPackageUpgrade(conflicts, err)
 				if _, err = runRyokuUpgrade(set); err != nil {
-					// only advertise `ryoku rollback` when the pre snapshot it needs exists;
+					// only advertise `redku rollback` when the pre snapshot it needs exists;
 					// snapperPre is best-effort and returns "" when it was skipped.
-					hint := i18n.T("no pre-update snapshot exists (snapper was unavailable), so `ryoku rollback` cannot revert this; recover with pacman directly")
+					hint := i18n.T("no pre-update snapshot exists (snapper was unavailable), so `redku rollback` cannot revert this; recover with pacman directly")
 					switch updatePackageManager() {
 					case host.XBPS:
-						hint = i18n.T("no pre-update snapshot exists (snapper was unavailable), so `ryoku rollback` cannot revert this; recover with XBPS directly")
+						hint = i18n.T("no pre-update snapshot exists (snapper was unavailable), so `redku rollback` cannot revert this; recover with XBPS directly")
 					case host.DNF:
-						hint = i18n.T("no pre-update snapshot exists (snapper was unavailable), so `ryoku rollback` cannot revert this; recover with DNF directly")
+						hint = i18n.T("no pre-update snapshot exists (snapper was unavailable), so `redku rollback` cannot revert this; recover with DNF directly")
 					}
 					if pre != "" {
-						hint = i18n.T("see `ryoku rollback` (pre-update snapshot ") + pre + ")"
+						hint = i18n.T("see `redku rollback` (pre-update snapshot ") + pre + ")"
 					}
 					if logPath != "" {
 						hint += i18n.T("; the full package output is in ") + logPath
 					}
-					e := fmt.Errorf(i18n.T("the Ryoku package upgrade failed; %s: %w"), hint, err)
+					e := fmt.Errorf(i18n.T("the Redku package upgrade failed; %s: %w"), hint, err)
 					progress.fail(e)
 					return e
 				}
@@ -398,8 +398,8 @@ func Update(args []string) (err error) {
 	// failure fall through and finish in-process, exactly as before. The
 	// console hands the terminal back first: the captured descriptors close on
 	// exec, and stage2 captures anew.
-	if sys.Exists("/usr/bin/ryoku") {
-		hand := []string{"ryoku", "update", "--stage2", pre}
+	if sys.Exists("/usr/bin/redku") {
+		hand := []string{"redku", "update", "--stage2", pre}
 		if withSystem {
 			hand = append(hand, "--system")
 		}
@@ -407,7 +407,7 @@ func Update(args []string) (err error) {
 			hand = append(hand, "--verbose")
 		}
 		con.handoff()
-		if err := syscall.Exec("/usr/bin/ryoku", hand, os.Environ()); err != nil {
+		if err := syscall.Exec("/usr/bin/redku", hand, os.Environ()); err != nil {
 			fmt.Fprintf(os.Stderr, i18n.T("warning: could not hand off to the updated binary: %v\n"), err)
 		}
 	}
@@ -417,20 +417,20 @@ func Update(args []string) (err error) {
 // --- update safeguards (concurrency, disk, sleep, snapshot noise) -----------
 
 // acquireUpdateLock takes an exclusive, non-blocking flock so only one
-// `ryoku update` runs at a time. Returns (nil, err) when another update already
+// `redku update` runs at a time. Returns (nil, err) when another update already
 // holds it (the caller aborts); (nil, nil) when the lock file cannot even be
 // created (proceed best-effort, like the snapshot); (f, nil) when acquired -- the
 // caller keeps f open for the update's lifetime and closes it to release. The fd
 // is close-on-exec, so the stage1->stage2 handoff re-acquires cleanly.
 func acquireUpdateLock() (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(sys.Xdg("XDG_RUNTIME_DIR", ".cache"), "ryoku-update.lock"),
+	f, err := os.OpenFile(filepath.Join(sys.Xdg("XDG_RUNTIME_DIR", ".cache"), "redku-update.lock"),
 		os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, nil // cannot create a lock file -> never block the update
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf(i18n.T("another ryoku update is already running; wait for it to finish"))
+		return nil, fmt.Errorf(i18n.T("another redku update is already running; wait for it to finish"))
 	}
 	return f, nil
 }
@@ -511,7 +511,7 @@ func sudoKeepalive() func() {
 
 // snapshotDesc labels the pre-update snapshot (and its Limine boot-menu entry)
 // with the version being updated from, so a user restoring after a bad update can
-// tell the snapshots apart instead of a row of identical "ryoku-update".
+// tell the snapshots apart instead of a row of identical "redku-update".
 func snapshotDesc() string {
 	v := ""
 	if repo := sys.ResolveRepo(); repo != "" {
@@ -520,9 +520,9 @@ func snapshotDesc() string {
 		v = shortCommit(sys.InstalledVersion())
 	}
 	if v == "" {
-		return "ryoku-update"
+		return "redku-update"
 	}
-	return "ryoku-update (from " + v + ")"
+	return "redku-update (from " + v + ")"
 }
 
 // channelLine heads the console: the channel this box follows, and whether it
@@ -548,18 +548,18 @@ func releaseLine(checkout bool) string {
 	return strings.TrimSpace(withSpace(rel.Name) + rel.Release)
 }
 
-// runRyokuUpgrade moves the Ryoku set, sleep-inhibited (a lid-close or idle
+// runRyokuUpgrade moves the Redku set, sleep-inhibited (a lid-close or idle
 // suspend mid-transaction cannot corrupt it). It returns any "exists in
 // filesystem" conflict paths so a failed run can clear unowned strays and
 // retry. The argv, and why it is not a sysupgrade, live in ryokuset.go.
 func runRyokuUpgrade(set []string) ([]string, error) {
-	return runUpgradeCollecting("Ryoku package upgrade", ryokuInstallArgs(set))
+	return runUpgradeCollecting("Redku package upgrade", ryokuInstallArgs(set))
 }
 
-// runSystemLane is `ryoku update --system`: the user's lane, opted into. It is
+// runSystemLane is `redku update --system`: the user's lane, opted into. It is
 // the full sysupgrade, so it can move the kernel; that is the point of asking
 // for it. Failures warn and continue, like the AUR and Flatpak steps: the
-// Ryoku set is already in, and stage2 still has to bring the desktop back.
+// Redku set is already in, and stage2 still has to bring the desktop back.
 func runSystemLane(pending []updateItem) {
 	progress.at("system")
 	manager := updatePackageManager()
@@ -599,7 +599,7 @@ func runSystemLane(pending []updateItem) {
 // is the whole failure this split has to avoid.
 func reportSystemLane(pending []updateItem) {
 	if len(pending) == 0 {
-		progress.detailf(i18n.T("The base system is current; nothing waiting outside the Ryoku set"))
+		progress.detailf(i18n.T("The base system is current; nothing waiting outside the Redku set"))
 		return
 	}
 	command := "sudo pacman -Syu"
@@ -612,12 +612,12 @@ func reportSystemLane(pending []updateItem) {
 	progress.logf(i18n.T("%d system package(s) waiting from your distribution (kernel included): take them with `%s`"), len(pending), command)
 }
 
-// healPackageUpgrade recovers from a failed Ryoku upgrade in place, once. Files
+// healPackageUpgrade recovers from a failed Redku upgrade in place, once. Files
 // that block the transaction and that no package owns ("exists in filesystem"
 // for an installer/deploy stray a new package now claims) are removed so the
 // package adopts them; a file another package owns is a real conflict and is
 // left untouched for the retry to surface. With nothing to clear, a stale
-// [ryoku] db whose signature no longer matches is dropped for a clean refresh,
+// [redku] db whose signature no longer matches is dropped for a clean refresh,
 // but ONLY when the failure actually names the database: dropping it after a
 // dependency or conflict failure destroys the evidence and turns the next run
 // into a "target not found" storm (#271).
@@ -628,10 +628,10 @@ func healPackageUpgrade(conflicts []string, err error) {
 		return
 	}
 	if !dbRejection(err) {
-		progress.logf(i18n.T("The Ryoku transaction failed for a reason that is not the package database; keeping the [ryoku] db so the error stays readable"))
+		progress.logf(i18n.T("The Redku transaction failed for a reason that is not the package database; keeping the [redku] db so the error stays readable"))
 		return
 	}
-	progress.logf(i18n.T("Package database rejected; refreshing the Ryoku repository and retrying"))
+	progress.logf(i18n.T("Package database rejected; refreshing the Redku repository and retrying"))
 	if updatePackageManager() == host.Pacman {
 		_ = sys.DropRyokuSyncDB()
 	} else {
@@ -665,9 +665,9 @@ func dbRejection(err error) bool {
 // the target channel cannot satisfy. Removing an unserved meta with -Rdd lets
 // the channel transaction replace it without touching the compositor itself.
 var splitMetapackages = []string{
-	"ryoku-desktop-hyprland",
-	"ryoku-desktop-niri",
-	"ryoku-desktop-wayfire",
+	"redku-desktop-hyprland",
+	"redku-desktop-niri",
+	"redku-desktop-wayfire",
 	wm.RetiredCompositor().VariantPackage,
 }
 
@@ -679,7 +679,7 @@ var (
 	splitMetaRemove = func(name string) error {
 		switch updatePackageManager() {
 		case host.XBPS:
-			return privileged("ryoku-host", "pkg", "remove", name)
+			return privileged("redku-host", "pkg", "remove", name)
 		case host.DNF:
 			return privileged("rpm", "-e", "--nodeps", name)
 		default:
@@ -689,7 +689,7 @@ var (
 )
 
 // dropSplitMetasNotServed removes installed split metapackages the currently
-// pointed [ryoku] repo does not serve. -Rdd: the meta's own dependencies are
+// pointed [redku] repo does not serve. -Rdd: the meta's own dependencies are
 // exactly what the transaction is about to move, and pacman's walk cannot see
 // past the meta's exact pins. Returns what it removed, for the log.
 func dropSplitMetasNotServed(served map[string]bool) []string {
@@ -724,53 +724,54 @@ func unownedFiles(paths []string) []string {
 	return out
 }
 
-// RyokuOverwriteGlob names the ryoku-desktop-owned paths that the ISO installer
+// RyokuOverwriteGlob names the redku-desktop-owned paths that the ISO installer
 // and ryoku/shell/deploy.sh seed unowned before the package began owning them:
-// the privileged helpers (ryoku-dns, ryoku-network-kill, ryoku-boot-apply,
-// ryoku-wifi-powersave, ryoku-hub), their polkit rules, the Plymouth splash
-// theme, the ryoku-owned systemd units, the mkinitcpio install hooks the HOOKS
-// drop-in names, the shipped boot configs under /usr/share/ryoku/boot, the
+// the privileged helpers (redku-dns, redku-network-kill, redku-boot-apply,
+// redku-wifi-powersave, redku-hub), their polkit rules, the Plymouth splash
+// theme, the redku-owned systemd units, the mkinitcpio install hooks the HOOKS
+// drop-in names, the shipped boot configs under /usr/share/redku/boot, the
 // Wayfire plugin and its metadata, the logind lid-switch drop-in, the boot hook,
 // the uinput modules-load drop-in, the backlight udev rule, the lockscreen
 // greeter bundle, the default-apps mimeapps map, and the keyring's D-Bus
-// environment drop-in and Secret Service override. Every ryoku-desktop
+// environment drop-in and Secret Service override. Every redku-desktop
 // (re)install --overwrites these, or the first upgrade that starts owning a
 // seeded path aborts the whole transaction
 // ("exists in filesystem") and blocks every update until the files are removed
 // by hand. Keep in sync with the doctor's ryokuSystemGlobs, which clears the
 // same paths on an already-wedged box.
-const RyokuOverwriteGlob = "/usr/bin/ryoku-*," +
-	"/usr/lib/systemd/system/ryoku-*," +
-	"/usr/lib/initcpio/install/ryoku-*," +
+const RyokuOverwriteGlob = "/usr/bin/redku-*," +
+	"/usr/lib/systemd/system/redku-*," +
+	"/usr/lib/initcpio/install/redku-*," +
 	"/usr/lib/wayfire/libryoku-*," +
-	"/usr/share/polkit-1/rules.d/*ryoku*.rules," +
-	"/usr/share/plymouth/themes/ryoku/*," +
-	"/usr/share/ryoku/boot/*," +
-	"/usr/share/ryoku/lockscreen/ryoku-*," +
-	"/usr/share/ryoku/lockscreen/install-qylock," +
-	"/usr/share/ryoku/config/wayfire/*," +
-	"/usr/share/ryoku/config/xdg-desktop-portal/wayfire-portals.conf," +
-	"/usr/share/wayfire/metadata/ryoku-*," +
-	"/etc/systemd/logind.conf.d/10-ryoku-lid.conf," +
-	"/etc/boot/hooks/post.d/*ryoku*," +
-	"/etc/modules-load.d/*ryoku*," +
-	"/usr/lib/udev/rules.d/*ryoku*.rules," +
+	"/usr/share/polkit-1/rules.d/*redku*.rules," +
+	"/usr/share/plymouth/themes/redku/*," +
+	"/usr/share/redku/boot/*," +
+	"/usr/share/redku/lockscreen/redku-*," +
+	"/usr/share/redku/lockscreen/install-qylock," +
+	"/usr/share/redku/config/wayfire/*," +
+	"/usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf," +
+	"/usr/share/wayfire/metadata/redku-*," +
+	"/usr/share/wayfire/metadata/ryoku-decor.xml," +
+	"/etc/systemd/logind.conf.d/10-redku-lid.conf," +
+	"/etc/boot/hooks/post.d/*redku*," +
+	"/etc/modules-load.d/*redku*," +
+	"/usr/lib/udev/rules.d/*redku*.rules," +
 	"/usr/local/share/applications/mimeapps.list," +
-	"/usr/lib/environment.d/*ryoku*," +
-	"/usr/share/ryoku/xdg/dbus-1/services/*"
+	"/usr/lib/environment.d/*redku*," +
+	"/usr/share/redku/xdg/dbus-1/services/*"
 
-// systemUpgradeArgs is the user's lane, run only by `ryoku update --system`:
+// systemUpgradeArgs is the user's lane, run only by `redku update --system`:
 // the full sysupgrade, kernel included, exactly what `sudo pacman -Syu` does
-// by hand. It keeps the --overwrite glob so a seeded path a Ryoku package now
+// by hand. It keeps the --overwrite glob so a seeded path a Redku package now
 // owns cannot abort the transaction here either.
 func systemUpgradeArgs() []string {
 	switch updatePackageManager() {
 	case host.XBPS:
-		return []string{"sudo", "env", "RYOKU_MANAGED_UPDATE=1", "xbps-install", "-Syu"}
+		return []string{"sudo", "env", "REDKU_MANAGED_UPDATE=1", "xbps-install", "-Syu"}
 	case host.DNF:
-		return []string{"sudo", "env", "RYOKU_MANAGED_UPDATE=1", host.DNFCommand(), "upgrade", "-y", "--refresh"}
+		return []string{"sudo", "env", "REDKU_MANAGED_UPDATE=1", host.DNFCommand(), "upgrade", "-y", "--refresh"}
 	default:
-		return []string{"sudo", "env", "SNAP_PAC_SKIP=y", "RYOKU_MANAGED_UPDATE=1",
+		return []string{"sudo", "env", "SNAP_PAC_SKIP=y", "REDKU_MANAGED_UPDATE=1",
 			"pacman", "-Syu", "--noconfirm", "--overwrite", RyokuOverwriteGlob}
 	}
 }
@@ -936,7 +937,7 @@ func updateStage2(pre string, withSystem bool) (err error) {
 	}
 
 	// The packages are in. From here the boot guard watches: if the next two
-	// boots never bring the desktop up, it puts the Ryoku set back on the
+	// boots never bring the desktop up, it puts the Redku set back on the
 	// release this box ran before. Armed only for a real move (the release
 	// changed) so a no-op update never leaves a marker behind.
 	armBootGuard(pre)
@@ -998,11 +999,11 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		// Stop admission before quiescing the old daemon. New launchers queue at
 		// this boundary; already-loaded wrappers can still use the old daemon to
 		// complete their ordered unlock.
-		if err := runPowerHelper("ryoku-power-cutover", "generation-guard-start"); err != nil {
+		if err := runPowerHelper("redku-power-cutover", "generation-guard-start"); err != nil {
 			progress.fail(err)
 			return err
 		}
-		onAbort("generation-guard", func() { _ = runPowerHelper("ryoku-power-cutover", "generation-guard-stop") })
+		onAbort("generation-guard", func() { _ = runPowerHelper("redku-power-cutover", "generation-guard-stop") })
 	}
 	// stop the shell first: a live quickshell would hot-reload the half-copied
 	// tree mid-swap, re-instantiating the new QML against whatever plugin .so
@@ -1032,7 +1033,7 @@ func updateStage2(pre string, withSystem bool) (err error) {
 	if graphicalPresent {
 		// The first rollout can encounter a pre-guard wrapper. With its launcher
 		// now quiesced, drain that final legacy client before replacing files.
-		if err := runPowerHelper("ryoku-power-cutover", "wait-lock-clients"); err != nil {
+		if err := runPowerHelper("redku-power-cutover", "wait-lock-clients"); err != nil {
 			progress.fail(err)
 			return err
 		}
@@ -1057,7 +1058,7 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		progress.logf(i18n.Tf("could not re-author the compositor settings: %v", err))
 	}
 	if graphicalPresent {
-		if err := runPowerHelper("ryoku-power-cutover", "session-bind"); err != nil {
+		if err := runPowerHelper("redku-power-cutover", "session-bind"); err != nil {
 			if shellExpected {
 				_ = reloadConfig()
 				_ = startShell()
@@ -1094,7 +1095,7 @@ func updateStage2(pre string, withSystem bool) (err error) {
 			}
 		}
 		if !waitForDesktopLoaded(shellStarted) {
-			progress.logf(i18n.T("the desktop has not reported a finished load yet; `ryoku doctor` says why"))
+			progress.logf(i18n.T("the desktop has not reported a finished load yet; `redku doctor` says why"))
 		}
 		dropAbort("shell")
 		reopen()
@@ -1103,13 +1104,13 @@ func updateStage2(pre string, withSystem bool) (err error) {
 	// inactive graphical session is qylock-secured and observed while logind
 	// owns the sessionless lid fallback. Release only after proving that state.
 	if shellExpected {
-		if err := runPowerHelper("ryoku-power-cutover", "session-check"); err != nil {
+		if err := runPowerHelper("redku-power-cutover", "session-check"); err != nil {
 			progress.fail(err)
 			return err
 		}
 	}
 	if graphicalPresent {
-		if err := runPowerHelper("ryoku-power-cutover", "generation-guard-stop"); err != nil {
+		if err := runPowerHelper("redku-power-cutover", "generation-guard-stop"); err != nil {
 			progress.fail(err)
 			return err
 		}
@@ -1130,7 +1131,7 @@ func updateStage2(pre string, withSystem bool) (err error) {
 	runFreshDoctor(false)
 
 	progress.at("finalize")
-	snapperPost(pre, "ryoku-update")
+	snapperPost(pre, "redku-update")
 	return finishRun()
 }
 
@@ -1139,7 +1140,7 @@ func acquirePowerCutoverLock() (*os.File, error) {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, "ryoku-power-cutover.lock"),
+	lock, err := os.OpenFile(filepath.Join(dir, "redku-power-cutover.lock"),
 		os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open power cutover lock: %w", err)
@@ -1151,12 +1152,12 @@ func acquirePowerCutoverLock() (*os.File, error) {
 	return lock, nil
 }
 
-const updateSleepGuardUnit = "ryoku-power-cutover-guard.service"
+const updateSleepGuardUnit = "redku-power-cutover-guard.service"
 
 // Vars so tests point the package recovery at fixtures.
 var (
-	packagePowerCutoverMarker = "/var/lib/ryoku/power-cutover-hook-active"
-	packagePowerCutoverHelper = "/usr/bin/ryoku-power-cutover"
+	packagePowerCutoverMarker = "/var/lib/redku/power-cutover-hook-active"
+	packagePowerCutoverHelper = "/usr/bin/redku-power-cutover"
 )
 
 func needsPackagePowerCutover(markerPresent, rootGuardActive bool) bool {
@@ -1174,7 +1175,7 @@ var cutoverMarkerExistsAsRoot = func(path string) bool {
 var sudoPackagePowerCutover = sys.Sudo
 
 // packageCutoverMarkerPresent reports whether the adoption marker exists.
-// /var/lib/ryoku is root-owned and a drifted mode there hides the marker from
+// /var/lib/redku is root-owned and a drifted mode there hides the marker from
 // an unprivileged stat; that is a question for root, not a reason to fail the
 // update. A probe that cannot run reports absent, which errs toward
 // adoption: the helper is idempotent, and skipping a needed cutover is worse
@@ -1204,7 +1205,7 @@ func ensurePackagePowerCutover() error {
 		return fmt.Errorf("inspect package power cutover helper: %w", err)
 	}
 	if err := sudoPackagePowerCutover(
-		"env", "RYOKU_CUTOVER_STAGED=1", helper, "package",
+		"env", "REDKU_CUTOVER_STAGED=1", helper, "package",
 	); err != nil {
 		return fmt.Errorf("adopt packaged power policy in live sessions: %w", err)
 	}
@@ -1227,7 +1228,7 @@ type updateSleepGuard struct {
 
 func hasUpdateSleepGuard(inhibitors []login1Inhibitor, uid uint32) bool {
 	for _, inhibitor := range inhibitors {
-		if inhibitor.UID != uid || inhibitor.Who != "ryoku-session-cutover" ||
+		if inhibitor.UID != uid || inhibitor.Who != "redku-session-cutover" ||
 			inhibitor.Mode != "block" {
 			continue
 		}
@@ -1276,8 +1277,8 @@ func acquireUpdateSleepGuard(sessionGuardRequired bool) (*updateSleepGuard, erro
 		if app.Transient([]string{"is-active", updateSleepGuardUnit}) != host.ExitOK {
 			code := app.Transient([]string{
 				"start", updateSleepGuardUnit, "--",
-				"ryoku-host", "inhibit", "--what=sleep", "--mode=block",
-				"--who=ryoku-session-cutover",
+				"redku-host", "inhibit", "--what=sleep", "--mode=block",
+				"--who=redku-session-cutover",
 				"--why=keep the desktop awake while suspend owners are replaced",
 				"/usr/bin/sleep", "infinity",
 			})
@@ -1293,7 +1294,7 @@ func acquireUpdateSleepGuard(sessionGuardRequired bool) (*updateSleepGuard, erro
 				"start", updateSleepGuardUnit,
 				"--prop", "Type=exec", "--prop", "TimeoutStopSec=5s", "--",
 				"/usr/bin/systemd-inhibit", "--what=sleep", "--mode=block",
-				"--who=ryoku-session-cutover",
+				"--who=redku-session-cutover",
 				"--why=keep the desktop awake while suspend owners are replaced",
 				"/usr/bin/sleep", "infinity",
 			})
@@ -1364,11 +1365,11 @@ func (g *updateSleepGuard) Disconnect() {
 // is quiesced. hypridle.conf is generated state outside materialize, while a
 // running shell-script daemon keeps executing the old file after replacement.
 func preparePowerPolicyUpdate() error {
-	_ = service("--user", "stop", "ryoku-clamshell.service", "ryoku-idle.service")
-	if err := runPowerHelper("ryoku-clamshell", "stop"); err != nil {
+	_ = service("--user", "stop", "redku-clamshell.service", "redku-idle.service")
+	if err := runPowerHelper("redku-clamshell", "stop"); err != nil {
 		return fmt.Errorf("stop previous lid policy: %w", err)
 	}
-	if err := runPowerHelper("ryoku-idle", "stop"); err != nil {
+	if err := runPowerHelper("redku-idle", "stop"); err != nil {
 		return fmt.Errorf("stop previous idle policy: %w", err)
 	}
 	return nil
@@ -1411,18 +1412,18 @@ func activatePowerPolicy() error {
 	if code := service("--user", "daemon-reload"); code != host.ExitOK {
 		return serviceError("reload user services", code)
 	}
-	resetFailedUserUnits("ryoku-idle.service", "ryoku-clamshell.service")
-	if code := service("--user", "restart", "ryoku-idle.service"); code != host.ExitOK {
+	resetFailedUserUnits("redku-idle.service", "redku-clamshell.service")
+	if code := service("--user", "restart", "redku-idle.service"); code != host.ExitOK {
 		return serviceError("start idle policy service", code)
 	}
 	idleReady := false
 	for range 40 {
-		output, _ := exec.Command(pkgBin("ryoku-idle"), "status").Output()
+		output, _ := exec.Command(pkgBin("redku-idle"), "status").Output()
 		status := string(output)
 		if hasStatusLine(status, "idle=inactive") ||
 			(hasStatusLine(status, "idle=active") &&
 				hasStatusLine(status, "running=yes") &&
-				service("--user", "is-active", "ryoku-idle.service") == host.ExitOK) {
+				service("--user", "is-active", "redku-idle.service") == host.ExitOK) {
 			idleReady = true
 			break
 		}
@@ -1431,18 +1432,18 @@ func activatePowerPolicy() error {
 	if !idleReady {
 		return fmt.Errorf("idle policy service did not acquire its hypridle owner")
 	}
-	if code := service("--user", "restart", "ryoku-clamshell.service"); code != host.ExitOK {
+	if code := service("--user", "restart", "redku-clamshell.service"); code != host.ExitOK {
 		return serviceError("start lid policy service", code)
 	}
-	if exec.Command(pkgBin("ryoku-clamshell"), "is-laptop").Run() != nil {
+	if exec.Command(pkgBin("redku-clamshell"), "is-laptop").Run() != nil {
 		return nil
 	}
 	for range 40 {
-		output, _ := exec.Command(pkgBin("ryoku-clamshell"), "status").Output()
+		output, _ := exec.Command(pkgBin("redku-clamshell"), "status").Output()
 		status := string(output)
 		if hasStatusLine(status, "owner-monitor=ready") &&
 			hasStatusLine(status, "inhibitor=held") &&
-			service("--user", "is-active", "ryoku-clamshell.service") == host.ExitOK {
+			service("--user", "is-active", "redku-clamshell.service") == host.ExitOK {
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -1465,10 +1466,10 @@ func reloadLogindLidPolicy() error {
 	if updateInitSystem() == host.Runit {
 		// Void's sddm service starts elogind by D-Bus activation, though the
 		// handbook lets users supervise it with runit instead. loginctl
-		// reaches it either way, as ryoku-power-cutover does.
+		// reaches it either way, as redku-power-cutover does.
 		err = sys.Sudo("loginctl", "reload")
 	} else {
-		err = sys.Sudo("ryoku-host", "svc", "--system", "reload", "systemd-logind")
+		err = sys.Sudo("redku-host", "svc", "--system", "reload", "systemd-logind")
 	}
 	if err != nil {
 		return fmt.Errorf("reload logind lid policy: %w", err)
@@ -1612,8 +1613,8 @@ func wantedSnapperHelpers(h snapHelpers) []string {
 // offerSnapperHelpers: ask before installing the missing helpers, then
 // install whoever was picked. snap-pac = a snapshot on every pacman txn;
 // limine-snapper-sync, on a Limine box, puts those snapshots in the boot
-// menu. together = the rollback safety net behind every `ryoku update`.
-// opt-in + best-effort: Skip (or no answer) leaves them for `ryoku doctor`
+// menu. together = the rollback safety net behind every `redku update`.
+// opt-in + best-effort: Skip (or no answer) leaves them for `redku doctor`
 // to keep recommending, and a failed install never aborts the update.
 func offerSnapperHelpers() {
 	if supported, _ := snapshotCapability(); !supported {
@@ -1634,7 +1635,7 @@ func offerSnapperHelpers() {
 	}
 	detail := strings.Join(want, " + ") + i18n.T(" back the rollback safety net (") + strings.Join(blurbs, ", ") + ")."
 	if !askInstall(i18n.T("Enable snapshot helpers?"), detail, want) {
-		progress.logf(i18n.T("Snapshot helpers skipped (%s); ryoku doctor keeps recommending them"), strings.Join(want, ", "))
+		progress.logf(i18n.T("Snapshot helpers skipped (%s); redku doctor keeps recommending them"), strings.Join(want, ", "))
 		return
 	}
 	progress.logf(i18n.T("Installing snapshot helpers: %s"), strings.Join(want, ", "))
@@ -1647,23 +1648,23 @@ func offerSnapperHelpers() {
 
 func installSnapshotHelper(name string) error {
 	if updatePackageManager() == host.XBPS {
-		if err := privileged("ryoku-host", "pkg", "install", name); err != nil {
+		if err := privileged("redku-host", "pkg", "install", name); err != nil {
 			return err
 		}
 		if name == "limine-snapper-sync" {
-			return privileged("ryoku-host", "svc", "--system", "enable", "--now", "limine-snapper-sync.service")
+			return privileged("redku-host", "svc", "--system", "enable", "--now", "limine-snapper-sync.service")
 		}
 		return nil
 	}
-	tool := "ryoku-pkg-add"
+	tool := "redku-pkg-add"
 	if name == "limine-snapper-sync" {
-		tool = "ryoku-pkg-aur-add"
+		tool = "redku-pkg-aur-add"
 	}
 	return sys.Run(tool, name)
 }
 
 // askInstall: consent for installing pkgs. hub-launched update
-// (RYOKU_UPDATE_UI=hub) -> ask through the run-state prompt and wait.
+// (REDKU_UPDATE_UI=hub) -> ask through the run-state prompt and wait.
 // plain terminal -> y/N. non-interactive -> decline.
 func askInstall(title, detail string, pkgs []string) bool {
 	if updateUI() == "hub" {
@@ -1679,12 +1680,12 @@ func askInstall(title, detail string, pkgs []string) bool {
 	return false
 }
 
-// runFreshDoctor runs `ryoku doctor` after the new binary lands, so the
+// runFreshDoctor runs `redku doctor` after the new binary lands, so the
 // reconcilers shipped in this release run inside the same update. same
 // command users run by hand; calling it here keeps doctor one thing instead
 // of a copy baked into update. best-effort: a finding never fails update.
 func runFreshDoctor(checkout bool) {
-	progress.detailf(i18n.T("Running ryoku doctor"))
+	progress.detailf(i18n.T("Running redku doctor"))
 	_ = sys.Run(doctorBin(checkout), "doctor")
 }
 
@@ -1697,24 +1698,24 @@ func runFreshDoctor(checkout bool) {
 func doctorBin(checkout bool) string {
 	if checkout {
 		if home, err := os.UserHomeDir(); err == nil {
-			if p := filepath.Join(home, ".local", "bin", "ryoku"); sys.Exists(p) {
+			if p := filepath.Join(home, ".local", "bin", "redku"); sys.Exists(p) {
 				return p
 			}
 		}
 	}
-	return pkgBin("ryoku")
+	return pkgBin("redku")
 }
 
-// Rollback is the way back, on two levels. `--to <version>` moves the Ryoku set
+// Rollback is the way back, on two levels. `--to <version>` moves the Redku set
 // (its packages and config) to a frozen stable release or unstable build without
 // a reboot: the package repository is pinned at that immutable directory and the
 // update runs, so the set moves in one transaction while the distribution stays
-// current. `ryoku track stable` or `ryoku track unstable` follows that channel
+// current. `redku track stable` or `redku track unstable` follows that channel
 // again afterwards. A snapshot id guides a whole-system restore from the boot
 // menu on hosts that provide snapshots. With no argument it always shows package
 // versions, then either the snapshots on disk or the availability reason.
 //
-// The snapshot path is a boot-menu restore, not a live one: Ryoku pins the
+// The snapshot path is a boot-menu restore, not a live one: Redku pins the
 // root subvolume on the kernel cmdline and in fstab (rootflags=subvol=@), and
 // `snapper rollback` cannot serve that layout, since it works by flipping the
 // btrfs default subvolume, which a pinned subvol= simply ignores;
@@ -1740,12 +1741,12 @@ func Rollback(args []string) error {
 	}
 	if to != "" {
 		if !sys.IsFrozenVersion(to) {
-			return fmt.Errorf(i18n.T("--to takes a release tag or unstable build (see `ryoku rollback` for the list), got %q"), to)
+			return fmt.Errorf(i18n.T("--to takes a release tag or unstable build (see `redku rollback` for the list), got %q"), to)
 		}
 		if sys.IsUnstableBuild(to) {
-			fmt.Printf(i18n.T("==> Moving the Ryoku set to unstable build %s\n"), to)
+			fmt.Printf(i18n.T("==> Moving the Redku set to unstable build %s\n"), to)
 		} else {
-			fmt.Printf(i18n.T("==> Moving the Ryoku set to release %s\n"), to)
+			fmt.Printf(i18n.T("==> Moving the Redku set to release %s\n"), to)
 		}
 		return Track(to)
 	}
@@ -1756,7 +1757,7 @@ func Rollback(args []string) error {
 	supported, reason := snapshotCapability()
 	if supported {
 		fmt.Println(i18n.T("Two ways back:"))
-		fmt.Println(i18n.T("  the Ryoku set (its packages and config) to a published release, live;"))
+		fmt.Println(i18n.T("  the Redku set (its packages and config) to a published release, live;"))
 		switch updatePackageManager() {
 		case host.XBPS:
 			fmt.Println(i18n.T("  the whole system (Void included) to a snapshot, from the boot menu."))
@@ -1766,7 +1767,7 @@ func Rollback(args []string) error {
 			fmt.Println(i18n.T("  the whole system (Arch included) to a snapshot, from the boot menu."))
 		}
 	} else {
-		fmt.Println(i18n.T("Published Ryoku releases can be restored live."))
+		fmt.Println(i18n.T("Published Redku releases can be restored live."))
 	}
 	fmt.Println()
 	printReleaseChoices()
@@ -1819,18 +1820,18 @@ func printUnstableBuilds() {
 		}
 		w.Flush()
 	}
-	fmt.Println(i18n.T("  ryoku rollback --to <build>   moves the Ryoku set to that unstable build, no reboot"))
-	fmt.Println(i18n.T("  ryoku track unstable          follows new unstable builds again afterwards"))
+	fmt.Println(i18n.T("  redku rollback --to <build>   moves the Redku set to that unstable build, no reboot"))
+	fmt.Println(i18n.T("  redku track unstable          follows new unstable builds again afterwards"))
 }
 
-// printReleases is the RELEASES block of `ryoku rollback`: what a packaged box
+// printReleases is the RELEASES block of `redku rollback`: what a packaged box
 // runs, what it can move to, and how; a checkout box is told releases do not
 // apply to it instead of being shown nothing.
 func printReleases() {
 	if sys.ResolveRepo() != "" {
 		fmt.Println(i18n.T("RELEASES  not on this box"))
 		fmt.Printf(i18n.T("  this box builds from a source checkout of %s; releases apply to packaged installs.\n"), ryokuChannel())
-		fmt.Println(i18n.T("  ryoku track stable|unstable   moves it onto stable|unstable packages (with releases)"))
+		fmt.Println(i18n.T("  redku track stable|unstable   moves it onto stable|unstable packages (with releases)"))
 		return
 	}
 	ch := packagedChannel()
@@ -1853,11 +1854,11 @@ func printReleases() {
 		fmt.Fprintf(w, "  %s %s\t%s\t%s\n", mark, r.Tag, r.Date[:min(10, len(r.Date))], r.Name)
 	}
 	w.Flush()
-	fmt.Println(i18n.T("  ryoku rollback --to <tag>   moves the Ryoku set to that release, no reboot"))
-	fmt.Println(i18n.T("  ryoku track stable          follows new releases again afterwards"))
+	fmt.Println(i18n.T("  redku rollback --to <tag>   moves the Redku set to that release, no reboot"))
+	fmt.Println(i18n.T("  redku track stable          follows new releases again afterwards"))
 }
 
-// restoreGuide is `ryoku rollback <id>`: the boot-menu restore, step by step,
+// restoreGuide is `redku rollback <id>`: the boot-menu restore, step by step,
 // naming the snapshot when snapper can describe it.
 func restoreGuide(id string) error {
 	if supported, reason := snapshotCapability(); !supported {
@@ -1877,7 +1878,7 @@ func restoreGuide(id string) error {
 		fedoraRestoreGuide(id)
 		return nil
 	}
-	fmt.Println(i18n.T("Ryoku boots the @ subvolume directly, so a live `snapper rollback` cannot"))
+	fmt.Println(i18n.T("Redku boots the @ subvolume directly, so a live `snapper rollback` cannot"))
 	fmt.Println(i18n.T("restore the system; the restore runs from the boot menu:"))
 	fmt.Printf(i18n.T("  1. Reboot, and in the Limine menu open Snapshots -> %s.\n"), id)
 	fmt.Println(i18n.T("  2. In that session run:  sudo limine-snapper-restore"))
@@ -1888,23 +1889,23 @@ func restoreGuide(id string) error {
 		fmt.Println(i18n.T("limine-snapper-sync is not installed, so snapshots are missing from the boot"))
 		fmt.Println(i18n.T("menu. Install it first:"))
 		if updatePackageManager() == host.XBPS {
-			fmt.Println("  ryoku-host pkg advice limine-snapper-sync")
-			fmt.Println("  sudo ryoku-host pkg install limine-snapper-sync &&")
-			fmt.Println("    sudo ryoku-host svc --system enable --now limine-snapper-sync.service")
+			fmt.Println("  redku-host pkg advice limine-snapper-sync")
+			fmt.Println("  sudo redku-host pkg install limine-snapper-sync &&")
+			fmt.Println("    sudo redku-host svc --system enable --now limine-snapper-sync.service")
 		} else {
-			fmt.Println("  ryoku-pkg-aur-add limine-snapper-sync && sudo systemctl enable --now limine-snapper-sync.service")
+			fmt.Println("  redku-pkg-aur-add limine-snapper-sync && sudo systemctl enable --now limine-snapper-sync.service")
 		}
 	}
 	return nil
 }
 
 // fedoraRestoreGuide is the Fedora restore: look at the snapshot from the
-// "Ryoku snapshots" GRUB submenu, then make it the system from inside that boot.
+// "Redku snapshots" GRUB submenu, then make it the system from inside that boot.
 // With no snapshot in the menu, snapper reverts the changed files on the
 // running system instead.
 func fedoraRestoreGuide(id string) {
 	if !snapshotsListed() {
-		fmt.Println(i18n.T("The boot menu lists no snapshots (`journalctl -u ryoku-snapshot-menu` says"))
+		fmt.Println(i18n.T("The boot menu lists no snapshots (`journalctl -u redku-snapshot-menu` says"))
 		fmt.Println(i18n.T("why), so the restore runs on the running system with snapper:"))
 		fmt.Printf(i18n.T("  1. See what changed since then:  sudo snapper -c root status %s..0\n"), id)
 		fmt.Printf(i18n.T("  2. Put those files back:         sudo snapper -c root undochange %s..0\n"), id)
@@ -1913,9 +1914,9 @@ func fedoraRestoreGuide(id string) {
 		return
 	}
 	fmt.Println(i18n.T("The restore runs from the boot menu:"))
-	fmt.Printf(i18n.T("  1. Boot the snapshot: hold Shift (or press Esc) while the machine starts and\n     pick Ryoku snapshots -> Snapshot %s, or send only the next boot there:\n       sudo grub2-reboot '%s'\n"), id, snapshotEntryID(id))
+	fmt.Printf(i18n.T("  1. Boot the snapshot: hold Shift (or press Esc) while the machine starts and\n     pick Redku snapshots -> Snapshot %s, or send only the next boot there:\n       sudo grub2-reboot '%s'\n"), id, snapshotEntryID(id))
 	fmt.Println(i18n.T("     The root and /home run read-only, with their changes kept in RAM."))
-	fmt.Println(i18n.T("  2. If it is the one, make it the system:  sudo ryoku boot-menu restore"))
+	fmt.Println(i18n.T("  2. If it is the one, make it the system:  sudo redku boot-menu restore"))
 	fmt.Println(i18n.T("  3. Reboot into the restored system. The one it replaced is kept for two weeks."))
 }
 
@@ -1928,7 +1929,7 @@ func Snapshots() error {
 		return fmt.Errorf(i18n.T("snapper is not installed"))
 	}
 	if !sys.Exists("/etc/snapper/configs/root") {
-		fmt.Println(i18n.T("  not configured on this machine; `ryoku doctor` enables them"))
+		fmt.Println(i18n.T("  not configured on this machine; `redku doctor` enables them"))
 		return nil
 	}
 	rows, err := snapshotRows()
@@ -1942,7 +1943,7 @@ func Snapshots() error {
 
 // snapshotRows lists the root snapshots, parsed, without ever prompting. It runs
 // snapper unprivileged first -- which succeeds once the config grants the user
-// read access (ALLOW_USERS + SYNC_ACL, snapper's own mechanism, which `ryoku
+// read access (ALLOW_USERS + SYNC_ACL, snapper's own mechanism, which `redku
 // doctor` sets up) -- then a cached-credential `sudo -n`, which never prompts,
 // so it needs no tty and cannot trip pam_faillock. Only a real CSV listing
 // counts as success: snapper prints "No permissions." to stderr and still exits
@@ -1959,7 +1960,7 @@ func snapshotRows() ([]snapshotRow, error) {
 	if out, err := sys.RunOut("sudo", append([]string{"-n", "snapper"}, args...)...); err == nil && isSnapshotCSV(out) {
 		return parseSnapshotRows(out), nil
 	}
-	return nil, fmt.Errorf(i18n.T("snapper root snapshots are not readable (grant access with `ryoku doctor` or prime sudo)"))
+	return nil, fmt.Errorf(i18n.T("snapper root snapshots are not readable (grant access with `redku doctor` or prime sudo)"))
 }
 
 // isSnapshotCSV reports whether out is a real `snapper --csvout list` listing:
@@ -2016,7 +2017,7 @@ func parseSnapshotRows(out string) []snapshotRow {
 // plus a count, free space, and whether the boot menu lists them.
 func printSnapshotTable(rows []snapshotRow) {
 	if len(rows) == 0 {
-		fmt.Println(i18n.T("  none yet; `ryoku update` takes one before and after each update"))
+		fmt.Println(i18n.T("  none yet; `redku update` takes one before and after each update"))
 		return
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
@@ -2033,14 +2034,14 @@ func printSnapshotTable(rows []snapshotRow) {
 	case updatePackageManager() == host.DNF && snapshotsListed():
 		summary += i18n.T(", listed in the GRUB boot menu")
 	case updatePackageManager() == host.DNF:
-		summary += i18n.T(", NOT in the GRUB boot menu (`journalctl -u ryoku-snapshot-menu` says why)")
+		summary += i18n.T(", NOT in the GRUB boot menu (`journalctl -u redku-snapshot-menu` says why)")
 	case snapshotsInBootMenu():
 		summary += i18n.T(", listed in the Limine boot menu")
 	default:
-		summary += i18n.T(", NOT in the boot menu (ryoku doctor fixes that)")
+		summary += i18n.T(", NOT in the boot menu (redku doctor fixes that)")
 	}
 	fmt.Println(summary)
-	fmt.Println(i18n.T("  ryoku rollback <#>          shows how to boot into a snapshot and restore it"))
+	fmt.Println(i18n.T("  redku rollback <#>          shows how to boot into a snapshot and restore it"))
 }
 
 // shortSnapDate trims snapper's "2026-09-03 22:10:06" to the minute.
@@ -2052,7 +2053,7 @@ func shortSnapDate(d string) string {
 }
 
 // snapshotsInBootMenu reports whether limine-snapper-sync is in place to list
-// snapshots in the Limine boot menu (Ryoku's only supported restore path).
+// snapshots in the Limine boot menu (Redku's only supported restore path).
 func snapshotsInBootMenu() bool {
 	return sys.PkgInstalled("limine") &&
 		sys.PkgInstalled("limine-snapper-sync") &&
@@ -2116,7 +2117,7 @@ func Status(args []string) error {
 	case r.ChannelPinStale:
 		// The pin is a frozen release OLDER than what is installed (#291): the box
 		// can take no updates, and "behind N commit(s)" reads exactly backwards.
-		fmt.Printf(i18n.T("channel pin:   %s is older than the installed %s; run `ryoku track %s` to reconcile\n"), orDash(r.Channel), orDash(r.Release), sys.TrackName(r.RecoverChannel))
+		fmt.Printf(i18n.T("channel pin:   %s is older than the installed %s; run `redku track %s` to reconcile\n"), orDash(r.Channel), orDash(r.Release), sys.TrackName(r.RecoverChannel))
 	case r.RepositoryNotice != "":
 		fmt.Println(r.RepositoryNotice)
 	case r.Available:
@@ -2125,7 +2126,7 @@ func Status(args []string) error {
 	default:
 		fmt.Println(i18n.T("behind:        up to date"))
 	}
-	// the other lane, named as such: `ryoku update` never moves these, so a
+	// the other lane, named as such: `redku update` never moves these, so a
 	// box that reads "up to date" above can still owe its distribution a
 	// kernel.
 	if r.SystemPending > 0 {
@@ -2146,13 +2147,13 @@ func Status(args []string) error {
 	snapshotsSupported, snapshotsReason := snapshotCapability()
 	switch {
 	case !snapshotsSupported && snapshotPreview() != "":
-		fmt.Println(i18n.T("snapshots:     this boot runs one read-only (sudo ryoku boot-menu restore keeps it)"))
+		fmt.Println(i18n.T("snapshots:     this boot runs one read-only (sudo redku boot-menu restore keeps it)"))
 	case !snapshotsSupported:
 		fmt.Printf(i18n.T("snapshots:     unavailable (%s)\n"), snapshotsReason)
 	case !sys.Exists("/etc/snapper/configs/root"):
-		fmt.Println(i18n.T("snapshots:     not configured (run ryoku doctor)"))
+		fmt.Println(i18n.T("snapshots:     not configured (run redku doctor)"))
 	case !r.SnapshotsKnown:
-		fmt.Println(i18n.T("snapshots:     unavailable (grant read access: run ryoku doctor)"))
+		fmt.Println(i18n.T("snapshots:     unavailable (grant read access: run redku doctor)"))
 	default:
 		fmt.Printf(i18n.T("snapshots:     %d\n"), r.Snapshots)
 	}
@@ -2160,9 +2161,9 @@ func Status(args []string) error {
 }
 
 // statusReport = what the Hub and the update island read from
-// `ryoku status --json`. installed + available versions, how far behind,
-// per-item list. from the git update channel on a Ryoku checkout (the live
-// mirror), else from the [ryoku] pacman repo.
+// `redku status --json`. installed + available versions, how far behind,
+// per-item list. from the git update channel on a Redku checkout (the live
+// mirror), else from the [redku] pacman repo.
 type statusReport struct {
 	Installed string       `json:"installedVersion"`
 	Latest    string       `json:"latestVersion"`
@@ -2177,22 +2178,22 @@ type statusReport struct {
 	// query as "no safety net". A bare `snapshots: 0` used to conflate the two.
 	SnapshotsKnown bool `json:"snapshotsKnown"`
 	// Packages is the OTHER lane: what the distribution (Arch or CachyOS) has
-	// waiting, kernel included. `sudo pacman -Syu` takes those; `ryoku update`
-	// deliberately does not, so Available stays about the Ryoku lane alone and
+	// waiting, kernel included. `sudo pacman -Syu` takes those; `redku update`
+	// deliberately does not, so Available stays about the Redku lane alone and
 	// the update button never offers a run that would move none of them.
 	Packages      []updateItem `json:"packages"`
 	SystemPending int          `json:"systemUpdates"`
-	// packaged boxes: the release this box runs (/etc/ryoku-release) and the
+	// packaged boxes: the release this box runs (/etc/redku-release) and the
 	// one its channel serves now (release.json beside the channel's db), so
 	// the island and the Hub can say "v0.55.7 -> v0.55.9" instead of a sha.
 	Release            string `json:"release,omitempty"`
 	ReleaseName        string `json:"releaseName,omitempty"`
 	ChannelRelease     string `json:"channelRelease,omitempty"`
 	ChannelReleaseName string `json:"channelReleaseName,omitempty"`
-	// ChannelPinStale is set when the [ryoku] pin is a frozen release OLDER than
+	// ChannelPinStale is set when the [redku] pin is a frozen release OLDER than
 	// the installed release (the boot-guard-revert wedge, #291): the box can take
 	// no updates and "behind N" would read backwards. RecoverChannel names the
-	// channel `ryoku track` moves back to.
+	// channel `redku track` moves back to.
 	ChannelPinStale  bool            `json:"channelPinStale,omitempty"`
 	RecoverChannel   string          `json:"recoverChannel,omitempty"`
 	RepositoryNotice string          `json:"repositoryNotice,omitempty"`
@@ -2208,16 +2209,16 @@ func withSpace(name string) string {
 	return name + " "
 }
 
-// buildStatus is the full Updates report: the Ryoku channel (baseStatus) plus,
+// buildStatus is the full Updates report: the Redku channel (baseStatus) plus,
 // listed separately, what the distribution has waiting. baseStatus prefers the
 // git update channel (a checkout tracking main); a packaged install reads the
-// running and available commits from the [ryoku] repo's package versions and
+// running and available commits from the [redku] repo's package versions and
 // lists what is incoming via the public GitHub compare API, so the Hub's list
 // is the same commit subjects a dev box shows, not bare package names.
 func buildStatus() statusReport {
 	r := baseStatus()
 	r.RepositoryNotice = fedoraReleaseNotice()
-	// The user's lane, check-only. It never sets Available: `ryoku update`
+	// The user's lane, check-only. It never sets Available: `redku update`
 	// would not move any of it, and a button that promises otherwise is how a
 	// box ends up looking updated while its kernel never moves.
 	r.Packages = systemPackageUpdates()
@@ -2226,8 +2227,8 @@ func buildStatus() statusReport {
 	return r
 }
 
-// baseStatus builds the Ryoku-channel report: the git update channel on a
-// checkout, else the [ryoku] repo package versions on a packaged install.
+// baseStatus builds the Redku-channel report: the git update channel on a
+// checkout, else the [redku] repo package versions on a packaged install.
 func baseStatus() statusReport {
 	checkout := sys.ResolveRepo() != ""
 	if r, ok := channelStatus(); ok {
@@ -2238,11 +2239,11 @@ func baseStatus() statusReport {
 		}
 		return r
 	}
-	installed, _ := host.Default().PackageVersion("ryoku-desktop")
-	latest := latestAvailable("ryoku-desktop")
+	installed, _ := host.Default().PackageVersion("redku-desktop")
+	latest := latestAvailable("redku-desktop")
 	if updatePackageManager() != host.DNF {
 		for _, u := range pendingUpdates() {
-			if u.Name == "ryoku-desktop" {
+			if u.Name == "redku-desktop" {
 				latest = u.New
 			}
 		}
@@ -2262,7 +2263,7 @@ func baseStatus() statusReport {
 
 // packagedStatus builds the report for a packaged install from the running and
 // available package versions. The GitHub lookups are best-effort and stubbable
-// (RYOKU_GITHUB_API), so the sha/compare/recent branching is unit-testable
+// (REDKU_GITHUB_API), so the sha/compare/recent branching is unit-testable
 // without pacman, the same reason wantedSnapperHelpers is split out.
 func packagedStatus(installed, latest string) statusReport {
 	installedSha := shortCommit(installed)
@@ -2305,7 +2306,7 @@ func packagedStatus(installed, latest string) statusReport {
 		}
 		return r
 	}
-	// the [ryoku] repo isn't synced yet: nothing to compare.
+	// the [redku] repo isn't synced yet: nothing to compare.
 	if installedSha == "" || latestSha == "" {
 		return r
 	}
@@ -2315,8 +2316,8 @@ func packagedStatus(installed, latest string) statusReport {
 		r.Behind = behind
 	} else {
 		// compare unreachable (offline / rate-limited): still surface the
-		// pending Ryoku bump so the section isn't empty and available holds.
-		r.Updates = []updateItem{{Name: "ryoku-desktop", Old: installed, New: latest}}
+		// pending Redku bump so the section isn't empty and available holds.
+		r.Updates = []updateItem{{Name: "redku-desktop", Old: installed, New: latest}}
 		r.Behind = 1
 	}
 	return r
@@ -2344,8 +2345,8 @@ func isHex(s string) bool {
 	return s != ""
 }
 
-// latestAvailable: version of pkg in the [ryoku] repo, or "" when the repo
-// isn't synced/configured. `pacman -Sl ryoku` = "<repo> <pkg> <ver>".
+// latestAvailable: version of pkg in the [redku] repo, or "" when the repo
+// isn't synced/configured. `pacman -Sl redku` = "<repo> <pkg> <ver>".
 func latestAvailable(pkg string) string {
 	return repoAvailableVersion(pkg)
 }
@@ -2385,7 +2386,7 @@ func pendingUpdates() []updateItem {
 	return updates
 }
 
-// systemPackageUpdates lists what a system upgrade would pull outside the Ryoku
+// systemPackageUpdates lists what a system upgrade would pull outside the Redku
 // channel: repo packages (checkupdates) and AUR packages (yay -Qua). Check-only.
 func systemPackageUpdates() []updateItem {
 	switch updatePackageManager() {
@@ -2398,7 +2399,7 @@ func systemPackageUpdates() []updateItem {
 	}
 }
 
-func filterXBPSUpdates(ryoku bool) []updateItem {
+func filterXBPSUpdates(redku bool) []updateItem {
 	names := map[string]bool{}
 	if packages, err := host.Default().RepoPackages(); err == nil {
 		for _, pkg := range packages {
@@ -2407,7 +2408,7 @@ func filterXBPSUpdates(ryoku bool) []updateItem {
 	}
 	var filtered []updateItem
 	for _, update := range xbpsPendingUpdates(nil) {
-		if names[update.Name] == ryoku {
+		if names[update.Name] == redku {
 			filtered = append(filtered, update)
 		}
 	}
@@ -2487,7 +2488,7 @@ func dnfUpdateName(value string) string {
 	return ""
 }
 
-func filterDNFUpdates(ryoku bool) []updateItem {
+func filterDNFUpdates(redku bool) []updateItem {
 	packages, err := repositoryHost().RepoPackages()
 	if err != nil {
 		return nil
@@ -2498,7 +2499,7 @@ func filterDNFUpdates(ryoku bool) []updateItem {
 	}
 	var filtered []updateItem
 	for _, update := range dnfPendingUpdates(nil) {
-		if names[update.Name] == ryoku {
+		if names[update.Name] == redku {
 			filtered = append(filtered, update)
 		}
 	}
@@ -2530,7 +2531,7 @@ func aurUpdates() []updateItem {
 // snapshotCount returns how many snapshots the root store holds and whether it
 // could be read at all. A failed read -- no snapper access and no cached sudo --
 // returns (0, false), distinct from a genuinely empty store (0, true), so
-// `ryoku status` can say "unavailable" instead of a bare "0" that means the
+// `redku status` can say "unavailable" instead of a bare "0" that means the
 // opposite. snapshotRows never prompts, so this is safe from the GUI's
 // terminal-less poll (a prompt with no tty trips pam_faillock and can lock the
 // account out of sudo -- found the loud way).
@@ -2557,15 +2558,15 @@ func orDash(s string) string {
 
 // Deploy = the DEV loop: build the Go binaries + plugin and materialize
 // from a repo checkout. production installs never see this; they pull
-// everything from the [ryoku] pacman repo.
+// everything from the [redku] pacman repo.
 func Deploy(_ []string) error {
-	repo := os.Getenv("RYOKU_REPO")
+	repo := os.Getenv("REDKU_REPO")
 	if repo == "" {
-		return fmt.Errorf(i18n.T("set RYOKU_REPO to a Ryoku checkout for `ryoku deploy`"))
+		return fmt.Errorf(i18n.T("set REDKU_REPO to a Redku checkout for `redku deploy`"))
 	}
 	script := filepath.Join(repo, "ryoku", "shell", "deploy.sh")
 	if !sys.Exists(script) {
-		return fmt.Errorf(i18n.T("not a Ryoku checkout (missing %s)"), script)
+		return fmt.Errorf(i18n.T("not a Redku checkout (missing %s)"), script)
 	}
 	return sys.Run(script)
 }
@@ -2573,12 +2574,12 @@ func Deploy(_ []string) error {
 // --- snapper pre/post (best-effort on supported hosts) ----------------------
 
 // updateSnapshotMarker names the update that owns the open snapper pair on
-// Fedora, so the dnf hook (fedora/system/snapshots/ryoku-dnf-snapshot) adds no
+// Fedora, so the dnf hook (fedora/system/snapshots/redku-dnf-snapshot) adds no
 // pair inside it for the dnf runs the update and its doctor make through sudo,
-// which drops RYOKU_MANAGED_UPDATE from the environment. It holds the pid and
+// which drops REDKU_MANAGED_UPDATE from the environment. It holds the pid and
 // that process's start time: the pid survives the stage2 exec, and a pid
 // reused by another process does not match the time.
-const updateSnapshotMarker = "/run/ryoku/update-snapshot"
+const updateSnapshotMarker = "/run/redku/update-snapshot"
 
 // procStartTime is field 22 of /proc/<pid>/stat, the process's start time in
 // clock ticks since boot, or "".
@@ -2601,7 +2602,7 @@ func snapshotSkipMessage(rootBtrfs, snapperInstalled, rootConfig bool) string {
 	case !snapperInstalled:
 		return i18n.T("note: snapper not installed; skipping pre-update snapshot")
 	case !rootConfig:
-		return i18n.T("note: snapshot skipped, snapper root config missing; run 'ryoku doctor' to enable snapshots")
+		return i18n.T("note: snapshot skipped, snapper root config missing; run 'redku doctor' to enable snapshots")
 	default:
 		return ""
 	}
@@ -2687,7 +2688,7 @@ func reloadConfig() error {
 // output stays in force until a Hub edit happens to apply again. A box with
 // no store yet is left to the first Hub save.
 func regenerateConfig() error {
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	if !sys.Exists(store) {
 		return nil
 	}
@@ -2695,8 +2696,8 @@ func regenerateConfig() error {
 	return err
 }
 
-// pkgBin resolves a Ryoku binary an update drives. The packaged /usr/bin copy
-// is preferred over a bare PATH lookup: a past `ryoku recovery` or dev deploy
+// pkgBin resolves a Redku binary an update drives. The packaged /usr/bin copy
+// is preferred over a bare PATH lookup: a past `redku recovery` or dev deploy
 // leaves builds in ~/.local/bin that outrank /usr/bin, and driving those runs
 // stale code inside the very update meant to supersede it -- a stale daemon
 // restarted over the new QML replays an old supervisor against a one-shot
@@ -2718,7 +2719,7 @@ func pkgBin(name string) string {
 func BeginReloadCover() {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
-	_ = exec.CommandContext(ctx, pkgBin("ryoku-reload-cover"), "begin").Run()
+	_ = exec.CommandContext(ctx, pkgBin("redku-reload-cover"), "begin").Run()
 }
 
 // stopShell quiesces the desktop for a config swap: ask the daemon to quit,
@@ -2728,14 +2729,14 @@ func BeginReloadCover() {
 // are retired resident components, still reaped on boxes whose live daemon
 // predates their removal.
 func stopShell() error {
-	if !sys.Has("ryoku-shell") {
+	if !sys.Has("redku-shell") {
 		return nil
 	}
 	BeginReloadCover()
 	// Stop whichever user-service backend supervises the shell before asking
 	// the daemon to quit, so the update cannot race an automatic respawn.
-	_ = service("--user", "stop", "ryoku-shell")
-	shell := pkgBin("ryoku-shell")
+	_ = service("--user", "stop", "redku-shell")
+	shell := pkgBin("redku-shell")
 	_ = exec.Command(shell, "quit").Run()
 	stopped := false
 	for range 50 {
@@ -2746,7 +2747,7 @@ func stopShell() error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if !stopped {
-		return fmt.Errorf("pre-upgrade ryoku-shell did not stop")
+		return fmt.Errorf("pre-upgrade redku-shell did not stop")
 	}
 	// the pattern is anchored: quickshell is a general-purpose tool, and a bare
 	// "qs -c wallpaper" would also match a user's own longer config name
@@ -2755,8 +2756,8 @@ func stopShell() error {
 	for _, c := range []string{"pill", "launcher", "visualizer", "widgets", "overview", "plugins", "wallpaper"} {
 		_ = exec.Command("pkill", "-f", "qs -c "+c+"($| )").Run()
 	}
-	// The Hub (Ryoku Settings) is a separate, session-resident quickshell
-	// instance under its own /tmp/ryoku-hub.lock, not one of the daemon's
+	// The Hub (Redku Settings) is a separate, session-resident quickshell
+	// instance under its own /tmp/redku-hub.lock, not one of the daemon's
 	// components, so the quit above never touches it. Left running it keeps the
 	// old QML mapped, and a settings page this update just shipped only appears
 	// after a relogin. Reap it so the next open loads the new pages; the lock is
@@ -2770,32 +2771,32 @@ func stopShell() error {
 // startShell brings the shell daemon back up through the host service seam
 // where a supervised service exists, else detached on the current binary.
 func startShell() error {
-	if !sys.Has("ryoku-shell") {
+	if !sys.Has("redku-shell") {
 		return nil
 	}
 	_ = service("--user", "daemon-reload")
-	resetUserUnitStartLimits("ryoku-shell.service")
-	switch code := service("--user", "restart", "ryoku-shell"); code {
+	resetUserUnitStartLimits("redku-shell.service")
+	switch code := service("--user", "restart", "redku-shell"); code {
 	case host.ExitOK:
 		return nil
 	case host.ExitAbsent:
 		// No service yet on a box mid-cutover; use the guarded fallback below.
 	default:
-		return serviceError("restart ryoku-shell", code)
+		return serviceError("restart redku-shell", code)
 	}
-	activator := pkgBin("ryoku-qylock-activate")
+	activator := pkgBin("redku-qylock-activate")
 	if err := exec.Command(activator).Run(); err != nil {
 		return fmt.Errorf("activate qylock before fallback shell start: %w", err)
 	}
-	cmd := exec.Command("setsid", pkgBin("ryoku-shell"), "daemon")
-	logp := filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku-shell.log")
+	cmd := exec.Command("setsid", pkgBin("redku-shell"), "daemon")
+	logp := filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku-shell.log")
 	_ = os.MkdirAll(filepath.Dir(logp), 0o755)
 	if f, err := os.OpenFile(logp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644); err == nil {
 		cmd.Stdout, cmd.Stderr = f, f
 		defer f.Close()
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start fallback ryoku-shell: %w", err)
+		return fmt.Errorf("start fallback redku-shell: %w", err)
 	}
 	return nil
 }
@@ -2908,7 +2909,7 @@ var desktopLoadWait = 25 * time.Second
 // kernel stamps files from a coarse clock that can lag time.Now by a tick, hence
 // the second of slack.
 func waitForDesktopLoaded(started time.Time) bool {
-	path := filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "surfaces", "shell.log")
+	path := filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "surfaces", "shell.log")
 	deadline := time.Now().Add(desktopLoadWait)
 	notBefore := started.Add(-time.Second)
 	for {
@@ -2926,13 +2927,13 @@ func waitForDesktopLoaded(started time.Time) bool {
 }
 
 func waitForShellReady(expected bool) (bool, error) {
-	if !sys.Has("ryoku-shell") {
+	if !sys.Has("redku-shell") {
 		if expected {
-			return false, fmt.Errorf("ryoku-shell is not installed")
+			return false, fmt.Errorf("redku-shell is not installed")
 		}
 		return false, nil
 	}
-	shell := pkgBin("ryoku-shell")
+	shell := pkgBin("redku-shell")
 	if exec.Command(shell, "sleep-ready").Run() == nil {
 		return true, nil
 	}
@@ -2946,9 +2947,9 @@ func waitForShellReady(expected bool) (bool, error) {
 			return true, nil
 		}
 	}
-	return false, fmt.Errorf("new ryoku-shell sleep guard did not become ready after restart")
+	return false, fmt.Errorf("new redku-shell sleep guard did not become ready after restart")
 }
 
 func materializeStatePath() string {
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "materialized")
+	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "redku", "materialized")
 }

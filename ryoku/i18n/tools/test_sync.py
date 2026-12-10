@@ -22,8 +22,8 @@ class CopyDetectionTest(unittest.TestCase):
 
     def test_placeholder_tokens_survive_translation_roundtrip(self):
         protected, tokens = sync.shield("%1m %2s left")
-        self.assertEqual(protected, "__RYOKU_PH_0__m __RYOKU_PH_1__s left")
-        self.assertEqual(sync.unshield("queda __RYOKU_PH_0__m __RYOKU_PH_1__s", tokens),
+        self.assertEqual(protected, "__REDKU_PH_0__m __REDKU_PH_1__s left")
+        self.assertEqual(sync.unshield("queda __REDKU_PH_0__m __REDKU_PH_1__s", tokens),
                          "queda %1m %2s")
 
 

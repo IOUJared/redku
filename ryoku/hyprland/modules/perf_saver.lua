@@ -1,5 +1,5 @@
 -- Power Saver compositor strip. The shell (shell.qml) writes the effective
--- "saver" flag to ~/.cache/ryoku/hypr-perf.json and reloads Hyprland when the
+-- "saver" flag to ~/.cache/redku/hypr-perf.json and reloads Hyprland when the
 -- active power profile changes, but only while Performance's "Follow the power
 -- profile" is on. hyprland.lua loads this AFTER settings.lua, so on Power Saver
 -- the profile wins over the Hub's decoration tweaks and drops compositor blur and
@@ -9,7 +9,7 @@
 local home = os.getenv("HOME") or ""
 
 local function saver()
-  local f = io.open(home .. "/.cache/ryoku/hypr-perf.json", "r")
+  local f = io.open(home .. "/.cache/redku/hypr-perf.json", "r")
   if not f then return false end
   local s = f:read("*a")
   f:close()

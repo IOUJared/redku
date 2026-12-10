@@ -88,7 +88,7 @@ func writeAuthFile(a authFile) error {
 	if content != "" {
 		content += "\n"
 	}
-	tmp := path + ".ryoku-tmp"
+	tmp := path + ".redku-tmp"
 	if err := os.WriteFile(tmp, []byte(content), 0o600); err != nil {
 		return err
 	}

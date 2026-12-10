@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "framebars/MenuState.js" as MenuState
-import Ryoku.FrameBars
+import Redku.FrameBars
 import shell.services
 import "popouts"
 
@@ -118,7 +118,7 @@ Item {
         for (const a in mon) if (mon[a]) return true;
         return false;
     }
-    // Ryoku-owned credential and plugin surfaces keep outside-click dismissal
+    // Redku-owned credential and plugin surfaces keep outside-click dismissal
     // and keyboard focus. Pointer-only cards and voice stay passive.
     readonly property bool surfaceModal: {
         const mon = menuState[monitorName];
@@ -129,7 +129,7 @@ Item {
     }
     // Keyboard focus the frame raises while something is open (contract 05 sec
     // 4): OnDemand for the network menu, None for every pointer-only menu.
-    // Ryoku's own modal surfaces take Exclusive; the voice toast takes none.
+    // Redku's own modal surfaces take Exclusive; the voice toast takes none.
     readonly property string keyboardMode: {
         const mon = menuState[monitorName];
         if (!mon) return "none";
@@ -143,7 +143,7 @@ Item {
     }
 
     // The single reference menu (kind "menu") open on this monitor, or null.
-    // Ryoku-owned credential, voice, and plugin surfaces remain popouts.
+    // Redku-owned credential, voice, and plugin surfaces remain popouts.
     readonly property var activeMenu: {
         const mon = menuState[monitorName];
         if (!mon) return null;

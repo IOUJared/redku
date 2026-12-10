@@ -159,7 +159,7 @@ func TestWgExportDirNeedsRuntimeDir(t *testing.T) {
 		t.Fatalf("export dir without a runtime dir = %q, want none", dir)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-	if dir := wgExportDir(); dir != "/run/user/1000/ryoku-wireguard" {
+	if dir := wgExportDir(); dir != "/run/user/1000/redku-wireguard" {
 		t.Fatalf("export dir = %q", dir)
 	}
 }

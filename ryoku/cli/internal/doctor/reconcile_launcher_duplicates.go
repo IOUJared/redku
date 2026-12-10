@@ -15,7 +15,7 @@ import (
 
 // ---- reconciler: one launcher entry per app ---------------------------------
 //
-// Ryoku ships ryoku-nvim.desktop, which opens Neovim in the terminal role, while
+// Redku ships redku-nvim.desktop, which opens Neovim in the terminal role, while
 // the neovim package ships nvim.desktop under the same name, so every launcher
 // and app grid listed Neovim twice. A user-level copy of the package's entry
 // with NoDisplay=true hides it everywhere and keeps its MIME handling. The copy
@@ -24,11 +24,11 @@ import (
 
 type supersededLauncher struct {
 	upstream string // the distribution package's desktop id
-	ryoku    string // the Ryoku entry that replaces it in launchers
+	redku    string // the Redku entry that replaces it in launchers
 }
 
 var supersededLaunchers = []supersededLauncher{
-	{upstream: "nvim.desktop", ryoku: "ryoku-nvim.desktop"},
+	{upstream: "nvim.desktop", redku: "redku-nvim.desktop"},
 }
 
 func launcherOverrideLedger() string {
@@ -108,7 +108,7 @@ func reconcileLauncherDuplicates(checkOnly bool) recResult {
 	ledger := readLedger(ledgerPath)
 	var pending []supersededLauncher
 	for _, s := range supersededLaunchers {
-		if firstEntry(append([]string{user}, system...), s.ryoku) == "" {
+		if firstEntry(append([]string{user}, system...), s.redku) == "" {
 			continue
 		}
 		if firstEntry(system, s.upstream) == "" || sys.Exists(filepath.Join(user, s.upstream)) || ledger[s.upstream] {
@@ -125,7 +125,7 @@ func reconcileLauncherDuplicates(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("launchers list these apps twice: %s"), strings.Join(names, ", ")).
-			withFix(i18n.T("ryoku doctor hides the package's duplicate entry"))
+			withFix(i18n.T("redku doctor hides the package's duplicate entry"))
 	}
 	if err := os.MkdirAll(user, 0o755); err != nil {
 		return failRes(i18n.T("could not create %s: %v"), tildeOf(user), err)

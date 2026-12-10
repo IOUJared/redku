@@ -29,7 +29,7 @@ Item {
             "columns": 8, "matWidth": 144, "sectionOrder": [], "hiddenSections": [], "pinnedApps": []
         })
     readonly property string launcherRoot: {
-        var shellDir = String(Quickshell.env("RYOKU_SHELL_DIR") || "");
+        var shellDir = String(Quickshell.env("REDKU_SHELL_DIR") || "");
         if (shellDir.length > 0)
             return shellDir + "/quickshell/shell/modules/launcher";
         // Deployed Hub QML loads from a qrc namespace, so Qt.resolvedUrl gives no
@@ -153,7 +153,7 @@ Item {
 
     FileView {
         id: cfg
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/launcher.json"
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/launcher.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

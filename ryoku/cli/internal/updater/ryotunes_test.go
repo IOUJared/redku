@@ -16,7 +16,7 @@ func TestNativePackageManagersSkipStandaloneRyotunesLane(t *testing.T) {
 				checkRyotunesRelease = oldCheck
 				upgradeRyotunesRelease = oldUpgrade
 			})
-			t.Setenv("RYOKU_HOST_PKGMGR", manager)
+			t.Setenv("REDKU_HOST_PKGMGR", manager)
 			checkRyotunesRelease = func(context.Context) (ryotunesrelease.Status, error) {
 				t.Fatal("native repository lane queried the standalone Arch release")
 				return ryotunesrelease.Status{}, nil

@@ -10,20 +10,20 @@ func (a *App) Network(args []string) int {
 			return ExitUsage
 		}
 		if a.cfg.UID != 0 {
-			return commandExit(a.run("pkexec", "/usr/bin/ryoku-network-kill", args[1]))
+			return commandExit(a.run("pkexec", "/usr/bin/redku-network-kill", args[1]))
 		}
-		return commandExit(a.run("ryoku-network-kill", args[1]))
+		return commandExit(a.run("redku-network-kill", args[1]))
 	case "wifi-backend":
 		if len(args) == 2 && args[1] == "get" {
-			return commandExit(a.run("ryoku-wifi-backend", "get"))
+			return commandExit(a.run("redku-wifi-backend", "get"))
 		}
 		if len(args) != 3 || args[1] != "set" || (args[2] != "iwd" && args[2] != "wpa_supplicant") {
 			return ExitUsage
 		}
 		if a.cfg.UID != 0 {
-			return commandExit(a.run("pkexec", "ryoku-wifi-backend", args[2]))
+			return commandExit(a.run("pkexec", "redku-wifi-backend", args[2]))
 		}
-		return commandExit(a.run("ryoku-wifi-backend", args[2]))
+		return commandExit(a.run("redku-wifi-backend", args[2]))
 	default:
 		return ExitUsage
 	}

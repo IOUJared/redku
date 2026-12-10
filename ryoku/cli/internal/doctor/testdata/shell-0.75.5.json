@@ -364,7 +364,7 @@
   "barEnabled": false,
   "barPosition": "bottom",
   "barHeight": 26,
-  "atollVariant": "ryoku",
+  "atollVariant": "redku",
   "sidebarLeftPanes": [
     "stash"
   ],

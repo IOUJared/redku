@@ -5,7 +5,7 @@ import Quickshell.Io
 import Quickshell.Services.Mpris
 import "../lib/radio.js" as RadioLib
 
-// Live-radio state for the "@" provider, mirrored from ryoku-cmd-radio. The
+// Live-radio state for the "@" provider, mirrored from redku-cmd-radio. The
 // resident launcher also acts as the radio's minder. Two jobs beyond mirroring:
 //  - collision: the moment any real player that is not the radio (and not a
 //    live wallpaper, those are mpv too) starts playing, the radio steps aside
@@ -74,7 +74,7 @@ Singleton {
 
     function _run(args) {
         busy = true;
-        verbProc.command = ["ryoku-cmd-radio"].concat(args);
+        verbProc.command = ["redku-cmd-radio"].concat(args);
         verbProc.running = true;
     }
     Process {
@@ -91,7 +91,7 @@ Singleton {
     }
     Process {
         id: statusProc
-        command: ["ryoku-cmd-radio", "status"]
+        command: ["redku-cmd-radio", "status"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

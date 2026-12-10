@@ -1,7 +1,7 @@
--- managed by ryoku-gpu. empty by default = hyprland picks its own GPU.
+-- managed by redku-gpu. empty by default = hyprland picks its own GPU.
 --
 -- on a multi-GPU box (discrete radeon/geforce next to the iGPU), the login
--- autostart runs `ryoku-gpu persist`. it pins the strongest GPU only when that
+-- autostart runs `redku-gpu persist`. it pins the strongest GPU only when that
 -- GPU also owns the laptop's connected internal panel; otherwise hyprland keeps
 -- choosing the panel-safe renderer.
 --

@@ -29,7 +29,7 @@ func wayfireHome(t *testing.T) string {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	t.Setenv("WAYFIRE_SOCKET", "")
-	t.Setenv("RYOKU_CONFIG_BASE", t.TempDir())
+	t.Setenv("REDKU_CONFIG_BASE", t.TempDir())
 	withWayfirePlugins(t)
 	return wayfireConfigDir()
 }
@@ -59,7 +59,7 @@ func withDefaults(t *testing.T, body string) {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("REDKU_CONFIG_BASE", base)
 }
 
 func writeStore(t *testing.T, body string) string {
@@ -281,16 +281,16 @@ enable_horizontal = false
 fingers = 3
 
 [window-rules]
-ryoku_builtin_nautilus = on created if app_id is "org.gnome.Nautilus" then set geometry_ppt 4 6 92 88
-ryoku_builtin_hub = on created if title is "Ryoku Settings" then maximize
-ryoku_builtin_phone_tools = on created if title contains "ryoku-phone-" then set geometry_ppt 31 6 38 88
-ryoku_builtin_update = on created if app_id is "dev.ryoku.update" then set geometry_ppt 4 6 92 88
-ryoku_builtin_ryoport_ssh = on created if app_id is "dev.ryoku.ryoport_ssh" then set geometry_ppt 20 24 60 52
-ryoku_builtin_looking_glass = on created if app_id is "looking-glass-client" then set geometry_ppt 4 6 92 88
-ryoku_builtin_qemu_lower = on created if app_id is "qemu" then set geometry_ppt 4 6 92 88
-ryoku_builtin_qemu_upper = on created if app_id is "Qemu" then set geometry_ppt 4 6 92 88
-ryoku_builtin_welcome = on created if title is "Welcome to Ryoku" then set geometry_ppt 4 6 92 88
-ryoku_builtin_chromium_sharebar = on created if app_id is "" & title contains "is sharing" then assign_workspace 4 1
+redku_builtin_nautilus = on created if app_id is "org.gnome.Nautilus" then set geometry_ppt 4 6 92 88
+redku_builtin_hub = on created if title is "Redku Settings" then maximize
+redku_builtin_phone_tools = on created if title contains "ryoku-phone-" then set geometry_ppt 31 6 38 88
+redku_builtin_update = on created if app_id is "dev.ryoku.update" then set geometry_ppt 4 6 92 88
+redku_builtin_ryoport_ssh = on created if app_id is "dev.ryoku.ryoport_ssh" then set geometry_ppt 20 24 60 52
+redku_builtin_looking_glass = on created if app_id is "looking-glass-client" then set geometry_ppt 4 6 92 88
+redku_builtin_qemu_lower = on created if app_id is "qemu" then set geometry_ppt 4 6 92 88
+redku_builtin_qemu_upper = on created if app_id is "Qemu" then set geometry_ppt 4 6 92 88
+redku_builtin_welcome = on created if title is "Welcome to Redku" then set geometry_ppt 4 6 92 88
+redku_builtin_chromium_sharebar = on created if app_id is "" & title contains "is sharing" then assign_workspace 4 1
 
 [animate]
 duration = 250ms circle
@@ -317,159 +317,159 @@ max_layers = 8
 maximized_front_scale = 0.9
 
 [command]
-command_window_close = ryoku-wm-wayfire act window.close focused
+command_window_close = redku-wm-wayfire act window.close focused
 binding_window_close = <super> KEY_Q | <alt> KEY_F4
-command_window_float = ryoku-wm-wayfire act window.float focused
+command_window_float = redku-wm-wayfire act window.float focused
 binding_window_float = <super> KEY_A
-command_window_preset_width = ryoku-wm-wayfire act window.presetWidth
+command_window_preset_width = redku-wm-wayfire act window.presetWidth
 binding_window_preset_width = <super> KEY_R
-command_window_preset_height = ryoku-wm-wayfire act window.presetHeight
+command_window_preset_height = redku-wm-wayfire act window.presetHeight
 binding_window_preset_height = <super> <shift> KEY_R
-command_column_maximize = ryoku-wm-wayfire act window.maximize
+command_column_maximize = redku-wm-wayfire act window.maximize
 binding_column_maximize = <super> KEY_D
-command_column_center = ryoku-wm-wayfire act window.center
+command_column_center = redku-wm-wayfire act window.center
 binding_column_center = <super> KEY_C
-command_focus_left = ryoku-wm-wayfire act window.focusDirection left
+command_focus_left = redku-wm-wayfire act window.focusDirection left
 binding_focus_left = <super> KEY_LEFT
-command_focus_right = ryoku-wm-wayfire act window.focusDirection right
+command_focus_right = redku-wm-wayfire act window.focusDirection right
 binding_focus_right = <super> KEY_RIGHT
-command_focus_up = ryoku-wm-wayfire act window.focusDirection up
+command_focus_up = redku-wm-wayfire act window.focusDirection up
 binding_focus_up = <super> KEY_UP
-command_focus_down = ryoku-wm-wayfire act window.focusDirection down
+command_focus_down = redku-wm-wayfire act window.focusDirection down
 binding_focus_down = <super> KEY_DOWN
-command_column_first = ryoku-wm-wayfire act window.focusEdge left
+command_column_first = redku-wm-wayfire act window.focusEdge left
 binding_column_first = <super> KEY_HOME
-command_column_last = ryoku-wm-wayfire act window.focusEdge right
+command_column_last = redku-wm-wayfire act window.focusEdge right
 binding_column_last = <super> KEY_END
-command_move_left = ryoku-wm-wayfire act window.moveBy left
+command_move_left = redku-wm-wayfire act window.moveBy left
 binding_move_left = <super> <shift> KEY_LEFT
-command_move_right = ryoku-wm-wayfire act window.moveBy right
+command_move_right = redku-wm-wayfire act window.moveBy right
 binding_move_right = <super> <shift> KEY_RIGHT
-command_move_up = ryoku-wm-wayfire act window.moveBy up
+command_move_up = redku-wm-wayfire act window.moveBy up
 binding_move_up = <super> <shift> KEY_UP
-command_move_down = ryoku-wm-wayfire act window.moveBy down
+command_move_down = redku-wm-wayfire act window.moveBy down
 binding_move_down = <super> <shift> KEY_DOWN
-command_resize_narrower = ryoku-wm-wayfire act window.resizeBy narrower
+command_resize_narrower = redku-wm-wayfire act window.resizeBy narrower
 binding_resize_narrower = <super> <ctrl> KEY_LEFT
-command_resize_wider = ryoku-wm-wayfire act window.resizeBy wider
+command_resize_wider = redku-wm-wayfire act window.resizeBy wider
 binding_resize_wider = <super> <ctrl> KEY_RIGHT
-command_resize_shorter = ryoku-wm-wayfire act window.resizeBy shorter
+command_resize_shorter = redku-wm-wayfire act window.resizeBy shorter
 binding_resize_shorter = <super> <ctrl> KEY_UP
-command_resize_taller = ryoku-wm-wayfire act window.resizeBy taller
+command_resize_taller = redku-wm-wayfire act window.resizeBy taller
 binding_resize_taller = <super> <ctrl> KEY_DOWN
-command_resize_reset_height = ryoku-wm-wayfire act window.presetHeight first
+command_resize_reset_height = redku-wm-wayfire act window.presetHeight first
 binding_resize_reset_height = <super> <ctrl> KEY_R
-command_resize_grow = ryoku-wm-wayfire act window.resizeBy wider
+command_resize_grow = redku-wm-wayfire act window.resizeBy wider
 binding_resize_grow = <super> KEY_EQUAL
-command_resize_shrink = ryoku-wm-wayfire act window.resizeBy narrower
+command_resize_shrink = redku-wm-wayfire act window.resizeBy narrower
 binding_resize_shrink = <super> KEY_MINUS
-command_workspace_prev = ryoku-wm-wayfire act workspace.cycle -1
+command_workspace_prev = redku-wm-wayfire act workspace.cycle -1
 binding_workspace_prev = <super> KEY_PAGEUP
-command_workspace_next = ryoku-wm-wayfire act workspace.cycle 1
+command_workspace_next = redku-wm-wayfire act workspace.cycle 1
 binding_workspace_next = <super> KEY_PAGEDOWN
-command_workspace_move_window_prev = ryoku-wm-wayfire act window.moveToWorkspaceBy -1
+command_workspace_move_window_prev = redku-wm-wayfire act window.moveToWorkspaceBy -1
 binding_workspace_move_window_prev = <super> <shift> KEY_PAGEUP
-command_workspace_move_window_next = ryoku-wm-wayfire act window.moveToWorkspaceBy 1
+command_workspace_move_window_next = redku-wm-wayfire act window.moveToWorkspaceBy 1
 binding_workspace_move_window_next = <super> <shift> KEY_PAGEDOWN
-command_workspace_hide_window = ryoku-wm-wayfire act window.hide focused
+command_workspace_hide_window = redku-wm-wayfire act window.hide focused
 binding_workspace_hide_window = <super> KEY_H
-command_workspace_scratchpad = ryoku-wm-wayfire act workspace.toggleSpecial scratchpad
+command_workspace_scratchpad = redku-wm-wayfire act workspace.toggleSpecial scratchpad
 binding_workspace_scratchpad = <super> <alt> KEY_H
-command_workspace_overview = ryoku-shell overview
+command_workspace_overview = redku-shell overview
 binding_workspace_overview = <super> KEY_TAB
-command_workspace_overview_desktops = ryoku-shell overview
+command_workspace_overview_desktops = redku-shell overview
 binding_workspace_overview_desktops = <super> <alt> KEY_TAB
-command_display_focus_left = ryoku-wm-wayfire act output.focusDirection left
+command_display_focus_left = redku-wm-wayfire act output.focusDirection left
 binding_display_focus_left = <super> <alt> KEY_LEFT
-command_display_focus_right = ryoku-wm-wayfire act output.focusDirection right
+command_display_focus_right = redku-wm-wayfire act output.focusDirection right
 binding_display_focus_right = <super> <alt> KEY_RIGHT
-command_display_focus_up = ryoku-wm-wayfire act output.focusDirection up
+command_display_focus_up = redku-wm-wayfire act output.focusDirection up
 binding_display_focus_up = <super> <alt> KEY_UP
-command_display_focus_down = ryoku-wm-wayfire act output.focusDirection down
+command_display_focus_down = redku-wm-wayfire act output.focusDirection down
 binding_display_focus_down = <super> <alt> KEY_DOWN
-command_display_move_window_left = ryoku-wm-wayfire act window.moveToOutputBy left
+command_display_move_window_left = redku-wm-wayfire act window.moveToOutputBy left
 binding_display_move_window_left = <super> <alt> <shift> KEY_LEFT
-command_display_move_window_right = ryoku-wm-wayfire act window.moveToOutputBy right
+command_display_move_window_right = redku-wm-wayfire act window.moveToOutputBy right
 binding_display_move_window_right = <super> <alt> <shift> KEY_RIGHT
-command_display_move_window_up = ryoku-wm-wayfire act window.moveToOutputBy up
+command_display_move_window_up = redku-wm-wayfire act window.moveToOutputBy up
 binding_display_move_window_up = <super> <alt> <shift> KEY_UP
-command_display_move_window_down = ryoku-wm-wayfire act window.moveToOutputBy down
+command_display_move_window_down = redku-wm-wayfire act window.moveToOutputBy down
 binding_display_move_window_down = <super> <alt> <shift> KEY_DOWN
-command_display_move_workspace_left = ryoku-wm-wayfire act workspace.moveToOutputBy left
+command_display_move_workspace_left = redku-wm-wayfire act workspace.moveToOutputBy left
 binding_display_move_workspace_left = <super> <ctrl> <alt> KEY_LEFT
-command_display_move_workspace_right = ryoku-wm-wayfire act workspace.moveToOutputBy right
+command_display_move_workspace_right = redku-wm-wayfire act workspace.moveToOutputBy right
 binding_display_move_workspace_right = <super> <ctrl> <alt> KEY_RIGHT
-command_display_move_workspace_up = ryoku-wm-wayfire act workspace.moveToOutputBy up
+command_display_move_workspace_up = redku-wm-wayfire act workspace.moveToOutputBy up
 binding_display_move_workspace_up = <super> <ctrl> <alt> KEY_UP
-command_display_move_workspace_down = ryoku-wm-wayfire act workspace.moveToOutputBy down
+command_display_move_workspace_down = redku-wm-wayfire act workspace.moveToOutputBy down
 binding_display_move_workspace_down = <super> <ctrl> <alt> KEY_DOWN
-command_display_cycle = ryoku-wm-wayfire act output.cycle
+command_display_cycle = redku-wm-wayfire act output.cycle
 binding_display_cycle = <super> KEY_P
-command_app_terminal = ryoku-app terminal
+command_app_terminal = redku-app terminal
 binding_app_terminal = <super> KEY_ENTER
-command_app_files = ryoku-app files
+command_app_files = redku-app files
 binding_app_files = <super> KEY_E
-command_app_browser = ryoku-app browser
+command_app_browser = redku-app browser
 binding_app_browser = <super> KEY_B
-command_app_editor = ryoku-app editor
+command_app_editor = redku-app editor
 binding_app_editor = <super> KEY_N
-command_app_notes = ryoku-app notes
+command_app_notes = redku-app notes
 binding_app_notes = <super> KEY_O
 command_app_yazi = kitty -e yazi
 binding_app_yazi = <super> <alt> KEY_E
 command_app_ryotunes = ryotunes
 binding_app_ryotunes = <super> KEY_J
-command_shell_launcher = ryoku-shell launcher
+command_shell_launcher = redku-shell launcher
 binding_shell_launcher = <super> KEY_SPACE
-command_shell_cheatsheet = ryoku-shell cheatsheet
+command_shell_cheatsheet = redku-shell cheatsheet
 binding_shell_cheatsheet = <super> KEY_K
-command_shell_lock = ryoku-shell lock
+command_shell_lock = redku-shell lock
 binding_shell_lock = <super> KEY_L
-command_shell_quicksettings = ryoku-shell quicksettings
+command_shell_quicksettings = redku-shell quicksettings
 binding_shell_quicksettings = <super> KEY_ESC
-command_shell_wallpaper = ryoku-shell wallpaper
+command_shell_wallpaper = redku-shell wallpaper
 binding_shell_wallpaper = <super> KEY_W
-command_shell_clipboard = ryoku-shell clipboard
+command_shell_clipboard = redku-shell clipboard
 binding_shell_clipboard = <super> KEY_V
-command_shell_voice = ryoku-shell voice
+command_shell_voice = redku-shell voice
 binding_shell_voice = <super> KEY_GRAVE
-command_shell_settings = ryoku-shell settings
+command_shell_settings = redku-shell settings
 binding_shell_settings = <super> KEY_COMMA
-command_shell_screenshot = env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml" ryoku-cmd-ryoshot
+command_shell_screenshot = env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml" redku-cmd-ryoshot
 binding_shell_screenshot = <super> <shift> KEY_S
-command_shell_screenshot_print = env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml" ryoku-cmd-ryoshot
+command_shell_screenshot_print = env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml" redku-cmd-ryoshot
 binding_shell_screenshot_print = KEY_PRINT
-command_shell_screenshot_monitor = env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml" RYOSHOT_MODE=monitor ryoku-cmd-ryoshot
+command_shell_screenshot_monitor = env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml" RYOSHOT_MODE=monitor redku-cmd-ryoshot
 binding_shell_screenshot_monitor = <shift> KEY_PRINT
-command_shell_color_picker = ryoku-cmd-color-picker
+command_shell_color_picker = redku-cmd-color-picker
 binding_shell_color_picker = <super> <shift> KEY_C
-command_shell_restart_audio = ryoku-restart-audio
+command_shell_restart_audio = redku-restart-audio
 binding_shell_restart_audio = <super> <shift> KEY_A
-command_media_volume_up = ryoku-volume up
+command_media_volume_up = redku-volume up
 repeatable_binding_media_volume_up = KEY_VOLUMEUP
-command_media_volume_down = ryoku-volume down
+command_media_volume_down = redku-volume down
 repeatable_binding_media_volume_down = KEY_VOLUMEDOWN
 command_media_mute = wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
 always_binding_media_mute = KEY_MUTE
 command_media_mic_mute = wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
 always_binding_media_mic_mute = KEY_MICMUTE
-command_media_play = ryoku-media play-pause
+command_media_play = redku-media play-pause
 always_binding_media_play = KEY_PLAYPAUSE | KEY_PLAYCD
-command_media_pause = ryoku-media pause
+command_media_pause = redku-media pause
 always_binding_media_pause = KEY_PAUSECD
 command_media_next = playerctl next
 always_binding_media_next = KEY_NEXTSONG
 command_media_prev = playerctl previous
 always_binding_media_prev = KEY_PREVIOUSSONG
-command_hardware_brightness_up = ryoku-cmd-brightness +5
+command_hardware_brightness_up = redku-cmd-brightness +5
 repeatable_binding_hardware_brightness_up = KEY_BRIGHTNESSUP
-command_hardware_brightness_down = ryoku-cmd-brightness -5
+command_hardware_brightness_down = redku-cmd-brightness -5
 repeatable_binding_hardware_brightness_down = KEY_BRIGHTNESSDOWN
-command_hardware_touchpad_toggle = ryoku-wm-wayfire act input.touchpad toggle
+command_hardware_touchpad_toggle = redku-wm-wayfire act input.touchpad toggle
 always_binding_hardware_touchpad_toggle = KEY_TOUCHPAD_TOGGLE
-command_hardware_touchpad_on = ryoku-wm-wayfire act input.touchpad on
+command_hardware_touchpad_on = redku-wm-wayfire act input.touchpad on
 always_binding_hardware_touchpad_on = KEY_TOUCHPAD_ON
-command_hardware_touchpad_off = ryoku-wm-wayfire act input.touchpad off
+command_hardware_touchpad_off = redku-wm-wayfire act input.touchpad off
 always_binding_hardware_touchpad_off = KEY_TOUCHPAD_OFF
 
 [wm-actions]
@@ -554,7 +554,7 @@ func TestDecorPluginAbsent(t *testing.T) {
 		t.Errorf("stock decoration border was not retained:\n%s", body)
 	}
 
-	const reason = "The Ryoku window decor plugin is missing; it ships with ryoku-desktop-wayfire."
+	const reason = "The Redku window decor plugin is missing; it ships with redku-desktop-wayfire."
 	got := map[string]string{}
 	for _, u := range unhonored(store) {
 		got[u.Key] = u.Reason
@@ -572,7 +572,7 @@ func TestDecorPluginAbsent(t *testing.T) {
 
 func TestComposeReadsBaselineFromConfigBaseAndMarksIt(t *testing.T) {
 	wayfireHome(t)
-	baseline := []byte("[core]\nplugins = animate\n\n[ryoku-probe]\nsource = config-base\n")
+	baseline := []byte("[core]\nplugins = animate\n\n[redku-probe]\nsource = config-base\n")
 	withDefaults(t, string(baseline))
 
 	body := mustCompose(t, defaultStore())
@@ -580,8 +580,8 @@ func TestComposeReadsBaselineFromConfigBaseAndMarksIt(t *testing.T) {
 	if !bytes.HasPrefix(body, []byte(mark+"\n")) {
 		t.Fatalf("composed file starts with %q, want baseline mark %q", body[:min(len(body), len(mark)+1)], mark)
 	}
-	if !bytes.Contains(body, []byte("[ryoku-probe]\nsource = config-base")) {
-		t.Fatalf("compose did not preserve the baseline probe under RYOKU_CONFIG_BASE:\n%s", body)
+	if !bytes.Contains(body, []byte("[redku-probe]\nsource = config-base")) {
+		t.Fatalf("compose did not preserve the baseline probe under REDKU_CONFIG_BASE:\n%s", body)
 	}
 }
 
@@ -677,13 +677,13 @@ func TestUnhonoredNamesLosses(t *testing.T) {
 	}
 	for key, contains := range map[string]string{
 		"desktop.appearance.inactiveOpacity": "cannot change it when focus moves",
-		"desktop.appearance.rounding":        "Ryoku window decor plugin is missing",
-		"desktop.appearance.shadowColor":     "Ryoku window decor plugin is missing",
-		"desktop.appearance.shadowEnabled":   "Ryoku window decor plugin is missing",
-		"desktop.appearance.shadowOffsetX":   "Ryoku window decor plugin is missing",
-		"desktop.appearance.shadowOffsetY":   "Ryoku window decor plugin is missing",
-		"desktop.appearance.shadowRange":     "Ryoku window decor plugin is missing",
-		"desktop.appearance.shadowSpread":    "Ryoku window decor plugin is missing",
+		"desktop.appearance.rounding":        "Redku window decor plugin is missing",
+		"desktop.appearance.shadowColor":     "Redku window decor plugin is missing",
+		"desktop.appearance.shadowEnabled":   "Redku window decor plugin is missing",
+		"desktop.appearance.shadowOffsetX":   "Redku window decor plugin is missing",
+		"desktop.appearance.shadowOffsetY":   "Redku window decor plugin is missing",
+		"desktop.appearance.shadowRange":     "Redku window decor plugin is missing",
+		"desktop.appearance.shadowSpread":    "Redku window decor plugin is missing",
 		"desktop.input.followMouse":          "no focus-follows-pointer mode",
 		"desktop.input.middleClickPaste":     "no primary-selection switch",
 		"desktop.cursor.hideOnKeyPress":      "no inactivity timeout or keypress-hide option",
@@ -729,7 +729,7 @@ func TestPaletteGateInCompose(t *testing.T) {
 	pin := writeStore(t, `{"desktop":{"appearance":{"borderSize":4,"activeBorder":"#111111","inactiveBorder":"#222222","borderFollowsPalette":false}}}`)
 	follow := writeStore(t, `{"desktop":{"appearance":{"borderSize":4,"activeBorder":"#111111","inactiveBorder":"#222222","borderFollowsPalette":true}}}`)
 
-	pal := filepath.Join(os.Getenv("XDG_STATE_HOME"), "ryoku", "wayfire-border-palette.json")
+	pal := filepath.Join(os.Getenv("XDG_STATE_HOME"), "redku", "wayfire-border-palette.json")
 	if err := os.MkdirAll(filepath.Dir(pal), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -925,20 +925,20 @@ func TestBindsEmitted(t *testing.T) {
 			got[sec.name+"/"+k.name] = k.value
 		}
 	}
-	if got["command/command_ryoku_0"] != "alacritty" || got["command/binding_ryoku_0"] != "<super> KEY_T" {
+	if got["command/command_redku_0"] != "alacritty" || got["command/binding_redku_0"] != "<super> KEY_T" {
 		t.Errorf("exec bind: %v", got)
 	}
-	if got["command/release_binding_ryoku_1"] != "<super> <shift> KEY_Y" {
+	if got["command/release_binding_redku_1"] != "<super> <shift> KEY_Y" {
 		t.Errorf("release bind chord: %v", got)
 	}
-	if _, ok := got["command/command_ryoku_2"]; ok {
+	if _, ok := got["command/command_redku_2"]; ok {
 		t.Error("a non-exec bind has no wayfire spelling and must not be emitted")
 	}
-	if _, ok := got["command/binding_ryoku_3"]; ok {
+	if _, ok := got["command/binding_redku_3"]; ok {
 		t.Error("a wheel chord has no activator spelling and must not be emitted")
 	}
 	// The catalogue's own row lands beside the customs in the same pass.
-	if got["command/command_shell_launcher"] != "ryoku-shell launcher" || got["command/binding_shell_launcher"] != "<super> KEY_SPACE" {
+	if got["command/command_shell_launcher"] != "redku-shell launcher" || got["command/binding_shell_launcher"] != "<super> KEY_SPACE" {
 		t.Errorf("catalogue spawn row: %v", got)
 	}
 }
@@ -1035,9 +1035,9 @@ func TestStoreSectionsEmitted(t *testing.T) {
 		"fingers = 4",
 		"cursor_theme = Adwaita",
 		"cursor_size = 32",
-		`ryoku_00 = env 'QT_SCALE_FACTOR=1.25' 'QUOTE=a'"'"'b' 'BROWSER=zen-browser' 'TERMINAL=kitty' nm-applet`,
-		`command_app_terminal = env 'QT_SCALE_FACTOR=1.25' 'QUOTE=a'"'"'b' 'BROWSER=zen-browser' 'TERMINAL=kitty' ryoku-app terminal`,
-		`ryoku_active_opacity = on created if type is "toplevel" then set alpha 0.86`,
+		`redku_00 = env 'QT_SCALE_FACTOR=1.25' 'QUOTE=a'"'"'b' 'BROWSER=zen-browser' 'TERMINAL=kitty' nm-applet`,
+		`command_app_terminal = env 'QT_SCALE_FACTOR=1.25' 'QUOTE=a'"'"'b' 'BROWSER=zen-browser' 'TERMINAL=kitty' redku-app terminal`,
+		`redku_active_opacity = on created if type is "toplevel" then set alpha 0.86`,
 		"open_animation = fire",
 		"close_animation = spin",
 		"minimize_animation = zoom",
@@ -1163,7 +1163,7 @@ func TestApplyPublishesGreeterNumlock(t *testing.T) {
 	wayfireHome(t)
 	withDefaults(t, "[core]\nplugins = animate\n")
 	file := filepath.Join(t.TempDir(), "greeter-numlock")
-	t.Setenv("RYOKU_GREETER_NUMLOCK_FILE", file)
+	t.Setenv("REDKU_GREETER_NUMLOCK_FILE", file)
 	store := writeStore(t, `{"desktop":{"input":{"numlockByDefault":true}}}`)
 	capApply(t, store)
 	b, err := os.ReadFile(file)
@@ -1188,12 +1188,12 @@ func TestApplyRefusesWhenTheShippedDefaultsAreMissing(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "wayfire.ini"), []byte("# last good render\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RYOKU_CONFIG_BASE", t.TempDir())
+	t.Setenv("REDKU_CONFIG_BASE", t.TempDir())
 
 	store := writeStore(t, `{}`)
 	if _, err := compose(loadStore(store)); err == nil {
 		t.Fatal("compose without its shipped defaults must fail")
-	} else if !strings.Contains(err.Error(), filepath.Join(os.Getenv("RYOKU_CONFIG_BASE"), "wayfire", "wayfire.ini")) {
+	} else if !strings.Contains(err.Error(), filepath.Join(os.Getenv("REDKU_CONFIG_BASE"), "wayfire", "wayfire.ini")) {
 		t.Fatalf("missing-baseline error does not name the resolved path: %v", err)
 	}
 	if err := runApply([]string{store}); err == nil {
@@ -1213,7 +1213,7 @@ func TestApplyWritesCustomSettingsWindowRule(t *testing.T) {
 		t.Fatalf("written = %v, want wayfire.ini", rep.Written)
 	}
 	config := readGen(t, dir, "wayfire.ini")
-	want := `ryoku_builtin_hub = on created if title is "Ryoku Settings" then set geometry_ppt 25 25 50 50`
+	want := `redku_builtin_hub = on created if title is "Redku Settings" then set geometry_ppt 25 25 50 50`
 	if !strings.Contains(config, want) {
 		t.Fatalf("custom settings window rule missing %q:\n%s", want, config)
 	}

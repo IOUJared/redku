@@ -38,7 +38,7 @@ func cmdTrack(args []string) error {
 		return err
 	}
 	if repl := retiredTrackName(channel); repl != "" {
-		return fmt.Errorf(i18n.T("`ryoku track %s` was retired; use `ryoku track %s`"), channel, repl)
+		return fmt.Errorf(i18n.T("`redku track %s` was retired; use `redku track %s`"), channel, repl)
 	}
 	branch := sourceBranches[channel]
 	if source || channel == sys.ChannelUnstable || channel == sys.ChannelTesting {
@@ -86,9 +86,9 @@ func parseTrackArgs(args []string) (channel string, source bool, err error) {
 		}
 	}
 	if channel == "" {
-		return "", false, fmt.Errorf(i18n.T("usage: ryoku track unstable\n" +
-			"       ryoku track stable [--source]\n" +
-			"       ryoku track v<release-or-build>"))
+		return "", false, fmt.Errorf(i18n.T("usage: redku track unstable\n" +
+			"       redku track stable [--source]\n" +
+			"       redku track v<release-or-build>"))
 	}
 	return channel, source, nil
 }
@@ -120,7 +120,7 @@ func trackFromSource(branch string) error {
 	if !sys.Has("curl") {
 		return fmt.Errorf(i18n.T("no local track script and curl is missing; run it by hand:\n  curl -fsSL %s | bash -s -- %s"), trackScriptURL(branch), branch)
 	}
-	tmp, err := os.CreateTemp("", "ryoku-track-*.sh")
+	tmp, err := os.CreateTemp("", "redku-track-*.sh")
 	if err != nil {
 		return err
 	}

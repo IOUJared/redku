@@ -31,9 +31,9 @@ type appRoleCatalog struct {
 }
 
 var readDefaultAppCatalog = func() ([]appRoleCatalog, error) {
-	out, err := exec.Command("ryoku-hub", "apps").CombinedOutput()
+	out, err := exec.Command("redku-hub", "apps").CombinedOutput()
 	if err != nil {
-		return nil, fmt.Errorf("ryoku-hub apps: %w: %s", err, strings.TrimSpace(string(out)))
+		return nil, fmt.Errorf("redku-hub apps: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	var roles []appRoleCatalog
 	if err := json.Unmarshal(out, &roles); err != nil {
@@ -43,9 +43,9 @@ var readDefaultAppCatalog = func() ([]appRoleCatalog, error) {
 }
 
 var saveDefaultAppStore = func(data []byte) error {
-	out, err := exec.Command("ryoku-hub", "desktop", "save", string(data)).CombinedOutput()
+	out, err := exec.Command("redku-hub", "desktop", "save", string(data)).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("ryoku-hub desktop save: %w: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("redku-hub desktop save: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -94,7 +94,7 @@ func appAliasRepairPlan(raw []byte, catalog []appRoleCatalog) ([]byte, []string,
 }
 
 func reconcileDefaultAppAliases(checkOnly bool) recResult {
-	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
+	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
 	raw, err := os.ReadFile(store)
 	if os.IsNotExist(err) {
 		return okRes(i18n.T("no saved default app roles need repair"))
@@ -104,21 +104,21 @@ func reconcileDefaultAppAliases(checkOnly bool) recResult {
 	}
 	catalog, err := readDefaultAppCatalog()
 	if err != nil {
-		return warnRes(i18n.T("could not inspect default app aliases: %v"), err).withFix("ryoku update")
+		return warnRes(i18n.T("could not inspect default app aliases: %v"), err).withFix("redku update")
 	}
 	updated, changes, err := appAliasRepairPlan(raw, catalog)
 	if err != nil {
-		return warnRes(i18n.T("could not inspect saved default app roles: %v"), err).withFix("Ryoku Settings > Default Apps")
+		return warnRes(i18n.T("could not inspect saved default app roles: %v"), err).withFix("Redku Settings > Default Apps")
 	}
 	if len(changes) == 0 {
 		return okRes(i18n.T("saved default app aliases are current"))
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("saved default app commands use missing aliases: %s"), strings.Join(changes, ", ")).
-			withFix(i18n.T("ryoku doctor repairs them through Ryoku Settings"))
+			withFix(i18n.T("redku doctor repairs them through Redku Settings"))
 	}
 	if err := saveDefaultAppStore(updated); err != nil {
-		return failRes(i18n.T("could not repair default app aliases: %v"), err).withFix("ryoku doctor")
+		return failRes(i18n.T("could not repair default app aliases: %v"), err).withFix("redku doctor")
 	}
 	return fixedRes(i18n.T("repaired default app aliases and regenerated desktop settings: %s"), strings.Join(changes, ", "))
 }

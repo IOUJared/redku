@@ -58,12 +58,12 @@ hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
 hl.env("GSK_RENDERER", "gl")
 
 -- qt6ct, not kde: the kde platform theme reads ~/.config/kdeglobals (which the
--- daemon keeps in sync) but needs plasma-integration, which Ryoku does not ship,
+-- daemon keeps in sync) but needs plasma-integration, which Redku does not ship,
 -- so switching here would strip plain Qt apps of their palette, Papirus icons
 -- and font. A user who installs plasma-integration can set kde here themselves.
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 
--- Shared QML modules (Ryoku.Ui, Ryoku.PluginKit, Ryoku.Blobs) live in
+-- Shared QML modules (Ryoku.Ui, Redku.PluginKit, Ryoku.Blobs) live in
 -- /usr/lib/qt6/qml on an installed system, which Qt finds on its own. A
 -- deploy.sh checkout puts them under ~/.local instead, and only the daemon
 -- injects that path (ipc/daemon.go setupQmlImportPath) -- so the configs it
@@ -72,15 +72,15 @@ hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 hl.env("QML_IMPORT_PATH",  os.getenv("HOME") .. "/.local/lib/qt6/qml")
 
 -- The shell daemon registers as the PolicyKit1 authentication agent, so an
--- administrator password is asked for on a Ryoku island instead of the stock
+-- administrator password is asked for on a Redku island instead of the stock
 -- agent's grey dialog. The daemon reads it at startup; without it the daemon
 -- leaves the slot alone.
-hl.env("RYOKU_POLKIT_AGENT", "1")
+hl.env("REDKU_POLKIT_AGENT", "1")
 hl.env("QML2_IMPORT_PATH", os.getenv("HOME") .. "/.local/lib/qt6/qml")
 
--- deploy.sh builds the ryoku-* binaries into ~/.local/bin; put it first so the
+-- deploy.sh builds the redku-* binaries into ~/.local/bin; put it first so the
 -- session runs them, not the package's /usr/bin copies. Inert on a package
--- install, where ~/.local/bin holds no ryoku binaries.
+-- install, where ~/.local/bin holds no redku binaries.
 local local_bin = (os.getenv("HOME") or "") .. "/.local/bin"
 local entries = { local_bin }
 local inherited = os.getenv("PATH") or ""

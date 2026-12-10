@@ -26,7 +26,7 @@ func niriStubHome(t *testing.T, config string) (home, entry string) {
 	home = t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("RYOKU_WM", "niri")
+	t.Setenv("REDKU_WM", "niri")
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func niriStubHome(t *testing.T, config string) (home, entry string) {
 
 	// provider stub: caps declare niri's portal backend, apply re-authors the
 	// config from the store, everything else answers an empty report.
-	writeStub(t, filepath.Join(bin, "ryoku-wm-niri"), "#!/bin/sh\n"+
+	writeStub(t, filepath.Join(bin, "redku-wm-niri"), "#!/bin/sh\n"+
 		"case \"$1\" in\n"+
 		"  caps) echo '{\"name\":\"niri\",\"portalBackend\":\"gnome\",\"supports\":[],\"workspaceModel\":\"dynamic\"}' ;;\n"+
 		"  apply) printf 'include \"settings.kdl\"\\n' > \"$NIRI_TEST_CONFIG\"; echo '{}' ;;\n"+
@@ -65,7 +65,7 @@ func niriStubHome(t *testing.T, config string) (home, entry string) {
 // report on files that session never reads.
 func TestReconcileNiriConfigSkipsUnderAnotherProvider(t *testing.T) {
 	home, _ := niriStubHome(t, "include broken")
-	t.Setenv("RYOKU_WM", "hyprland")
+	t.Setenv("REDKU_WM", "hyprland")
 	if r := reconcileNiriConfig(false); r.status != recOK {
 		t.Fatalf("under hyprland: status=%s detail=%q, want ok", r.status.label(), r.detail)
 	}
@@ -116,7 +116,7 @@ func TestReconcileNiriConfigRepairReverifies(t *testing.T) {
 func TestReconcileNiriConfigRepairThatFailsIsReported(t *testing.T) {
 	home, entry := niriStubHome(t, "include broken")
 	// A provider whose apply does nothing: the second validate still fails.
-	writeStub(t, filepath.Join(home, "bin", "ryoku-wm-niri"), "#!/bin/sh\n"+
+	writeStub(t, filepath.Join(home, "bin", "redku-wm-niri"), "#!/bin/sh\n"+
 		"case \"$1\" in\n"+
 		"  caps) echo '{\"name\":\"niri\",\"portalBackend\":\"gnome\",\"supports\":[],\"workspaceModel\":\"dynamic\"}' ;;\n"+
 		"  *) echo '{}' ;;\n"+

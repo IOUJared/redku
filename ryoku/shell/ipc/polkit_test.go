@@ -275,7 +275,7 @@ func TestPolkitSubmitCancel(t *testing.T) {
 // is not enabled, so QML can subscribe and whatever handles polkit today keeps
 // working. With the flag unset it must NOT touch the system bus.
 func TestStartPolkitRegistersCallsAndTopic(t *testing.T) {
-	t.Setenv("RYOKU_POLKIT_AGENT", "")
+	t.Setenv("REDKU_POLKIT_AGENT", "")
 	d := &daemon{}
 	d.startPolkit()
 	if d.topic("polkit") == nil {

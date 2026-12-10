@@ -12,10 +12,10 @@ import (
 )
 
 func usageText() string {
-	return i18n.T("Usage: ryoku keyboard <command>\n\n  status [--json]      what layout each layer uses: desktop, greeter, console,\n                       and whether the boot image still carries an older one\n  detect               the layout this system records, and where it came from\n  apply [<layout>]     put a layout on the greeter and the console, and rebuild\n                       the boot image so the disk passphrase prompt follows.\n                       No layout means the desktop's own.\n      --no-boot        skip the boot image rebuild (greeter and TTY only)\n")
+	return i18n.T("Usage: redku keyboard <command>\n\n  status [--json]      what layout each layer uses: desktop, greeter, console,\n                       and whether the boot image still carries an older one\n  detect               the layout this system records, and where it came from\n  apply [<layout>]     put a layout on the greeter and the console, and rebuild\n                       the boot image so the disk passphrase prompt follows.\n                       No layout means the desktop's own.\n      --no-boot        skip the boot image rebuild (greeter and TTY only)\n")
 }
 
-// Run is the `ryoku keyboard` entry point.
+// Run is the `redku keyboard` entry point.
 func Run(args []string) error {
 	if len(args) == 0 {
 		fmt.Print(usageText())
@@ -38,10 +38,10 @@ func Run(args []string) error {
 // DesktopLayout reads the layout the desktop uses, from the Hub's store. That
 // store is the source of truth: settings.lua is generated from it.
 func DesktopLayout() Layout {
-	if l := readDesktopLayout(filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json"), true); l != (Layout{}) {
+	if l := readDesktopLayout(filepath.Join(sys.ConfigHome(), "redku", "desktop.json"), true); l != (Layout{}) {
 		return l
 	}
-	return readDesktopLayout(filepath.Join(sys.ConfigHome(), "ryoku", "hypr.json"), false)
+	return readDesktopLayout(filepath.Join(sys.ConfigHome(), "redku", "hypr.json"), false)
 }
 
 // readDesktopLayout pulls the input leaves out of one store file. The Hub writes
@@ -133,7 +133,7 @@ func runStatus(args []string) error {
 	if s.Agrees {
 		fmt.Println(i18n.T("\nevery layer agrees."))
 	} else {
-		fmt.Println(i18n.T("\nthey disagree; `ryoku keyboard apply` puts the desktop's layout on all of them."))
+		fmt.Println(i18n.T("\nthey disagree; `redku keyboard apply` puts the desktop's layout on all of them."))
 	}
 	return nil
 }
@@ -178,7 +178,7 @@ func runApply(args []string) error {
 		l.Layout = want
 	}
 	if l.Primary() == "" {
-		return fmt.Errorf(i18n.T("no layout to apply: pass one, or set it in Ryoku Settings"))
+		return fmt.Errorf(i18n.T("no layout to apply: pass one, or set it in Redku Settings"))
 	}
 
 	// Both writes need root: localectl for the greeter/console keymap, mkinitcpio
@@ -192,7 +192,7 @@ func runApply(args []string) error {
 	if os.Geteuid() != 0 && !sys.StdinIsTTY() && sys.Has("pkexec") {
 		self, err := os.Executable()
 		if err != nil {
-			return fmt.Errorf(i18n.T("locate the ryoku binary to escalate: %w"), err)
+			return fmt.Errorf(i18n.T("locate the redku binary to escalate: %w"), err)
 		}
 		reArgs := []string{self, "keyboard", "apply", "--resolved", l.Layout, l.Variant, l.Options}
 		if noBoot {

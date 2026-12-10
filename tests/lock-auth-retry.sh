@@ -10,10 +10,10 @@ printf '#!/bin/sh\necho yes\n' > "$tmp/bin/loginctl"
 printf '#!/bin/sh\nexec sleep 60\n' > "$tmp/bin/dbus-monitor"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/fprintd-list"
 chmod +x "$tmp/bin/"*
-printf '%s\n' 'auth required pam_deny.so' 'account required pam_deny.so' > "$tmp/assets/pam/ryoku-lock"
+printf '%s\n' 'auth required pam_deny.so' 'account required pam_deny.so' > "$tmp/assets/pam/redku-lock"
 # the stack prompts, then always refuses, so no run can unlock
 printf '%s\n' "auth required pam_exec.so expose_authtok $(command -v false)" 'account required pam_deny.so' \
-    > "$tmp/assets/pam/ryoku-lock-pw"
+    > "$tmp/assets/pam/redku-lock-pw"
 
 run() {
     local mode="$1"

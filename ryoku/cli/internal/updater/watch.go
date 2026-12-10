@@ -104,7 +104,7 @@ var packageManagers = map[string]bool{
 
 // wrappers carry the real work rather than doing it; the command named to the
 // user is the work they wrap.
-var wrappers = map[string]bool{"sudo": true, "systemd-inhibit": true, "elogind-inhibit": true, "ryoku-host": true, "env": true, "sh": true, "bash": true, "script": true}
+var wrappers = map[string]bool{"sudo": true, "systemd-inhibit": true, "elogind-inhibit": true, "redku-host": true, "env": true, "sh": true, "bash": true, "script": true}
 
 type watchdog struct {
 	root       int
@@ -174,7 +174,7 @@ func commandLine(pid int) string {
 	return clip(strings.Join(args, " "), 64)
 }
 
-// isUpdateProcess reports whether pid is a live `ryoku update`, so a recycled
+// isUpdateProcess reports whether pid is a live `redku update`, so a recycled
 // pid is never mistaken for the run that published it.
 func isUpdateProcess(pid int) bool {
 	if pid <= 1 {
@@ -185,7 +185,7 @@ func isUpdateProcess(pid int) bool {
 		return false
 	}
 	args := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
-	return len(args) >= 2 && strings.HasPrefix(filepath.Base(args[0]), "ryoku") && args[1] == "update"
+	return len(args) >= 2 && strings.HasPrefix(filepath.Base(args[0]), "redku") && args[1] == "update"
 }
 
 // RunOwnerLive reports whether the run-state phase is held by a live update.
@@ -193,7 +193,7 @@ func isUpdateProcess(pid int) bool {
 // update) has no owner. The doctor's stale-run reconciler asks this.
 var RunOwnerLive = func(pid int) bool { return isUpdateProcess(pid) }
 
-// cancelRun is `ryoku update --cancel`: stop the run the run-state names. The
+// cancelRun is `redku update --cancel`: stop the run the run-state names. The
 // update traps the signal, hands back what it quiesced (the shell, the sleep
 // guard) and records the stop; a package transaction already committing is
 // left to finish on its own rather than torn mid-write.

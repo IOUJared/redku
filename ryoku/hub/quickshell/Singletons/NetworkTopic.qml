@@ -30,7 +30,7 @@ Singleton {
     readonly property string dnsProvider: root.dns.provider || "dhcp"
     readonly property var dnsServers: Array.isArray(root.dns.servers) ? root.dns.servers : []
 
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     // `completion(ok, error, result)` gets the daemon's answer, or a failure
     // once the call has waited 30 s: a DNS change waits on authorization and a

@@ -135,7 +135,7 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue(external.exists())
 
     def test_removal_without_a_receipt_is_refused(self):
-        with self.assertRaisesRegex(RuntimeError, 'not installed from Ryoku Settings'):
+        with self.assertRaisesRegex(RuntimeError, 'not installed from Redku Settings'):
             m.remove(self.paths)
 
 

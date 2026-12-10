@@ -690,8 +690,8 @@ func TestIsClipPersistCmdline(t *testing.T) {
 	}{
 		{"our keeper", []string{"wl-clip-persist", "--clipboard", "regular"}, true},
 		{"keeper by path", []string{"/usr/bin/wl-clip-persist", "--clipboard", "regular"}, true},
-		{"the watcher is not a keeper", []string{"wl-paste", "--watch", "/home/u/.local/bin/ryoku-shell", "__clip-ingest"}, false},
-		{"the daemon is not a keeper", []string{"/home/u/.local/bin/ryoku-shell", "daemon"}, false},
+		{"the watcher is not a keeper", []string{"wl-paste", "--watch", "/home/u/.local/bin/redku-shell", "__clip-ingest"}, false},
+		{"the daemon is not a keeper", []string{"/home/u/.local/bin/redku-shell", "daemon"}, false},
 		{"empty", nil, false},
 	}
 	for _, c := range cases {

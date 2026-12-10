@@ -9,7 +9,7 @@ import (
 // The Hyprland half of the window-manager seam, and the only program allowed to
 // run hyprctl, read HYPRLAND_INSTANCE_SIGNATURE or write Hyprland's config.
 //
-// Shipped by ryoku-desktop-hyprland, so a niri box simply lacks the binary and
+// Shipped by redku-desktop-hyprland, so a niri box simply lacks the binary and
 // wm.Client reports no provider.
 //
 //	caps            capability manifest
@@ -72,13 +72,13 @@ func main() {
 	// failed still shows what it managed.
 	_ = stdout.Flush()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ryoku-wm-hyprland: %v\n", err)
+		fmt.Fprintf(os.Stderr, "redku-wm-hyprland: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `ryoku-wm-hyprland: the Hyprland window-manager provider
+	fmt.Fprint(os.Stderr, `redku-wm-hyprland: the Hyprland window-manager provider
 
   caps             capability manifest (JSON)
   act <id> [args]  perform a neutral action

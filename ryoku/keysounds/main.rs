@@ -1,4 +1,4 @@
-// ryoku-keysounds: a keyboard sound on every key press, for a compositor with no
+// redku-keysounds: a keyboard sound on every key press, for a compositor with no
 // plugin system to hang one on. Reading the same evdev node libinput reads is
 // the one way to hear every key in every window without grabbing input, and
 // playback goes through libcanberra, the same event-sound library the companion
@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_PROFILE: &str = "cherry-mx-brown";
-const PROFILES_DIR: &str = "/usr/share/ryoku/keysounds";
+const PROFILES_DIR: &str = "/usr/share/redku/keysounds";
 
 const EV_KEY: u16 = 1;
 const KEY_RELEASE: i32 = 0;
@@ -105,12 +105,12 @@ fn home() -> PathBuf {
 /// Where the window-manager provider writes the live settings. A neutral path,
 /// like the profile layout: only the writer names the compositor.
 fn conf_path() -> PathBuf {
-    env_dir("XDG_STATE_HOME", home().join(".local/state")).join("ryoku").join("keysounds.conf")
+    env_dir("XDG_STATE_HOME", home().join(".local/state")).join("redku").join("keysounds.conf")
 }
 
 fn profile_roots() -> Vec<PathBuf> {
     vec![
-        env_dir("XDG_DATA_HOME", home().join(".local/share")).join("ryoku").join("keysounds"),
+        env_dir("XDG_DATA_HOME", home().join(".local/share")).join("redku").join("keysounds"),
         PathBuf::from(PROFILES_DIR),
     ]
 }
@@ -369,7 +369,7 @@ fn open_context() -> *mut std::ffi::c_void {
             ca_context_change_props(
                 ctx,
                 CA_PROP_APPLICATION_NAME.as_ptr(),
-                c"Ryoku Key Sounds".as_ptr(),
+                c"Redku Key Sounds".as_ptr(),
                 CA_PROP_APPLICATION_ID.as_ptr(),
                 c"dev.ryoku.keysounds".as_ptr(),
                 CA_PROP_APPLICATION_ICON_NAME.as_ptr(),

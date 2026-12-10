@@ -21,18 +21,18 @@ import (
 // deleted -- issue #140's emergency mode, and every "the kernel never updates"
 // report behind it.
 //
-// The ryoku-gpu-trim mkinitcpio hook drops nouveau from autodetect's allowlist.
+// The redku-gpu-trim mkinitcpio hook drops nouveau from autodetect's allowlist.
 // A fresh install gets it in the HOOKS drop-in from the installer; a box
 // installed before it exists needs the name added here, then the images rebuilt
 // once so the space is reclaimed now rather than at the next kernel update.
 
 const (
-	initramfsDropIn        = "/etc/mkinitcpio.conf.d/ryoku.conf"
-	gpuTrimHook            = "/usr/lib/initcpio/install/ryoku-gpu-trim"
-	gpuTrimName            = "ryoku-gpu-trim"
-	consoleKeysInstallHook = "/usr/lib/initcpio/install/ryoku-console-keys"
-	consoleKeysRuntimeHook = "/usr/lib/initcpio/hooks/ryoku-console-keys"
-	consoleKeysName        = "ryoku-console-keys"
+	initramfsDropIn        = "/etc/mkinitcpio.conf.d/redku.conf"
+	gpuTrimHook            = "/usr/lib/initcpio/install/redku-gpu-trim"
+	gpuTrimName            = "redku-gpu-trim"
+	consoleKeysInstallHook = "/usr/lib/initcpio/install/redku-console-keys"
+	consoleKeysRuntimeHook = "/usr/lib/initcpio/hooks/redku-console-keys"
+	consoleKeysName        = "redku-console-keys"
 )
 
 var mkinitcpioHost = func() bool { return sys.Has("mkinitcpio") }
@@ -92,7 +92,7 @@ func reconcileInitramfsGPUTrim(checkOnly bool) recResult {
 	}
 	conf := readFileSafe(initramfsDropIn)
 	if !strings.Contains(conf, "HOOKS=(") {
-		return okRes(i18n.T("no Ryoku initramfs HOOKS drop-in to trim"))
+		return okRes(i18n.T("no Redku initramfs HOOKS drop-in to trim"))
 	}
 	next, changed := withGPUTrim(conf)
 	if !changed {
@@ -100,7 +100,7 @@ func reconcileInitramfsGPUTrim(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the initramfs still carries the denylisted nouveau driver and its GSP firmware (~107 MiB per kernel image, which is what fills a 2 GiB boot partition and strands a kernel update on the old image)")).
-			withFix(i18n.T("ryoku doctor  (adds %s to %s and rebuilds the images)"), gpuTrimName, initramfsDropIn)
+			withFix(i18n.T("redku doctor  (adds %s to %s and rebuilds the images)"), gpuTrimName, initramfsDropIn)
 	}
 	if err := writeRootFile(initramfsDropIn, next+"\n", "0644"); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), initramfsDropIn, err).
@@ -172,7 +172,7 @@ func reconcileInitramfsConsoleKeys(checkOnly bool) recResult {
 	}
 	conf := readFileSafe(initramfsDropIn)
 	if !strings.Contains(conf, "HOOKS=(") {
-		return okRes(i18n.T("no Ryoku initramfs HOOKS drop-in to update"))
+		return okRes(i18n.T("no Redku initramfs HOOKS drop-in to update"))
 	}
 	next, changed := withConsoleKeys(conf)
 	if !changed {
@@ -180,7 +180,7 @@ func reconcileInitramfsConsoleKeys(checkOnly bool) recResult {
 	}
 	if checkOnly {
 		return wouldRes(i18n.T("the initramfs unlock prompt can fall back to a US layout with Num Lock off, so a passphrase set in the installer is rejected at boot")).
-			withFix(i18n.T("ryoku doctor  (adds %s to %s and rebuilds the images)"), consoleKeysName, initramfsDropIn)
+			withFix(i18n.T("redku doctor  (adds %s to %s and rebuilds the images)"), consoleKeysName, initramfsDropIn)
 	}
 	if err := writeRootFile(initramfsDropIn, next+"\n", "0644"); err != nil {
 		return failRes(i18n.T("could not write %s: %v"), initramfsDropIn, err).

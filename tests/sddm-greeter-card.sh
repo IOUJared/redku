@@ -2,8 +2,8 @@
 # Exercise the greeter's DRM-card choice without touching the host's devices.
 set -euo pipefail
 
-repo=${RYOKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
-greeter=$repo/ryoku/lockscreen/sddm/ryoku-greeter
+repo=${REDKU_PATH:-$(cd "$(dirname "$0")/.." && pwd)}
+greeter=$repo/ryoku/lockscreen/sddm/redku-greeter
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 bin=$tmp/bin
@@ -13,17 +13,17 @@ fail() { printf 'sddm-greeter-card: %s\n' "$*" >&2; exit 1; }
 
 cat >"$bin/modetest" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$@" >"$RYOKU_TEST_MODETEST_LOG"
-[ "${RYOKU_TEST_MODETEST_FAIL:-0}" = 1 ] && exit 255
+printf '%s\n' "$@" >"$REDKU_TEST_MODETEST_LOG"
+[ "${REDKU_TEST_MODETEST_FAIL:-0}" = 1 ] && exit 255
 printf 'Connectors:\nid\tencoder\tstatus\t\tname\t\tsize (mm)\tmodes\tencoders\n'
-printf '31\t30\tconnected\t%s\t300x190\t\t1\t30\n' "$RYOKU_TEST_CONNECTOR"
+printf '31\t30\tconnected\t%s\t300x190\t\t1\t30\n' "$REDKU_TEST_CONNECTOR"
 printf '  modes:\n\tindex name refresh (Hz) hdisp hss hse htot vdisp vss vse vtot\n'
 printf '\t  #0 1920x1080 60.00 1920 2000 2020 2080 1080 1100 1120 1160 0 flags: ; type: preferred\n'
 STUB
 
 cat >"$bin/weston" <<'STUB'
 #!/usr/bin/env bash
-: >"$RYOKU_TEST_WESTON_LOG"
+: >"$REDKU_TEST_WESTON_LOG"
 for arg in "$@"; do
   case "$arg" in
     --config=*)
@@ -31,7 +31,7 @@ for arg in "$@"; do
       arg='--config=<generated>'
       ;;
   esac
-  printf '%s\n' "$arg" >>"$RYOKU_TEST_WESTON_LOG"
+  printf '%s\n' "$arg" >>"$REDKU_TEST_WESTON_LOG"
 done
 STUB
 # the stub weston exits at once; the wrapper reads that as a death and would
@@ -39,7 +39,7 @@ STUB
 # instead of the host's system log.
 cat >"$bin/logger" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$RYOKU_TEST_LOGGER_LOG"
+printf '%s\n' "$*" >>"$REDKU_TEST_LOGGER_LOG"
 STUB
 chmod +x "$bin/modetest" "$bin/weston" "$bin/logger"
 
@@ -80,17 +80,17 @@ assert_log() {
 run_case() {
   local name=$1 card=$2 connector=$3 pixman=${4:-0}
   local weston_expected driver
-  RYOKU_GREETER_DRM_ROOT="$tmp/drm" \
-    RYOKU_GREETER_CONF="$tmp/missing-greeter.conf" \
-    RYOKU_GREETER_PRIMARY_FILE="$tmp/missing-primary" \
-    RYOKU_GREETER_NUMLOCK_FILE="$tmp/missing-numlock" \
-    RYOKU_GREETER_SETTLE=0 \
-    RYOKU_GREETER_DEADLINE=0 \
-    RYOKU_TEST_MODETEST_LOG="$tmp/run/modetest" \
-    RYOKU_TEST_WESTON_LOG="$tmp/run/weston" \
-    RYOKU_TEST_LOGGER_LOG="$tmp/run/logger" \
-    RYOKU_GREETER_RETRY_LIMIT=1 \
-    RYOKU_TEST_CONNECTOR="$connector" \
+  REDKU_GREETER_DRM_ROOT="$tmp/drm" \
+    REDKU_GREETER_CONF="$tmp/missing-greeter.conf" \
+    REDKU_GREETER_PRIMARY_FILE="$tmp/missing-primary" \
+    REDKU_GREETER_NUMLOCK_FILE="$tmp/missing-numlock" \
+    REDKU_GREETER_SETTLE=0 \
+    REDKU_GREETER_DEADLINE=0 \
+    REDKU_TEST_MODETEST_LOG="$tmp/run/modetest" \
+    REDKU_TEST_WESTON_LOG="$tmp/run/weston" \
+    REDKU_TEST_LOGGER_LOG="$tmp/run/logger" \
+    REDKU_GREETER_RETRY_LIMIT=1 \
+    REDKU_TEST_CONNECTOR="$connector" \
     TMPDIR="$tmp/run" \
     PATH="$bin:$PATH" \
     "$greeter" >/dev/null 2>"$tmp/run/stderr" || fail "$name did not start weston"
@@ -170,18 +170,18 @@ reset_fixture
 add_card 0 renderD128 1 0x8086
 add_connector 0 eDP-1 connected
 started=$(date +%s%N)
-RYOKU_GREETER_DRM_ROOT="$tmp/drm" \
-  RYOKU_GREETER_CONF="$tmp/missing-greeter.conf" \
-  RYOKU_GREETER_PRIMARY_FILE="$tmp/missing-primary" \
-  RYOKU_GREETER_NUMLOCK_FILE="$tmp/missing-numlock" \
-  RYOKU_GREETER_SETTLE=1 \
-  RYOKU_GREETER_DEADLINE=6 \
-  RYOKU_TEST_MODETEST_FAIL=1 \
-  RYOKU_TEST_MODETEST_LOG="$tmp/run/modetest" \
-  RYOKU_TEST_WESTON_LOG="$tmp/run/weston" \
-  RYOKU_TEST_LOGGER_LOG="$tmp/run/logger" \
-  RYOKU_GREETER_RETRY_LIMIT=1 \
-  RYOKU_TEST_CONNECTOR=eDP-1 \
+REDKU_GREETER_DRM_ROOT="$tmp/drm" \
+  REDKU_GREETER_CONF="$tmp/missing-greeter.conf" \
+  REDKU_GREETER_PRIMARY_FILE="$tmp/missing-primary" \
+  REDKU_GREETER_NUMLOCK_FILE="$tmp/missing-numlock" \
+  REDKU_GREETER_SETTLE=1 \
+  REDKU_GREETER_DEADLINE=6 \
+  REDKU_TEST_MODETEST_FAIL=1 \
+  REDKU_TEST_MODETEST_LOG="$tmp/run/modetest" \
+  REDKU_TEST_WESTON_LOG="$tmp/run/weston" \
+  REDKU_TEST_LOGGER_LOG="$tmp/run/logger" \
+  REDKU_GREETER_RETRY_LIMIT=1 \
+  REDKU_TEST_CONNECTOR=eDP-1 \
   TMPDIR="$tmp/run" \
   PATH="$bin:$PATH" \
   "$greeter" >/dev/null 2>"$tmp/run/stderr" || fail "unprobeable card did not start weston"

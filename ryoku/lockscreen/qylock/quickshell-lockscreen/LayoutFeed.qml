@@ -12,7 +12,7 @@ Scope {
     property bool switchable: true
     property int seen: -1
 
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     function cycle() {
         if (!cycleProc.running)
@@ -38,7 +38,7 @@ Scope {
 
     Process {
         id: cycleProc
-        command: ["ryoku", "wm", "act", "keyboard.cycleLayout"]
+        command: ["redku", "wm", "act", "keyboard.cycleLayout"]
     }
 
     Socket {

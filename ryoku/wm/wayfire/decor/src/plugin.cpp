@@ -13,7 +13,7 @@
 #include "shader.hpp"
 #include "transformer.hpp"
 
-namespace ryoku::decor
+namespace redku::decor
 {
 namespace
 {
@@ -235,4 +235,4 @@ class plugin_t : public wf::plugin_interface_t
 };
 }
 
-DECLARE_WAYFIRE_PLUGIN(ryoku::decor::plugin_t);
+DECLARE_WAYFIRE_PLUGIN(redku::decor::plugin_t);

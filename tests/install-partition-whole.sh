@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# fixture test for ryoku_partition_whole (installation/backend/lib/disk.sh): the
+# fixture test for redku_partition_whole (installation/backend/lib/disk.sh): the
 # destructive whole-disk strategy. two things must hold. (1) the wipe guard: a
-# disk that already holds partitions is refused unless RYOKU_WIPE_CONFIRMED=1
+# disk that already holds partitions is refused unless REDKU_WIPE_CONFIRMED=1
 # (the TUI's typed "ERASE" ack), so a dropped strategy pick can't silently wipe a
 # Windows install; a blank disk still goes through without the token. (2) the
 # partitioning plan: zap the table, fresh GPT, ESP + root, then wipefs BOTH new
@@ -18,12 +18,12 @@ root="$here/.."
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 # every destructive step mocked to echo its argv (so we can assert the plan),
-# plus ryoku_disk_populated driven by $POP (0 = populated, 1 = blank). udevadm is
+# plus redku_disk_populated driven by $POP (0 = populated, 1 = blank). udevadm is
 # a no-op and exported so the nested `bash -c` in run_sh inherits it.
 mocks='
-ryoku_disk_populated()  { return ${POP:-1}; }
-ryoku_release_disk()    { echo "release_disk $*"; }
-ryoku_wipe_signatures() { echo "wipe_signatures $*"; }
+redku_disk_populated()  { return ${POP:-1}; }
+redku_release_disk()    { echo "release_disk $*"; }
+redku_wipe_signatures() { echo "wipe_signatures $*"; }
 sgdisk()    { echo "sgdisk $*"; }
 parted()    { echo "parted $*"; }
 wipefs()    { echo "wipefs $*"; }
@@ -33,19 +33,19 @@ export -f udevadm
 '
 
 # run_whole <populated 0|1> <wipe-confirmed ''|1> [extra-env]: run
-# ryoku_partition_whole in REAL mode (the guard is only narrated under dry-run)
+# redku_partition_whole in REAL mode (the guard is only narrated under dry-run)
 # with the mocks applied. leaves the plan in $out and the exit code in $rc.
 run_whole() {
   rc=0
   out="$(ROOT="$root" POP="$1" CONF="$2" EXTRA="${3:-}" MOCKS="$mocks" bash -c '
     source "$ROOT/installation/backend/lib/common.sh"
     source "$ROOT/installation/backend/lib/disk.sh"
-    export RYOKU_DISK=/dev/sdz RYOKU_ESP_GIB=1
-    [[ -n $CONF ]] && export RYOKU_WIPE_CONFIRMED=$CONF
+    export REDKU_DISK=/dev/sdz REDKU_ESP_GIB=1
+    [[ -n $CONF ]] && export REDKU_WIPE_CONFIRMED=$CONF
     eval "$EXTRA"
     eval "$MOCKS"
     set -euo pipefail
-    ryoku_partition_whole
+    redku_partition_whole
   ' 2>&1)" || rc=$?
 }
 
@@ -53,14 +53,14 @@ lineno() { grep -nF "$1" <<<"$out" | head -n1 | cut -d: -f1; }
 
 # --- populated disk, no ack: refuse, before any destructive command -----------
 run_whole 0 '' ''
-[[ $rc -ne 0 ]] || fail "wiped a populated disk with no RYOKU_WIPE_CONFIRMED (rc=$rc)"
+[[ $rc -ne 0 ]] || fail "wiped a populated disk with no REDKU_WIPE_CONFIRMED (rc=$rc)"
 grep -qF 'refusing to wipe' <<<"$out" || fail "did not explain the wipe refusal"
 grep -qF 'sgdisk --zap-all' <<<"$out" && fail "ran the destructive zap despite refusing"
 grep -qF 'wipefs' <<<"$out" && fail "ran wipefs despite refusing the wipe"
 
 # --- populated disk WITH the ack: proceeds ------------------------------------
 run_whole 0 1 ''
-[[ $rc -eq 0 ]] || fail "refused a populated disk even with RYOKU_WIPE_CONFIRMED=1 (rc=$rc): $out"
+[[ $rc -eq 0 ]] || fail "refused a populated disk even with REDKU_WIPE_CONFIRMED=1 (rc=$rc): $out"
 grep -qF 'sgdisk --zap-all /dev/sdz' <<<"$out" || fail "confirmed wipe did not zap the table"
 
 # --- blank disk, no ack: proceeds without the token (fresh install) -----------
@@ -77,8 +77,8 @@ root_mkpart="$(lineno 'mkpart root 1025MiB 100%')"
 wipe_esp="$(lineno 'wipefs --all /dev/sdz1')"
 wipe_root="$(lineno 'wipefs --all /dev/sdz2')"
 
-# ESP off-by-one guard: for RYOKU_ESP_GIB=1 the ESP ends at 1025MiB (a true
-# 1 GiB ESP), NOT 2GiB -- the old `1 + RYOKU_ESP_GIB` GiB math made a ~2 GiB ESP.
+# ESP off-by-one guard: for REDKU_ESP_GIB=1 the ESP ends at 1025MiB (a true
+# 1 GiB ESP), NOT 2GiB -- the old `1 + REDKU_ESP_GIB` GiB math made a ~2 GiB ESP.
 grep -qF 'mkpart ESP fat32 1MiB 2GiB' <<<"$out" && fail "ESP still uses the off-by-one GiB math (1MiB..2GiB)"
 
 for step in zap mklabel esp_mkpart root_mkpart wipe_esp wipe_root; do
@@ -96,7 +96,7 @@ n_wipe="$(grep -cF 'wipefs --all' <<<"$out")"
 grep -qxF 'wipefs --all /dev/sdz' <<<"$out" && fail "wipefs hit the whole disk instead of the partitions"
 
 # --- dry run: the guard is narrated, not enforced -----------------------------
-run_whole 0 '' 'RYOKU_DRYRUN=1'
+run_whole 0 '' 'REDKU_DRYRUN=1'
 [[ $rc -eq 0 ]] || fail "dry run aborted (rc=$rc): $out"
 grep -qF 'would refuse to wipe' <<<"$out" || fail "dry run did not narrate the wipe guard"
 grep -qF 'DRYRUN: sgdisk --zap-all' <<<"$out" || fail "dry run did not narrate the zap"

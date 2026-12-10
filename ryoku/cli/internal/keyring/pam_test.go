@@ -241,7 +241,7 @@ func TestRunApplyPAMHonorsFixtureEnv(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "sddm")
 	os.WriteFile(p, []byte(archSDDM), 0o644)
-	t.Setenv("RYOKU_PAM_FILE", p)
+	t.Setenv("REDKU_PAM_FILE", p)
 	if err := runApplyPAM([]string{ModeUnlockOnLogin}); err != nil {
 		t.Fatalf("apply-pam: %v", err)
 	}
