@@ -299,8 +299,8 @@ tesseract-data-eng
 zbar
 
 # Screen recorder (redku-cmd-record / redku-shell record): gpu-screen-recorder
-# captures and encodes on the GPU on both Hyprland and niri. Also a hard depend
-# of redku-desktop, so the ISO carries it either way.
+# captures and encodes on the GPU. Also a hard depend of redku-desktop, so the
+# ISO carries it either way.
 gpu-screen-recorder
 
 # Voice dictation (pill Super+`, Voxtype from voxtype-bin): wtype types the

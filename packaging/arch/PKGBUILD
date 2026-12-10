@@ -2,8 +2,8 @@
 #
 # redku-desktop: the whole Redku desktop in one local package. Redku v1 ships
 # one compositor path (Hyprland), so the release tree's split into a
-# compositor-neutral base plus redku-desktop-{hyprland,niri,wayfire} is folded
-# back into this package. It declares the virtuals the CLI, the installer and
+# compositor-neutral base plus redku-desktop-hyprland is folded back into this
+# package. It declares the virtuals the CLI, the installer and
 # the doctor still name, and it carries the base config that `redku materialize`
 # lays into ~/.config.
 #
@@ -127,9 +127,7 @@ build() {
   (
     cd "$_repo/ryoku/wm"
     export CGO_ENABLED=0
-    for provider in hyprland niri wayfire; do
-      "${gobuild[@]}" -mod=vendor -o "$out/redku-wm-$provider" "./$provider"
-    done
+    "${gobuild[@]}" -mod=vendor -o "$out/redku-wm-hyprland" ./hyprland
   )
   (
     cd "$_repo/ryoku/palette-bridge"
