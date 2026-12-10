@@ -106,6 +106,8 @@ PROTECTED = [
         r"ryoku-(?:rashin|phone|livewall|ryostore|ryovm|ai-usage)\b",
         # Internal Lua modules keep their names and their requires.
         r"ryoku\.lua\b",
+        # Go command packages inside the CLI module keep their directories.
+        r"cmd/ryoku-(?:host|manifest)(?![\w-])",
         # The repository tree is named `ryoku/`. A path built from quoted
         # segments (`filepath.Join(repo, "ryoku", "shell", ...)`) names that
         # tree, not the installed surface, and must keep the segment.
@@ -113,6 +115,8 @@ PROTECTED = [
         r'|lockscreen|niri|palette-bridge|shell|ui|wayfire|wm)")',
         # The same join built directly on the repository root itself.
         r'(?<=REPO, )"ryoku"',
+        # A checkout root held in a shell variable in the test harness.
+        r"\$\{?(?:repo|REPO)\}?/ryoku(?![\w-])",
         # Module trees vendored or checked out beside the module that uses them.
         r"(?:vendor|\$mod|\$\{mod\})/ryoku-(?:cli|wm|i18n|hub|shell|palette-bridge)",
         # Kept artifacts: the kernel image name and the boot filesystem label.
@@ -127,6 +131,8 @@ PROTECTED = [
         r"/home/ryoku(?![-\w])",
         # The QML namespace keeps its name, so its module directories do too.
         r"Ryoku(?:[./](?:Ui|Blobs|Spatial3D))\b",
+        # The import root that holds that namespace in a test's temp tree.
+        r"imports/Ryoku(?![\w])",
         # Wayland app ids of the desktop's own windows; the rules that match them
         # are written against the same ids.
         r"dev\.ryoku\b",
@@ -422,7 +428,11 @@ def make_rules(samples: int, layout: set[str]) -> list[Rule]:
         return Rule(name, re.compile(pattern), repl, limit=samples)
 
     return [
-        rule("env", r"(?<![A-Za-z0-9])RYOKU(?=[A-Z0-9_])", "REDKU"),
+        rule(
+            "env",
+            r"(?:(?<=\\n)|(?<=\\t)|(?<![A-Za-z0-9]))RYOKU(?=[A-Z0-9_])",
+            "REDKU",
+        ),
         # Every path component that the surface owns, anywhere in a line.
         PathRule(
             "path",
@@ -484,6 +494,11 @@ RENAME_SKIP_BASENAMES = {
     "ryoku-discord.sh",  # tests the kept `bin/ryoku-discord` helper by name
 }
 RENAME_SKIP_SUFFIXES = (".go", ".xpi")
+
+# A `ryoku-` name inside a basename: `54-ryoku-bluetooth-a2dp.rules` and
+# `.ryoku-lazyvim` are installed files, while `midnight-ryoku.theme.css` keeps
+# the third-party theme's name because its `ryoku` is not followed by a dash.
+RENAME_NAME = re.compile(r"(?<!\w)ryoku(?=-)")
 
 # Whole directories whose name is part of the surface (the Plymouth theme).
 RENAME_DIRS = {"system/boot/plymouth/ryoku": "system/boot/plymouth/redku"}
@@ -549,13 +564,16 @@ def plan_renames(paths: list[str]) -> dict[str, str]:
                 or base.startswith("ryoku-dev")
             ):
                 continue
-            if base.startswith("ryoku-"):
-                base = "redku-" + base[len("ryoku-") :]
-            elif base.startswith("ryoku."):
-                base = "redku." + base[len("ryoku.") :]
-            else:
-                continue
-            new = f"{head}/{base}" if head else base
+            # An installed file often carries the name after a number or a
+            # subsystem: udev's 54-ryoku-bluetooth-a2dp.rules, logind's
+            # logind-ryoku-lid.conf. The text rules rename those references, so
+            # the file has to follow or the installed tree loses its wiring.
+            renamed = RENAME_NAME.sub("redku", base)
+            if renamed == base:
+                if not base.startswith("ryoku."):
+                    continue
+                renamed = "redku." + base[len("ryoku.") :]
+            new = f"{head}/{renamed}" if head else renamed
         if new != path:
             out[path] = new
     return out
