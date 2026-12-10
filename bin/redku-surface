@@ -1,0 +1,703 @@
+#!/usr/bin/env python3
+"""redku-surface -- rename the installed Ryoku surface to Redku.
+
+Redku is a surface fork: it keeps upstream's internals and renames everything a
+user installs, types, sees or configures. This script *is* the definition of
+that surface. Re-run it after every upstream merge; `--check` then reports what
+drifted and what the rules do not cover.
+
+Renamed
+  installed commands, systemd units, desktop entries and completions
+  XDG and system directories (`~/.config/ryoku`, `/usr/share/ryoku`,
+  `/var/lib/ryoku`, `/efi/EFI/ryoku`, ...)
+  environment variables (`RYOKU_*` -> `REDKU_*`)
+  package names, catalogue group and tool ids, window classes
+  user-visible prose and titles (`Ryoku` -> `Redku`, `RYOKU` -> `REDKU`)
+
+Kept, by design
+  Go module paths (`ryoku-cli`, `ryoku-wm`, `ryoku-i18n`, ...) and their imports
+  every directory in the repository, including the top-level `ryoku/` tree
+  the `Ryoku.Ui` QML import namespace
+  upstream URLs and the GitHub org (`ryoku.dev`, `Ryoku-dev`)
+  the repository's own `bin/ryoku-*` tooling and the new `bin/redku-*` tools
+  LICENSE, NOTICE, CHANGELOG history, translated strings, brand assets
+  the install-time account name (`/home/ryoku`)
+  identifiers that must keep matching signed or installed artifacts:
+  `ryoku-frame` (frameBars style), `ryoku-decor` (Hyprland plugin id),
+  `ryoku-arch` (dev checkout), the signed Zen extension, retired app ids.
+
+Usage
+  bin/redku-surface --check --samples 3   # report only, changes nothing
+  bin/redku-surface --apply               # rewrite the working tree
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# --------------------------------------------------------------------------- #
+# Files left completely alone.
+# --------------------------------------------------------------------------- #
+
+EXCLUDED = [
+    re.compile(p)
+    for p in (
+        r"(^|/)LICENSE[^/]*$",
+        r"(^|/)NOTICE[^/]*$",
+        r"(^|/)CHANGELOG[^/]*$",
+        # Generated catalogues, translated strings and brand artwork. Binary
+        # assets are skipped by the NUL check, so the text ones (rice presets,
+        # fastfetch configs, logo comments) are renamed like any other file.
+        r"^ryoku/i18n/catalog/",
+        r"^ryoku/i18n/langs\.json$",
+        r"^ryoku/ui/translations/",
+        r"\.ts$",
+        # Module bookkeeping: names, require, replace, vendor trees.
+        r"(^|/)go\.mod$",
+        r"(^|/)vendor/modules\.txt$",
+        # Names repository directories, not the installed surface.
+        r"^\.coderabbit\.yaml$",
+        r"^\.gitattributes$",
+        r"^\.gitignore$",
+        # The Redku tools are authored against both names on purpose.
+        r"^bin/redku-",
+    )
+]
+
+# --------------------------------------------------------------------------- #
+# Literal text protected from every rule, in every context.
+# --------------------------------------------------------------------------- #
+
+PROTECTED = [
+    re.compile(p)
+    for p in (
+        r"repo\.ryoku\.dev[\w./-]*",
+        r"iso\.ryoku\.dev[\w./-]*",
+        r"ryoku\.dev",
+        r"Ryoku-dev(?:/(?:ryoku|redku))?",
+        r"Ryoku\.Ui",
+        r"ryokumanifest",
+        r"ryokuboot",
+        # Repository tooling under bin/ keeps its ryoku- names, including a
+        # reference built from path components:
+        # filepath.Join(repo, "bin", "ryoku-track").
+        r"ryoku-(?:track|recovery|channel-status|checked-pointer|ci-gate"
+        r"|edition-parity|iso-manifest|project-bootstrap|r2-config"
+        r"|refresh-pins|release-(?:bump|ledger|notes|version))(?![\w-])",
+        # Third-party and upstream names that outlive the rename.
+        r"midnight-ryoku",
+        # The third-party theme's own asset names, wherever its repo is quoted.
+        r"(?:niqqudim\.github\.io|github\.com/niqqudim)/ryoku-discord[\w./-]*",
+        # The third-party theme's own file name, in either capitalisation a
+        # user's enabledThemes list may carry.
+        r"[Rr]yoku\.theme\.css",
+        r"ryoku-discord",
+        r"ryoku-arch",
+        r"ryoku-frame",
+        r"ryoku-decor",
+        r"ryoku-zen-palette",
+        r"ryoku-(?:rashin|phone|livewall|ryostore|ryovm|ai-usage)\b",
+        # Internal Lua modules keep their names and their requires.
+        r"ryoku\.lua\b",
+        # The repository tree is named `ryoku/`. A path built from quoted
+        # segments (`filepath.Join(repo, "ryoku", "shell", ...)`) names that
+        # tree, not the installed surface, and must keep the segment.
+        r'"ryoku"(?=,\s*"(?:apps|assets|cli|hub|hyprland|i18n|keysounds'
+        r'|lockscreen|niri|palette-bridge|shell|ui|wayfire|wm)")',
+        # The same join built directly on the repository root itself.
+        r'(?<=REPO, )"ryoku"',
+        # Module trees vendored or checked out beside the module that uses them.
+        r"(?:vendor|\$mod|\$\{mod\})/ryoku-(?:cli|wm|i18n|hub|shell|palette-bridge)",
+        # Kept artifacts: the kernel image name and the boot filesystem label.
+        r"ryoku_linux",
+        r"RYOKUBOOT",
+        r"ryokumanifest",
+        # The native-messaging host name the signed Zen extension talks to.
+        r"ryoku_theme\b",
+        # The upstream Fedora signing key name, which we do not ship.
+        r"RPM-GPG-KEY-ryoku",
+        # The install-time account name.
+        r"/home/ryoku(?![-\w])",
+        # The QML namespace keeps its name, so its module directories do too.
+        r"Ryoku(?:[./](?:Ui|Blobs|Spatial3D))\b",
+        # Wayland app ids of the desktop's own windows; the rules that match them
+        # are written against the same ids.
+        r"dev\.ryoku\b",
+        # The upstream org and repo, as URLs and docs spell them.
+        r"ryoku-dev(?:/(?:ryoku|redku))?",
+        # A dev checkout named after the project, `~/ryoku`.
+        r"~/ryoku(?![\w-])",
+        # The account name inside a security-key enrollment URI.
+        r"pam://ryoku",
+        # A file that is not part of the surface, named as such.
+        r"non-ryoku",
+        # The community subreddit, which we do not own.
+        r"RyokuArch",
+        # The signed Zen theme extension: its id is baked into the .xpi manifest
+        # and Firefox policy keys, and the xpi is shipped under this name.
+        r"ryoku-theme(?:@ryoku\.arch|\.xpi)",
+        # Stylesheets and descriptors whose content the build embeds under this
+        # exact name, so a reference must keep naming the shipped file.
+        r"ryoku_animations\.css",
+        # A doc filename the lockscreen tree links to.
+        r"\.ryoku\.md\b",
+        # The Japanese reading in the logo's own description.
+        r"chikara / ryoku",
+        # The Fedora console-file twin the legacy reconciler leaves alone.
+        r"~ryokuconsole",
+    )
+]
+
+# Go import lines naming a module we keep. Matched as a whole line so the same
+# token as a binary name (`ryoku-wm-hyprland`) or catalogue id still renames.
+# `import "ryoku-wm"`, `import wm "ryoku-wm"` and the bare path line of a
+# grouped import block, with or without an alias.
+PROTECTED_LINES = re.compile(
+    r"(?m)^[ \t]*(?:import[ \t]+)?(?:[A-Za-z_][\w.]*[ \t]+)?"
+    r'"(?:ryoku-(?:cli|wm|i18n|hub|shell|palette-bridge))(?:/[^"\n]*)?"[ \t]*$'
+)
+
+# --------------------------------------------------------------------------- #
+# Paths. A `ryoku` component is an installed directory only under a parent the
+# surface owns; anywhere else it is repository layout and stays. The list is
+# measured from the tree: `--check` reports every prefix it does not rename.
+# --------------------------------------------------------------------------- #
+
+INSTALLED_PARENTS = [
+    # Home and XDG.
+    "~/.config",
+    "~/.cache",
+    "~/.local/share",
+    "~/.local/state",
+    "~/.local/bin",
+    "~/.config/environment.d",
+    "~/.config/qt6ct/colors",
+    "~/.config/btop/themes",
+    "~/.config/zsh",
+    "~/.config/bash",
+    "$HOME/.config",
+    "$HOME/.cache",
+    "$HOME/.local/share",
+    "$HOME/.local/state",
+    "$HOME/.local/bin",
+    "${HOME}",
+    "$home",
+    "%h",
+    # Variables that name an XDG root, with or without a shell default.
+    "$XDG_CONFIG_HOME",
+    "$XDG_DATA_HOME",
+    "$XDG_STATE_HOME",
+    "$XDG_CACHE_HOME",
+    "$XDG_RUNTIME_DIR",
+    "${XDG_CONFIG_HOME:-$HOME/.config}",
+    "${XDG_DATA_HOME:-$HOME/.local/share}",
+    "${XDG_STATE_HOME:-$HOME/.local/state}",
+    "${XDG_CACHE_HOME:-$HOME/.cache}",
+    "${XDG_RUNTIME_DIR:-/tmp}",
+    # Lowercase aliases scripts build their roots from.
+    "$config_home",
+    "$state_home",
+    "$data_home",
+    "$cache_home",
+    "${config_home}",
+    "${state_home}",
+    "$cfg_home",
+    "$cfg",
+    "$config",
+    "$cache",
+    "$data",
+    "$state",
+    "$runtime",
+    "$RUNTIME_DIR",
+    "$runtime_dir",
+    "$bindir",
+    "$bin_dir",
+    "$bin",
+    "$fakebin",
+    "$fake_bin",
+    "$share",
+    "$lib",
+    "$helperdir",
+    "$state_root",
+    "$config_root",
+    "$cache_root",
+    "$data_root",
+    "$run",
+    "$tmp",
+    "$tmp/bin",
+    "$tmp/config",
+    "$tmp/fakebin",
+    "$work/bin",
+    "$work/cfg",
+    "$work/config",
+    "$work/data",
+    "$work/run",
+    "$work/state",
+    # A scratch root some fixtures use as the whole home.
+    "$work",
+    "$target/usr/share",
+    "$TARGET_HOME/.config",
+    "$TARGET_HOME/.local/share",
+    "$home1/.local/share",
+    "$caller_home/.config",
+    "$pkgdir/usr/share",
+    # System roots.
+    "/usr/share",
+    "/usr/share/plymouth/themes",
+    "/usr/share/sddm/themes",
+    "/usr/lib",
+    "/usr/lib/systemd/system",
+    "/usr/lib/tmpfiles.d",
+    "/usr/libexec",
+    "/usr/local/share",
+    "/usr/bin",
+    "/etc",
+    "/etc/mkinitcpio.conf.d",
+    "/var/lib",
+    "/var/backups",
+    "/var/cache",
+    "/var/log",
+    "/run",
+    "/boot",
+    "/efi/EFI",
+    "/mnt/etc",
+    # Theme directories, wherever a bootloader or greeter keeps them.
+    "themes",
+    "plymouth",
+    "grub/themes",
+    "grub2/themes",
+    # Bare relative segments built on a home directory computed elsewhere.
+    ".config",
+    ".cache",
+    ".local/share",
+    ".local/state",
+    ".local/bin",
+    # Bare relative segments built on a package or system root.
+    "usr/bin",
+    "usr/lib",
+    "usr/share",
+    "var/lib",
+    "etc",
+    "run",
+    # Fixtures set an XDG root to a bare name; the surface still owns it.
+    "/state",
+    "/cache",
+    "stateHome",
+    "configHome",
+    "cacheHome",
+    "dataHome",
+    "$home/.cache",
+    "$home/.config",
+    # systemd specifiers for the same roots.
+    "%t",
+    "%S",
+    "%C",
+    "%E",
+]
+
+# Parents compared component by component, so `$HOME/.config`, `${HOME}/.config`
+# and a bare `.config` tail all resolve to the same root.
+PARENT_COMPS = [
+    [c for c in p.replace("${", "$").replace("}", "").strip("/").split("/") if c]
+    for p in INSTALLED_PARENTS
+]
+
+
+def installed_parent(prefix: str) -> bool:
+    """True when a `.../ryoku` path component sits under a surface root.
+
+    Components already renamed by an earlier match in the same line are walked
+    through, so `/usr/share/plymouth/themes/ryoku/some/ryoku` still counts.
+    """
+    prefix = prefix.rstrip("/")
+    while prefix.endswith("/ryoku"):
+        prefix = prefix[: -len("/ryoku")].rstrip("/")
+    comps = [c for c in prefix.replace("${", "$").replace("}", "").strip("/").split("/") if c]
+    for parent in PARENT_COMPS:
+        n = len(parent)
+        if not n:
+            continue
+        if comps[:n] == parent or comps[-n:] == parent:
+            return True
+    return False
+
+
+# Characters that can make up a path, so a match can look at the whole prefix.
+PATH_CHARS = re.compile(r"[A-Za-z0-9_./~$%{}@+:-]")
+
+# --------------------------------------------------------------------------- #
+# Rules.
+# --------------------------------------------------------------------------- #
+
+
+@dataclass
+class Rule:
+    """One ordered substitution and the audit trail it leaves."""
+
+    name: str
+    pattern: re.Pattern[str]
+    repl: str | None = None
+    count: int = 0
+    samples: list[str] = field(default_factory=list)
+    limit: int = 0
+
+    def _note(self, path: str, text: str, start: int, end: int, out: str) -> None:
+        self.count += 1
+        if len(self.samples) < self.limit:
+            self.samples.append(f"{path}: {_context(text, start, end, out)}")
+
+    def apply(self, text: str, path: str) -> str:
+        if self.repl is not None:
+            out_repl = self.repl
+
+            def sub(m: re.Match[str]) -> str:
+                out = m.expand(out_repl) if "\\" in out_repl else out_repl
+                self._note(path, text, m.start(), m.end(), out)
+                return out
+
+            return self.pattern.sub(sub, text)
+
+        def sub_fn(m: re.Match[str]) -> str:
+            out = self.fn(m, text)
+            if out != m.group(0):
+                self._note(path, text, m.start(), m.end(), out)
+            return out
+
+        return self.pattern.sub(sub_fn, text)
+
+    def fn(self, m: re.Match[str], text: str) -> str:
+        raise NotImplementedError
+
+
+class PathRule(Rule):
+    """Rename a `ryoku` path component the installed surface owns.
+
+    Under a surface root it always renames. In a relative path it renames
+    unless the next component exists in the repository tree, which makes the
+    reference repository layout rather than an installed path.
+    """
+
+    def __init__(self, *args: object, layout: set[str], **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.layout = layout
+
+    def fn(self, m: re.Match[str], text: str) -> str:
+        start = m.start()
+        while start and PATH_CHARS.match(text[start - 1]):
+            start -= 1
+        prefix = text[start : m.start()]
+        if installed_parent(prefix):
+            return "redku"
+        # A path fragment starts at the surface root itself: the base it hangs
+        # off is another expression (`... + "/ryoku"`), so only the installed
+        # surface can be meant. Two spellings still name the checkout: a doc
+        # placeholder (`<repo>/ryoku`) and an escaped slash in a regex.
+        if prefix == "/":
+            if text[max(0, start - 6) : start] == "<repo>":
+                return "ryoku"
+            if start and text[start - 1] == "\\":
+                return "ryoku"
+            return "redku"
+        # A checkout path, `<repo>/ryoku/...`, or a bare directory reference.
+        if re.search(r"(?:^|/)redku/?$", prefix):
+            return "ryoku"
+        # A URL path is read like a relative one: `.../main/ryoku/assets/...`
+        # names the repository tree just as a filesystem path does, while
+        # `https://repo.example/ryoku/$arch` names the installed repository.
+        nxt = re.match(r"/([^/\s\"'`()<>[\]{},;:*]+)", text[m.end() :])
+        if nxt is None or nxt.group(1).rstrip(".") in self.layout:
+            return "ryoku"
+        return "redku"
+
+
+def make_rules(samples: int, layout: set[str]) -> list[Rule]:
+    def rule(name: str, pattern: str, repl: str | None = None) -> Rule:
+        return Rule(name, re.compile(pattern), repl, limit=samples)
+
+    return [
+        rule("env", r"(?<![A-Za-z0-9])RYOKU(?=[A-Z0-9_])", "REDKU"),
+        # Every path component that the surface owns, anywhere in a line.
+        PathRule(
+            "path",
+            re.compile(r"(?<![\w.-])ryoku(?![\w-])"),
+            limit=samples,
+            layout=layout,
+        ),
+        # A command or file name, including the escape sequences that glue one
+        # to the front of a Go string (`\t`, `\n`, `\x00`).
+        rule(
+            "token",
+            r"(?:(?<=\\t)|(?<=\\n)|(?<=\\x00)|(?<!\w))ryoku-",
+            "redku-",
+        ),
+        # A numbered settings file: `/etc/sysctl.d/20-ryoku.conf`.
+        rule(
+            "dashname",
+            r"(?<![A-Za-z0-9_])ryoku(?=\\?\.(?:conf|script|plymouth|repo|efi|db|iso|css)\b)",
+            "redku",
+        ),
+        # A numbered hook or module directory: `15_ryoku_snapshots`.
+        rule("digitprefix", r"(?<=[0-9_])ryoku(?=[-_.])", "redku"),
+        # A cache or state file named after the surface: `ryoku_localsend_fp`.
+        rule("underscore", r"(?<![A-Za-z0-9_])ryoku(?=_)", "redku"),
+        rule("dotted", r"(?<![\w-])ryoku\.", "redku."),
+        rule("env-bare", r"\bRYOKU\b", "REDKU"),
+        # A selector or field named after the project: `s.ryoku`. The lookbehind
+        # skips an escaped dot, so a pattern like `dev\.ryoku` keeps its name.
+        rule("selector", r"(?<=[^\\]\.)ryoku(?![\w/.-])", "redku"),
+        rule("brand", r"\bRyoku\b", "Redku"),
+        # Remaining bare word: the command name, the config directory, tool ids,
+        # window classes and the string literals that hold them. `\n` counts as a
+        # line break, so command lists inside `$'...'` strings still rename.
+        rule(
+            "bare",
+            r"(?:(?<=\\n)|(?<=\\t)|(?<![\w/.@-]))ryoku(?![\w/-])",
+            "redku",
+        ),
+    ]
+
+
+def _context(text: str, start: int, end: int, out: str) -> str:
+    left = text[max(0, start - 32) : start].splitlines()[-1] if start else ""
+    right = text[end : end + 28].splitlines()[0] if end < len(text) else ""
+    return f"{left}<<{text[start:end]}->{out}>>{right}".replace("\n", "\\n")
+
+
+# --------------------------------------------------------------------------- #
+# File renames.
+# --------------------------------------------------------------------------- #
+
+# Repository tooling and internal sources keep their names.
+RENAME_SKIP_PREFIXES = ("bin/",)
+RENAME_SKIP_BASENAMES = {
+    "ryoku.lua",  # Hyprland Lua module, required by name
+    "ryoku_animations.css",  # embedded stylesheet
+    "ryoku-decor.xml",  # descriptor for the kept plugin id
+    "ryoku-discord.theme.css",  # the third-party theme keeps its own file name
+    "ryoku-discord.sh",  # tests the kept `bin/ryoku-discord` helper by name
+}
+RENAME_SKIP_SUFFIXES = (".go", ".xpi")
+
+# Whole directories whose name is part of the surface (the Plymouth theme).
+RENAME_DIRS = {"system/boot/plymouth/ryoku": "system/boot/plymouth/redku"}
+
+
+def git(root: Path, *args: str) -> bytes:
+    return subprocess.run(
+        ["git", "-C", str(root), *args], check=True, capture_output=True
+    ).stdout
+
+
+def tracked(root: Path) -> list[str]:
+    return [p.decode() for p in git(root, "ls-files", "-z").split(b"\0") if p]
+
+
+def excluded(path: str) -> bool:
+    return any(p.search(path) for p in EXCLUDED)
+
+
+def transform(text: str, path: str, ruleset: list[Rule]) -> tuple[str, str]:
+    """Return the rewritten text, and that same text for the residual scan."""
+    slots: list[str] = []
+
+    def stash(m: re.Match[str]) -> str:
+        slots.append(m.group(0))
+        return f"\x00{len(slots) - 1}\x00"
+
+    for pattern in PROTECTED:
+        text = pattern.sub(stash, text)
+    text = PROTECTED_LINES.sub(stash, text)
+    for rule in ruleset:
+        text = rule.apply(text, path)
+
+    def unstash(m: re.Match[str]) -> str:
+        return slots[int(m.group(1))]
+
+    # A later protection can stash a line that already holds an earlier slot,
+    # so a slot's own text may contain placeholders. Resolve until only the
+    # protected text is left.
+    for _ in range(len(slots) + 1):
+        restored = re.sub(r"\x00(\d+)\x00", unstash, text)
+        if restored == text:
+            break
+        text = restored
+    return text, text
+
+
+def plan_renames(paths: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for path in paths:
+        if path.startswith(RENAME_SKIP_PREFIXES) or excluded(path):
+            continue
+        new = path
+        for old, repl in RENAME_DIRS.items():
+            if path.startswith(old + "/"):
+                new = repl + path[len(old) :]
+                break
+        else:
+            head, _, base = path.rpartition("/")
+            if (
+                base in RENAME_SKIP_BASENAMES
+                or base.endswith(RENAME_SKIP_SUFFIXES)
+                or base.startswith("ryoku-dev")
+            ):
+                continue
+            if base.startswith("ryoku-"):
+                base = "redku-" + base[len("ryoku-") :]
+            elif base.startswith("ryoku."):
+                base = "redku." + base[len("ryoku.") :]
+            else:
+                continue
+            new = f"{head}/{base}" if head else base
+        if new != path:
+            out[path] = new
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Residual report: what the rules did not cover. This is the list to read after
+# an upstream merge.
+# --------------------------------------------------------------------------- #
+
+# Greedy over path punctuation so a reference is reported as one token, with the
+# parent that lets us tell repository layout from the installed surface.
+RESIDUAL = re.compile(r"[A-Za-z0-9_.@/$~%{}:+-]*ryoku[A-Za-z0-9_.@/$~%{}:+-]*", re.IGNORECASE)
+KEPT = [re.compile(p) for p in PROTECTED] + [
+    # Go module paths, which imports and vendor trees keep.
+    re.compile(r"ryoku-(?:cli|wm|i18n|hub|palette-bridge)\b"),
+    re.compile(r"ryoku-shell/"),
+    # Plugin modules named after the QML namespace they register.
+    re.compile(r"libryoku-"),
+    # A partition label written at install time.
+    re.compile(r"partlabel-ryoku"),
+]
+
+# Checkout-relative shapes that keep the name on purpose.
+LAYOUT = re.compile(
+    r"^(?:\$repo|\$REPO|\$root|\$ROOT|\$here|\$script_root|\$repo_root|"
+    r"\.\.?/|/repo/|/work/|docs/|ryoku-dev|installation/|release/)"
+)
+
+
+def in_layout(token: str, layout: set[str]) -> bool:
+    """True when a residual token names the repository tree, not the surface."""
+    if LAYOUT.search(token):
+        return True
+    if token in ("ryoku/", "/ryoku", "/ryoku/"):
+        return True
+    return bool(
+        re.search(
+            r"(?:^|/)ryoku/\{?(?:%s)(?=[/.:,}]|$)" % "|".join(map(re.escape, layout)),
+            token,
+        )
+    )
+
+# Internal identifiers: Go, Lua and QML symbols named after the project. A token
+# with no path or option punctuation is a symbol, a property path or an app id,
+# never a command, a file or a directory.
+SYMBOL = re.compile(r"^[A-Za-z0-9_$.@{}]*$")
+
+
+def expected(token: str) -> bool:
+    return any(p.search(token) for p in KEPT)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(
+        prog="redku-surface",
+        description="Rename the installed Ryoku surface to Redku.",
+    )
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="report, change nothing")
+    mode.add_argument("--apply", action="store_true", help="rewrite the working tree")
+    ap.add_argument(
+        "--samples",
+        type=int,
+        default=0,
+        metavar="N",
+        help="print up to N sample substitutions per rule",
+    )
+    ap.add_argument("--root", type=Path, help="repository root (default: parent of bin/)")
+    args = ap.parse_args(argv)
+    check = not args.apply
+
+    root = (args.root or Path(__file__).resolve().parent.parent).resolve()
+    if not (root / ".git").exists():
+        print(f"redku-surface: {root} is not a git checkout", file=sys.stderr)
+        return 2
+
+    paths = tracked(root)
+    layout = {p.name for p in (root / "ryoku").iterdir()}
+    ruleset = make_rules(args.samples, layout)
+    edits: list[tuple[str, str]] = []
+    binary = 0
+    residual: dict[str, list[str]] = {}
+    for path in paths:
+        if excluded(path):
+            continue
+        source = root / path
+        try:
+            raw = source.read_bytes()
+        except OSError:
+            continue
+        if b"\0" in raw:
+            binary += 1
+            continue
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            binary += 1
+            continue
+        new, scanned = transform(text, path, ruleset)
+        if new != text:
+            edits.append((path, new))
+        for m in RESIDUAL.finditer(scanned):
+            token = m.group(0)
+            symbol = token.strip("+:").replace("::", "")
+            if (
+                expected(token)
+                or in_layout(token, layout)
+                or SYMBOL.search(symbol)
+            ):
+                continue
+            residual.setdefault(token, []).append(path)
+
+    renames = plan_renames(paths)
+    collisions = sorted(n for n in renames.values() if (root / n).exists())
+    if collisions:
+        print("redku-surface: rename target already exists:", file=sys.stderr)
+        for name in collisions:
+            print(f"  {name}", file=sys.stderr)
+        return 2
+
+    print(f"{len(edits)} files would change, {len(renames)} paths would move")
+    for rule in ruleset:
+        print(f"  {rule.count:6d}  {rule.name}")
+        for sample in rule.samples:
+            print(f"            {sample}")
+
+    if residual:
+        total = sum(len(v) for v in residual.values())
+        print(f"\nresidual tokens covered by no rule ({total} in {len(residual)} kinds):")
+        for token, where in sorted(residual.items(), key=lambda kv: -len(kv[1]))[:50]:
+            print(f"  {len(where):4d}  {token:<44} e.g. {where[0]}")
+
+    if check:
+        return 1 if edits or renames or residual else 0
+
+    for old, new in edits:
+        (root / old).write_bytes(new.encode("utf-8"))
+    for old, new in renames.items():
+        (root / new).parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "-C", str(root), "mv", "--", old, new], check=True)
+    print(f"\nwrote {len(edits)} files, moved {len(renames)} paths")
+    return 2 if residual else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
