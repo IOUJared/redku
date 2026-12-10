@@ -407,34 +407,28 @@ func unownedFiles(paths []string) []string {
 	return out
 }
 
-// RyokuOverwriteGlob names the redku-desktop-owned paths that the ISO installer
-// and ryoku/shell/deploy.sh seed unowned before the package began owning them:
-// the privileged helpers (redku-dns, redku-network-kill, redku-boot-apply,
-// redku-wifi-powersave, redku-hub), their polkit rules, the Plymouth splash
-// theme, the redku-owned systemd units, the mkinitcpio install hooks the HOOKS
-// drop-in names, the shipped boot configs under /usr/share/redku/boot, the
-// Wayfire plugin and its metadata, the logind lid-switch drop-in, the boot hook,
-// the uinput modules-load drop-in, the backlight udev rule, the lockscreen
-// greeter bundle, the default-apps mimeapps map, and the keyring's D-Bus
-// environment drop-in and Secret Service override. Every redku-desktop
-// (re)install --overwrites these, or the first upgrade that starts owning a
-// seeded path aborts the whole transaction
-// ("exists in filesystem") and blocks every update until the files are removed
-// by hand. Keep in sync with the doctor's ryokuSystemGlobs, which clears the
-// same paths on an already-wedged box.
+// RyokuOverwriteGlob names the redku-desktop-owned paths that earlier deploys
+// seeded unowned before the package began owning them: the privileged
+// helpers (redku-dns, redku-network-kill, redku-boot-apply, redku-wifi-powersave,
+// redku-hub), their polkit rules, the Plymouth splash theme, the redku-owned
+// systemd units, the mkinitcpio install hooks the HOOKS drop-in names, the
+// shipped boot configs under /usr/share/redku/boot, the logind lid-switch
+// drop-in, the boot hook, the uinput modules-load drop-in, the backlight udev
+// rule, the lockscreen greeter bundle, the default-apps mimeapps map, and the
+// keyring's D-Bus environment drop-in and Secret Service override. Every
+// redku-desktop (re)install --overwrites these, or the first upgrade that starts
+// owning a seeded path aborts the whole transaction ("exists in filesystem") and
+// blocks every update until the files are removed by hand. Keep in sync with the
+// doctor's ryokuSystemGlobs, which clears the same paths on an already-wedged
+// box.
 const RyokuOverwriteGlob = "/usr/bin/redku-*," +
 	"/usr/lib/systemd/system/redku-*," +
 	"/usr/lib/initcpio/install/redku-*," +
-	"/usr/lib/wayfire/libryoku-*," +
 	"/usr/share/polkit-1/rules.d/*redku*.rules," +
 	"/usr/share/plymouth/themes/redku/*," +
 	"/usr/share/redku/boot/*," +
 	"/usr/share/redku/lockscreen/redku-*," +
 	"/usr/share/redku/lockscreen/install-qylock," +
-	"/usr/share/redku/config/wayfire/*," +
-	"/usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf," +
-	"/usr/share/wayfire/metadata/redku-*," +
-	"/usr/share/wayfire/metadata/ryoku-decor.xml," +
 	"/etc/systemd/logind.conf.d/10-redku-lid.conf," +
 	"/etc/boot/hooks/post.d/*redku*," +
 	"/etc/modules-load.d/*redku*," +
@@ -2068,9 +2062,8 @@ func reloadConfig() error {
 
 // regenerateConfig re-authors the live provider's generated config from the
 // store. Those files are a pure function of the store and the provider that
-// wrote them, so a provider update that emits a block differently (niri's
-// border only draws with an explicit on flag) has to rewrite them, or the old
-// output stays in force until a Hub edit happens to apply again. A box with
+// wrote them, so a provider update that emits a block differently has to rewrite
+// them, or the old output stays in force until a Hub edit happens again. A box with
 // no store yet is left to the first Hub save.
 func regenerateConfig() error {
 	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
