@@ -78,7 +78,9 @@ W="$(head -n1 "$watchers")"
 leak=""
 for fd in "/proc/$W"/fd/*; do
   target="$(readlink "$fd" 2>/dev/null || true)"
-  [[ $target == *qylock*lock* ]] || continue
+  # The guard and generation locks live in the runtime dir; a test log named
+  # after this script is not one of them.
+  [[ $target == "$XDG_RUNTIME_DIR"/*qylock*.lock ]] || continue
   leak="$target"
   break
 done
