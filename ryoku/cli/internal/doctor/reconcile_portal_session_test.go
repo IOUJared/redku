@@ -134,11 +134,11 @@ org.freedesktop.portal.ScreenCast   interface - - -
 	}
 }
 
-// The measured niri failure: the declared backend package is missing, so
+// The measured failure (a session whose declared backend package is gone): the declared backend package is missing, so
 // ScreenCast is never published and every app silently gets no picker.
 func TestPortalSessionNamesTheMissingBackendPackage(t *testing.T) {
 	portalShims(t, "org.freedesktop.portal.Screenshot   interface - - -\n", true, false)
-	portalCaps(t, "niri", "gnome")
+	portalCaps(t, "testwm", "gnome")
 
 	got := reconcilePortalSession(true)
 	if got.status != recWarn {
@@ -156,7 +156,7 @@ func TestPortalSessionNamesTheMissingBackendPackage(t *testing.T) {
 // install the package again would send them in circles.
 func TestPortalSessionDistinguishesADeadBackendFromAMissingOne(t *testing.T) {
 	portalShims(t, "org.freedesktop.portal.Screenshot   interface - - -\n", true, true)
-	portalCaps(t, "niri", "gnome")
+	portalCaps(t, "testwm", "gnome")
 
 	got := reconcilePortalSession(true)
 	if got.status != recWarn {
@@ -184,7 +184,7 @@ func TestPortalSessionStaysQuietWithoutABus(t *testing.T) {
 
 func TestPortalSessionRunitUsesHostPackageState(t *testing.T) {
 	portalShims(t, "org.freedesktop.portal.Screenshot   interface - - -\n", true, false)
-	portalCaps(t, "niri", "gnome")
+	portalCaps(t, "testwm", "gnome")
 
 	oldInstalled, oldAdvice, oldInit := doctorPackageInstalled, doctorInstallAdvice, doctorInitSystem
 	t.Cleanup(func() {

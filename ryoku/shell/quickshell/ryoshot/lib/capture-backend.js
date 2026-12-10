@@ -1,8 +1,7 @@
-// Keep the Quickshell wl_output screencopy context off niri until upstream fixes it.
-function shouldUseGrim(setting, desktop, niriSocket) {
-    if (setting === "1") return true;
-    var desktops = String(desktop || "").toLowerCase().split(":");
-    return desktops.indexOf("niri") !== -1 || !!niriSocket;
+// The Quickshell wl_output screencopy context is bypassed when the caller asks
+// for the grim path (RYOSHOT_FORCE_FALLBACK=1).
+function shouldUseGrim(setting) {
+    return setting === "1";
 }
 
 if (typeof module !== "undefined" && module.exports) {

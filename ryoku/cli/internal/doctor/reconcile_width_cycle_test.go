@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// widthCycleHome writes a desktop.json whose niri section holds the given raw
+// widthCycleHome writes a desktop.json whose provider section holds the given raw
 // JSON value for the width cycle, and points XDG at it.
 func widthCycleHome(t *testing.T, value string) string {
 	t.Helper()
@@ -19,7 +19,7 @@ func widthCycleHome(t *testing.T, value string) string {
 		t.Fatal(err)
 	}
 	store := filepath.Join(dir, "desktop.json")
-	body := `{"desktop":{"appearance":{"gapsIn":16}},"wm":{"niri":{"presetColumnWidths":` + value + `,"overviewZoom":0.5}}}`
+	body := `{"desktop":{"appearance":{"gapsIn":16}},"wm":{"hyprland":{"presetColumnWidths":` + value + `,"overviewZoom":0.5}}}`
 	if err := os.WriteFile(store, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestWidthCycleSilentWithoutTheSetting(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	dir := filepath.Join(home, ".config", "redku")
 	os.MkdirAll(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, "desktop.json"), []byte(`{"wm":{"niri":{}}}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "desktop.json"), []byte(`{"wm":{"hyprland":{}}}`), 0o644)
 	if r := reconcileWidthCycle(true); r.status != recOK {
 		t.Errorf("state = %v, want ok when nothing is stored: %s", r.status, r.detail)
 	}

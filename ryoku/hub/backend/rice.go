@@ -99,8 +99,8 @@ func ricePath(slug string) string {
 // a new look key travels automatically and a snapshot never silently drops
 // what it cannot name. widgets/visualizer/decor/plugins/stage/matugen hold
 // nothing personal and travel whole; brand is identity and travels as an
-// opt-in layer. The list spans both providers' look keys: the shared
-// appearance/cursor/anim plus the layout twins and the niri frame, gradient,
+// opt-in layer. The list spans the providers' look keys: the shared
+// appearance/cursor/anim plus the layout twins and the extra frame, gradient,
 // backdrop and overview-shadow knobs.
 var riceWindowLook = []string{
 	"appearance", "cursor", "anim", "plugins", "dwindle", "master", "windows",

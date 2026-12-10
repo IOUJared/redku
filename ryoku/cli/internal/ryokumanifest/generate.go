@@ -136,7 +136,7 @@ type Inputs struct {
 // the release is expected to carry it. Two groups of [redku] PKGBUILDs are
 // therefore not first-party: names a compositor provider declares (they belong
 // to that compositor's variant, not to every machine -- shipping
-// redku-desktop-niri or xwayland-satellite in the lane would offer the other
+// redku-desktop-hyprland or xwayland-satellite in the lane would offer the
 // desktop's packages to everyone), and OptIn names a hardware-gated or
 // user-chosen path owns (asusctl, dualsensectl, the fingerprint module, the
 // snapshot sync, the limine hook, the palette bridge).

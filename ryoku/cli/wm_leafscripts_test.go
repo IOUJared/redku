@@ -53,19 +53,19 @@ func TestSyncLeafScriptsLaysTarget(t *testing.T) {
 	}
 }
 
-// A provider that ships no scripts (niri) is a no-op, not an error: the switch
-// must not fail just because the target has no leaf scripts to lay.
+// A provider that ships no scripts is a no-op, not an error: the switch must
+// not fail just because the target has no leaf scripts to lay.
 func TestSyncLeafScriptsNoopWithoutScripts(t *testing.T) {
 	repo := checkoutRepo(t)
 	home := t.TempDir()
 	t.Setenv("REDKU_REPO", repo)
 	t.Setenv("HOME", home)
 
-	if err := syncLeafScripts("niri"); err != nil {
-		t.Fatalf("niri sync: %v", err)
+	if err := syncLeafScripts("no-such-provider"); err != nil {
+		t.Fatalf("scriptless sync: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local", "bin", "redku-monitor")); err == nil {
-		t.Error("niri laid hyprland's scripts")
+		t.Error("a scriptless provider laid hyprland's scripts")
 	}
 }
 

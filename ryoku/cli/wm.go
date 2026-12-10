@@ -443,8 +443,8 @@ func deployedProvider(name string) bool {
 // would break its keybinds before logout; deploy.sh and the package own pruning.
 // It runs only on a genuine checkout (ResolveRepo): a packaged box ships these in
 // /usr/bin, and dropping a copy in ~/.local/bin would shadow it, which is exactly
-// the drift the dev-residue doctor heals. A provider with no scripts dir (niri)
-// ships none and is a no-op.
+// the drift the dev-residue doctor heals. A provider with no scripts dir ships
+// none and is a no-op.
 func syncLeafScripts(name string) error {
 	repo := sys.ResolveRepo()
 	if repo == "" {

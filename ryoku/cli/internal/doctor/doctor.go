@@ -349,7 +349,6 @@ func reconcilers() []reconciler {
 		{i18n.T("brand mark image"), reconcileBrandLogo},
 		{i18n.T("this account's Redku files"), reconcileAccountSeed},
 		{i18n.T("Hyprland config integrity"), reconcileHyprlandConfig},
-		{i18n.T("niri config integrity"), reconcileNiriConfig},
 		{i18n.T("window manager plugin builds"), reconcileWmPlugins},
 		{i18n.T("stale window-border pin"), reconcileBorderPin},
 		{i18n.T("orphaned theme.lua"), reconcileThemeLua},
@@ -3611,8 +3610,9 @@ func hyprDropins() []hyprDropin {
 // config is honoured is the provider's ApplyReport, not a live buffer doctor probes.
 func reconcileHyprlandConfig(checkOnly bool) recResult {
 	// Hyprland's drop-ins are only in play while Hyprland is the live window
-	// manager: a niri session neither reads them nor can reload them, so the
-	// check would report on and repair files nothing in that session uses.
+	// manager: a forced non-Hyprland provider neither reads them nor can reload
+	// them, so the check would report on and repair files nothing in that
+	// session uses.
 	if name := wm.Detect().Name; name != "" && name != wm.ProviderHyprland {
 		return okRes(i18n.T("no Hyprland session"))
 	}
@@ -3663,73 +3663,6 @@ func reconcileHyprlandConfig(checkOnly bool) recResult {
 		return fixedRes(i18n.T("regenerated corrupt Hyprland drop-in(s): %s; the config loads cleanly again"), strings.Join(repaired, ", "))
 	}
 	return okRes(i18n.T("Hyprland config loads cleanly"))
-}
-
-// ---- reconciler: niri config integrity ---------------------------------------
-
-// missingInclude reports that niri could not read a file config.kdl includes.
-// niri says "failed to read included config from \"<path>\": No such file or
-// directory"; both halves are niri's own vocabulary, checked here so doctor can
-// tell "not applied yet" from "written badly".
-func missingInclude(out []byte) bool {
-	s := string(out)
-	return strings.Contains(s, "failed to read included config") &&
-		strings.Contains(s, "No such file or directory")
-}
-
-// reconcileNiriConfig validates the config the session will read, the way niri
-// itself reads it. config.kdl includes the generated files by name, and a
-// missing or unparseable include is fatal to the session rather than a rejected
-// reload, so a file an update authored badly costs the user the login. The
-// provider validates nothing before writing, so niri's own parser is the only
-// oracle: doctor runs it over the installed tree.
-//
-// Repair re-authors the provider's config from the neutral store, the same way a
-// store fix reaches the session elsewhere in doctor, then validates again.
-func reconcileNiriConfig(checkOnly bool) recResult {
-	if wm.Detect().Name != wm.ProviderNiri {
-		return okRes(i18n.T("no niri session"))
-	}
-	entry := filepath.Join(sys.ConfigHome(), wm.ConfigDir(wm.ProviderNiri), "config.kdl")
-	if !sys.Exists(entry) {
-		return okRes(i18n.T("no niri config present"))
-	}
-	if _, err := exec.LookPath("niri"); err != nil {
-		return noteRes(i18n.T("niri config not checked (niri is not on PATH)"))
-	}
-	failure := func(out []byte) string {
-		first := strings.TrimSpace(string(out))
-		if i := strings.IndexByte(first, '\n'); i >= 0 {
-			first = first[:i]
-		}
-		return first
-	}
-	out, err := exec.Command("niri", "validate", "-c", entry).CombinedOutput()
-	if err == nil {
-		return okRes(i18n.T("niri config loads cleanly"))
-	}
-	// The provider generates the files config.kdl includes (settings.kdl,
-	// rebinds.kdl) when it applies, so a config that is missing an include has
-	// simply not been applied yet on this box: the next apply writes it. That is
-	// news for a report, not a fault, and nothing to repair by hand.
-	if missingInclude(out) {
-		if checkOnly {
-			return noteRes(i18n.T("niri config is not applied yet (an include is still to be written)"))
-		}
-	}
-	if checkOnly {
-		return warnRes(i18n.T("niri config does not load: %s"), failure(out)).
-			withFix(i18n.T("redku doctor"))
-	}
-	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")
-	if _, err := wm.Open().Apply(store); err != nil {
-		return failRes(i18n.T("niri config does not load and re-applying the settings failed: %v"), err)
-	}
-	if out, err := exec.Command("niri", "validate", "-c", entry).CombinedOutput(); err != nil {
-		return failRes(i18n.T("niri config still does not load: %s"), failure(out)).
-			withFix(i18n.T("fix %s by hand"), entry)
-	}
-	return fixedRes(i18n.T("re-authored the niri config; it loads cleanly again"))
 }
 
 // reconcileThemeLua prunes an orphaned ~/.config/hypr/theme.lua. The Appearance

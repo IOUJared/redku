@@ -70,7 +70,7 @@ func TestWmSwitchPackageChecksAndInstallUseHostSeam(t *testing.T) {
 	logPath := installFakeWmHost(t)
 	t.Setenv("REDKU_HOST_AVAILABLE", "1")
 
-	if err := targetPackageAvailability("niri", "redku-desktop-niri"); err != nil {
+	if err := targetPackageAvailability("hyprland", "redku-desktop-hyprland"); err != nil {
 		t.Fatalf("available target refused: %v", err)
 	}
 	if !packageInstalled("redku-desktop-current") {
@@ -80,14 +80,14 @@ func TestWmSwitchPackageChecksAndInstallUseHostSeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantCalls := "pkg available redku-desktop-niri\npkg installed redku-desktop-current\n"
+	wantCalls := "pkg available redku-desktop-hyprland\npkg installed redku-desktop-current\n"
 	if string(calls) != wantCalls {
 		t.Fatalf("host calls = %q, want %q", calls, wantCalls)
 	}
 	wantInstall := []string{
-		"redku-host", "pkg", "install", "--overwrite", updater.RyokuOverwriteGlob, "redku-desktop-niri",
+		"redku-host", "pkg", "install", "--overwrite", updater.RyokuOverwriteGlob, "redku-desktop-hyprland",
 	}
-	if got := wmSwitchInstallArgs("redku-desktop-niri"); !reflect.DeepEqual(got, wantInstall) {
+	if got := wmSwitchInstallArgs("redku-desktop-hyprland"); !reflect.DeepEqual(got, wantInstall) {
 		t.Fatalf("switch install = %q, want %q", got, wantInstall)
 	}
 }

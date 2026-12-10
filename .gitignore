@@ -2,10 +2,6 @@
 /ryoku/shell/ipc/redku-shell
 /ryoku/wm/hyprland/redku-wm-hyprland
 /ryoku/wm/hyprland/hyprland
-/ryoku/wm/niri/redku-wm-niri
-/ryoku/wm/niri/niri
-/ryoku/wm/wayfire/redku-wm-wayfire
-/ryoku/wm/wayfire/wayfire
 /ryoku/hub/backend/redku-hub
 /ryoku/cli/redku
 /ryoku/cli/redku-host

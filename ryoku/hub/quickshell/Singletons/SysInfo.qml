@@ -20,8 +20,8 @@ Singleton {
     property string sysDistro: "Linux"
     property string sysArch: "x86_64"
     property string sysKernel: "-"
-    // the session's own word for its compositor ("niri", "Hyprland"), set by the
-    // session itself; a hardcoded name here lied on every non-Hyprland login.
+    // the session's own word for its compositor ("Hyprland"), set by the session
+    // itself; a hardcoded name here can drift from what the session reports.
     readonly property string sysWM: {
         const d = Quickshell.env("XDG_CURRENT_DESKTOP") || "";
         return d === "" ? "-" : d.charAt(0).toUpperCase() + d.slice(1);

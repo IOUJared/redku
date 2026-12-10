@@ -16,10 +16,10 @@ ShellRoot {
         // Redku Settings is a page, not a dialog: it opens at 99% of the screen
         // width, filling the height the shell bar leaves, so the settings get the
         // room the layout is designed for instead of a fixed 1200px strip. The
-        // size is requested here and honoured by whichever compositor owns
-        // placement: the Hyprland rule floats it at the same 99% and centres it,
-        // niri sizes the column, and a small screen simply gets 99% of a small
-        // screen. maximumSize is the same request, so the window can never open
+        // size is requested here and honoured by whoever owns placement: the
+        // Hyprland rule floats it at the same 99% and centres it, and a small
+        // screen simply gets 99% of a small screen. maximumSize is the same
+        // request, so the window can never open
         // larger than the screen and a manual resize has a sane ceiling.
         // Guard on a positive width/height, not just a non-null screen: during a
         // monitor switch Quickshell hides/reshows the window and the screen object

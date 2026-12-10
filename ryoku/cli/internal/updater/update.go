@@ -666,8 +666,6 @@ func dbRejection(err error) bool {
 // the channel transaction replace it without touching the compositor itself.
 var splitMetapackages = []string{
 	"redku-desktop-hyprland",
-	"redku-desktop-niri",
-	"redku-desktop-wayfire",
 	wm.RetiredCompositor().VariantPackage,
 }
 
@@ -730,8 +728,8 @@ func unownedFiles(paths []string) []string {
 // redku-wifi-powersave, redku-hub), their polkit rules, the Plymouth splash
 // theme, the redku-owned systemd units, the mkinitcpio install hooks the HOOKS
 // drop-in names, the shipped boot configs under /usr/share/redku/boot, the
-// Wayfire plugin and its metadata, the logind lid-switch drop-in, the boot hook,
-// the uinput modules-load drop-in, the backlight udev rule, the lockscreen
+// logind lid-switch drop-in, the boot hook, the uinput modules-load drop-in,
+// the backlight udev rule, the lockscreen
 // greeter bundle, the default-apps mimeapps map, and the keyring's D-Bus
 // environment drop-in and Secret Service override. Every redku-desktop
 // (re)install --overwrites these, or the first upgrade that starts owning a
@@ -742,16 +740,11 @@ func unownedFiles(paths []string) []string {
 const RyokuOverwriteGlob = "/usr/bin/redku-*," +
 	"/usr/lib/systemd/system/redku-*," +
 	"/usr/lib/initcpio/install/redku-*," +
-	"/usr/lib/wayfire/libryoku-*," +
 	"/usr/share/polkit-1/rules.d/*redku*.rules," +
 	"/usr/share/plymouth/themes/redku/*," +
 	"/usr/share/redku/boot/*," +
 	"/usr/share/redku/lockscreen/redku-*," +
 	"/usr/share/redku/lockscreen/install-qylock," +
-	"/usr/share/redku/config/wayfire/*," +
-	"/usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf," +
-	"/usr/share/wayfire/metadata/redku-*," +
-	"/usr/share/wayfire/metadata/ryoku-decor.xml," +
 	"/etc/systemd/logind.conf.d/10-redku-lid.conf," +
 	"/etc/boot/hooks/post.d/*redku*," +
 	"/etc/modules-load.d/*redku*," +
@@ -2661,9 +2654,10 @@ func pauseConfigAutoreload() {
 }
 
 // reloadConfig applies materialized config in one clean pass where the provider
-// exposes an imperative reload. Niri watches its KDL and deliberately has no
-// reload action, so unsupported means the file watcher owns this step. Any
-// other live provider failure is fatal while the update sleep guard is held:
+// exposes an imperative reload. A provider that watches its own config
+// deliberately has no reload action, so unsupported means the file watcher owns
+// this step. Any other live provider failure is fatal while the sleep guard is
+// held:
 // starting the lid inhibitor without its compositor event producer would turn
 // every close into a no-op.
 func configReloadResult(err error) error {
@@ -2683,9 +2677,9 @@ func reloadConfig() error {
 
 // regenerateConfig re-authors the live provider's generated config from the
 // store. Those files are a pure function of the store and the provider that
-// wrote them, so a provider update that emits a block differently (niri's
-// border only draws with an explicit on flag) has to rewrite them, or the old
-// output stays in force until a Hub edit happens to apply again. A box with
+// wrote them, so a provider update that emits a block differently has to
+// rewrite them, or the old output stays in force until a Hub edit happens to
+// apply again. A box with
 // no store yet is left to the first Hub save.
 func regenerateConfig() error {
 	store := filepath.Join(sys.ConfigHome(), "redku", "desktop.json")

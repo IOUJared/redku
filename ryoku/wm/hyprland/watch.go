@@ -350,8 +350,8 @@ func monitorOutputs(mons []hyprMonitor, full bool) []wm.Output {
 	return outputs
 }
 
-// hyprModeString strips Hyprland's trailing "Hz" so an advertised mode reads the
-// same as niri's "WxH@rate" and round-trips cleanly back to hl.monitor.
+// hyprModeString strips Hyprland's trailing "Hz" so an advertised mode reads as
+// "WxH@rate" and round-trips cleanly back to hl.monitor.
 func hyprModeString(s string) string {
 	s = strings.TrimSpace(s)
 	if n := len(s); n >= 2 && strings.EqualFold(s[n-2:], "Hz") {

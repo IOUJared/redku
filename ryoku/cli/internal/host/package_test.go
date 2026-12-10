@@ -305,25 +305,25 @@ func TestAURInstallDropsToInvokingUserUnderSudo(t *testing.T) {
 func TestPacmanConditionsAreSilentAndVersionIsBare(t *testing.T) {
 	runner := &fakeRunner{answer: func(command Command) Result {
 		switch argv(command) {
-		case "pacman -Q niri":
-			return Result{Output: "niri 26.04-1\n"}
+		case "pacman -Q htop":
+			return Result{Output: "htop 3.3.0-1\n"}
 		case "pacman -Q missing":
 			return Result{Code: 1, Output: "error output must stay private"}
-		case "pacman -Si niri":
-			return Result{Output: "Repository : extra\nName : niri\n"}
+		case "pacman -Si htop":
+			return Result{Output: "Repository : extra\nName : htop\n"}
 		default:
 			return Result{}
 		}
 	}}
 	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "pacman"})
 
-	if code := app.Package([]string{"installed", "niri"}); code != ExitOK {
+	if code := app.Package([]string{"installed", "htop"}); code != ExitOK {
 		t.Fatalf("installed exit = %d", code)
 	}
 	if code := app.Package([]string{"installed", "missing"}); code != ExitFalse {
 		t.Fatalf("missing exit = %d", code)
 	}
-	if code := app.Package([]string{"available", "niri"}); code != ExitOK {
+	if code := app.Package([]string{"available", "htop"}); code != ExitOK {
 		t.Fatalf("available exit = %d", code)
 	}
 	if stdout.Len() != 0 || stderr.Len() != 0 {
@@ -336,10 +336,10 @@ func TestPacmanConditionsAreSilentAndVersionIsBare(t *testing.T) {
 	}
 
 	runner.commands = nil
-	if code := app.Package([]string{"version", "niri"}); code != ExitOK {
+	if code := app.Package([]string{"version", "htop"}); code != ExitOK {
 		t.Fatalf("version exit = %d", code)
 	}
-	if got := stdout.String(); got != "26.04-1\n" {
+	if got := stdout.String(); got != "3.3.0-1\n" {
 		t.Fatalf("version output = %q", got)
 	}
 	if stderr.Len() != 0 {
@@ -350,16 +350,16 @@ func TestPacmanConditionsAreSilentAndVersionIsBare(t *testing.T) {
 func TestXBPSVersionIsBare(t *testing.T) {
 	table := packageFixture(t)
 	runner := &fakeRunner{answer: func(command Command) Result {
-		if argv(command) == "xbps-query -p pkgver niri" {
-			return Result{Output: "niri-26.04_1\n"}
+		if argv(command) == "xbps-query -p pkgver htop" {
+			return Result{Output: "htop-3.3.0_1\n"}
 		}
 		return Result{Code: 1}
 	}}
 	app, stdout, stderr := testApp(runner, map[string]string{"REDKU_HOST_PKGMGR": "xbps", "REDKU_HOST_PKG_TABLE": table})
-	if code := app.Package([]string{"version", "niri"}); code != ExitOK {
+	if code := app.Package([]string{"version", "htop"}); code != ExitOK {
 		t.Fatalf("version exit = %d", code)
 	}
-	if got := stdout.String(); got != "26.04_1\n" {
+	if got := stdout.String(); got != "3.3.0_1\n" {
 		t.Fatalf("version output = %q", got)
 	}
 	if stderr.Len() != 0 {

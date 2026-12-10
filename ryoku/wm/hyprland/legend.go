@@ -225,7 +225,7 @@ func numpadRebindHint(chord string) string {
 
 // rebindableCombo reports whether the Hub may record a new chord over a bind: a
 // plain keyboard chord can be, a pointer button or a dedicated media/hardware key
-// cannot. Matches the niri provider so the two read the same rule.
+// cannot.
 func rebindableCombo(combo string) bool {
 	if strings.TrimSpace(combo) == "" {
 		return false

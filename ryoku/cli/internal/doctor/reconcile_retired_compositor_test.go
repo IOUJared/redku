@@ -31,7 +31,7 @@ func stubRetiredCompositor(t *testing.T, installed map[string]bool) (*[][]string
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("REDKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderHyprland)
 	legacy := wm.RetiredCompositor()
 	t.Setenv(legacy.SessionHandle, "")
 	retiredCompositorHome = func() (string, error) { return home, nil }
@@ -58,7 +58,7 @@ func stubRetiredCompositor(t *testing.T, installed map[string]bool) (*[][]string
 
 func TestReconcileRetiredCompositorSwapsVariantBeforeCleanup(t *testing.T) {
 	legacy := wm.RetiredCompositor()
-	target := "redku-desktop-" + wm.ProviderNiri
+	target := "redku-desktop-" + wm.ProviderHyprland
 	installed := map[string]bool{legacy.VariantPackage: true, legacy.Packages[0]: true}
 	calls, home := stubRetiredCompositor(t, installed)
 
@@ -99,7 +99,7 @@ func TestReconcileRetiredCompositorSwapsVariantBeforeCleanup(t *testing.T) {
 
 func TestReconcileRetiredCompositorDefersRemovalForLiveSession(t *testing.T) {
 	legacy := wm.RetiredCompositor()
-	target := "redku-desktop-" + wm.ProviderNiri
+	target := "redku-desktop-" + wm.ProviderHyprland
 	installed := map[string]bool{legacy.VariantPackage: true, legacy.Packages[0]: true}
 	calls, home := stubRetiredCompositor(t, installed)
 	t.Setenv(legacy.SessionHandle, filepath.Join(home, "session.sock"))

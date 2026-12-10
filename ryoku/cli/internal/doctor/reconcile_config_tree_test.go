@@ -70,9 +70,9 @@ func swapStartSession(t *testing.T, fn func() error) {
 }
 
 // The reconciler must notice a compositor whose Redku tree is not laid down -- a
-// package install leaves it bare, and a switch to the other compositor used to
-// prune it -- lay it with the same materialize the installer runs, and start a
-// live session that already booted without it.
+// package install leaves it bare, and a switch used to prune it -- lay it with
+// the same materialize the installer runs, and start a live session that already
+// booted without it.
 
 // configTreeFixture: a packaged base that ships the given provider trees, and an
 // empty ~/.config, i.e. a box right after `pacman -S`.
@@ -87,7 +87,7 @@ func configTreeFixture(t *testing.T, providers ...string) (home, base string) {
 	t.Setenv("XDG_PICTURES_DIR", "")
 	// REDKU_WM is the seam's own declaration and outranks a live socket in the
 	// environment (a developer's session), so each test names the one it means.
-	t.Setenv("REDKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderHyprland)
 	for _, name := range providers {
 		entry := wm.ConfigEntry(name)
 		if entry == "" {
@@ -115,7 +115,7 @@ func TestReconcileConfigTreeOnACheckoutBoxIsOK(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("REDKU_CONFIG_BASE", filepath.Join(home, "no-such-base"))
-	t.Setenv("REDKU_WM", wm.ProviderNiri)
+	t.Setenv("REDKU_WM", wm.ProviderHyprland)
 	called := false
 	swapMaterialize(t, func() error { called = true; return nil })
 
@@ -128,11 +128,11 @@ func TestReconcileConfigTreeOnACheckoutBoxIsOK(t *testing.T) {
 }
 
 // The reported case: a package install, then a session on a bare compositor. The
-// check names the live compositor first, and the fix lays the tree and brings the
+// check names the live compositor, and the fix lays the tree and brings the
 // session up.
 func TestReconcileConfigTreeBareLiveSessionIsFixed(t *testing.T) {
-	home, _ := configTreeFixture(t, wm.ProviderNiri, wm.ProviderHyprland)
-	t.Setenv("REDKU_WM", wm.ProviderNiri)
+	home, _ := configTreeFixture(t, wm.ProviderHyprland)
+	t.Setenv("REDKU_WM", wm.ProviderHyprland)
 	restarts := 0
 	swapMaterialize(t, materializeComplete())
 	swapStartSession(t, func() error { restarts++; return nil })
@@ -142,18 +142,18 @@ func TestReconcileConfigTreeBareLiveSessionIsFixed(t *testing.T) {
 	if r.status != recWouldFix {
 		t.Fatalf("check: status=%s detail=%q, want would-fix", r.status.label(), r.detail)
 	}
-	if !strings.Contains(r.detail, "niri") || !strings.Contains(r.detail, "hyprland") {
-		t.Errorf("check detail should name both trees, got %q", r.detail)
+	if !strings.Contains(r.detail, wm.ProviderHyprland) {
+		t.Errorf("check detail should name the tree, got %q", r.detail)
 	}
-	if laidDown(home, "niri/config.kdl") {
+	if laidDown(home, wm.ConfigEntry(wm.ProviderHyprland)) {
 		t.Fatal("check-only must not write")
 	}
 
 	if r := reconcileConfigTree(false); r.status != recFixed {
 		t.Fatalf("fix: status=%s detail=%q, want fixed", r.status.label(), r.detail)
 	}
-	if !laidDown(home, "niri/config.kdl") || !laidDown(home, "hypr/hyprland.lua") {
-		t.Fatal("both installed trees should be laid down")
+	if !laidDown(home, wm.ConfigEntry(wm.ProviderHyprland)) {
+		t.Fatal("the installed tree should be laid down")
 	}
 	if restarts != 1 {
 		t.Fatalf("a live bare session should be brought up once, got %d", restarts)
@@ -161,8 +161,8 @@ func TestReconcileConfigTreeBareLiveSessionIsFixed(t *testing.T) {
 }
 
 func TestReconcileConfigTreeReportsGuardedSessionStartFailure(t *testing.T) {
-	_, _ = configTreeFixture(t, wm.ProviderNiri)
-	t.Setenv("REDKU_WM", wm.ProviderNiri)
+	_, _ = configTreeFixture(t, wm.ProviderHyprland)
+	t.Setenv("REDKU_WM", wm.ProviderHyprland)
 	swapMaterialize(t, materializeComplete())
 	swapStartSession(t, func() error { return errors.New("sleep guard unavailable") })
 	swapSessionLive(t, true)
@@ -176,72 +176,26 @@ func TestReconcileConfigTreeReportsGuardedSessionStartFailure(t *testing.T) {
 	}
 }
 
-// Only the switched-away tree is missing: heal it, and leave the live session
-// alone (its shell is running).
-func TestReconcileConfigTreeHealsTheSwitchedAwayTreeOnly(t *testing.T) {
-	home, base := configTreeFixture(t, wm.ProviderNiri, wm.ProviderHyprland)
+// A base that ships no provider tree leaves nothing to lay, and the check stays
+// quiet rather than nagging about a desktop that is not installed.
+func TestReconcileConfigTreeWithNoShippedTreeIsOK(t *testing.T) {
+	configTreeFixture(t) // no provider trees in the base
 	t.Setenv("REDKU_WM", wm.ProviderHyprland)
-	if err := os.MkdirAll(filepath.Join(home, ".config", "hypr"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, ".config", "hypr", "hyprland.lua"), []byte("-- live tree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, leaf := range []string{"settings.lua", "settings_window.lua", "rebinds.lua"} {
-		if err := os.WriteFile(filepath.Join(home, ".config", "hypr", leaf), []byte("-- generated\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.MkdirAll(filepath.Join(base, "niri"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "niri", "config.kdl"), []byte("-- shipped\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	restarts := 0
 	swapMaterialize(t, materializeComplete())
-	swapStartSession(t, func() error { restarts++; return nil })
-	swapSessionLive(t, true)
-
-	r := reconcileConfigTree(true)
-	if r.status != recWouldFix || !strings.Contains(r.detail, "switching back") {
-		t.Fatalf("check: status=%s detail=%q, want would-fix naming the switch-back case", r.status.label(), r.detail)
-	}
-	if r := reconcileConfigTree(false); r.status != recFixed {
-		t.Fatalf("fix: status=%s detail=%q, want fixed", r.status.label(), r.detail)
-	}
-	if !laidDown(home, "niri/config.kdl") {
-		t.Fatal("the switched-away tree should be laid down")
-	}
-	if restarts != 0 {
-		t.Fatal("a live session with its tree in place must not be restarted")
-	}
-}
-
-// A desktop whose package is not installed is not nagged about: there is no tree
-// to lay and the seam knows it.
-func TestReconcileConfigTreeIgnoresAnUninstalledDesktop(t *testing.T) {
-	configTreeFixture(t, wm.ProviderNiri) // hyprland's variant is not installed
-	t.Setenv("REDKU_WM", wm.ProviderNiri)
-	swapMaterialize(t, materializeComplete())
-	swapStartSession(t, func() error { return nil })
 
 	r := reconcileConfigTree(false)
-	if r.status != recFixed {
-		t.Fatalf("status=%s detail=%q, want fixed (niri only)", r.status.label(), r.detail)
-	}
-	if strings.Contains(r.detail, "hyprland") {
-		t.Fatalf("an uninstalled desktop must not be named, got %q", r.detail)
+	if r.status != recOK {
+		t.Fatalf("status=%s detail=%q, want ok", r.status.label(), r.detail)
 	}
 }
 
 // A tree the base cannot produce is a failure with the real cause, never a silent
 // "fixed": the entry point is what proves the layout.
 func TestReconcileConfigTreeEntryPointMissingAfterMaterializeFails(t *testing.T) {
-	_, base := configTreeFixture(t, wm.ProviderNiri)
-	t.Setenv("REDKU_WM", wm.ProviderNiri)
+	_, base := configTreeFixture(t, wm.ProviderHyprland)
+	t.Setenv("REDKU_WM", wm.ProviderHyprland)
 	// the base claims the dir but ships no entry point
-	if err := os.Remove(filepath.Join(base, "niri", "config.kdl")); err != nil {
+	if err := os.Remove(filepath.Join(base, wm.ConfigEntry(wm.ProviderHyprland))); err != nil {
 		t.Fatal(err)
 	}
 	swapMaterialize(t, materializeComplete())
@@ -251,30 +205,31 @@ func TestReconcileConfigTreeEntryPointMissingAfterMaterializeFails(t *testing.T)
 	if r.status != recFailed {
 		t.Fatalf("status=%s detail=%q, want failed", r.status.label(), r.detail)
 	}
-	if !strings.Contains(r.detail, "niri") {
+	if !strings.Contains(r.detail, wm.ProviderHyprland) {
 		t.Fatalf("failure should name the compositor, got %q", r.detail)
 	}
 }
 
 // A laid tree that never got its generated includes is the fresh-install #331:
-// config.kdl is there, its hard-included settings.kdl/rebinds.kdl are not, so
-// niri refuses its own config at first login. The check must name it as a gap
-// and the fix must render the includes.
+// hyprland.lua is there, its hard-included settings.lua/rebinds.lua are not, so
+// the compositor refuses its own config at first login. The check must name it as
+// a gap and the fix must render the includes.
 func TestReconcileConfigTreeHealsALaidTreeMissingGeneratedIncludes(t *testing.T) {
-	home, _ := configTreeFixture(t, wm.ProviderNiri)
-	t.Setenv("REDKU_WM", wm.ProviderNiri)
+	home, _ := configTreeFixture(t, wm.ProviderHyprland)
+	t.Setenv("REDKU_WM", wm.ProviderHyprland)
 	swapSessionLive(t, false)
-	if err := os.MkdirAll(filepath.Join(home, ".config", "niri"), 0o755); err != nil {
+	dir := filepath.Join(home, ".config", wm.ConfigDir(wm.ProviderHyprland))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".config", "niri", "config.kdl"), []byte("include \"settings.kdl\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "hyprland.lua"), []byte("require(\"settings\")\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	materialized := 0
 	swapMaterialize(t, func() error {
 		materialized++
-		for _, leaf := range []string{"settings.kdl", "rebinds.kdl"} {
-			if err := os.WriteFile(filepath.Join(home, ".config", "niri", leaf), []byte("// rendered\n"), 0o644); err != nil {
+		for _, leaf := range []string{"settings.lua", "settings_window.lua", "rebinds.lua"} {
+			if err := os.WriteFile(filepath.Join(dir, leaf), []byte("// rendered\n"), 0o644); err != nil {
 				return err
 			}
 		}
@@ -284,7 +239,7 @@ func TestReconcileConfigTreeHealsALaidTreeMissingGeneratedIncludes(t *testing.T)
 	if r := reconcileConfigTree(true); r.status != recWouldFix {
 		t.Fatalf("check: status=%s detail=%q, want would-fix for the missing includes", r.status.label(), r.detail)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".config", "niri", "settings.kdl")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "settings.lua")); !os.IsNotExist(err) {
 		t.Fatal("check-only must not render the includes")
 	}
 
@@ -294,8 +249,10 @@ func TestReconcileConfigTreeHealsALaidTreeMissingGeneratedIncludes(t *testing.T)
 	if materialized != 1 {
 		t.Fatalf("the fix must run materialize once, got %d", materialized)
 	}
-	if !laidDown(home, "niri/settings.kdl") || !laidDown(home, "niri/rebinds.kdl") {
-		t.Fatal("the generated includes must be laid by the fix")
+	for _, leaf := range []string{"settings.lua", "settings_window.lua", "rebinds.lua"} {
+		if !laidDown(home, filepath.Join(wm.ConfigDir(wm.ProviderHyprland), leaf)) {
+			t.Fatalf("the generated include %s must be laid by the fix", leaf)
+		}
 	}
 	if r := reconcileConfigTree(true); r.status != recOK {
 		t.Fatalf("after the heal, status=%s detail=%q, want ok", r.status.label(), r.detail)

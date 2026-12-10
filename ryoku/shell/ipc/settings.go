@@ -1463,7 +1463,7 @@ func (d *daemon) deadSettingKeys() []string {
 }
 
 // providerLeafKeys flattens a provider's default subtree to the dotted paths of
-// the leaves it models (desktop.appearance.rounding, wm.niri.overviewZoom). A
+// the leaves it models (desktop.appearance.rounding, wm.<name>.overviewZoom). A
 // list is a whole-collection affordance a list editor owns, so it counts as one
 // key at its own path and is not descended into: a provider that models
 // wm.<name>.layerRules owns that collection, and the other provider's page for

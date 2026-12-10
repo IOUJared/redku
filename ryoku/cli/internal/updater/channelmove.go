@@ -153,7 +153,7 @@ func moveRyokuSetToChannel() ([]string, error) {
 		)
 	}
 	// A channel that predates the compositor split carries no
-	// redku-desktop-hyprland/niri; their exact-version pins would fail the
+	// redku-desktop-hyprland; its exact-version pin would fail the
 	// whole transaction, so drop the installed metas the target does not serve
 	// before building it (#271, #291). Record them: -Rdd is a separate,
 	// committed step, so a transaction that then fails must be able to put them

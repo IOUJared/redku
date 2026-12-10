@@ -117,15 +117,16 @@ func TestReconcileUserEditsRetiresStaleOverlayCopy(t *testing.T) {
 }
 
 // The overlay guide names the active provider's own files, and doctor refreshes
-// it when it drifts (a stale wording, or another compositor's paths after a
-// switch), so a niri box never reads a guide that points at Hyprland's config.
+// it when it drifts (a stale wording, or a removed compositor's paths), so the
+// guide never points at a config that does not exist.
 func TestReconcileUserEditsGuideNamesActiveProvider(t *testing.T) {
 	ueSetup(t)
-	t.Setenv("REDKU_WM", "niri")
+	t.Setenv("REDKU_WM", "hyprland")
 	guide := filepath.Join(sys.UserEditsDir(), "README.md")
 
-	// a guide describing another compositor is stale: doctor flags then rewrites.
-	ueWrite(t, guide, "# old guide naming hypr/user.lua and hypr/settings.lua\n")
+	// a guide naming a tree the active provider does not own is stale: doctor
+	// flags then rewrites.
+	ueWrite(t, guide, "# old guide naming oldwm/user.kdl and oldwm/settings.kdl\n")
 	if r := reconcileUserEdits(true); r.status != recWouldFix {
 		t.Fatalf("stale-guide check: status=%s, want todo", r.status.label())
 	}
@@ -138,11 +139,11 @@ func TestReconcileUserEditsGuideNamesActiveProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(body)
-	if !strings.Contains(got, "niri/user.kdl") || !strings.Contains(got, "niri/settings.kdl") {
+	if !strings.Contains(got, "hypr/user.lua") || !strings.Contains(got, "hypr/settings.lua") {
 		t.Fatalf("guide must name the active provider's files, got:\n%s", got)
 	}
-	if strings.Contains(got, "hypr/") {
-		t.Fatalf("a niri box's guide must not name hypr paths, got:\n%s", got)
+	if strings.Contains(got, "oldwm/") {
+		t.Fatalf("the guide must not name a foreign provider's paths, got:\n%s", got)
 	}
 	if r := reconcileUserEdits(false); r.status != recOK {
 		t.Fatalf("idempotent after refresh: status=%s, want ok", r.status.label())

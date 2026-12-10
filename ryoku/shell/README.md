@@ -96,7 +96,7 @@ wants them, `brightnessctl` (laptop backlight) and `upower` (battery state);
 `libnotify`/`xdg-utils` (the LocalSend file stash and opening stashed files).
 The frame-surface tools use `grim`/`slurp`, `hyprpicker`, `curl`/`jq`, `mpv`,
 `tesseract`, `zbar`, `gpu-screen-recorder`, and the night-light backend
-(`hyprsunset` on Hyprland, `wlsunset` on niri, reached through the wm seam).
+(`hyprsunset` on Hyprland, reached through the wm seam).
 The ``Super+` `` voice dictation drives `voxtype` (optional, from `voxtype-bin`)
 for the transcription and `wtype` to type it into the focused app; pick the
 engine and model in Redku Settings' Dictation page.

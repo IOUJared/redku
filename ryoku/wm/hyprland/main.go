@@ -9,8 +9,8 @@ import (
 // The Hyprland half of the window-manager seam, and the only program allowed to
 // run hyprctl, read HYPRLAND_INSTANCE_SIGNATURE or write Hyprland's config.
 //
-// Shipped by redku-desktop-hyprland, so a niri box simply lacks the binary and
-// wm.Client reports no provider.
+// Shipped by redku-desktop-hyprland, so a box without it simply lacks the
+// binary and wm.Client reports no provider.
 //
 //	caps            capability manifest
 //	act <id> [args] one neutral action

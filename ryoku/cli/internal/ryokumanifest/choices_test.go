@@ -13,7 +13,7 @@ func TestChoicePackagesReadsInstallerChoices(t *testing.T) {
 		"choice\tbrowser\tfirefox\tFirefox\tfirefox\t-\t-\t-\tfalse\t-\t-\t-\n" +
 		"choice\tbrowser\tchromium\tChromium\tchromium\t-\t-\t-\tfalse\t-\t-\t-\n" +
 		"choice\tbrowser\tzen\tZen\tzen-browser-bin\t-\t-\t-\tfalse\t-\t-\t-\n" +
-		"choice\tcompositor\tniri\tniri\tredku-desktop-niri,xwayland-satellite\t-\t-\t-\tfalse\t-\t-\t-\n" +
+		"choice\tcompositor\thyprland\thyprland\tredku-desktop-hyprland,xwayland-satellite\t-\t-\t-\tfalse\t-\t-\t-\n" +
 		"choice\tcompositor\tnone\tNone\t-\t-\t-\t-\tfalse\t-\t-\t-\n" +
 		"policy\tbrowser\tfresh\t-\t-\t-\tfirefox\t-\t-\t-\t-\t-\n"
 	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
@@ -25,7 +25,7 @@ func TestChoicePackagesReadsInstallerChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{"firefox": true, "chromium": true, "zen-browser-bin": true,
-		"redku-desktop-niri": true, "xwayland-satellite": true}
+		"redku-desktop-hyprland": true, "xwayland-satellite": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("packages = %#v, want %#v", got, want)
 	}

@@ -15,8 +15,8 @@ import (
 )
 
 // One neutral action id in, one Hyprland dispatcher out. The only file allowed
-// to spell a dispatcher name, which is what makes the niri provider a sibling
-// file rather than a second shell.
+// to spell a dispatcher name, which is what keeps every other file free of
+// Hyprland's action vocabulary.
 //
 // Everything speaks the Lua config provider's API, because that is the only
 // parser Redku ships: `hyprctl dispatch <expr>` evaluates as hl.dispatch(<expr>),

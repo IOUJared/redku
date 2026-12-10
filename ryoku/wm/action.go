@@ -21,9 +21,9 @@ const (
 	ActionWindowPlace           Action = "window.place"
 	ActionWindowMoveToWorkspace Action = "window.moveToWorkspace"
 	// ActionWindowMoveToWorkspaceBy sends the focused window one or more
-	// workspaces along the compositor's own order. Wayfire's grid has no native
-	// "previous/next workspace" move, so its moveWindowPrev/Next rows run this
-	// act; niri and Hyprland bind those behaviours natively and never call it.
+	// workspaces along the compositor's own order. Hyprland binds previous/next
+	// workspace moves natively and never calls it, but the act stays part of the
+	// seam's public API for a script or rebind that names a delta.
 	ActionWindowMoveToWorkspaceBy Action = "window.moveToWorkspaceBy" // <delta>
 
 	// ActionWindowSummon raises an already-open window to the current
@@ -38,9 +38,9 @@ const (
 
 	// The nine directional acts a keybind means for the window under focus
 	// or the screen it points at: the direction is the whole argument, no
-	// window id. Hyprland and niri bind these rows in their own config
-	// languages; wayfire has no such bindings, so its rows run these acts
-	// through the command plugin.
+	// window id. Hyprland binds these rows in its own config language and never
+	// runs them, but the acts stay part of the seam's public API for a script
+	// or rebind that names a direction.
 	ActionWindowFocusDirection    Action = "window.focusDirection" // <left|right|up|down>
 	ActionWindowFocusEdge         Action = "window.focusEdge"      // <left|right>
 	ActionWindowMoveBy            Action = "window.moveBy"         // <left|right|up|down>

@@ -16,9 +16,8 @@ var compositorVariantSessionDirs = func() []string {
 var compositorVariantSessionOffered = wm.SessionOffered
 
 // compositorVariantProviders is the set of compositors this distribution
-// packages a Redku desktop for. Redku v1 is Hyprland only: a niri or wayfire
-// login entry belongs to another package, and no Redku variant is missing for
-// it.
+// packages a Redku desktop for. Redku v1 is Hyprland only: any other login
+// entry belongs to another package, and no Redku variant is missing for it.
 var compositorVariantProviders = []string{wm.ProviderHyprland}
 
 // compositorVariantBundle is one package that declares `provides=` for every

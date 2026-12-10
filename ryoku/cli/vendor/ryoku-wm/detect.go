@@ -2,8 +2,6 @@ package wm
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"net"
 	"os"
 	"os/exec"
@@ -19,8 +17,6 @@ import (
 // (wm.<name>.*), so they are part of the on-disk contract.
 const (
 	ProviderHyprland = "hyprland"
-	ProviderNiri     = "niri"
-	ProviderWayfire  = "wayfire"
 )
 
 // RetiredCompositorArtifacts names the state a removed provider left on
@@ -78,10 +74,6 @@ var envProviders = []struct {
 	socket func(handle string) []string
 }{
 	{"HYPRLAND_INSTANCE_SIGNATURE", ProviderHyprland, hyprlandSockets},
-	// niri exports the socket path itself.
-	{"NIRI_SOCKET", ProviderNiri, func(h string) []string { return []string{h} }},
-	// wayfire's ipc plugin exports the socket path itself.
-	{"WAYFIRE_SOCKET", ProviderWayfire, func(h string) []string { return []string{h} }},
 }
 
 // SessionHandles names the environment variables a compositor session carries
@@ -126,8 +118,6 @@ func handleAlive(sockets []string) bool {
 // lives here once instead of in materialize, user_edits and doctor.
 var configDirs = map[string]string{
 	ProviderHyprland: "hypr",
-	ProviderNiri:     "niri",
-	ProviderWayfire:  "wayfire",
 }
 
 func ConfigDir(name string) string { return configDirs[name] }
@@ -135,10 +125,10 @@ func ConfigDir(name string) string { return configDirs[name] }
 // LeafScriptsDir is where a provider keeps the standalone programs its config
 // and autostart call by bare name (redku-monitor, redku-workspace), as a path
 // relative to the repository root. The repo payload dir is named by the provider
-// itself; a provider with no such scripts (niri's are compositor actions or
-// `spawn redku-shell`) has no dir, and the caller treats its absence as "ships
-// none". This is the one definition of that layout; deploy.sh and the switch
-// both resolve scripts through it so a new provider's dir is named in one place.
+// itself. A provider with no such scripts has no dir, and the caller treats its
+// absence as "ships none". This is the one definition of that layout; deploy.sh
+// and the switch both resolve scripts through it so a new provider's dir is
+// named in one place.
 func LeafScriptsDir(name string) string {
 	if name == "" {
 		return ""
@@ -152,8 +142,6 @@ func LeafScriptsDir(name string) string {
 // provider's own file, in its own format.
 var configEntries = map[string]string{
 	ProviderHyprland: "hyprland.lua",
-	ProviderNiri:     "config.kdl",
-	ProviderWayfire:  "wayfire.ini",
 }
 
 // ConfigEntry returns the entry point of a provider's config tree as a path
@@ -168,8 +156,8 @@ func ConfigEntry(name string) string {
 
 // gpuPinFile is the file each provider's redku-gpu writer owns inside the
 // config tree: the drop-in the compositor reads for its render-device order.
-// Empty for a provider that picks its own device (niri), for which a mode
-// write has no effect and the installer skips it.
+// Empty for a provider that picks its own device, for which a mode write has no
+// effect and the installer skips it.
 var gpuPinFile = map[string]string{
 	ProviderHyprland: "gpu.lua",
 }
@@ -192,14 +180,6 @@ func GpuPinStore() string { return configDirs[ProviderHyprland] + "/gpu.lua" }
 // the compositor's own, not a shared shape.
 var configSeeds = map[string][]string{
 	ProviderHyprland: {"monitors.lua", "gpu.lua", "keyboard.lua", "user.lua"},
-	// niri seeds its hand-edit file too, unlike Hyprland: config.kdl includes
-	// monitors_user.kdl by name and a missing include is a hard config error,
-	// so the file has to exist from first boot. Being a seed is also what stops
-	// an update re-laying it over a user's edits.
-	ProviderNiri: {"monitors.kdl", "gpu.kdl", "keyboard.kdl", "user.kdl", "monitors_user.kdl"},
-	// wayfire has no include mechanism, so apply composes wayfire.ini from
-	// the shipped defaults, the store and these files, user.ini last.
-	ProviderWayfire: {"monitors.ini", "keyboard.ini", "user.ini"},
 }
 
 // ConfigSeeds returns the seeded, machine-owned files for a provider, as paths
@@ -226,7 +206,7 @@ func ConfigUserOwned(name string) []string {
 		return nil
 	}
 	// Hyprland's monitors_user.lua is optional, so it is hand-created rather
-	// than seeded; niri's equivalent is already in its seed list above.
+	// than seeded.
 	if name == ProviderHyprland {
 		return append(seeds, dir+"/monitors_user.lua")
 	}
@@ -240,8 +220,6 @@ func ConfigUserOwned(name string) []string {
 // include is first, so a caller that wants one file wants this one.
 var configFiles = map[string][]string{
 	ProviderHyprland: {"hypr/user.lua", "hypr/monitors_user.lua", "hypr/modules"},
-	ProviderNiri:     {"niri/user.kdl", "niri/monitors_user.kdl"},
-	ProviderWayfire:  {"wayfire/user.ini", "wayfire/monitors.ini"},
 }
 
 // generatedConfig are the files a provider's apply authors from the store, as
@@ -250,8 +228,6 @@ var configFiles = map[string][]string{
 // clears these, and a reset that restores pure defaults removes them.
 var generatedConfig = map[string][]string{
 	ProviderHyprland: {"hypr/settings.lua", "hypr/settings_window.lua", "hypr/rebinds.lua", "redku/user_edits/hypr/settings.lua", "redku/user_edits/hypr/settings_window.lua", "redku/user_edits/hypr/rebinds.lua"},
-	ProviderNiri:     {"niri/settings.kdl", "niri/rebinds.kdl", "redku/user_edits/niri/settings.kdl", "redku/user_edits/niri/rebinds.kdl"},
-	ProviderWayfire:  {"wayfire/wayfire.ini", "redku/user_edits/wayfire/wayfire.ini"},
 }
 
 // ConfigFiles are a provider's user-editable config paths (the hand-edit escape
@@ -264,52 +240,6 @@ func ConfigFiles(name string) []string {
 // ~/.config. Empty for an unknown provider.
 func GeneratedConfig(name string) []string {
 	return append([]string(nil), generatedConfig[name]...)
-}
-
-const generatedBaselineMarkerPrefix = "# redku-baseline-sha256="
-
-// GeneratedConfigBaselineMarker identifies a provider render with the baseline
-// it was composed from. Providers without a whole-file baseline return no mark.
-func GeneratedConfigBaselineMarker(name string, baseline []byte) string {
-	if name != ProviderWayfire {
-		return ""
-	}
-	sum := sha256.Sum256(baseline)
-	return generatedBaselineMarkerPrefix + hex.EncodeToString(sum[:8])
-}
-
-// GeneratedConfigIsRender distinguishes provider-authored output from a
-// user_edits fork. The legacy header keeps pre-marker renders upgradeable.
-func GeneratedConfigIsRender(name string, body []byte) bool {
-	if name != ProviderWayfire {
-		return false
-	}
-	return bytes.HasPrefix(body, []byte(generatedBaselineMarkerPrefix)) ||
-		bytes.HasPrefix(body, []byte("# Generated by redku apply;"))
-}
-
-// GeneratedConfigStale reports whether an existing whole-file render was
-// composed from a different shipped baseline. A missing baseline means the
-// provider is not shipped by this config base, so its retained tree is left
-// alone.
-func GeneratedConfigStale(name, baseConfigDir, configHome string) bool {
-	entry := ConfigEntry(name)
-	if entry == "" {
-		return false
-	}
-	baseline, err := os.ReadFile(filepath.Join(baseConfigDir, entry))
-	if err != nil {
-		return false
-	}
-	mark := GeneratedConfigBaselineMarker(name, baseline)
-	if mark == "" {
-		return false
-	}
-	rendered, err := os.ReadFile(filepath.Join(configHome, entry))
-	if err != nil {
-		return false
-	}
-	return !bytes.HasPrefix(rendered, []byte(mark+"\n"))
 }
 
 // ResetPaths are the config files a factory reset removes for a provider, as
@@ -325,7 +255,7 @@ func ResetPaths(name string) []string {
 // Providers is stable order, so generated config and installer prompts do not
 // reshuffle between runs.
 func Providers() []string {
-	return []string{ProviderHyprland, ProviderNiri, ProviderWayfire}
+	return []string{ProviderHyprland}
 }
 
 // compositorBins is the executable each provider's session runs. Named in the
@@ -333,8 +263,6 @@ func Providers() []string {
 // means the greeter would offer a session that cannot start.
 var compositorBins = map[string]string{
 	ProviderHyprland: "Hyprland",
-	ProviderNiri:     "niri",
-	ProviderWayfire:  "wayfire",
 }
 
 // VariantPackage returns the package that owns a known provider's Redku

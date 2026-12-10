@@ -359,13 +359,9 @@ func TestRyokuInstallArgsStayInTheRyokuLane(t *testing.T) {
 		"/usr/share/plymouth/themes/redku/bullet.png",
 		"/usr/share/plymouth/themes/redku/logo.png",
 		"/usr/lib/systemd/system/redku-network-kill-guard.service",
-		"/usr/lib/wayfire/libryoku-decor.so",
 		"/usr/lib/initcpio/install/redku-gpu-trim",
 		"/usr/share/redku/boot/default.conf",
 		"/usr/share/redku/lockscreen/redku-greeter",
-		"/usr/share/redku/config/wayfire/wayfire.ini",
-		"/usr/share/redku/config/xdg-desktop-portal/wayfire-portals.conf",
-		"/usr/share/wayfire/metadata/ryoku-decor.xml",
 		"/etc/systemd/logind.conf.d/10-redku-lid.conf",
 		"/etc/boot/hooks/post.d/45-redku-windows",
 		"/etc/modules-load.d/99-redku-uinput.conf",
@@ -563,7 +559,7 @@ func TestLogin1GraphicalUserProperties(t *testing.T) {
 		want       bool
 	}{
 		{"wayland Hyprland user", properties("wayland", "user", "Hyprland"), true},
-		{"x11 niri early user", properties("x11", "user-early", "niri"), false},
+		{"x11 early user", properties("x11", "user-early", "Hyprland"), false},
 		{"tty user", properties("tty", "user", "Hyprland"), false},
 		{"wayland greeter", properties("wayland", "greeter", "Hyprland"), false},
 		{"wayland lock screen", properties("wayland", "lock-screen", "Hyprland"), false},
@@ -849,7 +845,7 @@ func TestDbRejection(t *testing.T) {
 }
 
 func TestDropSplitMetasNotServed(t *testing.T) {
-	installed := map[string]bool{"redku-desktop-hyprland": true, "redku-desktop-niri": false}
+	installed := map[string]bool{"redku-desktop-hyprland": true, wm.RetiredCompositor().VariantPackage: false}
 	var removed []string
 	oldI, oldR := splitMetaInstalled, splitMetaRemove
 	splitMetaInstalled = func(n string) bool { return installed[n] }

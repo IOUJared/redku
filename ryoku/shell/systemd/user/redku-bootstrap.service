@@ -4,9 +4,8 @@
 # materializes on a plain package install (the installer, the dev deploy, and an
 # update on a box that already has it are the only callers), so the first login
 # after `pacman -S redku-desktop-<wm>` had nothing to run. This lays the packaged
-# base config before the session's compositor reads its own tree: niri.service
-# pulls it in and orders itself after it, and it is enabled globally as a fallback
-# for sessions that are not a systemd user unit.
+# base config before the session's compositor reads its own tree, and it is
+# enabled globally as a fallback for sessions that are not a systemd user unit.
 Description=Redku configuration bootstrap
 ConditionUser=!@system
 

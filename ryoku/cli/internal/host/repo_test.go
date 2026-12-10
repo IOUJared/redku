@@ -228,9 +228,9 @@ func TestRepoCommandExitAndSync(t *testing.T) {
 }
 
 func TestParseXBPSRepoPackagesAndInstalledSet(t *testing.T) {
-	listing := "[-] redku-desktop-0.75.0_1 Desktop\n[-] redku-desktop-niri-0.75.0_1 Desktop\n[-] ryogami-2.4.1_3 Wallpaper\n"
+	listing := "[-] redku-desktop-0.75.0_1 Desktop\n[-] redku-desktop-hyprland-0.75.0_1 Desktop\n[-] ryogami-2.4.1_3 Wallpaper\n"
 	packages := parseXBPSRepoPackages(listing, "/repo")
-	if got := []string{packages[0].Name, packages[1].Name, packages[2].Name}; !reflect.DeepEqual(got, []string{"redku-desktop", "redku-desktop-niri", "ryogami"}) {
+	if got := []string{packages[0].Name, packages[1].Name, packages[2].Name}; !reflect.DeepEqual(got, []string{"redku-desktop", "redku-desktop-hyprland", "ryogami"}) {
 		t.Fatalf("packages = %v", got)
 	}
 
@@ -246,8 +246,8 @@ func TestParseXBPSRepoPackagesAndInstalledSet(t *testing.T) {
 			return Result{Output: listing}
 		case joined == "xbps-query -p pkgver redku-desktop":
 			return Result{Output: "redku-desktop-0.74.0_1\n"}
-		case joined == "xbps-query -p pkgver redku-desktop-niri":
-			return Result{Output: "redku-desktop-niri-0.76.0_1\n"}
+		case joined == "xbps-query -p pkgver redku-desktop-hyprland":
+			return Result{Output: "redku-desktop-hyprland-0.76.0_1\n"}
 		case joined == "xbps-query -p pkgver ryogami":
 			return Result{Code: 2}
 		case strings.HasPrefix(joined, "xbps-uhelper cmpver 0.74.0_1"):

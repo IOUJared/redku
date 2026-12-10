@@ -17,9 +17,9 @@ import (
 // is the shipped look on every compositor. Boxes that carry the mono era's
 // followWallpaper=false with nothing locked are incoherent instead: the desktop
 // sits on a static ramp while every surface claims to follow the wallpaper,
-// which on a niri box (no Hyprland decoration regen to mask it) reads as
-// "follow wallpaper colour is not the default". Restore the default once; a
-// locked palette, or follow turned off afterwards, is a choice and stands.
+// which reads as "follow wallpaper colour is not the default". Restore the
+// default once; a locked palette, or follow turned off afterwards, is a choice
+// and stands.
 
 // themeFollowMarker records that the one-time heal has run, so turning follow
 // off later (with no lock) is never quietly undone.

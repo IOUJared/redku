@@ -89,7 +89,7 @@ func TestMoveRyokuSetUnreachableRefresh(t *testing.T) {
 
 // #291 follow-up (raised in review): the split-meta drop is a separate committed
 // -Rdd, so if the move transaction then fails, restoring the pin alone would
-// leave the box permanently missing redku-desktop-hyprland/niri (the ordinary
+// leave the box permanently missing redku-desktop-hyprland (the ordinary
 // update only moves installed AND served names). A failed move must reinstall the
 // dropped metas from the restored channel. This fails on a revert that only
 // restores the pin.
@@ -231,10 +231,10 @@ func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
 		ryokuSetForMove, servedSetForMove, pkgInstalledForMove, detectCompositorForMove
 	ryokuSetForMove = func() ([]string, error) { return []string{"redku/redku-hub"}, nil }
 	servedSetForMove = func() map[string]bool {
-		return map[string]bool{"redku-desktop": true, "redku-desktop-niri": true, "redku-hub": true}
+		return map[string]bool{"redku-desktop": true, "redku-desktop-hyprland": true, "redku-hub": true}
 	}
 	pkgInstalledForMove = func(name string) bool { return name != ryokuDesktopPkg } // no base yet
-	detectCompositorForMove = func() string { return "niri" }
+	detectCompositorForMove = func() string { return "hyprland" }
 	t.Cleanup(func() {
 		ryokuSetForMove, servedSetForMove, pkgInstalledForMove, detectCompositorForMove =
 			oldSet, oldServed, oldPkg, oldDetect
@@ -246,7 +246,7 @@ func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
 	}
 	want := []string{
 		ryokuRepo + "/redku-desktop",
-		ryokuRepo + "/redku-desktop-niri",
+		ryokuRepo + "/redku-desktop-hyprland",
 		ryokuRepo + "/redku-hub",
 	}
 	if !reflect.DeepEqual(movedSet, want) {
@@ -281,13 +281,13 @@ func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
 	}
 	servedSetForMove = func() map[string]bool {
 		return map[string]bool{
-			ryokuDesktopPkg:                         true,
-			ryokuDesktopPkg + "-" + wm.ProviderNiri: true,
-			"redku-hub":                             true,
+			ryokuDesktopPkg: true,
+			ryokuDesktopPkg + "-" + wm.ProviderHyprland: true,
+			"redku-hub": true,
 		}
 	}
 	pkgInstalledForMove = func(name string) bool { return name == ryokuDesktopPkg }
-	detectCompositorForMove = func() string { return wm.ProviderNiri }
+	detectCompositorForMove = func() string { return wm.ProviderHyprland }
 	t.Cleanup(func() {
 		ryokuSetForMove, servedSetForMove, pkgInstalledForMove, detectCompositorForMove =
 			oldSet, oldServed, oldPkg, oldDetect
@@ -306,7 +306,7 @@ func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 	wantSet := []string{
-		ryokuRepo + "/" + ryokuDesktopPkg + "-" + wm.ProviderNiri,
+		ryokuRepo + "/" + ryokuDesktopPkg + "-" + wm.ProviderHyprland,
 		ryokuRepo + "/" + ryokuDesktopPkg,
 		ryokuRepo + "/redku-hub",
 	}

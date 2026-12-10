@@ -11,11 +11,10 @@ import (
 
 func TestWMListIncludesUnavailableReason(t *testing.T) {
 	providers := wm.Providers()
-	if len(providers) < 2 {
-		t.Fatalf("need two window-manager providers, got %d", len(providers))
+	if len(providers) == 0 {
+		t.Fatal("no window-manager provider")
 	}
-	unavailablePackage := wmPackage(providers[0])
-	availablePackage := wmPackage(providers[1])
+	pkg := wmPackage(providers[0])
 	const reason = "This desktop is not packaged for this host yet."
 
 	bin := t.TempDir()
@@ -30,50 +29,54 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	t.Setenv("REDKU_TEST_AVAILABLE_PACKAGE", availablePackage)
-	t.Setenv("REDKU_TEST_UNAVAILABLE_PACKAGE", unavailablePackage)
+	t.Setenv("REDKU_TEST_UNAVAILABLE_PACKAGE", pkg)
 	t.Setenv("REDKU_TEST_UNAVAILABLE_REASON", reason)
 
-	var listErr error
-	out := captureStdout(t, func() { listErr = wmList() })
-	if listErr != nil {
-		t.Fatal(listErr)
-	}
-	var rows []wmProvider
-	if err := json.Unmarshal([]byte(out), &rows); err != nil {
-		t.Fatalf("decode wm list: %v\n%s", err, out)
-	}
-
-	seenUnavailable := false
-	seenAvailable := false
-	for _, row := range rows {
-		switch row.Package {
-		case unavailablePackage:
-			seenUnavailable = true
-			if row.Available {
-				t.Fatalf("unavailable provider %q marked available", row.Name)
-			}
-			if row.Selectable {
-				t.Fatalf("unavailable, undeployed provider %q marked selectable", row.Name)
-			}
-			if row.Reason != reason {
-				t.Fatalf("unavailable provider reason = %q, want %q", row.Reason, reason)
-			}
-		case availablePackage:
-			seenAvailable = true
-			if !row.Available {
-				t.Fatalf("available provider %q marked unavailable", row.Name)
-			}
-			if !row.Selectable {
-				t.Fatalf("available provider %q marked unselectable", row.Name)
-			}
-			if row.Reason != "" {
-				t.Fatalf("available provider reason = %q, want empty", row.Reason)
+	row := func(t *testing.T) wmProvider {
+		t.Helper()
+		var listErr error
+		out := captureStdout(t, func() { listErr = wmList() })
+		if listErr != nil {
+			t.Fatal(listErr)
+		}
+		var rows []wmProvider
+		if err := json.Unmarshal([]byte(out), &rows); err != nil {
+			t.Fatalf("decode wm list: %v\n%s", err, out)
+		}
+		for _, r := range rows {
+			if r.Package == pkg {
+				return r
 			}
 		}
+		t.Fatalf("provider row for %q missing in %s", pkg, out)
+		return wmProvider{}
 	}
-	if !seenUnavailable || !seenAvailable {
-		t.Fatalf("provider rows missing: unavailable=%t available=%t", seenUnavailable, seenAvailable)
+
+	// The host has no package for the one provider: it stays listed as a target,
+	// with the host's reason, but cannot be selected.
+	t.Setenv("REDKU_TEST_AVAILABLE_PACKAGE", "redku-desktop-absent")
+	unavailable := row(t)
+	if unavailable.Available {
+		t.Fatalf("unavailable provider %q marked available", unavailable.Name)
+	}
+	if unavailable.Selectable {
+		t.Fatalf("unavailable, undeployed provider %q marked selectable", unavailable.Name)
+	}
+	if unavailable.Reason != reason {
+		t.Fatalf("unavailable provider reason = %q, want %q", unavailable.Reason, reason)
+	}
+
+	// A published package makes the same row selectable with no reason.
+	t.Setenv("REDKU_TEST_AVAILABLE_PACKAGE", pkg)
+	available := row(t)
+	if !available.Available {
+		t.Fatalf("available provider %q marked unavailable", available.Name)
+	}
+	if !available.Selectable {
+		t.Fatalf("available provider %q marked unselectable", available.Name)
+	}
+	if available.Reason != "" {
+		t.Fatalf("available provider reason = %q, want empty", available.Reason)
 	}
 }
 

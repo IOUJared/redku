@@ -78,7 +78,8 @@ Item {
         return out;
     }
     // the provider rows as a flat dotted-key draft, so a `when` gate that names a
-    // sibling key (niri gates duration/curve on mode) resolves against live values.
+    // sibling key (a provider may gate duration/curve on mode) resolves against
+    // live values.
     readonly property var providerAnimDraft: {
         var d = ({});
         for (var i = 0; i < pg.providerAnimRows.length; i++) { var k = pg.providerAnimRows[i].key; if (k) d[k] = pg.hv(k); }
@@ -1173,9 +1174,9 @@ Item {
             }
 
             // Provider animation rows: a compositor that models its own
-            // page:"animations" schema (niri's per-kind spring/ease curves) drives
-            // them here through the same primitives every settings row uses, one
-            // card per declared group, below the Hyprland editor. Empty on Hyprland.
+            // page:"animations" schema drives them here through the same
+            // primitives every settings row uses, one card per declared group,
+            // below the Hyprland editor. Empty while that editor is up.
             Repeater {
                 model: pg.providerAnimGroups
                 delegate: SettingCard {

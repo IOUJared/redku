@@ -66,9 +66,9 @@ func liveOwnedConfig() []string {
 		"vesktop/settings/settings.json",
 		"equibop/settings/settings.json",
 	}
-	// Every provider's files are kept regardless of which one is running, so an
-	// update under Hyprland never prunes a niri box's seeds and vice versa. The
-	// names come from the provider because they are its own config format.
+	// The provider's files are kept even when the session is not live, so an
+	// update never prunes the seeds a later login needs. The names come from the
+	// provider because they are its own config format.
 	for _, name := range wm.Providers() {
 		files = append(files, wm.ConfigUserOwned(name)...)
 	}

@@ -36,19 +36,19 @@ func catByName(l legend, name string) *category {
 // The provider's rows are grouped into sections in arrival order: a category
 // opens the first time one of its rows appears and later rows join it, so two
 // non-adjacent Windows rows are one section that keeps its place ahead of Apps
-// and the exclusive niri group. combo mirrors the row's Default (the shipped
+// and the exclusive Extra group. combo mirrors the row's Default (the shipped
 // chord a rebind records over), not the effective Chord, and desc mirrors Label.
 func TestKeybindsGroupsRowsInArrivalOrder(t *testing.T) {
 	stubProvider(t, "stub", `[
   {"id":"window.close","category":"Windows","label":"Close window","keys":["Super","Q"],"default":"SUPER + Q","chord":"SUPER + Q","kind":"wm","rebindable":true},
   {"id":"app.terminal","category":"Apps","label":"Terminal","hint":"Open a terminal","keys":["Super","Enter"],"default":"SUPER + Return","chord":"SUPER + X","kind":"app","rebindable":true},
-  {"id":"window.fullscreen","category":"Windows","label":"Fullscreen","keys":["Super","F"],"default":"SUPER + F","chord":"SUPER + F","kind":"wm","rebindable":true,"unhonored":"niri has no fullscreen toggle"},
-  {"id":"niri.center","category":"niri","label":"Center column","keys":["Super","C"],"default":"SUPER + C","chord":"SUPER + C","kind":"wm"}
+  {"id":"window.fullscreen","category":"Windows","label":"Fullscreen","keys":["Super","F"],"default":"SUPER + F","chord":"SUPER + F","kind":"wm","rebindable":true,"unhonored":"this action has no provider binding"},
+  {"id":"extra.center","category":"Extra","label":"Center column","keys":["Super","C"],"default":"SUPER + C","chord":"SUPER + C","kind":"wm"}
 ]`)
 
 	l := keybinds()
 
-	wantOrder := []string{"Windows", "Apps", "niri"}
+	wantOrder := []string{"Windows", "Apps", "Extra"}
 	if len(l.Categories) != len(wantOrder) {
 		t.Fatalf("got %d categories, want %d: %+v", len(l.Categories), len(wantOrder), l.Categories)
 	}
@@ -73,7 +73,7 @@ func TestKeybindsGroupsRowsInArrivalOrder(t *testing.T) {
 		t.Errorf("combo = %q, want the row default", win.Binds[0].Combo)
 	}
 	// The struck row is still listed, carrying the provider's reason.
-	if win.Binds[1].Unhonored != "niri has no fullscreen toggle" {
+	if win.Binds[1].Unhonored != "this action has no provider binding" {
 		t.Errorf("unhonored = %q, want the provider reason", win.Binds[1].Unhonored)
 	}
 
@@ -92,8 +92,8 @@ func TestKeybindsGroupsRowsInArrivalOrder(t *testing.T) {
 		t.Errorf("hint = %q, want the row hint passed through", apps.Binds[0].Hint)
 	}
 
-	if n := len(catByName(l, "niri").Binds); n != 1 {
-		t.Fatalf("niri exclusive group has %d binds, want 1", n)
+	if n := len(catByName(l, "Extra").Binds); n != 1 {
+		t.Fatalf("Extra exclusive group has %d binds, want 1", n)
 	}
 }
 

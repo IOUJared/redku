@@ -413,9 +413,9 @@ Item {
     readonly property bool recording: pg.recordRow >= 0 || pg.recordCombo.length > 0
 
     // Belt and braces on Hyprland: it honours a do-nothing submap so a live chord
-    // passes through even before the inhibitor's grant lands. niri has no submap,
-    // so the ShortcutInhibitor is the whole story there; gate on the capability
-    // rather than the compositor name.
+    // passes through even before the inhibitor's grant lands. A provider without
+    // submap leaves the ShortcutInhibitor as the whole story, so gate on the
+    // capability rather than the compositor name.
     function enterRecordSubmap() { if (pg.hub && Settings.supports("submap")) pg.hub.wmAct("submap.enter", ["record"]); }
     function exitRecordSubmap() { if (pg.hub && Settings.supports("submap")) pg.hub.wmAct("submap.reset"); }
 
@@ -2315,9 +2315,9 @@ Item {
     // ── shortcut inhibitor: compositor-neutral chord capture ──
     // While recording, this hands the compositor's own shortcuts to the focused
     // Hub window instead of running them, so SUPER + Q lands in the recorder as
-    // Qt.Key_Q with MetaModifier rather than closing the window (verified on niri
-    // 26.04 + quickshell 0.3.1). It is the whole capture story on niri; on
-    // Hyprland the record submap backs it up. ProxyWindowBase.forObject wants the
+    // Qt.Key_Q with MetaModifier rather than closing the window. It is the whole
+    // capture story on a provider without submap; on Hyprland the record submap
+    // backs it up. ProxyWindowBase.forObject wants the
     // QsWindow (the Hub's FloatingWindow), not QtQuick's QQuickWindow, so this
     // reads the QsWindow attached object rather than Window.window.
     ShortcutInhibitor {

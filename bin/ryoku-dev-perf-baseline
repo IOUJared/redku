@@ -208,7 +208,7 @@ def classify(procs):
                 g = "shell-helpers"
         elif p.get("system"):
             g = "system-daemons"
-        elif unit in ("niri.service",) or comm in ("niri", "Hyprland", "Xwayland", "xwayland-satell") or cmd.split(" ")[0].endswith(("Hyprland", "/niri")):
+        elif comm in ("Hyprland", "Xwayland", "xwayland-satell") or cmd.split(" ")[0].endswith("Hyprland"):
             g = "compositor"
         elif unit.startswith("redku-") or unit.startswith("app-limine") or comm in ("limine-snapper-", "redku-clamshell"):
             g = "session-daemons"

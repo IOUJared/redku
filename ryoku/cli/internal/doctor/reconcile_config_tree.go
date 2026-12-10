@@ -59,9 +59,9 @@ func shippedProviders() []string {
 // missingConfigTrees returns the shipped providers whose tree is not usable in
 // ~/.config -- either not laid down at all, or laid but still missing the
 // generated includes its entry point hard-requires (a fresh install whose
-// materialize ran before any store existed rendered none, and niri treats a
-// missing include as a hard parse error, so the first login dies). The live
-// one is separated so the urgent case reads first.
+// materialize ran before any store existed rendered none, and the compositor
+// treats a missing include as a hard parse error, so the first login dies). The
+// live one is separated so the urgent case reads first.
 func missingConfigTrees() (live, other []string) {
 	active := wm.Detect().Name
 	for _, name := range shippedProviders() {

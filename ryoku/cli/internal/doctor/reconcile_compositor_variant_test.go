@@ -129,31 +129,6 @@ func TestReconcileCompositorVariantSatisfiedByBundle(t *testing.T) {
 	}
 }
 
-func TestReconcileCompositorVariantIgnoresUnpackagedProvider(t *testing.T) {
-	oldDirs := compositorVariantSessionDirs
-	oldOffered := compositorVariantSessionOffered
-	oldInstalled := doctorPackageInstalled
-	t.Cleanup(func() {
-		compositorVariantSessionDirs = oldDirs
-		compositorVariantSessionOffered = oldOffered
-		doctorPackageInstalled = oldInstalled
-	})
-
-	sessionDir := t.TempDir()
-	compositorVariantSessionDirs = func() []string { return []string{sessionDir} }
-	compositorVariantSessionOffered = func(name string, dirs []string) bool {
-		return name == wm.ProviderNiri
-	}
-	doctorPackageInstalled = func(pkg string) bool {
-		t.Fatalf("a provider Redku does not package must not trigger package probes: %q", pkg)
-		return false
-	}
-
-	if result := reconcileCompositorVariants(false); result.status != recOK {
-		t.Fatalf("result = %s %q, want ok", result.status.label(), result.detail)
-	}
-}
-
 func TestReconcileCompositorVariantIgnoresAbsentDesktop(t *testing.T) {
 	fixture := stubCompositorVariant(t, false, false, true)
 	doctorPackageManager = func() (host.PackageManager, error) {

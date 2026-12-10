@@ -17,9 +17,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "featured": true,
       "privileged": true
@@ -39,9 +37,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -60,9 +56,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -80,9 +74,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -101,9 +93,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -121,9 +111,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -141,9 +129,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -162,9 +148,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -182,9 +166,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "featured": true
     },
@@ -203,9 +185,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -223,9 +203,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -243,9 +221,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -263,9 +239,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -283,9 +257,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -304,9 +276,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -325,9 +295,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -346,9 +314,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -367,9 +333,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "featured": true,
       "privileged": true,
@@ -390,9 +354,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true,
       "danger": true
@@ -411,9 +373,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true,
       "danger": true
@@ -432,9 +392,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -452,9 +410,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true,
       "danger": true
@@ -474,9 +430,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -494,9 +448,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -515,9 +467,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -536,9 +486,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -556,9 +504,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -576,9 +522,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -596,9 +540,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -616,9 +558,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "featured": true,
       "privileged": true
@@ -638,9 +578,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -658,9 +596,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -678,9 +614,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -698,9 +632,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -718,9 +650,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -738,9 +668,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -758,9 +686,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -778,9 +704,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -793,9 +717,7 @@
       "level": "basic",
       "featured": true,
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -807,9 +729,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -821,9 +741,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -835,9 +753,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -849,9 +765,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -863,9 +777,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -877,9 +789,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -891,9 +801,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -905,9 +813,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -919,9 +825,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -934,9 +838,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -949,9 +851,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "featured": true
     },
@@ -964,9 +864,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -978,9 +876,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -992,9 +888,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1370,9 +1264,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1390,9 +1282,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1410,9 +1300,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1430,9 +1318,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -1451,9 +1337,7 @@
         "void"
       ],
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -1466,9 +1350,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1480,9 +1362,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1494,9 +1374,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1508,9 +1386,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1522,9 +1398,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1536,9 +1410,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1550,9 +1422,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1564,9 +1434,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1578,9 +1446,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1592,9 +1458,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -1607,9 +1471,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true,
       "danger": true
@@ -1623,9 +1485,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -1638,9 +1498,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1652,9 +1510,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1666,9 +1522,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1680,9 +1534,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1694,9 +1546,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1708,9 +1558,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1722,9 +1570,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1736,9 +1582,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1750,9 +1594,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1764,9 +1606,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1778,9 +1618,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1792,9 +1630,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1806,9 +1642,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1820,9 +1654,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1834,9 +1666,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1848,9 +1678,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1862,9 +1690,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1876,9 +1702,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1890,9 +1714,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1904,9 +1726,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1918,9 +1738,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1932,8 +1750,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1945,8 +1762,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -1958,8 +1774,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2059,162 +1874,6 @@
       ]
     },
     {
-      "id": "redku.redku.wm.act.overview.toggle",
-      "group": "redku-wm",
-      "title": "Toggle the native overview",
-      "command": "redku wm act overview.toggle",
-      "description": "Opens or closes the compositor's native window overview.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.focusDirection",
-      "group": "redku-wm",
-      "title": "Focus a directional window",
-      "command": "redku wm act window.focusDirection <direction>",
-      "description": "Focuses the nearest window in the requested direction.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.focusEdge",
-      "group": "redku-wm",
-      "title": "Focus an edge window",
-      "command": "redku wm act window.focusEdge <edge>",
-      "description": "Focuses the window at the requested horizontal edge.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.moveBy",
-      "group": "redku-wm",
-      "title": "Move a window directionally",
-      "command": "redku wm act window.moveBy <direction>",
-      "description": "Moves the focused window one step in the requested direction.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.resizeBy",
-      "group": "redku-wm",
-      "title": "Resize the focused window",
-      "command": "redku wm act window.resizeBy <step>",
-      "description": "Resizes the focused window by one configured step.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.presetHeight",
-      "group": "redku-wm",
-      "title": "Cycle window heights",
-      "command": "redku wm act window.presetHeight",
-      "description": "Cycles the focused window through preset heights.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.presetWidth",
-      "group": "redku-wm",
-      "title": "Cycle window widths",
-      "command": "redku wm act window.presetWidth",
-      "description": "Cycles the focused window through preset widths.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.center",
-      "group": "redku-wm",
-      "title": "Center the focused window",
-      "command": "redku wm act window.center",
-      "description": "Centers the focused floating window on its output.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.maximize",
-      "group": "redku-wm",
-      "title": "Maximize the focused window",
-      "command": "redku wm act window.maximize",
-      "description": "Toggles maximized placement for the focused window.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.moveToWorkspaceBy",
-      "group": "redku-wm",
-      "title": "Move a window by workspace",
-      "command": "redku wm act window.moveToWorkspaceBy <delta>",
-      "description": "Moves the focused window forward or backward through workspace order.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.output.focusDirection",
-      "group": "redku-wm",
-      "title": "Focus a directional output",
-      "command": "redku wm act output.focusDirection <direction>",
-      "description": "Moves focus to the nearest output in the requested direction.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.window.moveToOutputBy",
-      "group": "redku-wm",
-      "title": "Move a window to another output",
-      "command": "redku wm act window.moveToOutputBy <direction>",
-      "description": "Moves the focused window to the neighboring output in that direction.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku.wm.act.workspace.moveToOutputBy",
-      "group": "redku-wm",
-      "title": "Move a workspace to an output",
-      "command": "redku wm act workspace.moveToOutputBy <direction>",
-      "description": "Moves the current workspace cell to the neighboring output.",
-      "tool": "redku",
-      "level": "advanced",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
       "id": "redku.redku-shell.launcher",
       "group": "redku-shell",
       "title": "Open the app launcher",
@@ -2223,9 +1882,7 @@
       "tool": "redku-shell",
       "level": "basic",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2237,9 +1894,7 @@
       "tool": "redku-shell",
       "level": "basic",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2251,9 +1906,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2265,9 +1918,7 @@
       "tool": "redku-shell",
       "level": "basic",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2279,9 +1930,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2293,9 +1942,7 @@
       "tool": "redku-shell",
       "level": "basic",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -2308,9 +1955,7 @@
       "tool": "redku-shell",
       "level": "basic",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2322,9 +1967,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2336,9 +1979,7 @@
       "tool": "redku-shell",
       "level": "basic",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2350,9 +1991,7 @@
       "tool": "redku-shell",
       "level": "basic",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2364,9 +2003,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2379,9 +2016,7 @@
       "level": "basic",
       "featured": true,
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2393,9 +2028,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2407,9 +2040,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2421,9 +2052,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2435,9 +2064,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2449,9 +2076,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2463,9 +2088,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2477,9 +2100,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2491,9 +2112,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2505,9 +2124,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2519,9 +2136,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2533,9 +2148,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2547,9 +2160,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2561,9 +2172,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2575,9 +2184,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2589,9 +2196,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2603,9 +2208,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2617,9 +2220,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2631,9 +2232,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2645,9 +2244,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2659,9 +2256,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2673,9 +2268,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2687,9 +2280,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2701,9 +2292,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2715,9 +2304,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2729,9 +2316,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2743,9 +2328,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2757,9 +2340,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2771,9 +2352,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2785,9 +2364,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2799,9 +2376,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2813,9 +2388,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2827,9 +2400,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2841,9 +2412,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2855,9 +2424,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2869,9 +2436,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2883,9 +2448,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2897,9 +2460,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2911,9 +2472,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2925,9 +2484,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2939,9 +2496,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2953,9 +2508,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -2968,9 +2521,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2982,9 +2533,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -2996,9 +2545,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3010,9 +2557,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3024,9 +2569,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3038,9 +2581,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3052,9 +2593,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3066,9 +2605,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -3081,9 +2618,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3096,9 +2631,7 @@
       "level": "basic",
       "featured": true,
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3110,9 +2643,7 @@
       "tool": "redku-shell",
       "level": "basic",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3124,9 +2655,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3138,9 +2667,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3152,9 +2679,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3166,9 +2691,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -3181,9 +2704,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3195,9 +2716,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3209,9 +2728,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3223,9 +2740,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3237,9 +2752,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3251,9 +2764,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3265,9 +2776,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3279,9 +2788,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3293,9 +2800,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3307,9 +2812,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3321,9 +2824,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3335,9 +2836,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3349,9 +2848,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3363,9 +2860,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3377,9 +2872,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3391,9 +2884,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3405,9 +2896,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3419,9 +2908,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3433,9 +2920,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3447,9 +2932,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3461,9 +2944,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3475,9 +2956,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3489,9 +2968,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3503,9 +2980,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3517,9 +2992,7 @@
       "tool": "redku-shell",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3531,9 +3004,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3545,9 +3016,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3559,9 +3028,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3573,9 +3040,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3587,9 +3052,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3601,9 +3064,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3615,9 +3076,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3629,9 +3088,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3643,9 +3100,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3657,9 +3112,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3671,9 +3124,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3685,9 +3136,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3699,9 +3148,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3713,9 +3160,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3727,9 +3172,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3741,9 +3184,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3755,9 +3196,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3769,9 +3208,7 @@
       "tool": "redku-shell",
       "level": "internal",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3792,9 +3229,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3928,9 +3363,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3942,9 +3375,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3956,9 +3387,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3970,9 +3399,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3984,9 +3411,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -3998,9 +3423,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4012,9 +3435,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4026,9 +3447,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4040,9 +3459,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4054,9 +3471,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4068,9 +3483,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4082,9 +3495,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4096,9 +3507,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4110,9 +3519,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4124,9 +3531,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4138,9 +3543,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4152,9 +3555,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4215,9 +3616,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4229,9 +3628,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4243,9 +3640,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4257,9 +3652,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4271,9 +3664,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4285,9 +3676,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4299,9 +3688,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4313,9 +3700,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -4328,9 +3713,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4342,9 +3725,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "privileged": true
     },
@@ -4963,9 +4344,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4977,9 +4356,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -4991,9 +4368,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5005,9 +4380,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5019,9 +4392,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -5034,9 +4405,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -5049,9 +4418,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5063,9 +4430,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5077,9 +4442,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ],
       "danger": true
     },
@@ -5092,9 +4455,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5106,9 +4467,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5120,9 +4479,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5134,9 +4491,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5148,9 +4503,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5162,9 +4515,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -5552,306 +4903,6 @@
       "level": "internal",
       "compositors": [
         "hyprland"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.caps",
-      "group": "redku-internal",
-      "title": "Read provider capabilities",
-      "command": "redku-wm-niri caps",
-      "description": "Prints the provider capability manifest as JSON.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.act",
-      "group": "redku-internal",
-      "title": "Dispatch a neutral action",
-      "command": "redku-wm-niri act <id>",
-      "description": "Performs one neutral window-manager action.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.watch",
-      "group": "redku-internal",
-      "title": "Stream provider state",
-      "command": "redku-wm-niri watch",
-      "description": "Streams newline-delimited workspace, window, focus, and output frames.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.apply",
-      "group": "redku-internal",
-      "title": "Generate provider configuration",
-      "command": "redku-wm-niri apply <store>",
-      "description": "Writes compositor configuration from the neutral settings store.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.outputs",
-      "group": "redku-internal",
-      "title": "Apply a neutral output layout",
-      "command": "redku-wm-niri outputs <file>",
-      "description": "Applies the neutral display layout in the named file.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.state",
-      "group": "redku-internal",
-      "title": "Read one provider state frame",
-      "command": "redku-wm-niri state",
-      "description": "Prints one complete provider state snapshot as JSON.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.defaults",
-      "group": "redku-internal",
-      "title": "Read provider defaults",
-      "command": "redku-wm-niri defaults",
-      "description": "Prints provider-specific default settings.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.session",
-      "group": "redku-internal",
-      "title": "Print the desktop session entry",
-      "command": "redku-wm-niri session",
-      "description": "Prints the display-manager desktop entry for this provider.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.schema",
-      "group": "redku-internal",
-      "title": "Read provider settings rows",
-      "command": "redku-wm-niri schema",
-      "description": "Prints the exclusive settings rows rendered by Hub.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.binds",
-      "group": "redku-internal",
-      "title": "Read provider keybinds",
-      "command": "redku-wm-niri binds",
-      "description": "Prints compositor-exclusive keybinds for the cheatsheet.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.environment",
-      "group": "redku-internal",
-      "title": "Export the session handle",
-      "command": "redku-wm-niri environment <pid>",
-      "description": "Prints the provider's session handle for one process environment.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.import.metadata",
-      "group": "redku-internal",
-      "title": "Describe a foreign niri tree",
-      "command": "redku-wm-niri import metadata <source>",
-      "description": "Prints metadata for a foreign niri configuration tree.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.import.scan",
-      "group": "redku-internal",
-      "title": "Scan a foreign niri tree",
-      "command": "redku-wm-niri import scan <source>",
-      "description": "Scans a foreign niri configuration tree for Hub import.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.caps",
-      "group": "redku-internal",
-      "title": "Read provider capabilities",
-      "command": "redku-wm-wayfire caps",
-      "description": "Prints the provider capability manifest as JSON.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.act",
-      "group": "redku-internal",
-      "title": "Dispatch a neutral action",
-      "command": "redku-wm-wayfire act <id>",
-      "description": "Performs one neutral window-manager action.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.watch",
-      "group": "redku-internal",
-      "title": "Stream provider state",
-      "command": "redku-wm-wayfire watch",
-      "description": "Streams newline-delimited workspace, window, focus, and output frames.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.apply",
-      "group": "redku-internal",
-      "title": "Generate provider configuration",
-      "command": "redku-wm-wayfire apply <store>",
-      "description": "Writes compositor configuration from the neutral settings store.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.outputs",
-      "group": "redku-internal",
-      "title": "Apply a neutral output layout",
-      "command": "redku-wm-wayfire outputs <file>",
-      "description": "Applies the neutral display layout in the named file.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.state",
-      "group": "redku-internal",
-      "title": "Read one provider state frame",
-      "command": "redku-wm-wayfire state",
-      "description": "Prints one complete provider state snapshot as JSON.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.defaults",
-      "group": "redku-internal",
-      "title": "Read provider defaults",
-      "command": "redku-wm-wayfire defaults",
-      "description": "Prints provider-specific default settings.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.session",
-      "group": "redku-internal",
-      "title": "Print the desktop session entry",
-      "command": "redku-wm-wayfire session",
-      "description": "Prints the display-manager desktop entry for this provider.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.schema",
-      "group": "redku-internal",
-      "title": "Read provider settings rows",
-      "command": "redku-wm-wayfire schema",
-      "description": "Prints the exclusive settings rows rendered by Hub.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.binds",
-      "group": "redku-internal",
-      "title": "Read provider keybinds",
-      "command": "redku-wm-wayfire binds",
-      "description": "Prints compositor-exclusive keybinds for the cheatsheet.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.environment",
-      "group": "redku-internal",
-      "title": "Export the session handle",
-      "command": "redku-wm-wayfire environment <pid>",
-      "description": "Prints the provider's session handle for one process environment.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.pages",
-      "group": "redku-internal",
-      "title": "Fit full-page windows",
-      "command": "redku-wm-wayfire pages",
-      "description": "Runs the helper that keeps full-page windows inside the Wayfire work area.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
       ]
     },
     {
@@ -6908,9 +5959,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -7074,9 +6123,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -7112,8 +6159,7 @@
       "tool": "redku",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri"
+        "hyprland"
       ]
     },
     {
@@ -7143,9 +6189,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -7157,9 +6201,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -7171,9 +6213,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -7185,9 +6225,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -7199,9 +6237,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -7213,9 +6249,7 @@
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [
-        "hyprland",
-        "niri",
-        "wayfire"
+        "hyprland"
       ]
     },
     {
@@ -7373,30 +6407,6 @@
       "level": "internal",
       "compositors": [
         "hyprland"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-niri.binds.store",
-      "group": "redku-internal",
-      "title": "Read provider binds from a store",
-      "command": "redku-wm-niri binds <store>",
-      "description": "Prints compositor-exclusive keybinds resolved from the selected neutral store.",
-      "tool": "redku-wm-niri",
-      "level": "internal",
-      "compositors": [
-        "niri"
-      ]
-    },
-    {
-      "id": "redku.redku-wm-wayfire.binds.store",
-      "group": "redku-internal",
-      "title": "Read provider binds from a store",
-      "command": "redku-wm-wayfire binds <store>",
-      "description": "Prints compositor-exclusive keybinds resolved from the selected neutral store.",
-      "tool": "redku-wm-wayfire",
-      "level": "internal",
-      "compositors": [
-        "wayfire"
       ]
     },
     {

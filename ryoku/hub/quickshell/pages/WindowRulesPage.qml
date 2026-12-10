@@ -27,8 +27,8 @@ Item {
 
     // id -> label across EVERY provider's window-rule vocabulary. The active
     // provider's own list (Settings.windowRuleActions) decides which ids appear
-    // and in what order; a Hyprland-only or niri-only id never shows unless its
-    // provider is the one running. Keys are the exact strings the provider's
+    // and in what order; a provider-specific id never shows unless its provider
+    // is the one running. Keys are the exact strings the provider's
     // config writer switches on, so a rename here silently breaks the rule.
     readonly property var actionLabels: ({
         "float": I18n.tr("Float"), "tile": I18n.tr("Tile"), "pin": I18n.tr("Pin"),

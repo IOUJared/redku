@@ -137,7 +137,7 @@ type daemon struct {
 	wmWindows    []wm.Window
 	wmKbdLayout  string   // active xkb layout, kept warm by watchWindowManager
 	wmKbdList    []string // configured layouts, in switch order
-	wmOverview   bool     // the compositor's native overview is open (niri)
+	wmOverview   bool     // the compositor's native overview is open
 	wmReady      bool
 	wmVersions   map[string]int // frame kind -> publishes since daemon start
 	wmTopic      *stateTopic
