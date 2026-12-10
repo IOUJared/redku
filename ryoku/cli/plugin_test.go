@@ -32,7 +32,7 @@ const goodManifest = `{
   "id": "weathercard",
   "name": "Weather Card",
   "version": "1.2.0",
-  "hosts": ["desktopWidget", "topbarGlyph"],
+  "hosts": ["topbarGlyph", "framePopout"],
   "entryPoints": { "main": "service/Main.qml", "content": "content/Widget.qml" }
 }`
 
@@ -80,6 +80,15 @@ func TestValidateManifestRejections(t *testing.T) {
 			name: "bad host",
 			manifest: `{"id":"badhost","name":"Bad Host","version":"1.0.0",
 				"hosts":["islandGlyph"],"entryPoints":{"main":"service/Main.qml","content":"content/Widget.qml"}}`,
+			files: []string{"service/Main.qml", "content/Widget.qml"},
+			want:  "unknown host",
+		},
+		{
+			// The desktop-widget and sidebar hosts went with their surfaces, so
+			// a manifest that still names one has nowhere to mount.
+			name: "retired host",
+			manifest: `{"id":"retiredhost","name":"Retired Host","version":"1.0.0",
+				"hosts":["desktopWidget"],"entryPoints":{"main":"service/Main.qml","content":"content/Widget.qml"}}`,
 			files: []string{"service/Main.qml", "content/Widget.qml"},
 			want:  "unknown host",
 		},

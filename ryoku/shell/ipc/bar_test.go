@@ -473,7 +473,7 @@ func TestBarCatalogWithPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := `{"id":"myplug","name":"My Plugin","version":"2.1.0",
-		"hosts":["topbarGlyph","desktopWidget"],
+		"hosts":["topbarGlyph","framePopout"],
 		"defaults":{"bar":{"section":"center"}},
 		"metadata":{"settings":[{"key":"accent","type":"choice","label":"Accent",
 			"options":[{"value":"red","label":"Red"},{"value":"blue","label":"Blue"}],"default":"red"}]}}`

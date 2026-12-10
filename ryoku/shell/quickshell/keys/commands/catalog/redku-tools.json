@@ -46,7 +46,10 @@
       "description": "Pairs, trusts, and connects the Bluetooth address. A stale bond may be replaced if connection fails.",
       "tool": "redku-bluetooth-link",
       "level": "advanced",
-      "tags": ["pair", "trust"]
+      "tags": [
+        "pair",
+        "trust"
+      ]
     },
     {
       "id": "redku.redku-cmd-brightness.adjust",
@@ -120,7 +123,10 @@
       "tool": "redku-cmd-caffeine",
       "level": "basic",
       "featured": true,
-      "tags": ["sleep", "idle"]
+      "tags": [
+        "sleep",
+        "idle"
+      ]
     },
     {
       "id": "redku.redku-cmd-calc.calculate",
@@ -130,7 +136,10 @@
       "description": "Evaluates arithmetic, functions, percentages, units, or currencies when the full calculator is installed.",
       "tool": "redku-cmd-calc",
       "level": "basic",
-      "tags": ["math", "calculator"]
+      "tags": [
+        "math",
+        "calculator"
+      ]
     },
     {
       "id": "redku.redku-cmd-color-picker.pick",
@@ -142,7 +151,10 @@
       "level": "basic",
       "featured": true,
       "requires": "hyprpicker",
-      "tags": ["hex", "clipboard"]
+      "tags": [
+        "hex",
+        "clipboard"
+      ]
     },
     {
       "id": "redku.redku-cmd-folders.tint",
@@ -221,7 +233,10 @@
       "description": "Captures a region or uses an image file, uploads it for visual search, and opens the result.",
       "tool": "redku-cmd-google-lens",
       "level": "basic",
-      "tags": ["lens", "reverse image"]
+      "tags": [
+        "lens",
+        "reverse image"
+      ]
     },
     {
       "id": "redku.redku-cmd-nightlight.status",
@@ -259,7 +274,10 @@
       "tool": "redku-cmd-nightlight",
       "level": "basic",
       "featured": true,
-      "tags": ["warm", "temperature"]
+      "tags": [
+        "warm",
+        "temperature"
+      ]
     },
     {
       "id": "redku.redku-cmd-nightlight.restore",
@@ -288,7 +306,10 @@
       "tool": "redku-cmd-ocr",
       "level": "basic",
       "requires": "tesseract",
-      "tags": ["text", "clipboard"]
+      "tags": [
+        "text",
+        "clipboard"
+      ]
     },
     {
       "id": "redku.redku-cmd-qr-scan.scan",
@@ -299,7 +320,10 @@
       "tool": "redku-cmd-qr-scan",
       "level": "basic",
       "requires": "zbar",
-      "tags": ["barcode", "clipboard"]
+      "tags": [
+        "barcode",
+        "clipboard"
+      ]
     },
     {
       "id": "redku.redku-cmd-radio.stations",
@@ -375,7 +399,10 @@
       "level": "basic",
       "featured": true,
       "requires": "gpu-screen-recorder",
-      "tags": ["video", "screen"]
+      "tags": [
+        "video",
+        "screen"
+      ]
     },
     {
       "id": "redku.redku-cmd-record.stop",
@@ -431,7 +458,10 @@
       "tool": "redku-cmd-songrec",
       "level": "basic",
       "requires": "songrec",
-      "tags": ["shazam", "music"]
+      "tags": [
+        "shazam",
+        "music"
+      ]
     },
     {
       "id": "redku.redku-eq.get",
@@ -638,7 +668,9 @@
       "description": "Validates and converts a key-sound pack into a Redku typing profile.",
       "tool": "redku-keysounds-import",
       "level": "advanced",
-      "compositors": ["hyprland"],
+      "compositors": [
+        "hyprland"
+      ],
       "requires": "ffmpeg"
     },
     {
@@ -649,7 +681,9 @@
       "description": "Chooses display scales from physical density, applies them, and saves the layout.",
       "tool": "redku-monitor",
       "level": "basic",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.persist",
@@ -659,7 +693,9 @@
       "description": "Writes the current live display arrangement without changing its scale.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.settle",
@@ -669,7 +705,9 @@
       "description": "Reasserts intended display modes after a bad link negotiation. Check mode reports drift without changing it.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.mirror",
@@ -679,7 +717,9 @@
       "description": "Mirrors every other display from the named or currently focused source.",
       "tool": "redku-monitor",
       "level": "basic",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.extend",
@@ -689,7 +729,9 @@
       "description": "Stops mirroring and lays connected displays side by side with density-aware scaling.",
       "tool": "redku-monitor",
       "level": "basic",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.toggle",
@@ -699,7 +741,9 @@
       "description": "Switches connected displays between mirrored and extended layouts.",
       "tool": "redku-monitor",
       "level": "basic",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.list",
@@ -709,7 +753,9 @@
       "description": "Prints connected display details as JSON.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.apply",
@@ -719,7 +765,9 @@
       "description": "Applies an explicit display layout after snapping each scale to a supported value.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.save",
@@ -729,7 +777,9 @@
       "description": "Applies a layout and saves it against the connected display hardware.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.load",
@@ -739,7 +789,9 @@
       "description": "Applies a saved display profile by matching the connected hardware.",
       "tool": "redku-monitor",
       "level": "basic",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.profiles",
@@ -749,7 +801,9 @@
       "description": "Prints saved display profiles as JSON and marks those matching current hardware.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.rm",
@@ -760,7 +814,9 @@
       "tool": "redku-monitor",
       "level": "advanced",
       "danger": true,
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-workspace.desktop",
@@ -770,7 +826,9 @@
       "description": "Prints the current numbered workspace page for the fixed grid model.",
       "tool": "redku-workspace",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-workspace.focus",
@@ -780,7 +838,9 @@
       "description": "Focuses a numbered slot on the current workspace page.",
       "tool": "redku-workspace",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-workspace.move",
@@ -790,7 +850,9 @@
       "description": "Moves the focused window to a workspace slot and follows it.",
       "tool": "redku-workspace",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-workspace.movesilent",
@@ -800,7 +862,9 @@
       "description": "Moves the focused window to a workspace slot without following it.",
       "tool": "redku-workspace",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-workspace.hide",
@@ -810,7 +874,9 @@
       "description": "Moves the focused window into or out of Redku's scratch workspace.",
       "tool": "redku-workspace",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-workspace.scratch",
@@ -820,7 +886,9 @@
       "description": "Shows or hides the scratch workspace while preserving normal workspace focus.",
       "tool": "redku-workspace",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-bt-audio.cards",
@@ -931,7 +999,10 @@
       "tool": "redku-hw-backlight-fix",
       "level": "advanced",
       "privileged": true,
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-gpu.detect",
@@ -1485,7 +1556,10 @@
       "description": "Prints the partition identifier and device for a detected Windows boot manager.",
       "tool": "redku-windows-entry",
       "level": "advanced",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-windows-entry.emit",
@@ -1495,7 +1569,10 @@
       "description": "Prints a Limine chainload block for the given partition identifier without changing files.",
       "tool": "redku-windows-entry",
       "level": "advanced",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-windows-entry.sync",
@@ -1507,7 +1584,10 @@
       "level": "advanced",
       "privileged": true,
       "danger": true,
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-base-os.detect",
@@ -1638,7 +1718,10 @@
       "tool": "redku-nvidia-guard",
       "level": "internal",
       "privileged": true,
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-gpu-detect.load",
@@ -1658,7 +1741,10 @@
       "tool": "redku-gpu-lib32",
       "level": "internal",
       "privileged": true,
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-hw-asus-aura.detect",
@@ -2115,7 +2201,10 @@
       "description": "Builds community packages one at a time as the current user. Package build scripts can execute arbitrary code.",
       "tool": "redku-pkg-aur-add",
       "level": "internal",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-pkg-cachyos.enable",
@@ -2126,7 +2215,9 @@
       "tool": "redku-pkg-cachyos",
       "level": "internal",
       "privileged": true,
-      "editions": ["arch"]
+      "editions": [
+        "arch"
+      ]
     },
     {
       "id": "redku.redku-pkg-multilib.enable",
@@ -2137,7 +2228,10 @@
       "tool": "redku-pkg-multilib",
       "level": "internal",
       "privileged": true,
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-pkg-remove.remove",
@@ -2151,29 +2245,11 @@
       "danger": true
     },
     {
-      "id": "redku.redku-plugins-place.desktop-widget",
-      "group": "redku-internal",
-      "title": "Place a desktop plugin",
-      "command": "redku-plugins-place <id> desktopWidget <x> <y>",
-      "description": "Writes a plugin's desktop position and optional visual settings.",
-      "tool": "redku-plugins-place",
-      "level": "internal"
-    },
-    {
       "id": "redku.redku-plugins-place.frame-popout",
       "group": "redku-internal",
       "title": "Place a frame popout",
       "command": "redku-plugins-place <id> framePopout <edge> <align> <hover-width> <hover-height>",
       "description": "Writes a plugin's frame edge, alignment, and activation geometry.",
-      "tool": "redku-plugins-place",
-      "level": "internal"
-    },
-    {
-      "id": "redku.redku-plugins-place.sidebar-card",
-      "group": "redku-internal",
-      "title": "Place a sidebar card",
-      "command": "redku-plugins-place <id> sidebarCard <tab> <order>",
-      "description": "Writes a plugin card's sidebar tab, order, label, and glyph.",
       "tool": "redku-plugins-place",
       "level": "internal"
     },
@@ -2268,7 +2344,10 @@
       "tool": "redku-boot-apply",
       "level": "internal",
       "privileged": true,
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-polkit-reload.reload",
@@ -2387,7 +2466,10 @@
       "description": "Rebuilds the selected Material pointer from the wallpaper accent or supplied colour and applies it live.",
       "tool": "redku-cursor-material-recolor",
       "level": "advanced",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-cursor-material-recolor.full",
@@ -2397,7 +2479,10 @@
       "description": "Rebuilds both native Wayland and compatibility pointer assets synchronously. The raster pass can take several seconds.",
       "tool": "redku-cursor-material-recolor",
       "level": "advanced",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-cursor-material-recolor.x11only",
@@ -2407,7 +2492,10 @@
       "description": "Runs the locked background raster pass for compatibility applications.",
       "tool": "redku-cursor-material-recolor",
       "level": "internal",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-cmd-color-picker.repeat",
@@ -2572,7 +2660,9 @@
       "description": "Chooses physical-density scales and saves them under the supplied profile name.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.settle-check",
@@ -2582,7 +2672,9 @@
       "description": "Reports a bad display-link negotiation without changing the live layout.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-monitor.mirror-source",
@@ -2592,7 +2684,9 @@
       "description": "Mirrors every other connected display from the named source.",
       "tool": "redku-monitor",
       "level": "advanced",
-      "compositors": ["hyprland"]
+      "compositors": [
+        "hyprland"
+      ]
     },
     {
       "id": "redku.redku-bt-audio.list-address",
@@ -2611,7 +2705,10 @@
       "description": "Reports the hardware-gated boot repair without changing boot settings.",
       "tool": "redku-hw-backlight-fix",
       "level": "advanced",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-gpu.detect-json",
@@ -2714,7 +2811,10 @@
       "description": "Prints the matching 32-bit graphics packages without installing them.",
       "tool": "redku-gpu-lib32",
       "level": "internal",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-hw-qmk.path",
@@ -2726,24 +2826,6 @@
       "level": "internal"
     },
     {
-      "id": "redku.redku-plugins-place.desktop-widget-full",
-      "group": "redku-internal",
-      "title": "Place and style a desktop plugin",
-      "command": "redku-plugins-place <id> desktopWidget <x> <y> <scale> <locked> <opacity>",
-      "description": "Writes a plugin's desktop position, scale, lock state, and opacity.",
-      "tool": "redku-plugins-place",
-      "level": "internal"
-    },
-    {
-      "id": "redku.redku-plugins-place.sidebar-card-full",
-      "group": "redku-internal",
-      "title": "Place and label a sidebar card",
-      "command": "redku-plugins-place <id> sidebarCard <tab> <order> <label> <glyph>",
-      "description": "Writes a plugin card's sidebar tab, order, label, and glyph.",
-      "tool": "redku-plugins-place",
-      "level": "internal"
-    },
-    {
       "id": "redku.redku-cursor-material-recolor.apply-colour",
       "group": "redku-look",
       "title": "Recolour the pointer manually",
@@ -2751,7 +2833,10 @@
       "description": "Rebuilds and applies the selected Material pointer from the supplied colour.",
       "tool": "redku-cursor-material-recolor",
       "level": "advanced",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-cursor-material-recolor.apply-force",
@@ -2761,7 +2846,10 @@
       "description": "Rebuilds and applies the Material pointer even when it is not the selected theme.",
       "tool": "redku-cursor-material-recolor",
       "level": "advanced",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     },
     {
       "id": "redku.redku-cursor-material-recolor.full-colour",
@@ -2771,7 +2859,10 @@
       "description": "Synchronously rebuilds both native Wayland and compatibility pointer assets from the supplied colour.",
       "tool": "redku-cursor-material-recolor",
       "level": "advanced",
-      "editions": ["arch", "cachyos"]
+      "editions": [
+        "arch",
+        "cachyos"
+      ]
     }
   ]
 }

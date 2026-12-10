@@ -1169,7 +1169,7 @@ func TestRiceCaptureCarriesEveryVisualStore(t *testing.T) {
 	write(shellStorePath(), `{}`)
 	write(launcherStorePath(), `{}`)
 	write(themeStatePath(), `{"followWallpaper":true}`)
-	write(pluginsStorePath(), `{"mjw-calc":{"enabled":true,"host":"desktopWidget","placement":{"desktopWidget":{"x":120,"y":80}},"settings":{"digits":6}}}`)
+	write(pluginsStorePath(), `{"mjw-calc":{"enabled":true,"host":"topbarGlyph","placement":{"host":"topbarGlyph"},"settings":{"digits":6}}}`)
 	write(stageStorePath(), `{"edge":0.15,"quality":"fine"}`)
 	write(matugenStorePath(), `{"schemeType":"scheme-vibrant","themeRyokuApps":true}`)
 	write(ryogamiStorePath(), `{"transition":{"shader":"morph"},"performance":{"gpuDevice":"uuid:deadbeef"},"monitor":"eDP-1","integrations":[{"name":"wallhaven"}]}`)
@@ -1374,10 +1374,10 @@ func TestRiceApplyLeavesExactlyItsWidgets(t *testing.T) {
 		}
 	}
 	w(widgetsStorePath(), `{"clockEnabled":true,"calendarEnabled":true,"monitors":{"eDP-1":{"shapeEnabled":true}}}`)
-	w(pluginsStorePath(), `{"mjw-sticker":{"enabled":true,"host":"desktopWidget","settings":{"size":200}}}`)
+	w(pluginsStorePath(), `{"mjw-sticker":{"enabled":true,"host":"topbarGlyph","settings":{"size":200}}}`)
 	w(ricePath("desk"), `{"schema":1,"slug":"desk","name":"Desk","look":{
 	  "widgets":{"weatherEnabled":true,"weatherX":900},
-	  "plugins":{"mjw-calc":{"enabled":true,"host":"desktopWidget"}}}}`)
+	  "plugins":{"mjw-calc":{"enabled":true,"host":"topbarGlyph"}}}}`)
 	if err := applyRice("desk", nil); err != nil {
 		t.Fatal(err)
 	}

@@ -81,15 +81,15 @@ func TestPluginNewBarManifest(t *testing.T) {
 	}
 }
 
-// TestPluginNewDesktopNoPanel checks the desktop host omits the panel file and
+// TestPluginNewPopoutNoPanel checks the popout host omits the panel file and
 // the panel manifest fields.
-func TestPluginNewDesktopNoPanel(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "desky")
-	if err := scaffoldPlugin(dir, "desky", "Desky", "QA <qa@example.com>", "desktopWidget", false); err != nil {
+func TestPluginNewPopoutNoPanel(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "popout")
+	if err := scaffoldPlugin(dir, "popout", "Popout", "QA <qa@example.com>", "framePopout", false); err != nil {
 		t.Fatal(err)
 	}
 	if fileThere(filepath.Join(dir, "content/Panel.qml")) {
-		t.Errorf("desktop scaffold should not ship content/Panel.qml")
+		t.Errorf("popout scaffold should not ship content/Panel.qml")
 	}
 	var m map[string]any
 	b, _ := os.ReadFile(filepath.Join(dir, "manifest.json"))
@@ -98,13 +98,13 @@ func TestPluginNewDesktopNoPanel(t *testing.T) {
 	}
 	ep, _ := m["entryPoints"].(map[string]any)
 	if _, ok := ep["panel"]; ok {
-		t.Errorf("desktop manifest should not declare a panel entry point")
+		t.Errorf("popout manifest should not declare a panel entry point")
 	}
 	if _, ok := m["panel"]; ok {
-		t.Errorf("desktop manifest should not declare a panel width")
+		t.Errorf("popout manifest should not declare a panel width")
 	}
 	hosts, _ := m["hosts"].([]any)
-	if len(hosts) != 1 || hosts[0] != "desktopWidget" {
+	if len(hosts) != 1 || hosts[0] != "framePopout" {
 		t.Errorf("host wrong: %v", hosts)
 	}
 }

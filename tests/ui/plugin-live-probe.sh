@@ -27,7 +27,7 @@ write_plugin() {
         mkdir -p "$plugin_root/$dir"
     done
     cat >"$plugin_root/manifest.json" <<EOF
-{"id":"fixture","name":"Fixture","version":"$version","entryPoints":{"main":"service/Main.qml","content":"content/Widget.qml"},"defaults":{"host":"desktopWidget"}}
+{"id":"fixture","name":"Fixture","version":"$version","entryPoints":{"main":"service/Main.qml","content":"content/Widget.qml"},"defaults":{"host":"topbarGlyph"}}
 EOF
     cat >"$plugin_root/shared/Inner.qml" <<EOF
 import QtQuick

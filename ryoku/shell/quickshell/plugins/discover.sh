@@ -12,11 +12,11 @@
 # actually turned on.
 #
 # one pass, one jq. this script runs on every placement write -- every time a
-# desktop widget is dragged, resized or recoloured -- and a per-plugin jq call
-# was ~10 process spawns each, close to a second of CPU on a full desktop. the
-# shell forks that in the middle of a drag and the whole desktop janks. so bash
-# only globs the manifests here and hands them to a single jq by name; the merge
-# and the dedupe happen there.
+# bar plugin is shown, moved or recoloured -- and a per-plugin jq call was ~10
+# process spawns each, close to a second of CPU on a full desktop. the shell
+# forks that in the middle of an edit and the whole desktop janks. so bash only
+# globs the manifests here and hands them to a single jq by name; the merge and
+# the dedupe happen there.
 set -euo pipefail
 
 cfg_home="${XDG_CONFIG_HOME:-$HOME/.config}"

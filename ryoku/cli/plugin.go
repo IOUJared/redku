@@ -23,7 +23,7 @@ import (
 
 // knownHosts is the set a manifest may declare (docs/plugins.md). A manifest
 // naming any other host is rejected.
-var knownHosts = map[string]bool{"framePopout": true, "desktopWidget": true, "topbarGlyph": true, "sidebarCard": true}
+var knownHosts = map[string]bool{"framePopout": true, "topbarGlyph": true}
 
 // pluginIDRe is the id grammar the shell's discover.sh enforces: lowercase
 // alphanumerics and dashes, not starting with a dash.
@@ -180,7 +180,7 @@ func validateManifest(dir string, reserved map[string]bool) (manifest, error) {
 	}
 	for _, h := range rm.Hosts {
 		if !knownHosts[h] {
-			return manifest{}, fmt.Errorf(i18n.T("unknown host %q (allowed: framePopout, desktopWidget, topbarGlyph, sidebarCard)"), h)
+			return manifest{}, fmt.Errorf(i18n.T("unknown host %q (allowed: framePopout, topbarGlyph)"), h)
 		}
 	}
 	for label, p := range map[string]string{"entryPoints.main": rm.EntryPoints.Main, "entryPoints.content": rm.EntryPoints.Content} {

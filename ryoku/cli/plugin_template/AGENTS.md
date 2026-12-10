@@ -57,7 +57,7 @@ privileged/network capability.
 
 ## The workflow
 
-1. `redku plugin new <id> [--bar|--desktop|--popout|--sidebar]` scaffolds this
+1. `redku plugin new <id> [--bar|--popout]` scaffolds this
    folder (already done). This scaffold selected `{{HOST}}`.
 2. Edit `service/Main.qml` for logic and `content/Widget.qml` for the view.
    Edit `content/Panel.qml` only for a bar plugin. Capture
@@ -65,26 +65,19 @@ privileged/network capability.
 3. `redku plugin validate <dir>` and fix every blocking finding (warnings are
    advisory but read them).
 4. `redku plugin add <dir> --yes`, then enable and place it under
-   **Redku Settings > Add-ons**. For a bar plugin, `--bar` enables it on the
-   current bar immediately.
+   **QS Bar Settings > Community**. For a bar plugin, `--bar` enables it on
+   the current bar immediately.
 5. `redku plugin share <id>` ONLY when the user asks to publish. Never share a
    plugin unless asked.
 
 ## What the host sets
 
-Redku ships four hosts: `topbarGlyph`, `desktopWidget`, `framePopout`, and
-`sidebarCard`. They all mount `content/Widget.qml`; only a bar plugin may add
-`content/Panel.qml`.
+Redku ships two hosts: `topbarGlyph` (a slot on the bar) and `framePopout`
+(a panel that opens from the desktop's edge). Both mount `content/Widget.qml`;
+only a bar plugin may add `content/Panel.qml`.
 
-The bar, desktop, and popout hosts set `pluginApi`, `s`, `active`, `density`, and
-`widthBudget`. Read them; never assign them.
-
-For `sidebarCard`, the widget root is an `Item` with
-`pragma ComponentBehavior: Bound`. The host sets `s`, `open`, `reveal`,
-`tabActive`, `width`, and `pluginApi`; the card reports `implicitHeight` and
-declares `signal requestClose()`. Read host-set values and never assign them.
-There is no `content/Sidebar.qml`. Redku draws the card plate and owns its
-position, size, motion, and chrome.
+The host sets `pluginApi`, `s`, `active`, `density`, and `widthBudget`. Read
+them; never assign them.
 
 `pluginApi` exposes:
 

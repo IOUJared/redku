@@ -11,12 +11,9 @@ demo is a counter that ticks once a second; edit it into your own plugin.
 - **Panel** (`content/Panel.qml`): present only in a `--bar` scaffold; the bar
   opens it beneath the glyph.
 
-Redku ships four hosts: `topbarGlyph`, `desktopWidget`, `framePopout`, and
-`sidebarCard`. A sidebar card still uses `content/Widget.qml` plus
-`service/Main.qml`; it does not have a separate sidebar entry point. Its root
-`Item` exposes `s`, `open`, `reveal`, `tabActive`, `pluginApi`, and
-`requestClose()`. Redku owns its `width`, and the item reports only its
-`implicitHeight`.
+Redku ships two hosts: `topbarGlyph` (a slot on the bar) and `framePopout`
+(a panel that opens from the desktop's edge). Both mount the same
+`content/Widget.qml`; only a bar plugin adds `content/Panel.qml`.
 
 ## What it reads and writes
 
@@ -48,8 +45,9 @@ redku plugin validate .
 redku plugin add . --yes
 ```
 
-Enable and place it under **Redku Settings > Add-ons**. A bar plugin can instead
-use `redku plugin add . --bar --yes` to enable it on the current bar immediately.
+Enable and place it under **QS Bar Settings > Community**. A bar plugin can
+instead use `redku plugin add . --bar --yes` to enable it on the current bar
+immediately.
 
 ## Author
 
