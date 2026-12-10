@@ -4185,7 +4185,7 @@
       "group": "redku-import",
       "title": "Save rice metadata",
       "command": "redku-hub rice save <json>",
-      "description": "Validates and saves rice metadata from the Hub editor.",
+      "description": "Validates a rice metadata JSON payload and saves it as a rice.",
       "tool": "redku-hub",
       "level": "advanced",
       "compositors": [

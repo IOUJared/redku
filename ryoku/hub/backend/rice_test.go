@@ -278,51 +278,41 @@ func TestRiceWindowSectionsLegacyManifestIsUnchanged(t *testing.T) {
 	}
 }
 
-func TestCaptureRiceFallsBackToOptimizedWallpaper(t *testing.T) {
+// A recorded wallpaper that is gone stays out of the rice: capture never hunts
+// a converted sibling or a legacy daemon's output cache, it just skips the
+// asset and says so.
+func TestCaptureRiceSkipsMissingWallpaper(t *testing.T) {
 	root := t.TempDir()
 	config := filepath.Join(root, "config")
 	state := filepath.Join(root, "state")
-	cache := filepath.Join(root, "cache")
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("XDG_STATE_HOME", state)
-	t.Setenv("XDG_CACHE_HOME", cache)
 	t.Setenv("REDKU_SYSTEM_RICES_DIR", t.TempDir())
-	for _, dir := range []string{filepath.Join(config, "redku"), state, filepath.Join(cache, "ryogami"), filepath.Join(root, "walls")} {
+	for _, dir := range []string{filepath.Join(config, "redku"), state, filepath.Join(root, "walls")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-
 	missing := filepath.Join(root, "walls", "saved.png")
-	optimized := filepath.Join(root, "walls", "saved.webp")
-	if err := os.WriteFile(optimized, []byte("WEBP"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "walls", "saved.webp"), []byte("WEBP"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(state, "redku-wallpaper"), []byte(missing+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cache, "ryogami", "outputs.json"),
-		[]byte(`{"*":{"type":"static","path":"`+missing+`"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(themeStatePath(), []byte(`{"followWallpaper":true}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	rice, err := captureRice("Recovered", nil)
+	rice, err := captureRice("Gone", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rice.Assets.Wallpaper != "wall.webp" {
-		t.Fatalf("wallpaper asset = %q, want wall.webp", rice.Assets.Wallpaper)
+	if rice.Assets.Wallpaper != "" {
+		t.Fatalf("a missing wall was bundled: %q", rice.Assets.Wallpaper)
 	}
-	dir := filepath.Join(ricesDir(), "recovered")
-	if got, err := os.ReadFile(filepath.Join(dir, "wall.webp")); err != nil || string(got) != "WEBP" {
-		t.Fatalf("captured wallpaper = %q, %v", got, err)
-	}
-	if !isFile(filepath.Join(dir, "preview.png")) {
-		t.Fatal("optimized wallpaper preview was not captured")
+	if isFile(filepath.Join(ricesDir(), "gone", "wall.webp")) {
+		t.Fatal("capture followed the retired optimized sibling")
 	}
 }
 
@@ -689,11 +679,10 @@ func TestSquareShellAndKeybindRoundTrip(t *testing.T) {
 	}
 }
 
-// the widened snapshot: widgets/visualizer/decor travel as whole-store look,
-// a decor's picture is bundled and its src rewritten to rice://, the brand
-// layer bundles its mark, and a live (video) wallpaper is recorded without
-// ever being handed to the tile <Image> as a preview.
-func TestCaptureNewStoresDecorsAndLiveWall(t *testing.T) {
+// a capture carries the launcher, theme and plugin look whole, bundles the
+// brand layer's mark, and records a live (video) wallpaper without ever
+// handing it to the tile <Image> as a preview.
+func TestCaptureBrandAndLiveWall(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
@@ -709,19 +698,14 @@ func TestCaptureNewStoresDecorsAndLiveWall(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	decorPic := filepath.Join(dir, "pics", "cat.png")
 	mark := filepath.Join(dir, "pics", "mark.png")
 	clip := filepath.Join(dir, "pics", "wave.mp4")
-	w(decorPic, "PNG")
 	w(mark, "PNG")
 	w(clip, "MP4")
 	writeDesktopStore(t, `{"appearance":{"rounding":8}}`)
 	w(shellStorePath(), `{"frameBars":{"style":"ryoku-frame"}}`)
 	w(launcherStorePath(), `{"bgBlur":0.4,"radius":22}`)
 	w(themeStatePath(), `{"followWallpaper":true}`)
-	w(widgetsStorePath(), `{"clock24h":true,"clockScale":1.2}`)
-	w(visualizerStorePath(), `{"bars":116,"style":"bars"}`)
-	w(decorStorePath(), `{"input.touchpad":{"shot":6,"zoom":1,"src":"file://`+decorPic+`"},"input.map":{"shot":10,"src":""}}`)
 	w(brandStorePath(), `{"name":"Berserk","markText":"力","markImage":"`+mark+`"}`)
 	w(filepath.Join(dir, "state", "redku-wallpaper"), clip+"\n")
 
@@ -729,22 +713,11 @@ func TestCaptureNewStoresDecorsAndLiveWall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Look["widgets"]["clock24h"] != true {
-		t.Fatalf("widgets look missing: %v", r.Look["widgets"])
-	}
-	if r.Look["visualizer"]["style"] != "bars" {
-		t.Fatalf("visualizer look missing: %v", r.Look["visualizer"])
-	}
 	if r.Look["launcher"]["bgBlur"] != 0.4 {
 		t.Fatalf("launcher bgBlur not captured: %v", r.Look["launcher"])
 	}
-	tp := r.Look["decor"]["input.touchpad"].(map[string]any)
-	src, _ := tp["src"].(string)
-	if !strings.HasPrefix(src, "rice://decor-") {
-		t.Fatalf("decor src not bundled: %q", src)
-	}
-	if !isFile(filepath.Join(ricesDir(), "wave", strings.TrimPrefix(src, "rice://"))) {
-		t.Fatal("bundled decor picture missing from the rice folder")
+	if len(r.Look["widgets"]) != 0 || len(r.Look["visualizer"]) != 0 || len(r.Look["decor"]) != 0 {
+		t.Fatalf("retired store captured: %v", r.Look)
 	}
 	raw, ok := r.Layers["brand"]
 	if !ok {
@@ -769,16 +742,20 @@ func TestCaptureNewStoresDecorsAndLiveWall(t *testing.T) {
 
 	// preflight mirrors the same coverage before the save.
 	pf := preflightData()
-	if pf["live"] != true || pf["decors"] != 2 || pf["widgets"] != true {
+	if pf["live"] != true || pf["wallpaper"] != true || pf["plugins"] != false {
 		t.Fatalf("preflight = %v", pf)
+	}
+	for _, k := range []string{"decors", "widgets", "stage", "visualizer"} {
+		if _, ok := pf[k]; ok {
+			t.Fatalf("preflight still reports retired %q: %v", k, pf)
+		}
 	}
 }
 
-// applying a rice with the widened look writes the new stores, lands decor
-// and brand pictures under rice-assets (never pointing into the rices dir),
-// routes a video wallpaper to the livewalls pool, and .previous snapshots the
-// new stores so restore reverts them.
-func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
+// applying a rice lands the brand layer's pictures under rice-assets (never
+// pointing into the rices dir), routes a video wallpaper to the livewalls
+// pool, and .previous snapshots the store so restore reverts it.
+func TestApplyBrandAndVideoWall(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
@@ -805,9 +782,6 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 	w(shellStorePath(), `{"frameBars":{"style":"slate-frame"}}`)
 	w(launcherStorePath(), `{}`)
 	w(themeStatePath(), `{"followWallpaper":true}`)
-	w(widgetsStorePath(), `{"clock24h":false}`)
-	w(visualizerStorePath(), `{"bars":32}`)
-	w(decorStorePath(), `{}`)
 	w(brandStorePath(), `{"name":"Old"}`)
 
 	rdir := filepath.Join(ricesDir(), "wave")
@@ -815,7 +789,6 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 		t.Fatal(err)
 	}
 	w(filepath.Join(rdir, "wall.mp4"), "MP4")
-	w(filepath.Join(rdir, "decor-input-touchpad.png"), "PNG")
 	w(filepath.Join(rdir, "brandmark.png"), "PNG")
 	w(ricePath("wave"), `{"schema":1,"slug":"wave","name":"Wave",
 	  "color":{"mode":"wallpaper"},
@@ -824,23 +797,16 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 	          "widgets":{"clock24h":true},"visualizer":{"bars":116},
 	          "decor":{"input.touchpad":{"shot":6,"src":"rice://decor-input-touchpad.png"}}},
 	  "layers":{"brand":{"name":"Berserk","markImage":"rice://brandmark.png"}}}`)
+	// an older rice still carries retired look lanes: they are ignored, never
+	// written back.
 
 	if err := applyRice("wave", []string{"brand"}); err != nil {
 		t.Fatal(err)
 	}
-	if readJSONMap(widgetsStorePath())["clock24h"] != true {
-		t.Fatal("widgets look not applied")
-	}
-	if readJSONMap(visualizerStorePath())["bars"].(float64) != 116 {
-		t.Fatal("visualizer look not applied")
-	}
-	dec := readJSONMap(decorStorePath())["input.touchpad"].(map[string]any)
-	src, _ := dec["src"].(string)
-	if !strings.HasPrefix(src, "file://"+filepath.Join(dir, "redku", "rice-assets", "wave")) {
-		t.Fatalf("decor src not rehydrated under rice-assets: %q", src)
-	}
-	if !isFile(strings.TrimPrefix(src, "file://")) {
-		t.Fatal("rehydrated decor picture missing on disk")
+	for _, f := range []string{"widgets.json", "visualizer.json", "decor.json", "stage.json", "ryogami.json"} {
+		if isFile(filepath.Join(dir, "redku", f)) {
+			t.Fatalf("apply wrote retired store %s", f)
+		}
 	}
 	br := readJSONMap(brandStorePath())
 	if br["name"] != "Berserk" {
@@ -859,16 +825,13 @@ func TestApplyNewStoresBrandAndVideoWall(t *testing.T) {
 			t.Fatalf("a video wall must stay in the pool, not be painted as a still: %v", calls)
 		}
 	}
-	if !isFile(filepath.Join(ricesDir(), ".previous", "widgets.json")) {
-		t.Fatal(".previous snapshot missing widgets.json")
+	if !isFile(filepath.Join(ricesDir(), ".previous", "brand.json")) {
+		t.Fatal(".previous snapshot missing brand.json")
 	}
 
 	// the byte-for-byte restore brings the new stores back too.
 	if err := restoreRice(".previous"); err != nil {
 		t.Fatal(err)
-	}
-	if readJSONMap(widgetsStorePath())["clock24h"] != false {
-		t.Fatal("restore did not revert widgets.json")
 	}
 	if readJSONMap(brandStorePath())["name"] != "Old" {
 		t.Fatal("restore did not revert brand.json")
@@ -950,10 +913,10 @@ func TestRunRiceRejectsStoreCommands(t *testing.T) {
 	}
 }
 
-// The widened snapshot carries the whole desktop identity: the theme master
-// (named scheme, GTK choice), the wallpaper daemon's matugen scheme, the
-// fastfetch readout with its emblem, and the lock skin. capture bundles each and
-// apply lands them all on a recipient whose own machine tuning is left alone.
+// A rice carries the whole desktop identity: the theme master (named scheme,
+// GTK choice), the palette engine's scheme, the fastfetch readout with its
+// emblem, and the lock skin. capture bundles each and apply lands them all on a
+// recipient whose own settings are left alone.
 func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
@@ -984,7 +947,7 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	w(shellStorePath(), `{"barStyle":"qsbar"}`)
 	w(launcherStorePath(), `{}`)
 	w(themeStatePath(), `{"followWallpaper":false,"scheme":"mono","gtkTheme":"adwaita","themeApps":true}`)
-	w(ryogamiStorePath(), `{"matugen":{"mode":"dark","schemeType":"scheme-fidelity"},"resource_tier":"high"}`)
+	w(matugenStorePath(), `{"mode":"dark","schemeType":"scheme-fidelity"}`)
 	emblem := filepath.Join(dir, "logo.png")
 	w(emblem, "PNG")
 	w(fastfetchConfigPath(), `{"logo":{"type":"kitty-direct","source":"`+emblem+`"},"display":{"key":{"width":9}}}`)
@@ -997,11 +960,11 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	if r.Look["theme"]["scheme"] != "mono" || r.Look["theme"]["gtkTheme"] != "adwaita" {
 		t.Fatalf("theme master not captured: %v", r.Look["theme"])
 	}
-	if mat, ok := r.Look["ryogami"]["matugen"].(map[string]any); !ok || mat["schemeType"] != "scheme-fidelity" {
-		t.Fatalf("ryogami matugen scheme not captured: %v", r.Look["ryogami"])
+	if r.Look["matugen"]["schemeType"] != "scheme-fidelity" {
+		t.Fatalf("matugen scheme not captured: %v", r.Look["matugen"])
 	}
-	if _, ok := r.Look["ryogami"]["resource_tier"]; ok {
-		t.Fatal("machine tuning (resource_tier) must not travel")
+	if len(r.Look["ryogami"]) != 0 {
+		t.Fatalf("retired wallpaper look captured: %v", r.Look["ryogami"])
 	}
 	rdir := filepath.Join(ricesDir(), r.Slug)
 	if r.Assets.FastfetchStyle != "fastfetch.jsonc" || !isFile(filepath.Join(rdir, "fastfetch.jsonc")) {
@@ -1016,7 +979,7 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 
 	// a recipient with different everything adopts the rice's identity.
 	w(themeStatePath(), `{"followWallpaper":true,"scheme":"light","gtkTheme":"adw"}`)
-	w(ryogamiStorePath(), `{"matugen":{"mode":"light","schemeType":"scheme-tonal-spot"},"resource_tier":"low"}`)
+	w(matugenStorePath(), `{"mode":"light","schemeType":"scheme-tonal-spot","contrast":0.5}`)
 	w(fastfetchConfigPath(), `{"logo":{"type":"builtin"}}`)
 	w(qylockThemePref(), "other/skin\n")
 
@@ -1027,11 +990,11 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	if st.Scheme != "mono" || gtkThemeChoice(st) != "adwaita" {
 		t.Fatalf("apply did not carry the theme master: %+v", st)
 	}
-	if readJSONMap(ryogamiStorePath())["matugen"].(map[string]any)["schemeType"] != "scheme-fidelity" {
+	if readJSONMap(matugenStorePath())["schemeType"] != "scheme-fidelity" {
 		t.Fatal("apply did not carry the matugen scheme")
 	}
-	if readJSONMap(ryogamiStorePath())["resource_tier"] != "low" {
-		t.Fatal("apply must not overwrite machine tuning")
+	if readJSONMap(matugenStorePath())["contrast"].(float64) != 0.5 {
+		t.Fatal("apply must leave a key the rice never carried untouched")
 	}
 	if ff, _ := loadFastfetch(); ff.Logo.Kind != "image" {
 		t.Fatalf("apply did not restore the fastfetch emblem: %+v", ff.Logo)
@@ -1149,11 +1112,10 @@ func TestRehydrateReloadCoverAsset(t *testing.T) {
 }
 
 // A rice is the whole visual desktop: the plugin roster (per-widget settings
-// and placements), the widget stage, the palette engine, and the Profile
-// plate's decor all travel, and the picker's look sections arrive as a
-// allowlist that holds back the author's hardware (gpuDevice, per-monitor
-// clip state) and accounts.
-func TestRiceCaptureCarriesEveryVisualStore(t *testing.T) {
+// and placements) and the palette engine travel whole. Retired rice lanes
+// (wallpaper surface, widget stage, visualizer, desktop decors) never come
+// back into a manifest.
+func TestRiceCaptureCarriesPluginsAndPalette(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
@@ -1170,9 +1132,7 @@ func TestRiceCaptureCarriesEveryVisualStore(t *testing.T) {
 	write(launcherStorePath(), `{}`)
 	write(themeStatePath(), `{"followWallpaper":true}`)
 	write(pluginsStorePath(), `{"mjw-calc":{"enabled":true,"host":"topbarGlyph","placement":{"host":"topbarGlyph"},"settings":{"digits":6}}}`)
-	write(stageStorePath(), `{"edge":0.15,"quality":"fine"}`)
 	write(matugenStorePath(), `{"schemeType":"scheme-vibrant","themeRyokuApps":true}`)
-	write(ryogamiStorePath(), `{"transition":{"shader":"morph"},"performance":{"gpuDevice":"uuid:deadbeef"},"monitor":"eDP-1","integrations":[{"name":"wallhaven"}]}`)
 
 	r, err := captureRice("Whole", nil)
 	if err != nil {
@@ -1186,24 +1146,13 @@ func TestRiceCaptureCarriesEveryVisualStore(t *testing.T) {
 	if s, _ := calc["settings"].(map[string]any); s["digits"] != float64(6) {
 		t.Fatalf("per-widget plugin settings lost: %v", calc["settings"])
 	}
-	if r.Look["stage"]["quality"] != "fine" {
-		t.Fatalf("stage look not captured: %v", r.Look["stage"])
-	}
 	if r.Look["matugen"]["schemeType"] != "scheme-vibrant" {
 		t.Fatalf("palette engine not captured: %v", r.Look["matugen"])
 	}
-	ryog := r.Look["ryogami"]
-	if ryog["transition"] == nil {
-		t.Fatalf("picker transition not captured: %v", ryog)
-	}
-	if _, ok := ryog["performance"]; ok {
-		t.Fatal("the author's gpuDevice must not travel")
-	}
-	if _, ok := ryog["monitor"]; ok {
-		t.Fatal("the author's per-monitor clip state must not travel")
-	}
-	if _, ok := ryog["integrations"]; ok {
-		t.Fatal("external accounts must not travel")
+	for _, lane := range []string{"stage", "stage.json", "visualizer", "decor", "ryogami", "widgets"} {
+		if len(r.Look[lane]) != 0 {
+			t.Fatalf("retired lane %q captured: %v", lane, r.Look[lane])
+		}
 	}
 }
 
@@ -1303,56 +1252,10 @@ func TestRiceExportCreatesMissingDest(t *testing.T) {
 	}
 }
 
-// A desktop that forked its output shows the fork, not the shared values an
-// unforked output follows. The capture carries what that desktop showed, so
-// the rice lands the same on an output with another name.
-func TestRiceCaptureCarriesTheDesktopAsShown(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("HOME", dir)
-	t.Setenv("REDKU_SYSTEM_RICES_DIR", t.TempDir())
-	if err := os.MkdirAll(filepath.Join(dir, "redku"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	store := `{"clockEnabled":true,"clockX":10,"weatherEnabled":false,"weatherX":5,
-	  "monitors":{"eDP-1":{"clockEnabled":false,"weatherEnabled":true,"weatherX":900}}}`
-	if err := os.WriteFile(widgetsStorePath(), []byte(store), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r, err := captureRice("Desk", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := r.Look["widgets"]
-	if w["clockEnabled"] != false || w["weatherEnabled"] != true || w["weatherX"] != 900.0 {
-		t.Fatalf("captured shared values do not show eDP-1's desktop: %v", w)
-	}
-	if monitors, _ := w["monitors"].(map[string]any); monitors["eDP-1"] == nil {
-		t.Fatalf("captured forks lost: %v", w["monitors"])
-	}
-}
-
-func TestWidgetPrimaryOutputPrefersTheFocusedFork(t *testing.T) {
-	focused := func(name string) func() string { return func() string { return name } }
-	both := map[string]any{"monitors": map[string]any{"HDMI-A-1": map[string]any{}, "eDP-1": map[string]any{}}}
-	if got := widgetPrimaryOutput(both, focused("eDP-1")); got != "eDP-1" {
-		t.Fatalf("focused fork not chosen: %q", got)
-	}
-	if got := widgetPrimaryOutput(both, focused("DP-2")); got != "HDMI-A-1" {
-		t.Fatalf("unforked focus did not fall back to the first fork by name: %q", got)
-	}
-	one := map[string]any{"monitors": map[string]any{"eDP-1": map[string]any{}}}
-	if got := widgetPrimaryOutput(one, focused("HDMI-A-1")); got != "eDP-1" {
-		t.Fatalf("the only fork was not chosen: %q", got)
-	}
-}
-
-// Applying a rice leaves exactly its widgets on the desktop: a widget it does
-// not switch on goes off, the recipient's forks give way to the rice's, plugin
-// widgets it does not carry switch off, and a rice without widgets clears the
-// desktop.
-func TestRiceApplyLeavesExactlyItsWidgets(t *testing.T) {
+// Applying a rice leaves exactly its bar plugins on the desktop: a plugin the
+// rice does not carry switches off, and a rice without a roster leaves the
+// installed plugins alone.
+func TestRiceApplyLeavesExactlyItsPlugins(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
@@ -1373,20 +1276,11 @@ func TestRiceApplyLeavesExactlyItsWidgets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w(widgetsStorePath(), `{"clockEnabled":true,"calendarEnabled":true,"monitors":{"eDP-1":{"shapeEnabled":true}}}`)
 	w(pluginsStorePath(), `{"mjw-sticker":{"enabled":true,"host":"topbarGlyph","settings":{"size":200}}}`)
 	w(ricePath("desk"), `{"schema":1,"slug":"desk","name":"Desk","look":{
-	  "widgets":{"weatherEnabled":true,"weatherX":900},
 	  "plugins":{"mjw-calc":{"enabled":true,"host":"topbarGlyph"}}}}`)
 	if err := applyRice("desk", nil); err != nil {
 		t.Fatal(err)
-	}
-	got := readJSONMap(widgetsStorePath())
-	if got["weatherEnabled"] != true || got["clockEnabled"] != false || got["calendarEnabled"] != false {
-		t.Fatalf("desktop widgets after apply: %v", got)
-	}
-	if monitors, _ := got["monitors"].(map[string]any); len(monitors) != 0 {
-		t.Fatalf("the recipient's forks survived the apply: %v", monitors)
 	}
 	plugins := readJSONMap(pluginsStorePath())
 	if sticker, _ := plugins["mjw-sticker"].(map[string]any); sticker["enabled"] != false {
@@ -1396,12 +1290,8 @@ func TestRiceApplyLeavesExactlyItsWidgets(t *testing.T) {
 		t.Fatalf("the rice's plugin widget did not land: %v", calc)
 	}
 
-	w(ricePath("bare"), `{"schema":1,"slug":"bare","name":"Bare","look":{}}`)
-	if err := applyRice("bare", nil); err != nil {
-		t.Fatal(err)
-	}
-	if readJSONMap(widgetsStorePath())["weatherEnabled"] != false {
-		t.Fatal("a rice without widgets left a widget on the desktop")
+	if isFile(filepath.Join(dir, "redku", "widgets.json")) {
+		t.Fatal("apply wrote the retired desktop-widget store")
 	}
 }
 

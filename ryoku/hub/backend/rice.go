@@ -78,16 +78,11 @@ func systemRicesDir() string {
 	return "/usr/share/redku/rices"
 }
 
-func shellStorePath() string      { return filepath.Join(ryokuConfigDir(), "shell.json") }
-func launcherStorePath() string   { return filepath.Join(ryokuConfigDir(), "launcher.json") }
-func widgetsStorePath() string    { return filepath.Join(ryokuConfigDir(), "widgets.json") }
-func visualizerStorePath() string { return filepath.Join(ryokuConfigDir(), "visualizer.json") }
-func decorStorePath() string      { return filepath.Join(ryokuConfigDir(), "decor.json") }
-func brandStorePath() string      { return filepath.Join(ryokuConfigDir(), "brand.json") }
-func ryogamiStorePath() string    { return filepath.Join(ryokuConfigDir(), "ryogami.json") }
-func pluginsStorePath() string    { return filepath.Join(ryokuConfigDir(), "plugins.json") }
-func stageStorePath() string      { return filepath.Join(ryokuConfigDir(), "stage.json") }
-func matugenStorePath() string    { return filepath.Join(ryokuConfigDir(), "matugen.json") }
+func shellStorePath() string    { return filepath.Join(ryokuConfigDir(), "shell.json") }
+func launcherStorePath() string { return filepath.Join(ryokuConfigDir(), "launcher.json") }
+func brandStorePath() string    { return filepath.Join(ryokuConfigDir(), "brand.json") }
+func pluginsStorePath() string  { return filepath.Join(ryokuConfigDir(), "plugins.json") }
+func matugenStorePath() string  { return filepath.Join(ryokuConfigDir(), "matugen.json") }
 func ricePath(slug string) string {
 	return filepath.Join(ricesDir(), slug, "rice.json")
 }
@@ -97,11 +92,10 @@ func ricePath(slug string) string {
 // layers ("all" opts into every one). shell.json and launcher.json capture
 // whole except a small denylist of regional / personal / per-machine keys, so
 // a new look key travels automatically and a snapshot never silently drops
-// what it cannot name. widgets/visualizer/decor/plugins/stage/matugen hold
-// nothing personal and travel whole; brand is identity and travels as an
-// opt-in layer. The list spans the providers' look keys: the shared
-// appearance/cursor/anim plus the layout twins and the extra frame, gradient,
-// backdrop and overview-shadow knobs.
+// what it cannot name. plugins and matugen hold nothing personal and travel
+// whole; brand is identity and travels as an opt-in layer. The list spans the
+// providers' look keys: the shared appearance/cursor/anim plus the layout
+// twins and the extra frame, gradient, backdrop and overview-shadow knobs.
 var riceWindowLook = []string{
 	"appearance", "cursor", "anim", "plugins", "dwindle", "master", "windows",
 	"frame", "borderGradient", "gradientFrom", "gradientTo", "gradientAngle", "gradientRelativeTo",
@@ -113,13 +107,6 @@ var riceHyprLayers = []string{"input", "windowRules", "layerRules", "appOverride
 
 // layers that live outside hypr.json; routed to their own store on apply.
 var riceExtraLayers = []string{"brand"}
-
-// the picker's whole-look sections: everything visual about the wallpaper
-// surface, its transitions and its palette engine. Held back: monitor (the
-// author's per-output clip state), performance and gpuDevice (hardware),
-// integrations (external accounts), general.uiScale (follows the recipient's
-// display), and the current clip itself (the wallpaper travels as an asset).
-var riceRyogamiLook = []string{"components", "display", "effects", "features", "filterBar", "launch", "matugen", "motion", "overviewBackdrop", "transition", "wallpaperMute", "weRender"}
 
 // riceShellOmit / riceLauncherOmit are the keys held back from the whole-store
 // shell / launcher capture: the author's weather city and unit, locale, the
@@ -194,88 +181,6 @@ func overlayStore(path string, src map[string]any, allow []string) error {
 
 func extractStore(path string, allow []string) map[string]any {
 	return pick(readJSONMap(path), allow)
-}
-
-// portableWidgets is the widget store a rice carries: the primary output's
-// fork folded over the shared values, so the rice shows that desktop on any
-// machine whatever its outputs are called. The forks stay as captured, so
-// the same machine gets every output back exactly.
-func portableWidgets(store map[string]any, primary string) map[string]any {
-	out := make(map[string]any, len(store))
-	for k, v := range store {
-		out[k] = v
-	}
-	monitors, _ := store["monitors"].(map[string]any)
-	if fork, ok := monitors[primary].(map[string]any); ok {
-		for k, v := range fork {
-			out[k] = v
-		}
-	}
-	return out
-}
-
-// widgetPrimaryOutput names the output whose desktop a captured rice shows:
-// the only forked output, else the focused one, else the first by name. The
-// compositor is asked only when several outputs are forked.
-func widgetPrimaryOutput(store map[string]any, focused func() string) string {
-	monitors, _ := store["monitors"].(map[string]any)
-	var forked []string
-	for name, fork := range monitors {
-		if _, ok := fork.(map[string]any); ok {
-			forked = append(forked, name)
-		}
-	}
-	switch len(forked) {
-	case 0:
-		return ""
-	case 1:
-		return forked[0]
-	}
-	sort.Strings(forked)
-	current := focused()
-	for _, name := range forked {
-		if name == current {
-			return name
-		}
-	}
-	return forked[0]
-}
-
-// focusedOutput is the compositor's focused output, or "" off a session.
-func focusedOutput() string {
-	snap, err := desktopClient().State()
-	if err != nil {
-		return ""
-	}
-	for _, o := range snap.Outputs {
-		if o.Focused {
-			return o.Name
-		}
-	}
-	return ""
-}
-
-// applyWidgetLayout makes the desktop show exactly the rice's widgets: its
-// values replace the recipient's, its forks replace the recipient's forks,
-// and every widget it does not switch on stays off. Every <widget>Enabled key
-// is a widget's presence flag in this store, so a rice without widgets
-// clears the desktop.
-func applyWidgetLayout(path string, src map[string]any) error {
-	cur := readJSONMap(path)
-	for k := range cur {
-		if strings.HasSuffix(k, "Enabled") {
-			cur[k] = false
-		}
-	}
-	for k, v := range src {
-		cur[k] = v
-	}
-	monitors, _ := src["monitors"].(map[string]any)
-	if monitors == nil {
-		monitors = map[string]any{}
-	}
-	cur["monitors"] = monitors
-	return atomicWrite(path, mustJSON(cur), 0o644)
 }
 
 // applyPluginRoster lands the rice's plugin roster and switches off every
@@ -457,74 +362,6 @@ func recordedWallpaper() string {
 	return strings.TrimSpace(string(b))
 }
 
-func ryogamiCacheDir() string {
-	if paths, ok := readJSONMap(ryogamiStorePath())["paths"].(map[string]any); ok {
-		if path, _ := paths["cache"].(string); path != "" {
-			if strings.HasPrefix(path, "~/") {
-				return filepath.Join(os.Getenv("HOME"), path[2:])
-			}
-			return path
-		}
-	}
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		base = filepath.Join(os.Getenv("HOME"), ".cache")
-	}
-	return filepath.Join(base, "ryogami")
-}
-
-func optimizedWallpaperSibling(path string) string {
-	if path == "" || strings.EqualFold(filepath.Ext(path), ".webp") {
-		return ""
-	}
-	sibling := strings.TrimSuffix(path, filepath.Ext(path)) + ".webp"
-	if isFile(sibling) {
-		return sibling
-	}
-	return ""
-}
-
-func outputWallpapers() []string {
-	outputs := readJSONMap(filepath.Join(ryogamiCacheDir(), "outputs.json"))
-	keys := make([]string, 0, len(outputs))
-	for key := range outputs {
-		if key != "*" {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	if _, ok := outputs["*"]; ok {
-		keys = append([]string{"*"}, keys...)
-	}
-	paths := make([]string, 0, len(keys))
-	for _, key := range keys {
-		entry, _ := outputs[key].(map[string]any)
-		path, _ := entry["path"].(string)
-		if path != "" {
-			paths = append(paths, path)
-		}
-	}
-	return paths
-}
-
-// currentWallpaper prefers live Ryogami output state when the legacy state
-// file was left behind by an optimized replacement.
-func currentWallpaper() string {
-	recorded := recordedWallpaper()
-	if isFile(recorded) {
-		return recorded
-	}
-	for _, path := range outputWallpapers() {
-		if isFile(path) {
-			return path
-		}
-		if sibling := optimizedWallpaperSibling(path); sibling != "" {
-			return sibling
-		}
-	}
-	return optimizedWallpaperSibling(recorded)
-}
-
 func launcherHero() string {
 	if h, ok := readJSONMap(launcherStorePath())["heroImage"].(string); ok {
 		return h
@@ -585,54 +422,6 @@ func validAssetName(n string) bool {
 	return n != "" && !strings.HasPrefix(n, ".") && !strings.ContainsAny(n, "/\\")
 }
 
-// bundleDecorAssets copies each decor's picture into the rice and marks its
-// src rice://<asset>, so the decors travel with the rice instead of pointing
-// at files that exist only on the author's disk.
-func bundleDecorAssets(dir string, decor map[string]any) {
-	for key, v := range decor {
-		ent, ok := v.(map[string]any)
-		if !ok {
-			continue
-		}
-		src, _ := ent["src"].(string)
-		p := strings.TrimPrefix(src, "file://")
-		if p == "" || !isFile(p) {
-			continue
-		}
-		asset := "decor-" + slugify(key) + filepath.Ext(p)
-		if copyFile(p, filepath.Join(dir, asset)) == nil {
-			ent["src"] = "rice://" + asset
-		}
-	}
-}
-
-// rehydrateDecorAssets lands rice://-bundled decor pictures under the config
-// dir and points the entries at the copies, so an applied rice never
-// references the rices folder itself (deleting a rice later must not blank
-// the live desktop). a missing or invalid asset clears the picture; the decor
-// still applies.
-func rehydrateDecorAssets(riceDir, slug string, decor map[string]any) {
-	out := filepath.Join(ryokuConfigDir(), "rice-assets", slug)
-	for _, v := range decor {
-		ent, ok := v.(map[string]any)
-		if !ok {
-			continue
-		}
-		src, _ := ent["src"].(string)
-		if !strings.HasPrefix(src, "rice://") {
-			continue
-		}
-		name := strings.TrimPrefix(src, "rice://")
-		dst := filepath.Join(out, name)
-		if validAssetName(name) && isFile(filepath.Join(riceDir, name)) &&
-			copyFile(filepath.Join(riceDir, name), dst) == nil {
-			ent["src"] = "file://" + dst
-		} else {
-			ent["src"] = ""
-		}
-	}
-}
-
 // rehydrateRiceAsset copies a rice://-referenced file out of the rice folder
 // into rice-assets/<slug>/ and returns where it landed. ok is false when ref is
 // not a rice:// reference or the copy fails, so the caller can drop the field.
@@ -688,7 +477,6 @@ func captureRice(name string, layers []string) (Rice, error) {
 		return Rice{}, fmt.Errorf("a rice needs a name")
 	}
 	hy := readHyprSections()
-	widgets := extractStore(widgetsStorePath(), nil)
 	r := Rice{
 		Schema:      riceSchema,
 		Slug:        slug,
@@ -696,23 +484,17 @@ func captureRice(name string, layers []string) (Rice, error) {
 		Author:      currentUser(),
 		CreatedWith: ryokuVersion(),
 		Look: map[string]map[string]any{
-			"hypr":       pick(hy, riceWindowLook),
-			"shell":      omit(readJSONMap(shellStorePath()), riceShellOmit),
-			"launcher":   omit(readJSONMap(launcherStorePath()), riceLauncherOmit),
-			"widgets":    portableWidgets(widgets, widgetPrimaryOutput(widgets, focusedOutput)),
-			"visualizer": extractStore(visualizerStorePath(), nil),
-			"decor":      extractStore(decorStorePath(), nil),
-			"theme":      readJSONMap(themeStatePath()),
-			"ryogami":    pick(readJSONMap(ryogamiStorePath()), riceRyogamiLook),
+			"hypr":     pick(hy, riceWindowLook),
+			"shell":    omit(readJSONMap(shellStorePath()), riceShellOmit),
+			"launcher": omit(readJSONMap(launcherStorePath()), riceLauncherOmit),
+			"theme":    readJSONMap(themeStatePath()),
 			// the desktop-plugin roster: each placement, its per-widget
 			// settings and its enable flag. Plugin binaries are not part of
 			// a rice; only how they are configured travels with it.
 			"plugins": extractStore(pluginsStorePath(), nil),
-			// the widget stage (edge, shadow, motion, layer order) and the
-			// palette engine (scheme, contrast, per-app templates).
-			"stage":   extractStore(stageStorePath(), nil),
+			// the palette engine (scheme, contrast, per-app templates).
 			"matugen": extractStore(matugenStorePath(), nil),
-			// the Profile plate's decor: hero kind, art, focal point, zoom.
+			// the Profile plate's hero art: kind, source, focal point, zoom.
 			"profile": extractStore(profileConfigPath(), nil),
 		},
 	}
@@ -761,7 +543,7 @@ func captureRice(name string, layers []string) (Rice, error) {
 		return r, err
 	}
 	dir := filepath.Join(ricesDir(), slug)
-	wp := currentWallpaper()
+	wp := recordedWallpaper()
 	if isFile(wp) {
 		asset := "wall" + filepath.Ext(wp)
 		if copyFile(wp, filepath.Join(dir, asset)) == nil {
@@ -771,8 +553,8 @@ func captureRice(name string, layers []string) (Rice, error) {
 		// look's own specimen, exact for stills and the tuned frame for a
 		// live (video) wall.
 		writeRicePreview(dir, wp)
-	} else if recorded := recordedWallpaper(); recorded != "" {
-		fmt.Fprintf(os.Stderr, "redku-hub: rice capture: wallpaper %q is missing and no Ryogami replacement was found\n", recorded)
+	} else if wp != "" {
+		fmt.Fprintf(os.Stderr, "redku-hub: rice capture: wallpaper %q is missing, so the rice carries no wall\n", wp)
 	}
 	if hero := launcherHero(); isFile(hero) {
 		asset := "hero" + filepath.Ext(hero)
@@ -786,8 +568,7 @@ func captureRice(name string, layers []string) (Rice, error) {
 			r.Color.Palette = ""
 		}
 	}
-	bundleDecorAssets(dir, r.Look["decor"])
-	// profile hero: the plate's decor image travels as an asset when it is a
+	// profile hero: the plate's hero image travels as an asset when it is a
 	// custom bake in the profile store; shipped art names resolve against
 	// ~/Pictures/ryodecors on every box, so they need no bundle. The stored
 	// source becomes the bare asset name, which apply copies into profile/.
@@ -902,9 +683,8 @@ func readPalette(path string) map[string]string {
 // a byte-for-byte revert (not an allowlisted merge). that is what makes
 // "restore my original setup" trustworthy.
 var backupStores = []string{
-	"desktop.json", "shell.json", "launcher.json", "theme.json", "ryogami.json",
-	"widgets.json", "visualizer.json", "decor.json", "brand.json", "profile.json",
-	"plugins.json", "stage.json", "matugen.json",
+	"desktop.json", "shell.json", "launcher.json", "theme.json", "brand.json",
+	"profile.json", "plugins.json", "matugen.json",
 }
 
 func snapshotStores(slot string) error {
@@ -918,7 +698,7 @@ func snapshotStores(slot string) error {
 			return err
 		}
 	}
-	if wp := currentWallpaper(); wp != "" {
+	if wp := recordedWallpaper(); wp != "" {
 		_ = atomicWrite(filepath.Join(dir, "wallpaper.path"), []byte(wp), 0o644)
 	}
 	// the fastfetch readout and the qylock skin live outside ~/.config/redku, so
@@ -1136,37 +916,12 @@ func applyRice(slug string, layers []string) error {
 	if err := overlayStore(launcherStorePath(), r.Look["launcher"], nil); err != nil {
 		return fmt.Errorf("apply launcher look: %w", err)
 	}
-	if err := applyWidgetLayout(widgetsStorePath(), r.Look["widgets"]); err != nil {
-		return fmt.Errorf("apply widgets look: %w", err)
-	}
-	if len(r.Look["visualizer"]) > 0 {
-		if err := overlayStore(visualizerStorePath(), r.Look["visualizer"], nil); err != nil {
-			return fmt.Errorf("apply visualizer look: %w", err)
-		}
-	}
-	if len(r.Look["decor"]) > 0 {
-		dec := r.Look["decor"]
-		rehydrateDecorAssets(dir, r.Slug, dec)
-		if err := overlayStore(decorStorePath(), dec, nil); err != nil {
-			return fmt.Errorf("apply decor look: %w", err)
-		}
-	}
-	if len(r.Look["ryogami"]) > 0 {
-		if err := overlayStore(ryogamiStorePath(), r.Look["ryogami"], nil); err != nil {
-			return fmt.Errorf("apply ryogami look: %w", err)
-		}
-	}
 	// The plugin roster lands whole: placements and per-widget settings for
-	// desktop widgets and bar plugins alike. A plugin that is not installed on
-	// the recipient's box stays inert in the file (the registry only renders
-	// what discover.sh finds), so carrying the roster never breaks a lean box.
+	// bar plugins. A plugin that is not installed on the recipient's box stays
+	// inert in the file (the registry only renders what discover.sh finds), so
+	// carrying the roster never breaks a lean box.
 	if err := applyPluginRoster(pluginsStorePath(), r.Look["plugins"]); err != nil {
 		return fmt.Errorf("apply plugins look: %w", err)
-	}
-	if len(r.Look["stage"]) > 0 {
-		if err := overlayStore(stageStorePath(), r.Look["stage"], nil); err != nil {
-			return fmt.Errorf("apply stage look: %w", err)
-		}
 	}
 	if len(r.Look["matugen"]) > 0 {
 		if err := overlayStore(matugenStorePath(), r.Look["matugen"], nil); err != nil {
@@ -1330,9 +1085,9 @@ func reapplyRiceEmblem() (string, error) {
 
 // --- the UI-facing list ----------------------------------------------------
 
-// riceListEntry is a rice plus the fields the Rices tab needs: compatibility
-// against the running Redku, whether it is the applied rice, a preview URL,
-// and whether its wallpaper is a live (video) wall.
+// riceListEntry is a rice plus what `rice list` reports: compatibility against
+// the running Redku, whether it is the applied rice, a preview URL, and whether
+// its wallpaper is a live (video) wall.
 type riceListEntry struct {
 	Rice
 	Compat  string `json:"compat"`
@@ -1416,14 +1171,9 @@ func riceTouches(r Rice, dir string) []riceTouch {
 		{homeRel(filepath.Join(cfg, "shell.json")), "config", "widgets", "Shell: every bar style and its widgets", len(r.Look["shell"]) > 0},
 		{homeRel(filepath.Join(cfg, "theme.json")), "config", "palette", "Colours: palette master", r.Color.Mode != "" || len(r.Look["theme"]) > 0},
 		{homeRel(filepath.Join(cfg, "launcher.json")), "config", "rocket", "Launcher: hero and card", len(r.Look["launcher"]) > 0 || r.Assets.Hero != ""},
-		{homeRel(filepath.Join(cfg, "widgets.json")), "config", "widgets", "Desktop widgets: look and placement", true},
-		{homeRel(filepath.Join(cfg, "plugins.json")), "config", "widgets", "Plugin widgets: placement and settings", true},
-		{homeRel(filepath.Join(cfg, "stage.json")), "config", "widgets", "Widget stage: depth and motion", len(r.Look["stage"]) > 0},
-		{homeRel(filepath.Join(cfg, "visualizer.json")), "config", "widgets", "Audio visualiser", len(r.Look["visualizer"]) > 0},
+		{homeRel(filepath.Join(cfg, "plugins.json")), "config", "widgets", "Bar plugins: placement and settings", true},
 		{homeRel(filepath.Join(cfg, "matugen.json")), "config", "palette", "Palette engine: scheme and apps", len(r.Look["matugen"]) > 0},
-		{homeRel(filepath.Join(cfg, "decor.json")), "config", "image", "Desktop decors (pictures bundled)", len(r.Look["decor"]) > 0},
 		{homeRel(filepath.Join(cfg, "profile.json")), "config", "image", "Profile plate: hero decor", len(r.Look["profile"]) > 0},
-		{homeRel(filepath.Join(cfg, "ryogami.json")), "config", "wallpaper", "Wallpaper surface: transitions and modes", len(r.Look["ryogami"]) > 0},
 		{homeRel(filepath.Join(hyprConfigDir(), "settings.lua")), "output", "refresh", "Hyprland settings (regenerated)", true},
 	}
 	if r.Color.Mode == "fixed" {
@@ -1592,10 +1342,7 @@ func exportReadme(r Rice) string {
 	if r.Assets.Hero != "" {
 		fmt.Fprintf(&b, "  %s   the launcher hero image\n", r.Assets.Hero)
 	}
-	if len(r.Look["decor"]) > 0 {
-		b.WriteString("  decor-*      the desktop decors' pictures\n")
-	}
-	fmt.Fprintf(&b, "\nDrop this folder into ~/.config/redku/rices/ and apply it from\nthe Ryogami picker's Rices tab, or `redku-hub rice apply %s`.\n", r.Slug)
+	fmt.Fprintf(&b, "\nDrop this folder into ~/.config/redku/rices/ and apply it with\n`redku-hub rice apply %s`.\n", r.Slug)
 	return b.String()
 }
 
@@ -1708,7 +1455,7 @@ func forkRice(slug string) (Rice, error) {
 }
 
 // preflightData is what the capture card shows before a save: wallpaper kind,
-// decor count, the non-empty behavior layers, colour mode. the user sees the
+// the non-empty behavior layers, colour mode. the user sees the
 // coverage before naming the rice, instead of after.
 func preflightData() map[string]any {
 	hy := readHyprSections()
@@ -1721,28 +1468,18 @@ func preflightData() map[string]any {
 	if len(readJSONMap(brandStorePath())) > 0 {
 		layers = append(layers, "brand")
 	}
-	decors := 0
-	for _, v := range readJSONMap(decorStorePath()) {
-		if ent, ok := v.(map[string]any); ok && len(ent) > 0 {
-			decors++
-		}
-	}
-	wall := currentWallpaper()
+	wall := recordedWallpaper()
 	return map[string]any{
-		"wallpaper":  wall != "" && isFile(wall),
-		"live":       isVideo(wall),
-		"decors":     decors,
-		"widgets":    len(readJSONMap(widgetsStorePath())) > 0,
-		"plugins":    len(readJSONMap(pluginsStorePath())) > 0,
-		"stage":      len(readJSONMap(stageStorePath())) > 0,
-		"matugen":    len(readJSONMap(matugenStorePath())) > 0,
-		"visualizer": len(readJSONMap(visualizerStorePath())) > 0,
-		"profile":    len(readJSONMap(profileConfigPath())) > 0,
-		"fastfetch":  isFile(fastfetchConfigPath()),
-		"lock":       readLockPref(qylockThemePref()) != "",
-		"layers":     layers,
-		"fixed":      !loadThemeState().FollowWallpaper,
-		"themeApps":  themeAppsOn(loadThemeState()),
+		"wallpaper": wall != "" && isFile(wall),
+		"live":      isVideo(wall),
+		"plugins":   len(readJSONMap(pluginsStorePath())) > 0,
+		"matugen":   len(readJSONMap(matugenStorePath())) > 0,
+		"profile":   len(readJSONMap(profileConfigPath())) > 0,
+		"fastfetch": isFile(fastfetchConfigPath()),
+		"lock":      readLockPref(qylockThemePref()) != "",
+		"layers":    layers,
+		"fixed":     !loadThemeState().FollowWallpaper,
+		"themeApps": themeAppsOn(loadThemeState()),
 	}
 }
 

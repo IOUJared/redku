@@ -91,8 +91,7 @@ sibling pages and the kit's Tokens singleton before changing a page's look.
   swatch cards writing `theme.theme` through the settings daemon (the same key
   the shell's sidebar theme picker reads and writes), plus the Material You
   (Matugen) engine and per-app theming; a **Comfort** tab controls backlight and
-  the night light, and a **Rices** tab captures, imports, applies, exports, and
-  removes installed whole-desktop looks.
+  the night light.
 - **Lockscreen** lists installed qylock themes. Each tile previews the real
   lockscreen and can activate it for both the session lock and SDDM greeter; the
   system-path greeter step asks for a password through pkexec. The login/auth
@@ -115,10 +114,13 @@ sibling pages and the kit's Tokens singleton before changing a page's look.
   surfaces (bars, launchers, notification daemons) matched by namespace.
 - **Autostart** commands run at login, after the base Redku autostart.
 - **Environment** environment variables for the Hyprland session.
-- **Shell** the live editor for the screen frame, the top island (its style: the
-  classic fused island, a floating pill, or none, each with an optional
-  reveal-on-hover), and the desktop visualiser (writes `~/.config/redku/shell.json`
-  and `visualizer.json`).
+- **Shell** the live editor for the screen frame and the top island (its style:
+  the classic fused island, a floating pill, or none, each with an optional
+  reveal-on-hover), written to `~/.config/redku/shell.json`.
+
+Whole-desktop looks (rices) are CLI-only. `redku-hub rice list`, `capture`,
+`apply`, `export`, `import` and `restore` snapshot the look, bundle its assets,
+and keep the previous setup one command away.
 
 ## The override model
 

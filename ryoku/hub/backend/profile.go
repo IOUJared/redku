@@ -1,7 +1,7 @@
 package main
 
-// The Profile page's share backend. profile.json (user-owned, hand-editable, a
-// preference like decor.json) stays the source of truth; a custom hero image
+// The Profile page's share backend. profile.json (user-owned, hand-editable)
+// stays the source of truth; a custom hero image
 // lives beside it in profile/. "export" packs both into one self-contained,
 // portable .ryoprofile envelope (the hero base64-embedded so there is no archive
 // tooling), and "import" validates that envelope and unpacks it back, applying

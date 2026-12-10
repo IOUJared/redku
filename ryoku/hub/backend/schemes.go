@@ -330,7 +330,7 @@ func mustJSON(v any) []byte {
 
 // applyRyokuTheme resets the desktop to the Redku signature in one move: the
 // frame-bars style, square corners everywhere, Space Grotesk type across the
-// shell and apps, and the grainy-mono palette. Wired to the Appearance and Rices pages.
+// shell and apps, and the grainy-mono palette. Wired to the Appearance page.
 func applyRyokuTheme() error {
 	// Merge so sizing, weather and preserved sidebar content choices survive.
 	frameBars, ok := readJSONMap(shellStorePath())["frameBars"].(map[string]any)
@@ -356,7 +356,7 @@ func applyRyokuTheme() error {
 	// GTK type now; the Hyprland autostart pins it on the next login.
 	_ = exec.Command("gsettings", "set", "org.gnome.desktop.interface", "font-name", "Space Grotesk 11").Run()
 	// clear any active-rice marker: the signature is a fresh look, not a rice,
-	// so the Rices page must not keep showing the last rice as applied.
+	// so `rice list` must not keep showing the last rice as applied.
 	setActiveRice("")
 	// the Redku mark: the 力 glyph, no custom logo, tinted to the accent, so the
 	// signature brand reads as Redku (the desktop name is left as the user set it).
