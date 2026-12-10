@@ -42,13 +42,10 @@ const addedEnd = Model.addZoneItem(base, "top", "end", "battery", BarCatalog);
 eq(addedEnd.rails.top.end, ["battery"], "add honours the target zone");
 eq(addedEnd.rails.top.start, [], "add does not touch other zones");
 
-// an incompatible-axis widget is a clean no-op (dock is vertical-only)
-eq(Model.addZoneItem(base, "top", "start", "dock", BarCatalog), base, "add rejects a widget that does not fit the rail axis");
-
 // a widget already on the rail (any zone) cannot be added again to that rail
-const dockLeft = Model.addZoneItem(base, "left", "top", "dock", BarCatalog);
-eq(dockLeft.rails.left.top, ["dock"], "add places a vertical widget on a vertical rail");
-eq(Model.addZoneItem(dockLeft, "left", "bottom", "dock", BarCatalog), dockLeft, "add rejects a widget already present elsewhere on the same rail");
+const btLeft = Model.addZoneItem(base, "left", "top", "bluetooth", BarCatalog);
+eq(btLeft.rails.left.top, ["bluetooth"], "add places a vertical widget on a vertical rail");
+eq(Model.addZoneItem(btLeft, "left", "bottom", "bluetooth", BarCatalog), btLeft, "add rejects a widget already present elsewhere on the same rail");
 eq(Model.addZoneItem(added, "top", "start", "battery", BarCatalog), added, "add rejects a duplicate within the same zone");
 
 // an unknown id is a clean no-op
@@ -77,14 +74,13 @@ eq(Model.setRail(base, "left", { enabled: false }).rails.left.enabled, false, "s
 eq(Model.setRail(base, "left", { reveal: false }).rails.left.reveal, false, "set rail toggles reveal");
 
 // ── railWidgets helper ────────────────────────────────────────────────────────
-const packed = Model.addZoneItem(Model.addZoneItem(dockLeft, "left", "bottom", "clock", BarCatalog), "left", "bottom", "battery", BarCatalog);
-eq(Model.railWidgets(packed, "left"), ["dock", "clock", "battery"], "railWidgets concatenates a rail's zones in order");
+const packed = Model.addZoneItem(Model.addZoneItem(btLeft, "left", "bottom", "clock", BarCatalog), "left", "bottom", "battery", BarCatalog);
+eq(Model.railWidgets(packed, "left"), ["bluetooth", "clock", "battery"], "railWidgets concatenates a rail's zones in order");
 
 // ── subtree preservation ─────────────────────────────────────────────────────
 // every mutation clones the whole current config, so an edit can never drop
 // the menus or surfaces subtrees. Nested dock state is retired; a legacy copy
-// survives normalization only until doctor moves its pins to the universal
-// top-level dock store.
+// survives normalization untouched so an unrelated edit never rewrites it.
 const shipped = FrameBars.defaultConfig(MenuCatalog);
 const subtrees = ["version", "style", "rails", "menus", "surfaces"];
 function preservesAll(config, label) {
@@ -96,7 +92,7 @@ eq(legacyDock.dock, { pinned: ["org.kde.dolphin"] }, "normalization keeps valid 
 preservesAll(Model.setRail(shipped, "left", { size: 64 }), "a rail thickness edit");
 preservesAll(Model.setRail(shipped, "top", { reveal: false }), "a rail visibility edit");
 preservesAll(Model.addZoneItem(base, "left", "top", "vpn", BarCatalog), "a zone widget add");
-preservesAll(Model.removeZoneItem(dockLeft, "left", "top", 0), "a zone widget remove");
+preservesAll(Model.removeZoneItem(btLeft, "left", "top", 0), "a zone widget remove");
 preservesAll(Model.reorderZoneItem(two, "top", "start", 0, 1), "a zone widget reorder");
 // the menus and surfaces the page no longer edits still ride through untouched
 eq(Model.setRail(shipped, "left", { size: 64 }).menus, shipped.menus, "a rail edit carries the menus subtree verbatim");

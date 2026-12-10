@@ -9,7 +9,7 @@ import Ryoku.Ui.Singletons
 
 // QS Bar Settings: the panel the bar's 力 logo opens. It keeps the bar's form,
 // panel appearance and picker style together, then gives identity, layout,
-// widgets, dock and community additions their own routes. Desktop widgets,
+// widgets and community additions their own routes. Desktop widgets,
 // mid-work switches and session actions keep their existing homes outside this
 // panel.
 //
@@ -99,14 +99,6 @@ PanelWindow {
               searchTags: ["workspace", "spaces", "marker", "dots", "numbers", "kanji", "pacman", "aurora", "count"], description: I18n.tr("How many workspaces the bar shows and the marker each wears.") },
             { id: "widgets.ai", name: I18n.tr("AI usage tools"), route: "widgets", category: I18n.tr("Widgets"),
               searchTags: ["ai", "claude", "codex", "opencode", "usage"], description: I18n.tr("Which coding-agent meters the AI pill shows.") },
-            { id: "dock.enabled", name: I18n.tr("Dock"), route: "dock", category: I18n.tr("Dock"),
-              searchTags: ["dock", "apps", "pinned"], description: I18n.tr("The app dock on the opposite edge.") },
-            { id: "dock.edge", name: I18n.tr("Dock edge"), route: "dock", category: I18n.tr("Dock"),
-              searchTags: ["edge", "top", "bottom", "left", "right", "auto"], description: I18n.tr("Which edge the dock sits on.") },
-            { id: "dock.autohide", name: I18n.tr("Dock auto-hide"), route: "dock", category: I18n.tr("Dock"),
-              searchTags: ["hide", "peek", "reveal"], description: I18n.tr("Keep the dock as a peek strip until hovered.") },
-            { id: "dock.pinned", name: I18n.tr("Pinned apps"), route: "dock", category: I18n.tr("Dock"),
-              searchTags: ["pin", "pinned", "app", "add", "remove"], description: I18n.tr("The apps the dock always shows.") },
             { id: "community.installed", name: I18n.tr("Community widgets"), route: "community", category: I18n.tr("Community"),
               searchTags: ["plugin", "plugins", "installed", "third", "party", "remove", "uninstall"], description: I18n.tr("Bar widgets installed from outside Ryoku.") },
             { id: "community.add", name: I18n.tr("Add from git or Ryostore"), route: "community", category: I18n.tr("Community"),

@@ -14,7 +14,6 @@ QtObject {
         case "color-picker": return I18n.tr("Color Picker")
         case "container": return I18n.tr("Container")
         case "divider": return I18n.tr("Divider")
-        case "dock": return I18n.tr("Dock")
         case "launcher": return I18n.tr("Launcher")
         case "layout-switcher": return I18n.tr("Layout Switcher")
         case "lock": return I18n.tr("Lock")

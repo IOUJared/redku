@@ -59,12 +59,6 @@ var contractKeys = map[string]bool{
 	"gamebar":           true,
 }
 
-const (
-	dockEdgeGapDefault = 0
-	dockEdgeGapMin     = -24
-	dockEdgeGapMax     = 64
-)
-
 // Value domains, in the display order of contract 14 section 8. Stored as stable
 // identifiers (no spaces); the label a user sees is the UI's concern. None name
 // the reference project: the widget ids reference Hyprland (the compositor) and
@@ -856,37 +850,6 @@ func (c *controlsSettings) normalize(v *validator) {
 	c.Hidden = hidden
 }
 
-// Shared dock geometry is validated without discarding design-specific settings.
-func normalizeDockSettings(raw map[string]any, strict bool) error {
-	dock, ok := raw["dock"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	value, ok := dock["edgeGap"]
-	if !ok {
-		return nil
-	}
-	b, err := json.Marshal(value)
-	if err != nil {
-		return fmt.Errorf("dock.edgeGap: %w", err)
-	}
-	var gap int
-	if err := json.Unmarshal(b, &gap); err != nil {
-		if strict {
-			return fmt.Errorf("dock.edgeGap: %w", err)
-		}
-		dock["edgeGap"] = dockEdgeGapDefault
-		return nil
-	}
-	v := &validator{strict: strict}
-	v.rangeI("dock.edgeGap", &gap, dockEdgeGapMin, dockEdgeGapMax)
-	if v.err != nil {
-		return v.err
-	}
-	dock["edgeGap"] = gap
-	return nil
-}
-
 // splitPath breaks a dotted patch path into segments, rejecting an empty path or
 // any empty segment (a malformed path such as "a." or "a..b").
 func splitPath(path string) ([]string, error) {
@@ -940,8 +903,7 @@ func setByPath(m map[string]any, segs []string, value json.RawMessage, create bo
 	// single-segment passthrough patch replaces a top-level object with another
 	// object, overlay the incoming keys onto the existing value instead of
 	// swapping the whole map, so a writer that ships a value missing a subtree it
-	// never touched (a stale or partial frameBars, the dock-pinning path, a hand
-	// edit) can never drop that subtree from the store. Present keys are replaced,
+	// never touched (a stale or partial frameBars, a hand edit) can never drop that subtree from the store. Present keys are replaced,
 	// so edits and removals still apply; only keys absent from the patch survive.
 	// Nested passthrough paths and scalar or array values keep plain replace.
 	if create && len(segs) == 1 {
@@ -1161,9 +1123,6 @@ func loadSettingsFile(path string) (map[string]any, *settings, time.Time) {
 		}
 		return settingsToMap(def), def, mtime
 	}
-	if err := normalizeDockSettings(raw, false); err != nil {
-		log.Printf("ryoku-shell: normalize dock settings: %v", err)
-	}
 	cur, err := buildSettings(raw, false)
 	if err != nil {
 		cur = def
@@ -1191,9 +1150,6 @@ func loadSettingsPatchBase(path string, fallback map[string]any) (map[string]any
 			err = fmt.Errorf("root must be an object")
 		}
 		return nil, nil, fmt.Errorf("parse settings: %w", err)
-	}
-	if err := normalizeDockSettings(raw, false); err != nil {
-		return nil, nil, fmt.Errorf("validate dock settings: %w", err)
 	}
 	cur, err := buildSettings(raw, false)
 	if err != nil {
@@ -1276,7 +1232,6 @@ func lockSettingsFile(path string) (func(), error) {
 // fallback, so a crashed removal's recovery reverts only its own write.
 const (
 	barStyleTransactionKey = "ryoStoreBarStyleTransaction"
-	dockTransactionKey     = "ryoStoreDockTransaction"
 )
 
 // designTransactionKeys names the marker of each overlay design in shell.json's
@@ -1317,16 +1272,8 @@ func (s *settingsStore) patch(path string, value json.RawMessage) error {
 	if err := setByPath(full, segs, value, !contract); err != nil {
 		return err
 	}
-	if err := normalizeDockSettings(full, true); err != nil {
-		return err
-	}
 	if len(segs) == 1 && segs[0] == "barStyle" {
 		delete(full, barStyleTransactionKey)
-	}
-	// Any dock edit is the user driving the dock now, so the removal's
-	// fallback no longer owns its design.
-	if segs[0] == "dock" {
-		delete(full, dockTransactionKey)
 	}
 	if segs[0] == "designs" {
 		for design, marker := range designTransactionKeys {

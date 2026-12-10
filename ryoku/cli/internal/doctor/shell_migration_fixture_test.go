@@ -17,14 +17,14 @@ var shell0755DocumentedDrops = map[string]string{
 	"barHeight":                                "frame bars own rail geometry",
 	"bars.frame.enable_frame":                  "nothing read it; frameEnabled switches the frame",
 	"barPosition":                              "frame bars own rail placement",
-	"frameBars.dock":                           "the universal dock owns this store",
-	"frameBars.dock.pinned":                    "pins move to dock.pinned",
 	"frameBars.menus.quick-settings":           "the global sidebar owns quick settings",
 	"frameBars.menus.quick-settings.anchor":    "the global sidebar owns quick settings",
 	"frameBars.menus.quick-settings.expansion": "the global sidebar owns quick settings",
 	"frameBars.menus.quick-settings.minWidth":  "the global sidebar owns quick settings",
 	"frameBars.menus.quick-settings.modules":   "the global sidebar owns quick settings",
 	"frameBars.menus.quick-settings.widgets":   "the global sidebar owns quick settings",
+	"frameBars.dock":                           "the app dock is retired",
+	"frameBars.dock.pinned":                    "the app dock is retired",
 	"frameBars.surfaces.stash":                 "the global sidebar owns the stash",
 	"frameBars.surfaces.stash.anchor":          "the global sidebar owns the stash",
 	"frameBars.surfaces.stash.minWidth":        "the global sidebar owns the stash",
@@ -32,11 +32,6 @@ var shell0755DocumentedDrops = map[string]string{
 	"frameBorder":                              "the current frame has a fixed border contract",
 	"frameRadius":                              "theme sizing owns frame radius",
 	"frameSmoothing":                           "the soft frame look is retired",
-	"qsbar.dockEnabled":                        "the universal dock owns this value",
-	"qsbar.dockFrost":                          "the universal dock owns this value",
-	"qsbar.dockMagnify":                        "the universal dock owns this value",
-	"qsbar.dockPinned":                         "pins move to dock.pinned",
-	"qsbar.dockShadow":                         "the universal dock owns this value",
 	"roundness":                                "theme sizing owns roundness",
 	"shadowSize":                               "the soft frame look is retired",
 	"shadowStrength":                           "the soft frame look is retired",
@@ -71,7 +66,6 @@ func runShellStoreMigrations(t *testing.T, raw []byte) []byte {
 	}
 	apply("stripLegacyStyleKnobs", stripLegacyStyleKnobs)
 	apply("migrateBarStyle", migrateBarStyle)
-	apply("migrateDockStore", migrateDockStore)
 	apply("stripRetiredMenus", stripRetiredMenus)
 	apply("stripRetiredWallpaperKeys", func(in []byte) ([]byte, bool, error) {
 		out, _, changed, err := stripRetiredWallpaperKeys(in)

@@ -103,56 +103,6 @@ func TestPhoneDefaultsMatchContract(t *testing.T) {
 	}
 }
 
-func TestDockEdgeGapValidation(t *testing.T) {
-	if got := defaultDock()["edgeGap"]; got != dockEdgeGapDefault {
-		t.Fatalf("default dock.edgeGap = %v, want %d", got, dockEdgeGapDefault)
-	}
-	store := newTestStore(t)
-	if err := store.patch("dock", rm(`{"edgeGap":-15}`)); err != nil {
-		t.Fatal(err)
-	}
-	if got := frameNum(t, store.frameLocked(), "dock.edgeGap"); got != -15 {
-		t.Fatalf("dock.edgeGap = %v, want -15", got)
-	}
-	store = newSettingsStore(store.path)
-	if got := frameNum(t, store.frameLocked(), "dock.edgeGap"); got != -15 {
-		t.Fatalf("reloaded dock.edgeGap = %v, want -15", got)
-	}
-	if err := store.patch("dock.edgeGap", rm("24")); err != nil {
-		t.Fatal(err)
-	}
-	if got := frameNum(t, store.frameLocked(), "dock.edgeGap"); got != 24 {
-		t.Fatalf("dock.edgeGap = %v, want 24", got)
-	}
-	for _, value := range []string{"-25", "65", "1.5", `"wide"`} {
-		if err := store.patch("dock.edgeGap", rm(value)); err == nil {
-			t.Fatalf("dock.edgeGap accepted %s", value)
-		}
-		if got := frameNum(t, store.frameLocked(), "dock.edgeGap"); got != 24 {
-			t.Fatalf("rejected patch changed dock.edgeGap to %v", got)
-		}
-	}
-	if err := store.patch("dock", rm(`{"edgeGap":65}`)); err == nil {
-		t.Fatal("whole dock patch accepted an out-of-range edge gap")
-	}
-	if got := frameNum(t, store.frameLocked(), "dock.edgeGap"); got != 24 {
-		t.Fatalf("rejected dock object changed dock.edgeGap to %v", got)
-	}
-
-	for _, value := range []struct {
-		gap  float64
-		want int
-	}{{80, dockEdgeGapMax}, {-30, dockEdgeGapMin}} {
-		raw := map[string]any{"dock": map[string]any{"edgeGap": value.gap}}
-		if err := normalizeDockSettings(raw, false); err != nil {
-			t.Fatal(err)
-		}
-		if got := raw["dock"].(map[string]any)["edgeGap"]; got != value.want {
-			t.Fatalf("lenient dock.edgeGap = %v, want %d", got, value.want)
-		}
-	}
-}
-
 // TestPatchRejectsInvalidSchemaValues checks bad schema values and retired
 // namespaces are rejected without touching the file. The daemon commits only
 // after a clean validation and persist.
@@ -822,27 +772,6 @@ func TestBarStyleCommandUsesSettingsStore(t *testing.T) {
 	}
 	if got := d.dispatch("barstyle ../obi"); !strings.HasPrefix(got, "err ") {
 		t.Fatalf("invalid barstyle command = %q", got)
-	}
-}
-
-// A Store dock removal marks the design it moved to its fallback; once the user
-// edits the dock themselves, recovery must not put the removed design back.
-func TestDockEditDropsTheStoreRemovalMarker(t *testing.T) {
-	store := newTestStore(t)
-	if err := store.patch(dockTransactionKey, json.RawMessage(`"engawa-1"`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.patch("weatherLocation", json.RawMessage(`"Oslo"`)); err != nil {
-		t.Fatal(err)
-	}
-	if !frameHas(t, store.frameLocked(), dockTransactionKey) {
-		t.Fatal("an unrelated edit dropped the dock marker")
-	}
-	if err := store.patch("dock", json.RawMessage(`{"design":"ryoku","autohide":false}`)); err != nil {
-		t.Fatal(err)
-	}
-	if frameHas(t, store.frameLocked(), dockTransactionKey) {
-		t.Fatal("a dock edit retained the store removal marker")
 	}
 }
 

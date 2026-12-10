@@ -21,7 +21,6 @@ import "modules/desktop"
 import "modules/visualizer"
 import "modules/bar"
 import "modules/sidebar"
-import "modules/dock"
 import "modules/launcher"
 import "modules/overview"
 import "modules/clipboard"
@@ -64,19 +63,6 @@ ShellRoot {
     // its outer Store Scene exists; a nested load error must still fall back.
     readonly property bool gokkoRunning: Config.barStyle === "gokko"
         && BarProducts.gokkoReady
-    property var desktopLayersReady: ({})
-    function markDesktopLayerReady(name) {
-        const next = Object.assign({}, desktopLayersReady);
-        next[name] = true;
-        desktopLayersReady = next;
-    }
-    readonly property bool docksMayMount: {
-        const screens = ShellState.screens;
-        if (!screens.length) return false;
-        for (const screen of screens)
-            if (!desktopLayersReady[screen.name]) return false;
-        return true;
-    }
     // One deferred-build wave for the cheap event-driven surfaces (the OSDs and
     // the notification column), armed 1.5 s into boot so a keypress or an
     // arriving toast never waits on a component build. Everything heavier is
@@ -213,7 +199,6 @@ ShellRoot {
             Desktop {
                 id: desktop
                 screen: perScreen.modelData
-                onSurfaceReadyChanged: if (surfaceReady) root.markDesktopLayerReady(perScreen.modelData.name)
                 active: true
                 widgetsEnabled: Tokens.widgetsEnabledFor(perScreen.modelData.name)
                     && !root.gokkoRunning
@@ -264,10 +249,6 @@ ShellRoot {
             // The frame bar (Phase 2): reads its own reveal from this slice.
             Frame {
                 modelData: perScreen.modelData
-                // park the record island flush beside this monitor's dock band
-                dockLaneEdge: dockLoader.item ? dockLoader.item.edge : ""
-                dockLaneSize: dockLoader.item ? dockLoader.item.bandSize : 0
-                dockLaneCenter: dockLoader.item ? dockLoader.item.bandCenter : 0
             }
 
             // nothing of the Game Bar exists while it is closed with no pins
@@ -336,33 +317,6 @@ ShellRoot {
                     suppressed: perScreen.st ? perScreen.st.askOpen : false
                 }
             }
-
-            // One cheap host per monitor loads only the selected dock design.
-            // The surface itself remains independent of the active bar style.
-            // The dock stays through the Stage Editor session (like the bar):
-            // the dock catalogue edits it live inside the editor's card, and it
-            // publishes the edge it occupies (GlobalStates.dockInsets).
-            UniversalDockHost {
-                id: dockLoader
-                screen: perScreen.modelData
-                surfaceVisible: !root.gokkoRunning && desktop.surfaceReady
-            }
-
-            // The dock's right-click context menu: a full-screen overlay on the
-            // monitor that owns the open menu (the thin dock strip cannot host it).
-            // The Ryoku design and docks installed from RyoStore share it.
-            LazyLoader {
-                id: dockMenuLoader
-                property bool open: !root.gokkoRunning
-                    && (Dock.design === "ryoku" || Dock.storeDesign)
-                    && Dock.menuOpen && Dock.menuScreen === perScreen.modelData.name
-                activeAsync: open || dockMenuHold.running
-                onOpenChanged: if (!open && active) dockMenuHold.restart()
-                DockMenuOverlay {
-                    screen: perScreen.modelData
-                }
-            }
-            Timer { id: dockMenuHold; interval: 2000 }
 
             // Toggle-driven overlays: built on first open (async, so the key
             // press never blocks on a component build) and destroyed 15 s after
@@ -585,18 +539,6 @@ ShellRoot {
         }
         StageEditor.StageEditorHost {}
     }
-
-    // The ii host publishes actions and mounts its auxiliary surfaces only for
-    // the selected, enabled design. Other docks do not instantiate the port.
-    LazyLoader {
-        active: !root.gokkoRunning && root.docksMayMount
-            && Dock.design === "ii" && Dock.cfg("enabled", false)
-        LazyLoader {
-            activeAsync: true
-            IiDockHost {}
-        }
-    }
-
 
     // The single surface-toggle mapping. Every shell surface id resolves to one
     // transition here: a per-monitor ShellState flip, a global config toggle, or

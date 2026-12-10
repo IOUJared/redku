@@ -73,11 +73,6 @@ Singleton {
         return false
     }
 
-    // dock: the universal app dock store. It is top-level because design,
-    // placement and pins survive bar-style and dock-design changes. Stage
-    // Editor writes it through the Dock singleton; every renderer reads it.
-    property alias dock: adapter.dock
-
     // designs: the OSD, notification card and Super+Esc sidebar every bar
     // style shares. "ryoku" is the shipped design of each; any other id is a
     // design RyoStore installed. Designs resolves them for the hosts.
@@ -343,46 +338,6 @@ Singleton {
             property var obi: ({})
             property var nacre: NacreConfig.defaultConfig()
             property var qsbar: ({})
-            property var dock: ({
-                "enabled": false,
-                "design": "ryoku",
-                "edge": "auto",
-                "edgeGap": 0,
-                "autohide": false,
-                "revealOnEmpty": true,
-                "size": 44,
-                "pinned": [],
-                "magnify": true,
-                "style": "islands",
-                "frost": true,
-                "shadow": true,
-                "labels": true,
-                "media": false,
-                "windowPreviews": true,
-                "python": {
-                    "onTop": true,
-                    "floating": false,
-                    "opacity": 100,
-                    "exclusive": false,
-                    "smartAutohide": true,
-                    "autohideTimeout": 1000,
-                    "overrideBoundsCorrection": false,
-                    "enableScrolling": false,
-                    "visibleElements": 7,
-                    "hoverScale": 120,
-                    "cascadeScale": false
-                },
-                "shima": {
-                    "shape": "auto",
-                    "notch": true,
-                    "material": "inherit",
-                    "magnifySize": 150,
-                    "launcher": true,
-                    "reserveSpace": true,
-                    "revealOnEmpty": true,
-                    "badges": true
-                }
-            })
             property var designs: ({
                 "osd": "ryoku",
                 "notification": "ryoku",

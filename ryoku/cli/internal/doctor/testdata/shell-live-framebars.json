@@ -50,9 +50,7 @@
           "clock",
           "battery"
         ],
-        "center": [
-          "dock"
-        ],
+        "center": [],
         "enabled": true,
         "reveal": true,
         "size": 48,

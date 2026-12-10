@@ -26,13 +26,6 @@ Scope {
     // shell.qml; null only for the instant before that binding lands.
     property var modelData: null
 
-    // This monitor's dock lane, fed from the sibling DockSurface in shell.qml: the
-    // edge it sits on, and its band's along-edge size and centre. The record island
-    // parks flush beside the band on a shared edge instead of drifting to a corner.
-    property string dockLaneEdge: ""
-    property real dockLaneSize: 0
-    property real dockLaneCenter: 0
-
     readonly property real frameBorderPx: Config.frameThickness
 
     // This monitor's per-monitor UI scale (shell.json displays.ui_scale, default
@@ -313,8 +306,6 @@ Scope {
         Region {
             id: dragRegion
             Region { x: overlay.width - overlay.rightDropW; y: 0; width: overlay.rightDropOn ? overlay.rightDropW : 0; height: overlay.rightDropOn ? overlay.height : 0 }
-            Region { x: frameMenus.dockMask.x; y: frameMenus.dockMask.y; width: frameMenus.dockMask.w; height: frameMenus.dockMask.h }
-            Region { x: frameMenus.musicMask.x; y: frameMenus.musicMask.y; width: frameMenus.musicMask.w; height: frameMenus.musicMask.h }
             Region { x: frameMenus.pluginMask.x; y: frameMenus.pluginMask.y; width: frameMenus.pluginMask.w; height: frameMenus.pluginMask.h }
         }
 

@@ -4,7 +4,6 @@ const entries = [
     ["battery", "Battery", ["horizontal", "vertical"], "widget", null],
     ["bluetooth", "Bluetooth", ["horizontal", "vertical"], "widget", null],
     ["clock", "Clock", ["horizontal", "vertical"], "widget", null],
-    ["dock", "Dock", ["vertical"], "widget", null],
     ["workspaces", "Workspaces", ["horizontal", "vertical"], "widget", null],
     ["lock", "Lock", ["horizontal", "vertical"], "quick-action", "lock"],
     ["logout", "Log Out", ["horizontal", "vertical"], "quick-action", "logout"],

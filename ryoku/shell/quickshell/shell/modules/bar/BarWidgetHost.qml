@@ -75,17 +75,6 @@ Item {
     Component { id: workspacesComponent; RailWorkspaces { edge: root.edge; scale: root.scale } }
     Component { id: trayComponent; RailTray { edge: root.edge; scale: root.scale } }
     Component { id: quickSettingsComponent; RailQuickSettings { edge: root.edge; scale: root.scale } }
-    Component {
-        id: dockComponent
-        RailDock {
-            edge: root.edge
-            scale: root.scale
-            clients: Dock.clients
-            activeClass: Dock.activeClass
-            maxExtent: root.zoneAvail
-            onActivate: className => Dock.activate(className)
-        }
-    }
     Component { id: statusComponent; RailStatus { edge: root.edge; scale: root.scale; statusId: root.widgetId } }
     Component { id: musicComponent; RailMusic { edge: root.edge; scale: root.scale } }
     Component { id: sysmonComponent; RailSysmon { edge: root.edge; scale: root.scale } }

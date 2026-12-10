@@ -180,11 +180,10 @@ Item {
     property real chromeReveal: 0
     readonly property bool anyVisible: root.anyOpen || root.chromeReveal > 0
     // Whether anything this host draws is on screen, closing animations
-    // included: a menu or surface, the chrome band, a plugin popout, or the
-    // dock's preview and music cards. The overlay unmaps once this drops.
+    // included: a menu or surface, the chrome band, or a plugin popout. The
+    // overlay unmaps once this drops.
     readonly property bool anyShowing: {
-        if (root.anyVisible || root.popoutShowing(dockPreviewHost)
-                || root.popoutShowing(musicHoverHost))
+        if (root.anyVisible)
             return true;
         for (let i = 0; i < menuRepeater.count; ++i) {
             const fm = menuRepeater.itemAt(i);
@@ -343,45 +342,13 @@ Item {
             out[plugin.edge].bw = plugin.maskW;
             out[plugin.edge].bh = plugin.maskH;
         }
-        if (dockPreviewHost.maskW > 0 && dockPreviewHost.maskH > 0 && out[dockPreviewHost.edge]) {
-            out[dockPreviewHost.edge].bx = dockPreviewHost.maskX;
-            out[dockPreviewHost.edge].by = dockPreviewHost.maskY;
-            out[dockPreviewHost.edge].bw = dockPreviewHost.maskW;
-            out[dockPreviewHost.edge].bh = dockPreviewHost.maskH;
-        }
-        if (musicHoverHost.maskW > 0 && musicHoverHost.maskH > 0 && out[musicHoverHost.edge]) {
-            out[musicHoverHost.edge].bx = musicHoverHost.maskX;
-            out[musicHoverHost.edge].by = musicHoverHost.maskY;
-            out[musicHoverHost.edge].bw = musicHoverHost.maskW;
-            out[musicHoverHost.edge].bh = musicHoverHost.maskH;
-        }
         return out;
     }
 
-    // The dock preview body rect on its own, so the overlay mask can catch it in
-    // every bar style. The per-anchor `masks` above only reaches the input region
-    // through railRegion (sumi); an islands/qsbar bar uses dragRegion, so without
-    // this the live tiles are unreachable and the strip melts as you reach for it.
-    readonly property var dockMask: ({
-        x: dockPreviewHost.maskX,
-        y: dockPreviewHost.maskY,
-        w: dockPreviewHost.maskW,
-        h: dockPreviewHost.maskH
-    })
-
-    // Music card body rect on its own, like dockMask, so it catches input in
-    // every bar style.
-    readonly property var musicMask: ({
-        x: musicHoverHost.maskX,
-        y: musicHoverHost.maskY,
-        w: musicHoverHost.maskW,
-        h: musicHoverHost.maskH
-    })
-
     // A centred plugin popout hangs off no screen edge, so it cannot ride the
     // per-anchor `masks` above (they are keyed by edge). Carry its body rect on
-    // its own, the way dockMask does, so the modal catches input in every bar
-    // style instead of clicking straight through to the desktop.
+    // its own so the modal catches input instead of clicking straight through to
+    // the desktop.
     readonly property var pluginMask: {
         const pop = pluginPopouts.first;
         const live = pop && pop.centered && pop.maskW > 0 && pop.maskH > 0;
@@ -621,25 +588,5 @@ Item {
         onUnpinRequested: pluginId => root.pluginUnpinRequested(pluginId)
     }
 
-    // The dock's hover window-preview strip: one self-hovering Popout per
-    // monitor, driven by the DockPreview singleton the dock writes on icon
-    // hover. Not a menu-state surface; its body mask is unioned above so the
-    // live tiles are clickable over the desktop hole.
-    DockPreviewPopout {
-        id: dockPreviewHost
-        group: root.group
-        s: root.scale
-        active: root.active
-        frameThickness: root.clearanceFor(DockPreview.edge)
-    }
-
-    // The dock's now-playing card, driven by MusicPreview on chip hover.
-    MusicHoverPopout {
-        id: musicHoverHost
-        group: root.group
-        s: root.scale
-        active: root.active
-        frameThickness: root.clearanceFor(MusicPreview.edge)
-    }
     onPluginUnpinRequested: pluginId => root.closeSurface("plugin:" + pluginId, root.monitorName)
 }

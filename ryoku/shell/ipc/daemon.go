@@ -1371,8 +1371,6 @@ func (d *daemon) dispatch(line string) string {
 			return "err bar: expected <top|bottom|left|right|all> <toggle|reveal|hide>, or a widget verb (list|catalog|move|show|hide|set|position|form|defaults|settings)"
 		}
 		return d.barToggle(edge, action)
-	case "dock":
-		return d.dockCLI(args)
 	case "powerprofiles":
 		return d.powerProfilesCLI(args)
 	}
