@@ -115,8 +115,9 @@ PROTECTED = [
         r'|lockscreen|niri|palette-bridge|shell|ui|wayfire|wm)")',
         # The same join built directly on the repository root itself.
         r'(?<=REPO, )"ryoku"',
-        # A checkout root held in a shell variable in the test harness.
-        r"\$\{?(?:repo|REPO)\}?/ryoku(?![\w-])",
+        # A checkout root held in a shell variable in the test harness, or the
+        # PKGBUILD's `$_repo` beside its `$srcdir`.
+        r"\$\{?_?(?:repo|REPO)\}?/ryoku(?![\w-])",
         # Module trees vendored or checked out beside the module that uses them.
         r"(?:vendor|\$mod|\$\{mod\})/ryoku-(?:cli|wm|i18n|hub|shell|palette-bridge)",
         # Kept artifacts: the kernel image name and the boot filesystem label.
@@ -133,7 +134,9 @@ PROTECTED = [
         # the modules themselves, and the import root a build script names as a
         # directory (`$dest/Ryoku`, `$build/qml/Ryoku/$module`).
         r"Ryoku(?:[./](?:Ui|Blobs|Spatial3D))\b",
-        r"(?:qml/|\$(?:dest|build|qmlimport|qmldir)/)Ryoku(?=[/\"\s]|$)",
+        # The lookahead includes a backtick so a doc can name the installed
+        # root as `/usr/lib/qt6/qml/Ryoku` in a code span.
+        r"(?:qml/|\$(?:dest|build|qmlimport|qmldir)/)Ryoku(?=[/\"\s`]|$)",
         # The import root that holds that namespace in a test's temp tree.
         r"imports/Ryoku(?![\w])",
         # The same root named as a bare word in the delivery check's list of
@@ -504,7 +507,7 @@ RENAME_SKIP_SUFFIXES = (".go", ".xpi")
 # A `ryoku-` name inside a basename: `54-ryoku-bluetooth-a2dp.rules` and
 # `.ryoku-lazyvim` are installed files, while `midnight-ryoku.theme.css` keeps
 # the third-party theme's name because its `ryoku` is not followed by a dash.
-RENAME_NAME = re.compile(r"(?<!\w)ryoku(?=-)")
+RENAME_NAME = re.compile(r"(?:(?<!\w)ryoku(?=-)|(?<=[0-9]-)ryoku(?=\.))")
 
 # Whole directories whose name is part of the surface (the Plymouth theme).
 RENAME_DIRS = {"system/boot/plymouth/ryoku": "system/boot/plymouth/redku"}

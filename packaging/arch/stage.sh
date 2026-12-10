@@ -122,8 +122,9 @@ say "installed the shell and hardware helpers"
 
 # --------------------------------------------------------------------------- #
 # QML modules: the design system, the native plugins, the shared frame-bar
-# schema, the plugin kit, and the compositor bridge. Import roots are `Ryoku`
-# for the three protected namespaces and `Redku` for the rest.
+# schema, the plugin kit, and the compositor bridge. The protected namespaces
+# (`Ryoku.Ui`, `Ryoku.Blobs`, `Ryoku.Spatial3D`) import from their own root; the
+# rest from `Redku/`.
 # --------------------------------------------------------------------------- #
 
 install_tree "$repo/ryoku/ui" "$qml/Ryoku/Ui"
@@ -307,8 +308,8 @@ for u in "$repo/ryoku/shell/systemd/user"/*.service "$repo/ryoku/shell/systemd/u
 done
 install -Dm644 "$repo/ryoku/shell/systemd/user/niri.service.d/redku-bootstrap.conf" \
   "$uunit/niri.service.d/redku-bootstrap.conf"
-install -Dm644 "$repo/ryoku/shell/systemd/user/xdg-desktop-portal-gnome.service.d/10-ryoku.conf" \
-  "$uunit/xdg-desktop-portal-gnome.service.d/10-ryoku.conf"
+install -Dm644 "$repo/ryoku/shell/systemd/user/xdg-desktop-portal-gnome.service.d/10-redku.conf" \
+  "$uunit/xdg-desktop-portal-gnome.service.d/10-redku.conf"
 install -Dm644 "$repo/system/hardware/bluetooth/redku-bluetooth-reset.service" \
   "$uunit/redku-bluetooth-reset.service"
 
