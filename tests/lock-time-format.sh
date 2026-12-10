@@ -3,7 +3,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/imports/Redku" "$tmp/config/redku" "$tmp/runtime"
+mkdir -p "$tmp/imports/Ryoku" "$tmp/config/redku" "$tmp/runtime"
 ln -s "$root/ryoku/ui" "$tmp/imports/Ryoku/Ui"
 cp -r "$root/ryoku/lockscreen/qylock" "$tmp/qylock"
 cp "$root/tests/lock-time-format.qml" "$tmp/shell.qml"

@@ -325,7 +325,7 @@ if WATCH_EVENTS="$lid_watch_events" REDKU_CLAMSHELL_LID_POLL=0.01 \
 fi
 wait "$lid_changer_pid"
 lid_changer_pid=""
-want_edges=$'REDKU_LID_EDGE open\nRYOKU_LID_EDGE closed\nRYOKU_LID_EDGE open'
+want_edges=$'REDKU_LID_EDGE open\nREDKU_LID_EDGE closed\nREDKU_LID_EDGE open'
 got_edges="$(cat "$lid_watch_events")"
 if [[ $got_edges != "$want_edges" ]]; then
   printf 'lid watcher edge mismatch\nwant:\n%s\ngot:\n%s\n' \

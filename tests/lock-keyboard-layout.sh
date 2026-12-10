@@ -3,7 +3,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'kill "${srv:-0}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/runtime" "$tmp/imports/Redku"
+mkdir -p "$tmp/bin" "$tmp/runtime" "$tmp/imports/Ryoku"
 ln -s "$root/ryoku/ui" "$tmp/imports/Ryoku/Ui"
 cp "$root/ryoku/lockscreen/qylock/quickshell-lockscreen/LayoutFeed.qml" \
     "$root/ryoku/lockscreen/qylock/quickshell-lockscreen/LayoutBadge.qml" "$tmp/"

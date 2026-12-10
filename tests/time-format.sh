@@ -3,11 +3,11 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/imports/Redku" "$tmp/config/redku" "$tmp/runtime"
+mkdir -p "$tmp/imports/Ryoku" "$tmp/config/redku" "$tmp/runtime"
 ln -s "$root/ryoku/ui" "$tmp/imports/Ryoku/Ui"
-mkdir -p "$tmp/redku/hub"
-cp -r "$root/ryoku/hub/quickshell" "$tmp/redku/hub/"
-sed 's|"../redku/|"./redku/|g' "$root/tests/time-format.qml" > "$tmp/shell.qml"
+mkdir -p "$tmp/ryoku/hub"
+cp -r "$root/ryoku/hub/quickshell" "$tmp/ryoku/hub/"
+sed 's|"../ryoku/|"./ryoku/|g' "$root/tests/time-format.qml" > "$tmp/shell.qml"
 printf '%s\n' '{}' > "$tmp/config/redku/shell.json"
 XDG_RUNTIME_DIR="$tmp/runtime" QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH="$tmp/imports:${QML_IMPORT_PATH:-}" QML2_IMPORT_PATH="$tmp/imports:${QML2_IMPORT_PATH:-}" \
     XDG_CONFIG_HOME="$tmp/config" REDKU_TIME_TEST_FILE="$tmp/config/redku/shell.json" \

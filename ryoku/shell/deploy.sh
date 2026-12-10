@@ -661,7 +661,7 @@ install -m755 "$here/../hub/backend/redku-hub" "$bindir/redku-hub"
 say "installed $bindir/redku-hub"
 piece cli "the redku command"
 build_go "$here/../cli" redku
-build_go "$here/../cli" redku-host ./cmd/redku-host
+build_go "$here/../cli" redku-host ./cmd/ryoku-host
 # An app may carry Go helper(s): a subdir with a go.mod builds to a bin named
 # for the module. They compile with the CLI piece because they are command-line
 # helpers rather than part of the app surface.

@@ -51,6 +51,6 @@ test("renderer source uses the materialized path unless shell dir is nonempty", 
     assert.equal(Model.rendererSource(null, "/config", "/home/nero"), materialized);
     assert.equal(Model.rendererSource(undefined, "/config", "/home/nero"), materialized);
     assert.equal(Model.rendererSource("", "/config", "/home/nero"), materialized);
-    assert.equal(Model.rendererSource("/work/ryoku/shell", "/config", "/home/nero"),
+    assert.equal(Model.rendererSource("/work/redku/shell", "/config", "/home/nero"),
         "file:///work/redku/shell/quickshell/reload-cover/ReloadMedia.qml");
 });

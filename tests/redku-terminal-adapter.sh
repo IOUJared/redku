@@ -17,7 +17,7 @@ done
 
 export HOME="$tmp/home"
 export XDG_CONFIG_HOME="$tmp/config"
-export PATH="$tmp/bin:$repo/redku/shell/scripts:/usr/bin"
+export PATH="$tmp/bin:$repo/ryoku/shell/scripts:/usr/bin"
 export REDKU_TERMINAL_ADAPTER_ARGS="$tmp/args"
 
 run_terminal() {
