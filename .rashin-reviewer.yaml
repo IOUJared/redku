@@ -21,10 +21,9 @@ tools:
 
 rules:
   allow:
-    # Wallpapers, fonts, the prebuilt shell installer and vendored upstream
-    # source bundles are large on purpose.
+    # Fonts, the prebuilt shell installer and vendored upstream source bundles
+    # are large on purpose.
     large-file:
-      - "ryoku/assets/wallpapers/**"
       - "**/fonts/**"
       - "redku-shell-installer/redku-shell-install"
       - "release/packages/*/*.bundle"

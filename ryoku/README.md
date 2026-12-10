@@ -43,8 +43,10 @@ desktop. The repository `README.md` carries the map.
   kitty, fish, fastfetch (plus the `redku-fastfetch` launcher), nvim (LazyVim),
   yazi, starship, nautilus, npm (`npmrc`), pip (`pip.conf`). `mimeapps.list` sets
   the default apps.
-- `assets/` `brand/` the 力 logo and icons, and `wallpapers/` the shipped wallpaper
-  set (installs to `~/Pictures/Wallpapers`).
+- `assets/` The art the desktop seeds into a new account: `brand/` the 力 logo,
+  icons and the fastfetch emblem, `ryodecors/` the desktop decor set, and
+  `rices/` the packaged looks. There is no wallpaper set: the picker reads the
+  user's own pictures.
 
 ## Fonts, cursors, and helper scripts
 
