@@ -48,50 +48,6 @@ func TestUpdateInterval(t *testing.T) {
 	}
 }
 
-func TestUpdateSystem(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-
-	// the distribution upgrade stays opt-in: no file reads off.
-	if v, ok := configGet("update_system"); !ok || v != "off" {
-		t.Fatalf("default update_system = %q ok=%v, want off", v, ok)
-	}
-
-	if err := configSet("update_system", "on"); err != nil {
-		t.Fatal(err)
-	}
-	if v, ok := configGet("update_system"); !ok || v != "on" {
-		t.Fatalf("after set: got %q ok=%v, want on", v, ok)
-	}
-
-	if err := configSet("update_system", "maybe"); err == nil {
-		t.Error("update_system should reject anything but on or off")
-	}
-	if v, _ := configGet("update_system"); v != "on" {
-		t.Errorf("a rejected value must not change the setting, got %q", v)
-	}
-}
-
-func TestUpdateNotifications(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if v, ok := configGet("update_notifications"); !ok || v != "redku" {
-		t.Fatalf("default notification choice = %q ok=%v, want redku", v, ok)
-	}
-	for _, choice := range []string{"system", "both", "redku"} {
-		if err := configSet("update_notifications", choice); err != nil {
-			t.Fatal(err)
-		}
-		if v, ok := configGet("update_notifications"); !ok || v != choice {
-			t.Fatalf("notification choice = %q ok=%v, want %q", v, ok, choice)
-		}
-	}
-	if err := configSet("update_notifications", "all"); err == nil {
-		t.Fatal("invalid notification choice accepted")
-	}
-	if v, _ := configGet("update_notifications"); v != "redku" {
-		t.Fatalf("invalid choice changed saved preference to %q", v)
-	}
-}
-
 func TestAdvanced(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 

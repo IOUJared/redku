@@ -224,13 +224,13 @@ func deliverSecret(cancel bool) error {
 	return err
 }
 
-// reopenHub brings the Hub back on its Updates page after the update replaced
-// the desktop under it, so a Hub-driven run finishes where it started.
+// reopenHub brings the Hub back after the update replaced the desktop under it,
+// so a Hub-driven run finishes with the settings window it started from.
 func reopenHub() {
 	if updateUI() != "hub" {
 		return
 	}
-	cmd := exec.Command(pkgBin("redku-shell"), "hub", "open", "updates")
+	cmd := exec.Command(pkgBin("redku-shell"), "hub", "open")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if cmd.Start() == nil {
 		_ = cmd.Process.Release()

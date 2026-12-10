@@ -6,7 +6,6 @@
 //	redku update            snapshot -> re-lay the configuration -> reload
 //	redku update --system   the same, plus the distribution's own upgrade (pacman -Syu, AUR, Flatpak)
 //	redku update -v         the same, streaming the raw output instead of the curated console
-//	redku update --gui      the same, in the background, driven from Redku Hub
 //	redku rollback          list snapshots; [id] guides a snapshot restore
 //	redku snapshots         list snapper snapshots
 //	redku boot-menu         Fedora's GRUB snapshot menu: sync; restore (from a look boot); restored
@@ -110,7 +109,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Print(i18n.T("Usage: redku <command>\n\n  update         re-lay the configuration, reload the desktop, heal drift\n  update --system  the same, plus your distribution's package upgrade\n  update -v      the same, streaming the full raw output instead of the summary\n  update --gui   run the update in the background, driven from Redku Hub\n  rollback       list snapshots; [id] guides a snapshot restore\n  status         show the installed version, pending system packages, snapshot count\n  version        <version>; --pretty -> <name> <version>, --branch -> <version> · <commit>\n  verify         check the installed redku-desktop package's files (read-only)\n  owner          <path>... [--json] | --map: classify config ownership\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and the Hub\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help\n"))
+	fmt.Print(i18n.T("Usage: redku <command>\n\n  update         re-lay the configuration, reload the desktop, heal drift\n  update --system  the same, plus your distribution's package upgrade\n  update -v      the same, streaming the full raw output instead of the summary\n  rollback       list snapshots; [id] guides a snapshot restore\n  status         show the installed version, pending system packages, snapshot count\n  version        <version>; --pretty -> <name> <version>, --branch -> <version> · <commit>\n  verify         check the installed redku-desktop package's files (read-only)\n  owner          <path>... [--json] | --map: classify config ownership\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and the Hub\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help\n"))
 }
 
 func die(format string, a ...any) {

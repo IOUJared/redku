@@ -17,15 +17,13 @@ type Config struct {
 }
 
 type UIConfig struct {
-	Section             string `toml:"section"`
-	UpdateInterval      string `toml:"update_interval"`
-	UpdateSystem        string `toml:"update_system"`
-	UpdateNotifications string `toml:"update_notifications"`
-	Advanced            string `toml:"advanced"`
+	Section        string `toml:"section"`
+	UpdateInterval string `toml:"update_interval"`
+	Advanced       string `toml:"advanced"`
 }
 
 func defaultConfig() Config {
-	return Config{UI: UIConfig{Section: "displays", UpdateInterval: "daily", UpdateSystem: "off", UpdateNotifications: "redku"}}
+	return Config{UI: UIConfig{Section: "displays", UpdateInterval: "daily"}}
 }
 
 func configPath() string {
@@ -86,10 +84,6 @@ func configGet(key string) (string, bool) {
 		return c.UI.Section, true
 	case "update_interval":
 		return c.UI.UpdateInterval, true
-	case "update_system":
-		return c.UI.UpdateSystem, true
-	case "update_notifications":
-		return c.UI.UpdateNotifications, true
 	case "advanced":
 		return c.UI.Advanced, true
 	}
@@ -103,16 +97,6 @@ func configSet(key, value string) error {
 		c.UI.Section = normalizeSection(value)
 	case "update_interval":
 		c.UI.UpdateInterval = value
-	case "update_system":
-		if value != "on" && value != "off" {
-			return fmt.Errorf("update_system takes on or off, not %q", value)
-		}
-		c.UI.UpdateSystem = value
-	case "update_notifications":
-		if value != "redku" && value != "system" && value != "both" {
-			return fmt.Errorf("update_notifications takes redku, system or both, not %q", value)
-		}
-		c.UI.UpdateNotifications = value
 	case "advanced":
 		c.UI.Advanced = value
 	default:
