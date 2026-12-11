@@ -29,6 +29,8 @@ pub mod package_status;
 pub mod power;
 pub mod repo;
 pub mod runner;
+pub mod service;
+pub mod service_manifest;
 pub mod session;
 pub mod snapshots;
 pub mod system;
@@ -164,8 +166,9 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "inhibit" => environment::inhibit_verb(app, args),
         "transient" => transient::transient_verb(app, args),
         "pkg" => package::package_verb(app, args),
+        "svc" => service::svc_verb(app, args),
         // Verbs the Go binary wires but this slice does not port yet.
-        "svc" | "phone" | "users" => app.failf(
+        "phone" | "users" => app.failf(
             &format!("the {verb} command is not yet ported to the Rust host"),
             &[],
         ),
@@ -228,7 +231,7 @@ mod tests {
 
     #[test]
     fn unported_verbs_exit_1_with_a_clear_message() {
-        for verb in ["svc", "phone", "users"] {
+        for verb in ["phone", "users"] {
             let (mut app, _, stderr) = test_app(FakeRunner::new(), &[]);
             assert_eq!(dispatch(&mut app, &[verb.to_string()]), 1, "{verb}");
             assert_eq!(

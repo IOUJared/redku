@@ -64,6 +64,21 @@ pub struct Config {
     pub package_table: String,
     /// `/var/log/pacman.log`: the pacman log `pkg installed-at` reads.
     pub pacman_log: String,
+    /// `/etc/sv`: runit system service definitions `svc` links from.
+    pub system_service_dir: String,
+    /// `/etc/runit/runsvdir/default`: the boot symlink dir for runit services.
+    pub system_boot_dir: String,
+    /// `/var/service`: the live runit service dir.
+    pub system_live_dir: String,
+    /// `/usr/share/redku/services.tsv`: the service activation manifest
+    /// `svc reconcile` reads.
+    pub service_manifest: String,
+    /// `/usr/lib/systemd/system`: where system unit files live.
+    pub systemd_system_dir: String,
+    /// `/usr/lib/systemd/user`: where user unit files live.
+    pub systemd_user_dir: String,
+    /// `/var/lib/redku/service-manifest`: system-scope activation markers.
+    pub service_state_dir: String,
     /// `/etc/passwd`: the account database `capabilities` reads.
     pub passwd_path: String,
     /// `/etc/group`: the group database `capabilities` reads.
@@ -108,6 +123,13 @@ impl Config {
             pam_module_paths: Vec::new(),
             package_table: String::new(),
             pacman_log: String::new(),
+            system_service_dir: String::new(),
+            system_boot_dir: String::new(),
+            system_live_dir: String::new(),
+            service_manifest: String::new(),
+            systemd_system_dir: String::new(),
+            systemd_user_dir: String::new(),
+            service_state_dir: String::new(),
             passwd_path: String::new(),
             group_path: String::new(),
             home_root: String::new(),
@@ -139,6 +161,13 @@ pub struct App {
     pam_module_paths: Vec<String>,
     package_table: String,
     pacman_log: String,
+    system_service_dir: String,
+    system_boot_dir: String,
+    system_live_dir: String,
+    service_manifest: String,
+    systemd_system_dir: String,
+    systemd_user_dir: String,
+    service_state_dir: String,
     /// The `pkg --overlay` table layered under the edition table for this
     /// invocation; empty means none. Mirrors Go's `App.overlay`.
     overlay: String,
@@ -183,6 +212,13 @@ impl App {
             ),
             package_table: defaulted(cfg.package_table, "/usr/share/redku/packages/void.tsv"),
             pacman_log: defaulted(cfg.pacman_log, "/var/log/pacman.log"),
+            system_service_dir: defaulted(cfg.system_service_dir, "/etc/sv"),
+            system_boot_dir: defaulted(cfg.system_boot_dir, "/etc/runit/runsvdir/default"),
+            system_live_dir: defaulted(cfg.system_live_dir, "/var/service"),
+            service_manifest: defaulted(cfg.service_manifest, "/usr/share/redku/services.tsv"),
+            systemd_system_dir: defaulted(cfg.systemd_system_dir, "/usr/lib/systemd/system"),
+            systemd_user_dir: defaulted(cfg.systemd_user_dir, "/usr/lib/systemd/user"),
+            service_state_dir: defaulted(cfg.service_state_dir, "/var/lib/redku/service-manifest"),
             overlay: String::new(),
             passwd_path: defaulted(cfg.passwd_path, "/etc/passwd"),
             group_path: defaulted(cfg.group_path, "/etc/group"),
@@ -275,6 +311,34 @@ impl App {
 
     pub fn pacman_log(&self) -> &str {
         &self.pacman_log
+    }
+
+    pub fn system_service_dir(&self) -> &str {
+        &self.system_service_dir
+    }
+
+    pub fn system_boot_dir(&self) -> &str {
+        &self.system_boot_dir
+    }
+
+    pub fn system_live_dir(&self) -> &str {
+        &self.system_live_dir
+    }
+
+    pub fn service_manifest(&self) -> &str {
+        &self.service_manifest
+    }
+
+    pub fn systemd_system_dir(&self) -> &str {
+        &self.systemd_system_dir
+    }
+
+    pub fn systemd_user_dir(&self) -> &str {
+        &self.systemd_user_dir
+    }
+
+    pub fn service_state_dir(&self) -> &str {
+        &self.service_state_dir
     }
 
     pub(crate) fn overlay(&self) -> &str {
@@ -534,6 +598,34 @@ impl App {
     /// test setting `app.cfg.PacmanLog` directly.
     pub(crate) fn set_pacman_log(&mut self, path: String) {
         self.pacman_log = path;
+    }
+
+    pub(crate) fn set_system_service_dir(&mut self, path: String) {
+        self.system_service_dir = path;
+    }
+
+    pub(crate) fn set_system_boot_dir(&mut self, path: String) {
+        self.system_boot_dir = path;
+    }
+
+    pub(crate) fn set_system_live_dir(&mut self, path: String) {
+        self.system_live_dir = path;
+    }
+
+    pub(crate) fn set_service_manifest(&mut self, path: String) {
+        self.service_manifest = path;
+    }
+
+    pub(crate) fn set_systemd_system_dir(&mut self, path: String) {
+        self.systemd_system_dir = path;
+    }
+
+    pub(crate) fn set_systemd_user_dir(&mut self, path: String) {
+        self.systemd_user_dir = path;
+    }
+
+    pub(crate) fn set_service_state_dir(&mut self, path: String) {
+        self.service_state_dir = path;
     }
 
     /// Re-points the vendor PAM stack directory, mirroring a Go test setting

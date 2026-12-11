@@ -1,10 +1,11 @@
-//! The `inhibit` verb and the shared environment-name validator, mirroring
-//! `ryoku/cli/internal/host/environment.go` (`Inhibit`, `envName`). The rest
-//! of that file (`ServiceEnv`, `splitEnvironment`, `filteredEnvironment`)
-//! belongs to the `svc env` verb and lands with the `svc` slice.
+//! The `inhibit` and `svc env` verbs, mirroring
+//! `ryoku/cli/internal/host/environment.go`
+//! (`Inhibit`, `ServiceEnv`, `envName`, `splitEnvironment`,
+//! `filteredEnvironment`).
 
 use crate::app::{command_exit, App};
-use crate::exit::{EXIT_ABSENT, EXIT_USAGE};
+use crate::detect::{detect_init, InitSystem};
+use crate::exit::{EXIT_ABSENT, EXIT_FAILURE, EXIT_USAGE};
 
 /// The name part of a `NAME=VALUE` environment entry, or "" when the name is
 /// empty or not a valid variable name, mirroring Go's `envName`: `_`, ASCII
@@ -48,10 +49,106 @@ pub fn inhibit_verb(app: &mut App, args: &[String]) -> i32 {
     command_exit(&app.run_replace(binary, &argv))
 }
 
+/// The `svc env` verb: push entries into the session environment (systemd:
+/// dbus activation environment; runit: per-name files under the env dir plus
+/// the dbus call). Mirrors Go's `ServiceEnv`. `args` is everything after
+/// the `env` verb.
+pub fn service_env(app: &mut App, args: &[String]) -> i32 {
+    if args.is_empty() {
+        return EXIT_USAGE;
+    }
+    let all = args.len() == 1 && args[0] == "--all";
+    if !all {
+        for arg in args {
+            if arg == "--all" || env_name(arg).is_empty() {
+                return EXIT_USAGE;
+            }
+        }
+    }
+    let init = match detect_init(app) {
+        Ok(i) => i,
+        Err(err) => return app.failf("%v", &[&err]),
+    };
+    if init == InitSystem::Systemd {
+        let mut argv: Vec<&str> = vec!["--systemd"];
+        argv.extend(args.iter().map(|s| s.as_str()));
+        let result = app.run("dbus-update-activation-environment", &argv);
+        return command_exit(&result);
+    }
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700);
+        if builder.create(app.env_dir()).is_err() {
+            return EXIT_FAILURE;
+        }
+    }
+    let entries: Vec<String> = if all {
+        filtered_environment()
+    } else {
+        args.to_vec()
+    };
+    for entry in &entries {
+        let (name, value) = split_environment(entry, |key| app.getenv(key));
+        if name.is_empty() {
+            return EXIT_USAGE;
+        }
+        let path = std::path::Path::new(&app.env_dir()).join(&name);
+        if write_env_file(&path, &value).is_err() {
+            return EXIT_FAILURE;
+        }
+    }
+    let argv: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let result = app.run("dbus-update-activation-environment", &argv);
+    command_exit(&result)
+}
+
+fn write_env_file(path: &std::path::Path, value: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    f.write_all(value.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn split_environment<F: Fn(&str) -> String>(entry: &str, getenv: F) -> (String, String) {
+    let name = env_name(entry);
+    match entry.split_once('=') {
+        Some((_, value)) => (name.clone(), value.to_string()),
+        None => {
+            let value = getenv(&name);
+            (name, value)
+        }
+    }
+}
+
+fn filtered_environment() -> Vec<String> {
+    let mut out = Vec::new();
+    for (key, value) in std::env::vars_os() {
+        let entry = format!("{}={}", key.to_string_lossy(), value.to_string_lossy());
+        let name = env_name(&entry);
+        if name == "PWD"
+            || name == "OLDPWD"
+            || name == "SHLVL"
+            || name == "_"
+            || name.starts_with("TURNSTILE_")
+        {
+            continue;
+        }
+        out.push(entry);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{argv, test_app, FakeRunner};
+    use crate::testutil::{argv, temp_dir, test_app, FakeRunner};
 
     #[test]
     fn env_name_accepts_and_rejects() {
@@ -122,5 +219,61 @@ mod tests {
         // No arguments: usage.
         let (mut app, _, _) = test_app(FakeRunner::new(), &[]);
         assert_eq!(inhibit_verb(&mut app, &["inhibit".to_string()]), EXIT_USAGE);
+    }
+
+    #[test]
+    fn service_env_backends() {
+        let runner = FakeRunner::new();
+        let runner_clone = runner.clone();
+        let (mut app, _, _) = test_app(runner, &[("REDKU_HOST_INIT", "systemd")]);
+        assert_eq!(
+            crate::service::svc_verb(
+                &mut app,
+                &[
+                    "svc".to_string(),
+                    "env".to_string(),
+                    "DISPLAY=:1".to_string(),
+                    "WAYLAND_DISPLAY".to_string()
+                ]
+            ),
+            crate::exit::EXIT_OK
+        );
+        assert_eq!(
+            argv(&runner_clone.commands()[0]),
+            "dbus-update-activation-environment --systemd DISPLAY=:1 WAYLAND_DISPLAY"
+        );
+
+        let dir = temp_dir("svc-env");
+        let runner = FakeRunner::new();
+        let runner_clone = runner.clone();
+        let (mut app, _, _) = test_app(
+            runner,
+            &[
+                ("REDKU_HOST_INIT", "runit"),
+                ("WAYLAND_DISPLAY", "wayland-2"),
+                ("TURNSTILE_ENV_DIR", dir.to_str().unwrap()),
+            ],
+        );
+        assert_eq!(
+            crate::service::svc_verb(
+                &mut app,
+                &[
+                    "svc".to_string(),
+                    "env".to_string(),
+                    "DISPLAY=:2".to_string(),
+                    "WAYLAND_DISPLAY".to_string()
+                ]
+            ),
+            crate::exit::EXIT_OK
+        );
+        assert_eq!(std::fs::read_to_string(dir.join("DISPLAY")).unwrap(), ":2");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("WAYLAND_DISPLAY")).unwrap(),
+            "wayland-2"
+        );
+        assert_eq!(
+            argv(&runner_clone.commands()[0]),
+            "dbus-update-activation-environment DISPLAY=:2 WAYLAND_DISPLAY"
+        );
     }
 }
