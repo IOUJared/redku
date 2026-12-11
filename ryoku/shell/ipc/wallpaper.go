@@ -108,7 +108,19 @@ func spawnHyprpaper() error {
 }
 
 func restartHyprpaper() error {
+	// A fresh instance cannot bind the socket while the old one is still
+	// exiting, so wait for the process to actually go (SIGKILL as backstop)
+	// before spawning its replacement.
 	_ = exec.Command("pkill", "-x", "hyprpaper").Run()
+	for i := 0; i < 20 && hyprpaperRunning(); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if hyprpaperRunning() {
+		_ = exec.Command("pkill", "-9", "-x", "hyprpaper").Run()
+		for i := 0; i < 20 && hyprpaperRunning(); i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 	return spawnHyprpaper()
 }
 

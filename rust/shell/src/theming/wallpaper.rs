@@ -326,11 +326,33 @@ fn spawn_hyprpaper() -> Result<(), String> {
 }
 
 fn restart_hyprpaper() -> Result<(), String> {
+    // A fresh instance cannot bind the socket while the old one is still
+    // exiting, so wait for the process to actually go (SIGKILL as backstop)
+    // before spawning its replacement.
     let _ = std::process::Command::new("pkill")
         .args(["-x", "hyprpaper"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+    for _ in 0..20 {
+        if !hyprpaper_running() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if hyprpaper_running() {
+        let _ = std::process::Command::new("pkill")
+            .args(["-9", "-x", "hyprpaper"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        for _ in 0..20 {
+            if !hyprpaper_running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
     spawn_hyprpaper()
 }
 
@@ -448,6 +470,8 @@ mod tests {
                 ),
             );
         }
+        // pgrep must not find a real hyprpaper on the developer's desktop.
+        write_shim(dir.path(), "pgrep", "exit 1");
         (dir, log)
     }
 

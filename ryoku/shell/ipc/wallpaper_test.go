@@ -27,6 +27,10 @@ func fakeHyprctl(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
+	// pgrep must not find a real hyprpaper on the developer's desktop.
+	if err := os.WriteFile(filepath.Join(dir, "pgrep"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log
 }
