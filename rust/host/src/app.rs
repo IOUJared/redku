@@ -2,8 +2,7 @@
 //! small helpers every verb shares. Mirrors `ryoku/cli/internal/host/host.go`
 //! (`Config`, `App`, `New`, `Default`, `getenv`, `run`, `query`, `probe`,
 //! `failf`, `commandExit`). The remaining `Config` paths (service dirs,
-//! package tables, PAM modules, the init lib dir, …) land with the slices
-//! that read them.
+//! package tables, …) land with the slices that read them.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -40,6 +39,9 @@ pub struct Config {
     /// `/etc/X11/xorg.conf.d/00-keyboard.conf`: the login screen keymap file
     /// `keymap set` writes on runit.
     pub x11_keymap_path: String,
+    /// `/usr/lib/redku/runit`: the directory `session start` execs
+    /// `session-start` from on runit.
+    pub init_lib_dir: String,
     /// `/etc/pam.d`: the PAM stack directory `auth fingerprint` edits.
     pub pam_dir: String,
     /// `/usr/lib/pam.d`: the vendor PAM stack directory `auth fingerprint`
@@ -71,6 +73,7 @@ impl Config {
             localtime_path: String::new(),
             rc_conf_path: String::new(),
             x11_keymap_path: String::new(),
+            init_lib_dir: String::new(),
             pam_dir: String::new(),
             vendor_pam_dir: String::new(),
             pam_module_paths: Vec::new(),
@@ -93,6 +96,7 @@ pub struct App {
     localtime_path: String,
     rc_conf_path: String,
     x11_keymap_path: String,
+    init_lib_dir: String,
     pam_dir: String,
     vendor_pam_dir: String,
     pam_module_paths: Vec<String>,
@@ -119,6 +123,7 @@ impl App {
                 cfg.x11_keymap_path,
                 "/etc/X11/xorg.conf.d/00-keyboard.conf",
             ),
+            init_lib_dir: defaulted(cfg.init_lib_dir, "/usr/lib/redku/runit"),
             pam_dir: defaulted(cfg.pam_dir, "/etc/pam.d"),
             vendor_pam_dir: defaulted(cfg.vendor_pam_dir, "/usr/lib/pam.d"),
             pam_module_paths: defaulted_vec(
@@ -183,6 +188,11 @@ impl App {
         &self.x11_keymap_path
     }
 
+    /// Reads the runit init lib directory.
+    pub fn init_lib_dir(&self) -> &str {
+        &self.init_lib_dir
+    }
+
     /// Reads the PAM stack directory.
     pub fn pam_dir(&self) -> &str {
         &self.pam_dir
@@ -207,6 +217,12 @@ impl App {
     /// exit code. Mirrors Go's `run`.
     pub fn run(&mut self, name: &str, args: &[&str]) -> Result {
         self.runner.run(&Command::new(name, args))
+    }
+
+    /// Runs a command that replaces this process, returning its outcome only
+    /// on failure. Mirrors the Go call sites that set `Command.Replace = true`.
+    pub fn run_replace(&mut self, name: &str, args: &[&str]) -> Result {
+        self.runner.run(&Command::new(name, args).with_replace())
     }
 
     /// Looks a program up on `$PATH`. Mirrors `Runner.LookPath`.
@@ -301,6 +317,12 @@ impl App {
     /// `app.cfg.X11KeymapPath` directly.
     pub(crate) fn set_x11_keymap_path(&mut self, path: String) {
         self.x11_keymap_path = path;
+    }
+
+    /// Re-points the runit init lib directory, mirroring a Go test setting
+    /// `app.cfg.InitLibDir` directly.
+    pub(crate) fn set_init_lib_dir(&mut self, path: String) {
+        self.init_lib_dir = path;
     }
 
     /// Re-points the PAM stack directory, mirroring a Go test setting

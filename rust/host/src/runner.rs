@@ -1,9 +1,9 @@
 //! The command runner seam, mirroring Go's `Runner` interface and its two
 //! implementations. The detection slice exercises [`Runner::run`] (with
-//! wired stdio), [`Runner::look_path`], and now the [`Io::Capture`] stdio
-//! wiring behind `App::query`; `SignalGroup`, `Alive`, `Detached` and
-//! `Replace` land with the service, transient and process-helper slices that
-//! need them.
+//! wired stdio), [`Runner::look_path`], and the [`Io::Capture`] stdio wiring
+//! behind `App::query`; the session slice adds the [`Command::replace`] path.
+//! `SignalGroup`, `Alive`, `Detached`, `Env` and `AppendPath` land with the
+//! service, transient and process-helper slices that need them.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -18,16 +18,17 @@ pub enum Io {
     Discard,
 }
 
-/// One command to run: the program, its arguments, and its stdio wiring.
-/// Mirrors Go's `Command` (`Name`, `Args`, plus the `Stdout`/`Stderr` the
-/// `run`/`query`/`probe` helpers set); `Env`, `Detached`, `Replace` and
-/// `AppendPath` land with the process-helper and transient slices that need
-/// them.
+/// One command to run: the program, its arguments, its stdio wiring, and
+/// whether it replaces this process. Mirrors Go's `Command` (`Name`, `Args`,
+/// `Replace`, plus the `Stdout`/`Stderr` the `run`/`query`/`probe` helpers
+/// set); `Env`, `Detached` and `AppendPath` land with the process-helper and
+/// transient slices that need them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub name: String,
     pub args: Vec<String>,
     pub io: Io,
+    pub replace: bool,
 }
 
 impl Command {
@@ -36,12 +37,20 @@ impl Command {
             name: name.to_string(),
             args: args.iter().map(|arg| (*arg).to_string()).collect(),
             io: Io::Inherit,
+            replace: false,
         }
     }
 
     /// Sets the stdio wiring; [`Command::new`] starts as [`Io::Inherit`].
     pub fn with_io(mut self, io: Io) -> Command {
         self.io = io;
+        self
+    }
+
+    /// Marks the command to replace this process, mirroring Go's
+    /// `Command.Replace`; [`Command::new`] starts non-replacing.
+    pub fn with_replace(mut self) -> Command {
+        self.replace = true;
         self
     }
 }
@@ -73,6 +82,26 @@ pub struct ExecRunner;
 
 impl Runner for ExecRunner {
     fn run(&mut self, command: &Command) -> Result {
+        if command.replace {
+            // Go's `ExecRunner.Run` resolves the name with `LookPath` and then
+            // `syscall.Exec`s it, replacing the process image (the stdio wiring
+            // is irrelevant: the replacement inherits this process's). Rust's
+            // `CommandExt::exec` is the `execvp` equivalent: it resolves the
+            // name down `$PATH` (or runs a `/`-containing path directly),
+            // replaces the process on success, and returns an error otherwise.
+            use std::os::unix::process::CommandExt as _;
+            let mut cmd = std::process::Command::new(&command.name);
+            cmd.args(&command.args);
+            // Go returns `Result{Code: ExitFailure}` on any replace failure
+            // (the specific error never surfaces); `exec` replaces this
+            // process on success and returns an error only on failure, so
+            // reaching here always means failure.
+            let _ = cmd.exec();
+            return Result {
+                code: crate::exit::EXIT_FAILURE,
+                ..Result::default()
+            };
+        }
         let mut cmd = std::process::Command::new(&command.name);
         cmd.args(&command.args);
         match command.io {

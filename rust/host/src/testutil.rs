@@ -123,6 +123,7 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         // succeeds without a real xorg.conf.d tree; a test that cares about
         // the X11 file overrides it via `set_x11_keymap_path`.
         x11_keymap_path: "/dev/null".to_string(),
+        init_lib_dir: String::new(),
         pam_dir: String::new(),
         vendor_pam_dir: String::new(),
         pam_module_paths: Vec::new(),

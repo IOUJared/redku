@@ -1,10 +1,11 @@
 //! The `redku-host` CLI: the init-system and package-manager abstraction
 //! Redku's runtime components script against. This is the second Track 2
 //! slice: the dispatcher plus the ported verbs (`init`, `pkgmgr`, `snapshots`,
-//! `repo`, `power`, `network`, `initramfs`, `time`, `keymap`, `auth`), mirroring
+//! `repo`, `power`, `network`, `initramfs`, `time`, `keymap`, `auth`,
+//! `session`), mirroring
 //! `ryoku/cli/internal/host` (`command.go`, `host.go`, `detect.go`,
 //! `snapshots.go`, `repo.go`, `power.go`, `network.go`, `initramfs.go`,
-//! `system.go`, `auth.go`) verb for verb.
+//! `system.go`, `auth.go`, `session.go`) verb for verb.
 //!
 //! Verbs the Go binary wires but this slice does not port yet die with a
 //! clear "not yet ported" message; the shipped Go `redku-host` still provides
@@ -19,6 +20,7 @@ pub mod network;
 pub mod power;
 pub mod repo;
 pub mod runner;
+pub mod session;
 pub mod snapshots;
 pub mod system;
 #[cfg(test)]
@@ -143,12 +145,13 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "time" => system::time_verb(app, args),
         "keymap" => system::keymap_verb(app, args),
         "auth" => auth::auth_verb(app, args),
+        "session" => session::session_verb(app, args),
         // Verbs the Go binary wires but this slice does not port yet.
-        "capabilities" | "svc" | "app" | "inhibit" | "transient" | "session" | "pkg" | "phone"
-        | "users" => app.failf(
-            &format!("the {verb} command is not yet ported to the Rust host"),
-            &[],
-        ),
+        "capabilities" | "svc" | "app" | "inhibit" | "transient" | "pkg" | "phone" | "users" => app
+            .failf(
+                &format!("the {verb} command is not yet ported to the Rust host"),
+                &[],
+            ),
         _ => {
             app.write_stderr(USAGE);
             EXIT_USAGE
