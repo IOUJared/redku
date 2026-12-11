@@ -1,0 +1,5 @@
+# makepkg build artifacts: never commit the working tree or the package.
+/src/
+/pkg/
+*.pkg.tar
+*.pkg.tar.*

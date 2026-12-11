@@ -123,6 +123,11 @@ build() {
   # offline; the target dir stays in $srcdir so the checkout stays clean.
   (
     cd "$_repo/rust"
+    # makepkg's `lto` option injects -flto=auto into CFLAGS/CXXFLAGS/
+    # LDFLAGS; the cc crate inherits it for ring's C and the wayland
+    # backend's C shim, emitting LTO objects rustc's non-LTO link cannot
+    # consume. Unset them so the C deps compile with cargo's own OPT_LEVEL.
+    unset CFLAGS CXXFLAGS LDFLAGS
     export CARGO_NET_OFFLINE=true
     export CARGO_TARGET_DIR="$srcdir/cargo-target"
     cargo build --release --locked --offline \
@@ -146,6 +151,7 @@ check() {
   ( cd "$_repo/ryoku/cli" && go test -count=1 ./... )
   (
     cd "$_repo/rust"
+    unset CFLAGS CXXFLAGS LDFLAGS
     export CARGO_NET_OFFLINE=true
     export CARGO_TARGET_DIR="$srcdir/cargo-target"
     cargo test --workspace --locked --offline
