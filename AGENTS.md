@@ -256,6 +256,16 @@ buttons, path text fields instead of file pickers, no spinners or
 modals, no i18n. The QML Hub remains the shipped frontend until the
 packaging cutover.
 
+Packaging cutover (2026-12-11, `rewrite/rust-gpui`): `packaging/arch/PKGBUILD`
+now builds five of the seven shipped programs from `rust/` (`redku-hub`,
+`redku-hub-ui`, `redku-shell`, `redku-palette-bridge`,
+`redku-wm-hyprland`), and `stage.sh` installs them beside the two remaining Go
+binaries (`redku`, `redku-host`). The vendored `rust/vendor` tree (wired by
+`rust/.cargo/config.toml`, `Cargo.lock` committed) makes the build offline;
+`makepkg` unsets `CFLAGS`/`CXXFLAGS`/`LDFLAGS` in the Rust subshells so the
+`cc` crate's C deps (ring, the wayland backend shim) avoid makepkg's
+`-flto=auto`. The CLI pair is the last Go still shipped, pending its port.
+
 <!-- prowl-agent:map -->
 ## Prowl project map
 
