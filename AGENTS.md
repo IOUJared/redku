@@ -280,8 +280,13 @@ runit via `rc.conf` and the X11 keyboard config), mirroring `power.go`,
 `network.go`, `initramfs.go` and `system.go`. `auth` (`fingerprint`
 status/set over the PAM stacks carrying `pam_fprintd_grosshack.so`,
 including the `/usr/lib/pam.d` vendor-seed and edited-copy-keep paths) is
-also ported, mirroring `auth.go`. The remaining verbs
-(`capabilities`, `svc`, `app`, `inhibit`, `transient`, `session`, `pkg`,
+also ported, mirroring `auth.go`; and `session` (`start` execs the runit
+`session-start` helper in place or drives systemd's
+`dbus-update-activation-environment` / `redku-power-cutover` /
+`systemctl try-restart` chain) is ported, mirroring `session.go`, while its
+`ensure`/`check`/`fix-wrappers` subcommands stay in Go's `turnstile.go`. The
+remaining verbs
+(`capabilities`, `svc`, `app`, `inhibit`, `transient`, `pkg`,
 `phone`, `users`) die with a "not yet ported"
 message, exit 1, exactly as the `redku` CLI slice does. The crate is NOT yet
 wired into `packaging/arch/PKGBUILD`/`stage.sh`; the shipped Go `redku-host`
