@@ -118,25 +118,39 @@ pub fn read_package_table(path: &str, distribution: &str) -> Result<PackageTable
     Ok(table)
 }
 
+/// Translates one Arch package name using a table, mirroring Go's
+/// `translatePackage`: an unmapped name keeps its identity.
+pub fn translate_package(table: &PackageTable, name: &str) -> PackageMapping {
+    if let Some(mapping) = table.get(name) {
+        return mapping.clone();
+    }
+    PackageMapping {
+        names: vec![name.to_string()],
+        lanes: Vec::new(),
+        special: String::new(),
+        note: String::new(),
+    }
+}
+
 /// Translates Arch package names using a table, returning (native, unavailable).
 ///
-/// Mirrors Go's `translatePackages`. A package is unavailable if it has a `-`
-/// special marker or if its names list is empty. Packages not in the table
-/// pass through unchanged.
+/// Mirrors Go's `translatePackages`: a row with any `Special` marker is
+/// unavailable, native names are deduplicated in first-use order, and
+/// packages not in the table pass through unchanged.
 pub fn translate_packages(table: &PackageTable, packages: &[String]) -> (Vec<String>, Vec<String>) {
-    let mut native = Vec::new();
+    let mut native: Vec<String> = Vec::new();
     let mut unavailable = Vec::new();
 
     for name in packages {
-        if let Some(mapping) = table.get(name) {
-            if mapping.special == "-" || mapping.names.is_empty() {
-                unavailable.push(name.clone());
-            } else {
-                native.extend(mapping.names.iter().cloned());
+        let mapping = translate_package(table, name);
+        if !mapping.special.is_empty() {
+            unavailable.push(name.clone());
+            continue;
+        }
+        for native_name in mapping.names {
+            if !native.contains(&native_name) {
+                native.push(native_name);
             }
-        } else {
-            // Package not in table: pass through unchanged
-            native.push(name.clone());
         }
     }
 
@@ -226,5 +240,46 @@ mod tests {
 
         assert_eq!(native, vec!["make", "gcc", "unknown"]);
         assert_eq!(unavailable, vec!["unavailable"]);
+    }
+
+    #[test]
+    fn translate_packages_dedups_and_honors_any_special() {
+        let mut table = PackageTable::new();
+        table.insert(
+            "base-devel".to_string(),
+            PackageMapping {
+                names: vec!["make".to_string(), "gcc".to_string()],
+                lanes: vec!["core".to_string()],
+                special: String::new(),
+                note: String::new(),
+            },
+        );
+        table.insert(
+            "marked".to_string(),
+            PackageMapping {
+                names: vec!["marked".to_string()],
+                lanes: vec!["core".to_string()],
+                special: "-".to_string(),
+                note: String::new(),
+            },
+        );
+        let packages = vec![
+            "base-devel".to_string(),
+            "make".to_string(),
+            "base-devel".to_string(),
+            "marked".to_string(),
+        ];
+        let (native, unavailable) = translate_packages(&table, &packages);
+        assert_eq!(native, vec!["make", "gcc"]);
+        assert_eq!(unavailable, vec!["marked"]);
+    }
+
+    #[test]
+    fn read_package_table_rejects_retired_fetch() {
+        let content = "arch\tvoid\tlanes\tnotes\nfont-pkg\t@fetch\tdesktop\tdownloaded\n";
+        let path = write_temp_table("fetch.tsv", content);
+        let result = read_package_table(&path, "void");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("@fetch mappings are retired"));
     }
 }

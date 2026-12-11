@@ -12,14 +12,20 @@
 //! clear "not yet ported" message; the shipped Go `redku-host` still provides
 //! them until each lands its parity gate and the packaging cutover flips.
 
+pub mod advice;
 pub mod app;
 pub mod auth;
 pub mod capabilities;
 pub mod detect;
+pub mod dnf;
 pub mod environment;
 pub mod exit;
 pub mod initramfs;
+pub mod installedat;
 pub mod network;
+pub mod overlay;
+pub mod package;
+pub mod package_status;
 pub mod power;
 pub mod repo;
 pub mod runner;
@@ -31,6 +37,7 @@ pub mod table;
 mod testutil;
 pub mod transient;
 pub mod users;
+pub mod xbps_enablers;
 
 use crate::app::App;
 use crate::exit::{EXIT_OK, EXIT_USAGE};
@@ -156,8 +163,9 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "app" => app::app_verb(app, args),
         "inhibit" => environment::inhibit_verb(app, args),
         "transient" => transient::transient_verb(app, args),
+        "pkg" => package::package_verb(app, args),
         // Verbs the Go binary wires but this slice does not port yet.
-        "svc" | "pkg" | "phone" | "users" => app.failf(
+        "svc" | "phone" | "users" => app.failf(
             &format!("the {verb} command is not yet ported to the Rust host"),
             &[],
         ),
@@ -220,7 +228,7 @@ mod tests {
 
     #[test]
     fn unported_verbs_exit_1_with_a_clear_message() {
-        for verb in ["svc", "pkg", "phone", "users"] {
+        for verb in ["svc", "phone", "users"] {
             let (mut app, _, stderr) = test_app(FakeRunner::new(), &[]);
             assert_eq!(dispatch(&mut app, &[verb.to_string()]), 1, "{verb}");
             assert_eq!(

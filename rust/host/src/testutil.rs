@@ -70,6 +70,12 @@ impl FakeRunner {
         self.commands.borrow().clone()
     }
 
+    /// Forgets every recorded command, mirroring Go tests assigning
+    /// `runner.commands = nil` between phases.
+    pub fn clear_commands(&self) {
+        self.commands.borrow_mut().clear();
+    }
+
     /// The `(pid, signal)` pairs [`Runner::signal_group`] recorded, mirroring
     /// Go's `fakeRunner.signals`.
     pub fn signals(&self) -> Vec<(i32, i32)> {
@@ -171,6 +177,7 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         vendor_pam_dir: String::new(),
         pam_module_paths: Vec::new(),
         package_table: String::new(),
+        pacman_log: String::new(),
         passwd_path: String::new(),
         group_path: String::new(),
         home_root: String::new(),
