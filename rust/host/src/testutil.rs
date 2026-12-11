@@ -8,9 +8,15 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::{Mutex, OnceLock};
 
 use crate::app::Config;
-use crate::runner::{Command, Result, Runner};
+use crate::runner::{Command, Result, Runner, SignalError};
+
+/// A per-command answerer, mirroring Go's `fakeRunner.answer` closure: it
+/// sees a command and returns its outcome instead of the canned `results`
+/// queue. Named so the `FakeRunner` field stays readable.
+pub type AnswerFn = Box<dyn Fn(&Command) -> Result>;
 
 /// A recording runner: remembers every command, reports which programs exist
 /// on `$PATH`, and replays canned results in order. Its state is shared
@@ -22,6 +28,9 @@ pub struct FakeRunner {
     commands: Rc<RefCell<Vec<Command>>>,
     paths: Rc<RefCell<HashMap<String, bool>>>,
     results: Rc<RefCell<VecDeque<Result>>>,
+    answer: Rc<RefCell<Option<AnswerFn>>>,
+    alive: Rc<RefCell<HashMap<i32, bool>>>,
+    signals: Rc<RefCell<Vec<(i32, i32)>>>,
 }
 
 impl FakeRunner {
@@ -30,6 +39,9 @@ impl FakeRunner {
             commands: Rc::new(RefCell::new(Vec::new())),
             paths: Rc::new(RefCell::new(HashMap::new())),
             results: Rc::new(RefCell::new(VecDeque::new())),
+            answer: Rc::new(RefCell::new(None)),
+            alive: Rc::new(RefCell::new(HashMap::new())),
+            signals: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
@@ -41,8 +53,27 @@ impl FakeRunner {
         self.results.borrow_mut().push_back(result);
     }
 
+    /// Installs a per-command answerer, mirroring Go's `fakeRunner.answer`:
+    /// it sees every command and returns its outcome instead of the canned
+    /// `results` queue. Captured state uses `Rc<RefCell<..>>` interior
+    /// mutability, exactly as Go closures mutate their captured locals.
+    pub fn set_answer<F: Fn(&Command) -> Result + 'static>(&self, f: F) {
+        *self.answer.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// Marks `pid` as alive (or dead), mirroring Go's `fakeRunner.alive` map.
+    pub fn set_alive(&self, pid: i32, alive: bool) {
+        self.alive.borrow_mut().insert(pid, alive);
+    }
+
     pub fn commands(&self) -> Vec<Command> {
         self.commands.borrow().clone()
+    }
+
+    /// The `(pid, signal)` pairs [`Runner::signal_group`] recorded, mirroring
+    /// Go's `fakeRunner.signals`.
+    pub fn signals(&self) -> Vec<(i32, i32)> {
+        self.signals.borrow().clone()
     }
 }
 
@@ -55,11 +86,23 @@ impl Default for FakeRunner {
 impl Runner for FakeRunner {
     fn run(&mut self, command: &Command) -> Result {
         self.commands.borrow_mut().push(command.clone());
+        if let Some(answer) = self.answer.borrow().as_ref() {
+            return answer(command);
+        }
         self.results.borrow_mut().pop_front().unwrap_or_default()
     }
 
     fn look_path(&self, name: &str) -> bool {
         self.paths.borrow().get(name).copied().unwrap_or(false)
+    }
+
+    fn signal_group(&mut self, pid: i32, signal: i32) -> std::result::Result<(), SignalError> {
+        self.signals.borrow_mut().push((pid, signal));
+        Ok(())
+    }
+
+    fn alive(&self, pid: i32) -> bool {
+        self.alive.borrow().get(&pid).copied().unwrap_or(false)
     }
 }
 
@@ -131,6 +174,9 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         passwd_path: String::new(),
         group_path: String::new(),
         home_root: String::new(),
+        runtime_dir: String::new(),
+        user_service_dir: String::new(),
+        turnstile_env_dir: String::new(),
         uid_set: false,
         uid: 0,
     });
@@ -158,4 +204,14 @@ pub fn temp_dir(label: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("redku-host-{label}-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
+}
+
+/// A process-global lock for tests that mutate or read process-global state
+/// (the working directory or the environment). `set_current_dir`, `set_var`
+/// and `remove_var` are process-wide, so tests that do any of them — or that
+/// read `current_dir()`/`vars_os()` and could observe a concurrent mutation —
+/// hold this so they never overlap.
+pub(crate) fn process_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
 }

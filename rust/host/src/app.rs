@@ -1,14 +1,23 @@
 //! The `redku-host` app: configuration, the production defaults, and the
-//! small helpers every verb shares. Mirrors `ryoku/cli/internal/host/host.go`
-//! (`Config`, `App`, `New`, `Default`, `getenv`, `run`, `query`, `probe`,
-//! `failf`, `commandExit`). The remaining `Config` paths (service dirs,
-//! package tables, …) land with the slices that read them.
+//! small helpers every verb shares, plus the `app` verb. Mirrors
+//! `ryoku/cli/internal/host/host.go` (`Config`, `App`, `New`, `Default`,
+//! `getenv`, `run`, `query`, `probe`, `failf`, `commandExit`) and
+//! `app.go` (`App`, `parseApp`, `sanitizeAppLabel`, `appScopeLabel`,
+//! `appScopeSuffix`, `systemdAppArgs`, the crash-environment scrub/restore,
+//! `runRunitApp`). The remaining `Config` paths (service dirs, package
+//! tables, …) land with the slices that read them.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
+use std::path::Path;
 
-use crate::exit::EXIT_FAILURE;
-use crate::runner::{Command, Io, Result, Runner};
+use crate::detect::{detect_init, InitSystem};
+use crate::exit::{EXIT_FAILURE, EXIT_USAGE};
+use crate::runner::{Command, Io, Result, Runner, SignalError};
+
+/// The exit code the `app` verb returns when the requested program is not on
+/// `$PATH`, mirroring Go's `appCommandNotFound`.
+pub const APP_COMMAND_NOT_FOUND: i32 = 127;
 
 /// An environment reader; "" when unset, mirroring `os.Getenv`. Aliased
 /// because the boxed closure type reads poorly inline.
@@ -59,6 +68,15 @@ pub struct Config {
     pub group_path: String,
     /// `/home`: the home root `capabilities` inspects for storage.
     pub home_root: String,
+    /// The XDG runtime dir `transient` writes its pid/scope markers under;
+    /// empty means the `XDG_RUNTIME_DIR` or `/tmp/redku-<uid>` fallback.
+    pub runtime_dir: String,
+    /// The runit per-user service dir `transient` writes supervised services
+    /// under; empty means `REDKU_USER_SERVICE_DIR` or `~/.config/service`.
+    pub user_service_dir: String,
+    /// The per-user service-environment dir `svc env` writes key files under;
+    /// empty means `TURNSTILE_ENV_DIR` or `~/.config/service-env`.
+    pub turnstile_env_dir: String,
     /// The caller's effective UID, used to decide whether a helper needs
     /// privilege escalation. `uid_set` mirrors Go's `UIDSet` so a test can pin
     /// UID 0 (root) without tripping the `geteuid` default.
@@ -90,6 +108,9 @@ impl Config {
             passwd_path: String::new(),
             group_path: String::new(),
             home_root: String::new(),
+            runtime_dir: String::new(),
+            user_service_dir: String::new(),
+            turnstile_env_dir: String::new(),
             uid_set: false,
             uid: 0,
         }
@@ -117,6 +138,9 @@ pub struct App {
     passwd_path: String,
     group_path: String,
     home_root: String,
+    runtime_dir: String,
+    user_service_dir: String,
+    turnstile_env_dir: String,
     uid: u32,
 }
 
@@ -154,6 +178,12 @@ impl App {
             passwd_path: defaulted(cfg.passwd_path, "/etc/passwd"),
             group_path: defaulted(cfg.group_path, "/etc/group"),
             home_root: defaulted(cfg.home_root, "/home"),
+            // `runtime_dir`/`user_service_dir` stay empty when unset so the
+            // lazy `runtime_dir()`/`user_service_dir()` accessors apply their
+            // env and filesystem fallbacks, exactly as Go's methods do.
+            runtime_dir: cfg.runtime_dir,
+            user_service_dir: cfg.user_service_dir,
+            turnstile_env_dir: cfg.turnstile_env_dir,
             // Go's `New`: an unset UID of zero means "the real euid", so a test
             // pins root with `UIDSet = true, UID = 0`.
             uid: if cfg.uid_set || cfg.uid != 0 {
@@ -254,6 +284,67 @@ impl App {
         self.uid
     }
 
+    /// The `$HOME` directory, mirroring Go's `home`: the configured getenv's
+    /// `HOME`, else the process `$HOME`. Go falls back to `os.UserHomeDir`,
+    /// which on Linux also reads `$HOME`, so an unset `$HOME` yields "" here.
+    pub fn home(&self) -> String {
+        let home = self.getenv("HOME");
+        if !home.is_empty() {
+            return home;
+        }
+        std::env::var("HOME").unwrap_or_default()
+    }
+
+    /// The runit per-user service directory, mirroring Go's `userServiceDir`:
+    /// the configured path, else `REDKU_USER_SERVICE_DIR`, else
+    /// `~/.config/service`.
+    pub fn user_service_dir(&self) -> String {
+        if !self.user_service_dir.is_empty() {
+            return self.user_service_dir.clone();
+        }
+        let dir = self.getenv("REDKU_USER_SERVICE_DIR");
+        if !dir.is_empty() {
+            return dir;
+        }
+        std::path::Path::new(&self.home())
+            .join(".config")
+            .join("service")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// The per-user service-environment directory, mirroring Go's `envDir`:
+    /// the configured path, else `TURNSTILE_ENV_DIR`, else
+    /// `~/.config/service-env`.
+    pub fn env_dir(&self) -> String {
+        if !self.turnstile_env_dir.is_empty() {
+            return self.turnstile_env_dir.clone();
+        }
+        let dir = self.getenv("TURNSTILE_ENV_DIR");
+        if !dir.is_empty() {
+            return dir;
+        }
+        std::path::Path::new(&self.home())
+            .join(".config")
+            .join("service-env")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// The XDG runtime directory, mirroring Go's `runtimeDir`: the configured
+    /// path, else `XDG_RUNTIME_DIR`, else `/tmp/redku-<uid>` (the real uid,
+    /// `os.Getuid`).
+    pub fn runtime_dir(&self) -> String {
+        if !self.runtime_dir.is_empty() {
+            return self.runtime_dir.clone();
+        }
+        let dir = self.getenv("XDG_RUNTIME_DIR");
+        if !dir.is_empty() {
+            return dir;
+        }
+        format!("/tmp/redku-{}", getuid())
+    }
+
     /// Runs a command wired to the app's stdout and stderr, returning its
     /// exit code. Mirrors Go's `run`.
     pub fn run(&mut self, name: &str, args: &[&str]) -> Result {
@@ -264,6 +355,16 @@ impl App {
     /// on failure. Mirrors the Go call sites that set `Command.Replace = true`.
     pub fn run_replace(&mut self, name: &str, args: &[&str]) -> Result {
         self.runner.run(&Command::new(name, args).with_replace())
+    }
+
+    /// Runs `systemd-run` wired to the app's streams, optionally replacing
+    /// this process. Mirrors Go's `runSystemd(replace bool, args ...string)`.
+    pub fn run_systemd(&mut self, replace: bool, args: &[&str]) -> Result {
+        if replace {
+            self.run_replace("systemd-run", args)
+        } else {
+            self.run("systemd-run", args)
+        }
     }
 
     /// Looks a program up on `$PATH`. Mirrors `Runner.LookPath`.
@@ -283,6 +384,42 @@ impl App {
     pub fn probe(&mut self, name: &str, args: &[&str]) -> Result {
         self.runner
             .run(&Command::new(name, args).with_io(Io::Discard))
+    }
+
+    /// Runs a command with extra `KEY=VALUE` environment entries, wired to the
+    /// app's streams, mirroring the Go call sites that set `Command.Env` with
+    /// inherit stdio.
+    pub fn run_with_env(&mut self, name: &str, args: &[&str], env: &[String]) -> Result {
+        self.runner
+            .run(&Command::new(name, args).with_env(env.to_vec()))
+    }
+
+    /// Runs a command detached in a new session, appending stdout/stderr to
+    /// `append_path` (empty discards both), mirroring the Go call sites that
+    /// set `Command.Detached` + `Command.AppendPath`.
+    pub fn run_detached(
+        &mut self,
+        name: &str,
+        args: &[&str],
+        env: &[String],
+        append_path: &str,
+    ) -> Result {
+        self.runner.run(
+            &Command::new(name, args)
+                .with_env(env.to_vec())
+                .with_detached(append_path.to_string()),
+        )
+    }
+
+    /// Sends `signal` to the process group `-pid`, mirroring
+    /// `Runner.SignalGroup`.
+    pub fn signal_group(&mut self, pid: i32, signal: i32) -> std::result::Result<(), SignalError> {
+        self.runner.signal_group(pid, signal)
+    }
+
+    /// Whether `pid` names a live process, mirroring `Runner.Alive`.
+    pub fn alive(&self, pid: i32) -> bool {
+        self.runner.alive(pid)
     }
 
     /// Writes a line to stdout. Mirrors `fmt.Fprintln(a.cfg.Stdout, …)`.
@@ -401,6 +538,240 @@ impl App {
     pub(crate) fn set_uid(&mut self, uid: u32) {
         self.uid = uid;
     }
+
+    /// Re-points the runtime dir, mirroring a Go test setting
+    /// `app.cfg.RuntimeDir` directly.
+    pub(crate) fn set_runtime_dir(&mut self, path: String) {
+        self.runtime_dir = path;
+    }
+
+    /// Re-points the per-user service dir, mirroring a Go test setting
+    /// `app.cfg.UserServiceDir` directly.
+    pub(crate) fn set_user_service_dir(&mut self, path: String) {
+        self.user_service_dir = path;
+    }
+}
+
+/// The parsed `app` verb options, mirroring Go's `appOptions`.
+struct AppOptions {
+    cwd: String,
+    label: String,
+    command: Vec<String>,
+}
+
+/// The environment entries the `app` verb scrubs before launching a program:
+/// the `__QUICKSHELL_CRASH_*` handles are inherited by the app launcher but
+/// must never leak into the launched desktop program, mirroring Go's
+/// `quickshellCrashEnvironment`.
+const QUICKSHELL_CRASH_ENVIRONMENT: [&str; 5] = [
+    "__QUICKSHELL_CRASH_INFO_FD",
+    "__QUICKSHELL_CRASH_DUMP_PID",
+    "__QUICKSHELL_CRASH_DUMP_FD",
+    "__QUICKSHELL_CRASH_LOG_FD",
+    "__QUICKSHELL_CRASH_SIGNAL",
+];
+
+/// The `app` verb: launch a program as a systemd scope (systemd) or a
+/// detached child in the requested directory (runit). `args[0]` is the verb
+/// itself, so options start at `args[1]`, mirroring Go's `Execute` calling
+/// `App` with `args[1:]`.
+pub fn app_verb(app: &mut App, args: &[String]) -> i32 {
+    let Some(opts) = parse_app(&args[1..]) else {
+        return EXIT_USAGE;
+    };
+    if !app.look_path(&opts.command[0]) {
+        app.write_stderr(&format!(
+            "redku-host: {}: command not found\n",
+            opts.command[0]
+        ));
+        return APP_COMMAND_NOT_FOUND;
+    }
+    let init = match detect_init(app) {
+        Ok(init) => init,
+        Err(err) => return app.failf("%v", &[&err]),
+    };
+    let saved = scrub_app_environment();
+    if init == InitSystem::Systemd {
+        let suffix = match app_scope_suffix() {
+            Ok(suffix) => suffix,
+            Err(err) => {
+                restore_app_environment(saved);
+                return app.failf("create application scope name: %v", &[&err]);
+            }
+        };
+        let argv = systemd_app_args(&opts, &suffix);
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let result = app.run_systemd(true, &argv);
+        restore_app_environment(saved);
+        command_exit(&result)
+    } else {
+        let code = run_runit_app(app, &opts);
+        restore_app_environment(saved);
+        code
+    }
+}
+
+/// Parses the `app` verb options from `args[1..]`, mirroring Go's `parseApp`.
+fn parse_app(args: &[String]) -> Option<AppOptions> {
+    let mut cwd = String::new();
+    let mut label = String::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--" => {
+                let command = args[i + 1..].to_vec();
+                return if command.is_empty() {
+                    None
+                } else {
+                    Some(AppOptions {
+                        cwd,
+                        label,
+                        command,
+                    })
+                };
+            }
+            "--cwd" => {
+                if i + 1 >= args.len() || args[i + 1].is_empty() {
+                    return None;
+                }
+                cwd = args[i + 1].clone();
+                i += 2;
+            }
+            "--label" => {
+                if i + 1 >= args.len() || args[i + 1].is_empty() {
+                    return None;
+                }
+                label = args[i + 1].clone();
+                i += 2;
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Lowercases a desktop-id label into a systemd-unit-safe token, mirroring
+/// Go's `sanitizeAppLabel`: ASCII letters lowercased, digits kept, runs of any
+/// other rune collapsed to one `-` (only once output has begun), trimmed of
+/// `-`, capped at 80 bytes, empty mapped to `app`.
+fn sanitize_app_label(label: &str) -> String {
+    let mut out = String::new();
+    let mut separator = false;
+    for ch in label.chars() {
+        let value: u8 = match ch {
+            'A'..='Z' => ch as u8 + (b'a' - b'A'),
+            'a'..='z' | '0'..='9' => ch as u8,
+            _ => {
+                if !out.is_empty() {
+                    separator = true;
+                }
+                continue;
+            }
+        };
+        if separator && out.len() < 80 {
+            out.push('-');
+        }
+        if out.len() == 80 {
+            break;
+        }
+        out.push(value as char);
+        separator = false;
+        if out.len() == 80 {
+            break;
+        }
+    }
+    let label = out.trim_matches('-').to_string();
+    if label.is_empty() {
+        "app".to_string()
+    } else {
+        label
+    }
+}
+
+/// The scope label for an app launch: the explicit label, else the base name
+/// of the command, sanitized, mirroring Go's `appScopeLabel`.
+fn app_scope_label(opts: &AppOptions) -> String {
+    let mut label = opts.label.clone();
+    if label.is_empty() {
+        label = Path::new(&opts.command[0])
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+    }
+    sanitize_app_label(&label)
+}
+
+/// Six random bytes hex-encoded into the 12-character scope-name suffix,
+/// mirroring Go's `appScopeSuffix`.
+fn app_scope_suffix() -> std::result::Result<String, String> {
+    let mut value = [0u8; 6];
+    getrandom::fill(&mut value).map_err(|err| err.to_string())?;
+    Ok(hex::encode(value))
+}
+
+/// The `systemd-run` argv for an app launch, mirroring Go's `systemdAppArgs`.
+fn systemd_app_args(opts: &AppOptions, suffix: &str) -> Vec<String> {
+    let unit = format!("app-redku-{}-{}.scope", app_scope_label(opts), suffix);
+    let mut args = vec![
+        "--user".to_string(),
+        "--scope".to_string(),
+        "--collect".to_string(),
+        "--quiet".to_string(),
+        "--slice=app.slice".to_string(),
+        format!("--unit={unit}"),
+    ];
+    if !opts.cwd.is_empty() {
+        args.push(format!("--working-directory={}", opts.cwd));
+    }
+    args.push("--".to_string());
+    args.extend(opts.command.iter().cloned());
+    args
+}
+
+/// Removes the `__QUICKSHELL_CRASH_*` environment entries, returning their
+/// prior values for [`restore_app_environment`], mirroring Go's
+/// `scrubAppEnvironment`.
+fn scrub_app_environment() -> [Option<String>; 5] {
+    let mut saved = [None, None, None, None, None];
+    for (i, name) in QUICKSHELL_CRASH_ENVIRONMENT.iter().enumerate() {
+        saved[i] = std::env::var(name).ok();
+        std::env::remove_var(name);
+    }
+    saved
+}
+
+/// Restores the `__QUICKSHELL_CRASH_*` environment entries, mirroring Go's
+/// `restoreAppEnvironment`.
+fn restore_app_environment(saved: [Option<String>; 5]) {
+    for (i, name) in QUICKSHELL_CRASH_ENVIRONMENT.iter().enumerate() {
+        match &saved[i] {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+    }
+}
+
+/// Launches an app detached on runit, `chdir`-ing into the requested directory
+/// first, mirroring Go's `runRunitApp`.
+fn run_runit_app(app: &mut App, opts: &AppOptions) -> i32 {
+    let mut previous_dir = String::new();
+    if !opts.cwd.is_empty() {
+        match std::env::current_dir() {
+            Ok(dir) => previous_dir = dir.to_string_lossy().into_owned(),
+            Err(err) => return app.failf("get current directory: %v", &[&err.to_string()]),
+        }
+        if let Err(err) = std::env::set_current_dir(&opts.cwd) {
+            return app.failf("change directory to %s: %v", &[&opts.cwd, &err.to_string()]);
+        }
+    }
+    let args: Vec<&str> = opts.command[1..].iter().map(String::as_str).collect();
+    let result = app
+        .runner
+        .run(&Command::new(&opts.command[0], &args).with_detached(String::new()));
+    if !previous_dir.is_empty() {
+        let _ = std::env::set_current_dir(&previous_dir);
+    }
+    command_exit(&result)
 }
 
 /// Reads `key` from the process environment; "" when unset or not Unicode.
@@ -413,6 +784,13 @@ fn env_var(key: &str) -> String {
 fn geteuid() -> u32 {
     // SAFETY: geteuid(2) is async-signal-safe and infallible.
     unsafe { libc::geteuid() }
+}
+
+/// The caller's real UID, mirroring `os.Getuid`. `getuid(2)` never fails on
+/// Linux, so this has no error path.
+fn getuid() -> u32 {
+    // SAFETY: getuid(2) is async-signal-safe and infallible.
+    unsafe { libc::getuid() }
 }
 
 /// `value` when non-empty, else `fallback`, mirroring Go's `if x == ""` fill.
@@ -471,6 +849,11 @@ pub fn go_quote(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exit::EXIT_OK;
+    use crate::runner::{Command, Result};
+    use crate::testutil::{temp_dir, test_app, FakeRunner};
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     #[test]
     fn command_exit_preserves_zero_and_folds_nonzero() {
@@ -502,5 +885,195 @@ mod tests {
         assert_eq!(go_quote("upstart"), "\"upstart\"");
         assert_eq!(go_quote("a\"b"), "\"a\\\"b\"");
         assert_eq!(go_quote("a\nb"), "\"a\\nb\"");
+    }
+
+    #[test]
+    fn systemd_app_args_matches_go() {
+        let opts = AppOptions {
+            cwd: "/home/ryoku/My Files".to_string(),
+            label: "Org.Example / Strange_App.desktop".to_string(),
+            command: vec![
+                "demo-app".to_string(),
+                "--open".to_string(),
+                "two words".to_string(),
+            ],
+        };
+        let got = systemd_app_args(&opts, "001122aabbcc");
+        let want = vec![
+            "--user",
+            "--scope",
+            "--collect",
+            "--quiet",
+            "--slice=app.slice",
+            "--unit=app-redku-org-example-strange-app-desktop-001122aabbcc.scope",
+            "--working-directory=/home/ryoku/My Files",
+            "--",
+            "demo-app",
+            "--open",
+            "two words",
+        ];
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn systemd_app_execs_unique_scopes() {
+        let _guard = crate::testutil::process_lock().lock().unwrap();
+        let runner = FakeRunner::new();
+        runner.path("demo-app", true);
+        let (mut app, _, _) = test_app(runner.clone(), &[("REDKU_HOST_INIT", "systemd")]);
+        for _ in 0..2 {
+            assert_eq!(
+                app_verb(
+                    &mut app,
+                    &[
+                        "app".to_string(),
+                        "--label".to_string(),
+                        "Demo.desktop".to_string(),
+                        "--".to_string(),
+                        "demo-app".to_string(),
+                    ]
+                ),
+                EXIT_OK
+            );
+        }
+        let commands = runner.commands();
+        assert_eq!(commands.len(), 2, "commands = {commands:?}");
+        let mut units: Vec<String> = Vec::new();
+        for (i, command) in commands.iter().enumerate() {
+            assert_eq!(command.name, "systemd-run", "command {i}");
+            assert!(command.replace, "command {i} must replace");
+            assert!(!command.detached, "command {i} must not detach");
+            for arg in &command.args {
+                if arg.starts_with("--unit=") {
+                    units.push(arg.clone());
+                }
+            }
+            let unit = units.last().expect("command has a --unit arg");
+            assert!(
+                unit.starts_with("--unit=app-redku-demo-desktop-"),
+                "unit {i} = {unit:?}"
+            );
+            assert!(unit.ends_with(".scope"), "unit {i} = {unit:?}");
+        }
+        assert_ne!(units[0], units[1], "scope units are not unique");
+    }
+
+    #[test]
+    fn app_scrubs_only_quickshell_crash_environment() {
+        let _guard = crate::testutil::process_lock().lock().unwrap();
+        for name in QUICKSHELL_CRASH_ENVIRONMENT {
+            std::env::set_var(name, "private-handle");
+        }
+        std::env::set_var("XDG_ACTIVATION_TOKEN", "activation-token");
+        std::env::set_var("DESKTOP_STARTUP_ID", "startup-id");
+
+        let checked = Rc::new(RefCell::new(false));
+        let checked_c = checked.clone();
+        let runner = FakeRunner::new();
+        runner.path("demo-app", true);
+        runner.set_answer(move |_command: &Command| {
+            *checked_c.borrow_mut() = true;
+            for name in QUICKSHELL_CRASH_ENVIRONMENT {
+                assert!(
+                    std::env::var(name).is_err(),
+                    "{name} was passed to the application launcher"
+                );
+            }
+            assert_eq!(
+                std::env::var("XDG_ACTIVATION_TOKEN").unwrap(),
+                "activation-token"
+            );
+            assert_eq!(std::env::var("DESKTOP_STARTUP_ID").unwrap(), "startup-id");
+            Result::default()
+        });
+        let (mut app, _, _) = test_app(runner, &[("REDKU_HOST_INIT", "systemd")]);
+        assert_eq!(
+            app_verb(
+                &mut app,
+                &["app".to_string(), "--".to_string(), "demo-app".to_string()]
+            ),
+            EXIT_OK
+        );
+        assert!(*checked.borrow(), "application launcher did not execute");
+        for name in QUICKSHELL_CRASH_ENVIRONMENT {
+            assert_eq!(
+                std::env::var(name).unwrap(),
+                "private-handle",
+                "{name} was not restored"
+            );
+        }
+        for name in QUICKSHELL_CRASH_ENVIRONMENT {
+            std::env::remove_var(name);
+        }
+        std::env::remove_var("XDG_ACTIVATION_TOKEN");
+        std::env::remove_var("DESKTOP_STARTUP_ID");
+    }
+
+    #[test]
+    fn runit_app_starts_detached_in_working_directory() {
+        let _guard = crate::testutil::process_lock().lock().unwrap();
+        let cwd = temp_dir("app-cwd");
+        let original = std::env::current_dir().unwrap();
+        let observed = Rc::new(RefCell::new(String::new()));
+        let observed_c = observed.clone();
+        let runner = FakeRunner::new();
+        runner.path("demo-app", true);
+        runner.set_answer(move |_command: &Command| {
+            *observed_c.borrow_mut() = std::env::current_dir()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            Result {
+                pid: 42,
+                ..Result::default()
+            }
+        });
+        let (mut app, _, _) = test_app(runner.clone(), &[("REDKU_HOST_INIT", "runit")]);
+        assert_eq!(
+            app_verb(
+                &mut app,
+                &[
+                    "app".to_string(),
+                    "--cwd".to_string(),
+                    cwd.to_string_lossy().into_owned(),
+                    "--".to_string(),
+                    "demo-app".to_string(),
+                    "--flag".to_string(),
+                ]
+            ),
+            EXIT_OK
+        );
+        assert_eq!(observed.borrow().as_str(), cwd.to_string_lossy());
+        assert_eq!(std::env::current_dir().unwrap(), original);
+        let commands = runner.commands();
+        assert_eq!(commands.len(), 1, "commands = {commands:?}");
+        let command = &commands[0];
+        assert_eq!(command.name, "demo-app");
+        assert_eq!(command.args, vec!["--flag".to_string()]);
+        assert!(command.detached, "runit app must detach");
+        assert!(!command.replace, "runit app must not replace");
+    }
+
+    #[test]
+    fn app_command_not_found() {
+        let runner = FakeRunner::new();
+        let (mut app, stdout, stderr) = test_app(runner.clone(), &[("REDKU_HOST_INIT", "systemd")]);
+        assert_eq!(
+            app_verb(
+                &mut app,
+                &[
+                    "app".to_string(),
+                    "--".to_string(),
+                    "missing-app".to_string()
+                ]
+            ),
+            APP_COMMAND_NOT_FOUND
+        );
+        assert_eq!(
+            stderr.text(),
+            "redku-host: missing-app: command not found\n"
+        );
+        assert_eq!(stdout.text(), "");
+        assert!(runner.commands().is_empty());
     }
 }

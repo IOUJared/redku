@@ -16,6 +16,7 @@ pub mod app;
 pub mod auth;
 pub mod capabilities;
 pub mod detect;
+pub mod environment;
 pub mod exit;
 pub mod initramfs;
 pub mod network;
@@ -27,6 +28,7 @@ pub mod snapshots;
 pub mod system;
 #[cfg(test)]
 mod testutil;
+pub mod transient;
 pub mod users;
 
 use crate::app::App;
@@ -150,8 +152,11 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "auth" => auth::auth_verb(app, args),
         "session" => session::session_verb(app, args),
         "capabilities" => capabilities::capabilities_verb(app, args),
+        "app" => app::app_verb(app, args),
+        "inhibit" => environment::inhibit_verb(app, args),
+        "transient" => transient::transient_verb(app, args),
         // Verbs the Go binary wires but this slice does not port yet.
-        "svc" | "app" | "inhibit" | "transient" | "pkg" | "phone" | "users" => app.failf(
+        "svc" | "pkg" | "phone" | "users" => app.failf(
             &format!("the {verb} command is not yet ported to the Rust host"),
             &[],
         ),
@@ -214,7 +219,7 @@ mod tests {
 
     #[test]
     fn unported_verbs_exit_1_with_a_clear_message() {
-        for verb in ["svc", "users"] {
+        for verb in ["svc", "pkg", "phone", "users"] {
             let (mut app, _, stderr) = test_app(FakeRunner::new(), &[]);
             assert_eq!(dispatch(&mut app, &[verb.to_string()]), 1, "{verb}");
             assert_eq!(

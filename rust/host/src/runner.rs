@@ -1,9 +1,9 @@
 //! The command runner seam, mirroring Go's `Runner` interface and its two
 //! implementations. The detection slice exercises [`Runner::run`] (with
 //! wired stdio), [`Runner::look_path`], and the [`Io::Capture`] stdio wiring
-//! behind `App::query`; the session slice adds the [`Command::replace`] path.
-//! `SignalGroup`, `Alive`, `Detached`, `Env` and `AppendPath` land with the
-//! service, transient and process-helper slices that need them.
+//! behind `App::query`; the session slice adds the [`Command::replace`] path;
+//! the process-helper slice (`app`, `inhibit`, `transient`) adds `Env`,
+//! `Detached`, `AppendPath`, `SignalGroup` and `Alive`.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -20,13 +20,22 @@ pub enum Io {
 
 /// One command to run: the program, its arguments, its stdio wiring, and
 /// whether it replaces this process. Mirrors Go's `Command` (`Name`, `Args`,
-/// `Replace`, plus the `Stdout`/`Stderr` the `run`/`query`/`probe` helpers
-/// set); `Env`, `Detached` and `AppendPath` land with the process-helper and
-/// transient slices that need them.
+/// `Replace`, `Env`, `Detached`, `AppendPath`, plus the `Stdout`/`Stderr` the
+/// `run`/`query`/`probe` helpers set).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub name: String,
     pub args: Vec<String>,
+    /// Extra `KEY=VALUE` entries appended to the environment, mirroring Go's
+    /// `Command.Env`.
+    pub env: Vec<String>,
+    /// Runs the command in a new session detached from this process, with
+    /// stdout/stderr sent to `append_path` (or dropped), mirroring Go's
+    /// `Command.Detached`.
+    pub detached: bool,
+    /// The log file a detached command appends stdout/stderr to; empty means
+    /// discard both, mirroring Go's `Command.AppendPath`.
+    pub append_path: String,
     pub io: Io,
     pub replace: bool,
 }
@@ -36,6 +45,9 @@ impl Command {
         Command {
             name: name.to_string(),
             args: args.iter().map(|arg| (*arg).to_string()).collect(),
+            env: Vec::new(),
+            detached: false,
+            append_path: String::new(),
             io: Io::Inherit,
             replace: false,
         }
@@ -53,6 +65,21 @@ impl Command {
         self.replace = true;
         self
     }
+
+    /// Appends `KEY=VALUE` environment entries, mirroring Go's `Command.Env`.
+    pub fn with_env(mut self, env: Vec<String>) -> Command {
+        self.env = env;
+        self
+    }
+
+    /// Runs the command detached in a new session, appending stdout/stderr to
+    /// `append_path` (empty discards both), mirroring Go's
+    /// `Command.Detached` + `Command.AppendPath`.
+    pub fn with_detached(mut self, append_path: String) -> Command {
+        self.detached = true;
+        self.append_path = append_path;
+        self
+    }
 }
 
 /// A command's outcome. The detection slice reads only [`Result::code`]; the
@@ -65,11 +92,26 @@ pub struct Result {
     pub pid: i32,
 }
 
+/// Why [`Runner::signal_group`] failed. `Esrch` mirrors `syscall.ESRCH`: the
+/// process group is already gone, which the transient stop path treats as a
+/// non-error. Anything else is a real failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignalError {
+    Esrch,
+    Other(String),
+}
+
 /// Runs commands and answers "is this program on `$PATH`?", mirroring Go's
 /// `Runner` interface.
 pub trait Runner {
     fn run(&mut self, command: &Command) -> Result;
     fn look_path(&self, name: &str) -> bool;
+    /// Sends `signal` to the process group `-pid`, mirroring Go's
+    /// `SignalGroup` (`syscall.Kill(-pid, signal)`).
+    fn signal_group(&mut self, pid: i32, signal: i32) -> std::result::Result<(), SignalError>;
+    /// Whether `pid` names a live process, mirroring Go's `Alive`
+    /// (`syscall.Kill(pid, 0) == nil`).
+    fn alive(&self, pid: i32) -> bool;
 }
 
 /// The production runner: `std::process::Command`, honoring the stdio wiring
@@ -92,6 +134,11 @@ impl Runner for ExecRunner {
             use std::os::unix::process::CommandExt as _;
             let mut cmd = std::process::Command::new(&command.name);
             cmd.args(&command.args);
+            for entry in &command.env {
+                if let Some((key, value)) = entry.split_once('=') {
+                    cmd.env(key, value);
+                }
+            }
             // Go returns `Result{Code: ExitFailure}` on any replace failure
             // (the specific error never surfaces); `exec` replaces this
             // process on success and returns an error only on failure, so
@@ -102,8 +149,16 @@ impl Runner for ExecRunner {
                 ..Result::default()
             };
         }
+        if command.detached {
+            return run_detached(command);
+        }
         let mut cmd = std::process::Command::new(&command.name);
         cmd.args(&command.args);
+        for entry in &command.env {
+            if let Some((key, value)) = entry.split_once('=') {
+                cmd.env(key, value);
+            }
+        }
         match command.io {
             // Go's `query` runs `cmd.Output()`, which captures stdout and
             // stderr into one buffer. Consumers (xbps-query, timedatectl) write
@@ -160,6 +215,107 @@ impl Runner for ExecRunner {
 
     fn look_path(&self, name: &str) -> bool {
         find_executable(name).is_some()
+    }
+
+    fn signal_group(&mut self, pid: i32, signal: i32) -> std::result::Result<(), SignalError> {
+        // SAFETY: kill(2) is async-signal-safe and takes plain integers.
+        if unsafe { libc::kill(-pid, signal) } == 0 {
+            Ok(())
+        } else {
+            let errno = std::io::Error::last_os_error().raw_os_error();
+            if errno == Some(libc::ESRCH) {
+                Err(SignalError::Esrch)
+            } else {
+                Err(SignalError::Other(
+                    std::io::Error::last_os_error().to_string(),
+                ))
+            }
+        }
+    }
+
+    fn alive(&self, pid: i32) -> bool {
+        // SAFETY: kill(2) with sig 0 only probes, never signals.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+}
+
+/// Runs a detached command, mirroring Go's `ExecRunner.Run` detached branch:
+/// a new session (`Setsid`), stdin from `/dev/null`, and stdout/stderr either
+/// appended to `append_path` or dropped. On success the child's PID is
+/// returned without waiting; any setup failure folds to `EXIT_FAILURE`.
+fn run_detached(command: &Command) -> Result {
+    use std::os::unix::process::CommandExt as _;
+    let mut cmd = std::process::Command::new(&command.name);
+    cmd.args(&command.args);
+    for entry in &command.env {
+        if let Some((key, value)) = entry.split_once('=') {
+            cmd.env(key, value);
+        }
+    }
+    // SAFETY: the child calls setsid(2) before exec so it leaves this
+    // process's session and terminal; on failure we skip the spawn.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    cmd.stdin(Stdio::null());
+    if !command.append_path.is_empty() {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let path = Path::new(&command.append_path);
+        if let Some(parent) = path.parent() {
+            // Go's detached branch creates the log's parent with `MkdirAll(..,
+            // 0o700)`; pin the mode so a runtime log dir never stays world-
+            // readable under a permissive umask.
+            use std::os::unix::fs::DirBuilderExt as _;
+            let mut builder = std::fs::DirBuilder::new();
+            builder.recursive(true).mode(0o700);
+            if builder.create(parent).is_err() {
+                return Result {
+                    code: crate::exit::EXIT_FAILURE,
+                    ..Result::default()
+                };
+            }
+        }
+        let log = match std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(path)
+        {
+            Ok(file) => file,
+            Err(_) => {
+                return Result {
+                    code: crate::exit::EXIT_FAILURE,
+                    ..Result::default()
+                };
+            }
+        };
+        let stderr = match log.try_clone() {
+            Ok(clone) => clone,
+            Err(_) => {
+                return Result {
+                    code: crate::exit::EXIT_FAILURE,
+                    ..Result::default()
+                };
+            }
+        };
+        cmd.stdout(Stdio::from(log));
+        cmd.stderr(Stdio::from(stderr));
+    } else {
+        cmd.stdout(Stdio::null());
+        cmd.stderr(Stdio::null());
+    }
+    match cmd.spawn() {
+        Ok(child) => Result {
+            pid: child.id() as i32,
+            ..Result::default()
+        },
+        Err(_) => Result {
+            code: crate::exit::EXIT_FAILURE,
+            ..Result::default()
+        },
     }
 }
 
