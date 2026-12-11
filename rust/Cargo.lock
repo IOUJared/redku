@@ -4435,6 +4435,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "redku"
+version = "0.1.0"
+dependencies = [
+ "redku-i18n",
+ "redku-wm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "redku-hub-backend"
 version = "0.1.0"
 dependencies = [

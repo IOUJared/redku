@@ -4,6 +4,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "cli",
     "hub",
     "shell",
     "hub-backend",

@@ -15,6 +15,7 @@ pub mod touchpad;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
+use std::time::Duration;
 
 pub use compat::Compatibility;
 pub use detect::Detection;
@@ -201,10 +202,21 @@ impl Client {
 
     /// Act for actions that answer with a value (trimmed).
     pub fn act_output(&self, action: &str, args: &[&str]) -> Result<String> {
+        self.act_output_timeout(action, args, None)
+    }
+
+    /// `act_output` with an optional wall-clock bound, for the idle and lock
+    /// paths, which must not hang on a wedged compositor.
+    pub fn act_output_timeout(
+        &self,
+        action: &str,
+        args: &[&str],
+        timeout: Option<Duration>,
+    ) -> Result<String> {
         self.gate(action)?;
         let mut argv: Vec<&str> = vec!["act", action];
         argv.extend_from_slice(args);
-        let out = self.run(&argv)?;
+        let out = self.run_timeout(&argv, timeout)?;
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
 
@@ -241,10 +253,16 @@ impl Client {
 
     /// One full read, for callers that ask a single question and exit.
     pub fn state(&self) -> Result<protocol::Snapshot> {
+        self.state_timeout(None)
+    }
+
+    /// `state` with an optional wall-clock bound, for the idle and lock
+    /// paths, which must not hang on a wedged compositor.
+    pub fn state_timeout(&self, timeout: Option<Duration>) -> Result<protocol::Snapshot> {
         if self.bin.is_empty() {
             return Err(WmError::NoProvider);
         }
-        let out = self.run(&["state"])?;
+        let out = self.run_timeout(&["state"], timeout)?;
         serde_json::from_slice(&out)
             .map_err(|err| provider_error(format!("{} state: {err}", self.bin)))
     }
@@ -357,36 +375,77 @@ impl Client {
     /// Runs one verb, folding stderr into the error so a provider
     /// diagnostic reaches the caller's log.
     fn run(&self, args: &[&str]) -> Result<Vec<u8>> {
+        self.run_timeout(args, None)
+    }
+
+    /// `run` with an optional wall-clock bound, mirroring Go's
+    /// `runContext`/`providerCommandContext`: on a deadline the provider's
+    /// whole process group is killed, so a caller that must answer within a
+    /// bound (the idle and lock paths) cannot hang on a wedged compositor.
+    fn run_timeout(&self, args: &[&str], timeout: Option<Duration>) -> Result<Vec<u8>> {
+        let label = format!("{} {}", self.bin, args.join(" "));
         let mut command = Command::new(&self.bin);
         command.args(args).stdin(Stdio::null());
         configure_child(&mut command);
-        match command.output() {
-            Ok(output) if output.status.success() => Ok(output.stdout),
-            Ok(output) => {
-                let message = String::from_utf8_lossy(&output.stderr);
-                let message = message.trim();
-                if message.is_empty() {
-                    Err(provider_error(format!(
-                        "{} {}: {}",
-                        self.bin,
-                        args.join(" "),
-                        output.status
-                    )))
-                } else {
-                    Err(provider_error(format!(
-                        "{} {}: {}: {message}",
-                        self.bin,
-                        args.join(" "),
-                        output.status
-                    )))
-                }
+        match timeout {
+            None => collect_output(&label, command.output()),
+            Some(limit) => {
+                command.stdout(Stdio::piped()).stderr(Stdio::piped());
+                output_with_timeout(command, &label, limit)
             }
-            Err(err) => Err(provider_error(format!(
-                "{} {}: {err}",
-                self.bin,
-                args.join(" ")
-            ))),
         }
+    }
+}
+
+/// Folds a provider run's `Output` into a `Result`, mirroring Go's
+/// `runContext`: stderr becomes part of the error so a diagnostic reaches
+/// the caller's log instead of being swallowed.
+fn collect_output(label: &str, output: std::io::Result<std::process::Output>) -> Result<Vec<u8>> {
+    match output {
+        Ok(output) if output.status.success() => Ok(output.stdout),
+        Ok(output) => {
+            let message = String::from_utf8_lossy(&output.stderr);
+            let message = message.trim();
+            if message.is_empty() {
+                Err(provider_error(format!("{label}: {}", output.status)))
+            } else {
+                Err(provider_error(format!(
+                    "{label}: {}: {message}",
+                    output.status
+                )))
+            }
+        }
+        Err(err) => Err(provider_error(format!("{label}: {err}"))),
+    }
+}
+
+/// Runs an already-configured `command` with a deadline. On expiry the
+/// provider's process group is SIGKILLed (the same teardown `watch` uses and
+/// Go's `cmd.Cancel` performs) and the call fails as a timeout; a waiter
+/// thread reaps the child once the kill lands.
+fn output_with_timeout(mut command: Command, label: &str, limit: Duration) -> Result<Vec<u8>> {
+    let child = match command.spawn() {
+        Ok(child) => child,
+        Err(err) => return Err(provider_error(format!("{label}: {err}"))),
+    };
+    let pid = child.id();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(child.wait_with_output());
+    });
+    match receiver.recv_timeout(limit) {
+        Ok(output) => collect_output(label, output),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            // SAFETY: pid is our spawned child, a process-group leader via
+            // configure_child; the negative pid kills the whole group.
+            unsafe { kill(-(pid as i32), SIGKILL) };
+            Err(provider_error(format!(
+                "{label}: context deadline exceeded"
+            )))
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(provider_error(format!(
+            "{label}: provider exited unexpectedly"
+        ))),
     }
 }
 
@@ -481,6 +540,41 @@ mod tests {
         assert_eq!(
             WmError::Unsupported("window.float".to_string()).to_string(),
             "window manager does not support this action: window.float"
+        );
+    }
+
+    #[test]
+    fn output_with_timeout_completes_a_fast_child() {
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "printf hello"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_child(&mut command);
+        let result = output_with_timeout(command, "sh -c printf hello", Duration::from_secs(5));
+        assert_eq!(result.expect("fast child should succeed"), b"hello");
+    }
+
+    #[test]
+    fn output_with_timeout_kills_a_hung_child() {
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "sleep 30"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_child(&mut command);
+        let start = std::time::Instant::now();
+        let result = output_with_timeout(command, "sh -c sleep 30", Duration::from_millis(200));
+        let elapsed = start.elapsed();
+        assert!(
+            matches!(result, Err(WmError::Provider(_))),
+            "expected a timeout error, got {result:?}"
+        );
+        assert!(
+            elapsed.as_millis() < 5_000,
+            "the deadline did not fire; took {elapsed:?}"
         );
     }
 }
