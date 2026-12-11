@@ -51,7 +51,7 @@ The package installs:
 
 | Path | What |
 | --- | --- |
-| `/usr/bin/redku`, `redku-host`, `redku-hub`, `redku-shell`, `redku-palette-bridge`, `redku-wm-*` | the Go programs, plus the shell and hardware helpers |
+| `/usr/bin/redku`, `redku-host`, `redku-hub`, `redku-shell`, `redku-palette-bridge`, `redku-wm-*` | the compiled programs (the Rust rewrite plus the Go `redku`/`redku-host` pair), and the shell and hardware helpers |
 | `/usr/share/redku/config` | the base `~/.config` tree |
 | `/usr/lib/qt6/qml/Ryoku` | the native QML modules (`Ryoku.Blobs`, `Ryoku.Spatial3D`, `Ryoku.Ui`) |
 | `/usr/share/wayland-sessions/redku.desktop` | the login entry |
@@ -83,6 +83,7 @@ the surface rename leaves it alone.
 | `ryoku/hub` | the settings backend and its QML pages |
 | `ryoku/cli` | the `redku` command, the doctor, updates |
 | `ryoku/wm` | the compositor seam and its providers |
+| `rust/` | the Rust rewrite of the Go programs (see AGENTS.md, "Rust rewrite") |
 | `ryoku/ui` | the shared QML kit |
 | `ryoku/apps` | the default application configs |
 | `system` | units, hardware helpers, boot integration |
@@ -93,7 +94,14 @@ the surface rename leaves it alone.
 ## Working on it
 
 ```bash
-# Go: six modules
+# Rust workspace (most shipped programs): fmt, clippy, and the parity tests
+(cd rust && cargo fmt --all --check)
+(cd rust && cargo clippy --workspace --all-targets -- -D warnings)
+(cd rust && cargo test --workspace --locked --offline)
+
+# Go: the still-shipped CLI pair plus the frozen modules kept as spec
+# (ryoku/shell/ipc, ryoku/hub/backend, ryoku/palette-bridge are superseded
+# by their Rust ports; ryoku/wm and ryoku/i18n stay as ryoku/cli deps)
 for m in ryoku/cli ryoku/hub/backend ryoku/shell/ipc ryoku/wm \
          ryoku/palette-bridge ryoku/i18n; do (cd "$m" && go test ./...); done
 
