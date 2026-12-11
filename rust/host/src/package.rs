@@ -133,9 +133,17 @@ fn package_installed_at(app: &mut App, args: &[String]) -> i32 {
         return app.failf("pkg installed-at: exactly one package name required", &[]);
     }
 
-    // Placeholder implementation - would read pacman log in real implementation
-    app.write_stdout_line("2024-01-01");
-    EXIT_OK
+    let package_name = &args[0];
+    match app.package_installed_at(package_name) {
+        Some(date) => {
+            app.write_stdout_line(&date);
+            EXIT_OK
+        }
+        None => app.failf(
+            "pkg installed-at: package {} not found in pacman log",
+            &[package_name],
+        ),
+    }
 }
 
 /// Implements pkg status subcommand, mirroring Go's packageStatus.
@@ -144,10 +152,29 @@ fn package_status(app: &mut App, args: &[String]) -> i32 {
         return app.failf("pkg status: missing package names", &[]);
     }
 
-    // Placeholder implementation
-    for package in args {
-        app.write_stdout_line(&format!("{}\tinstalled\tvoid", package));
+    let manager = match app.package_manager() {
+        Ok(m) => m,
+        Err(e) => return app.failf("{}", &[&e]),
+    };
+
+    // Get package status information
+    let statuses = crate::package_status::get_packages_status(args, manager);
+
+    // Output in format: name<TAB>status<TAB>repo<TAB>reason
+    for (i, package) in args.iter().enumerate() {
+        let status = &statuses[i];
+        let status_str = match status.status {
+            crate::package_status::PackageStatus::Installed => "installed",
+            crate::package_status::PackageStatus::Available => "available",
+            crate::package_status::PackageStatus::Unavailable => "unavailable",
+        };
+
+        app.write_stdout_line(&format!(
+            "{}\t{}\t{}\t{}",
+            package, status_str, status.repo, status.reason
+        ));
     }
+
     EXIT_OK
 }
 

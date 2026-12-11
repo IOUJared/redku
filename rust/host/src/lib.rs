@@ -33,7 +33,12 @@ pub mod users;
 
 // Package management modules
 pub mod package;
+pub mod package_status;
+pub mod pacman_log;
+pub mod phone;
+pub mod svc;
 pub mod table;
+pub mod users;
 
 use crate::app::App;
 use crate::exit::{EXIT_OK, EXIT_USAGE};
@@ -160,11 +165,10 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "inhibit" => environment::inhibit_verb(app, args),
         "transient" => transient::transient_verb(app, args),
         // Verbs the Go binary wires but this slice does not port yet.
-        "svc" | "phone" | "users" => app.failf(
-            &format!("the {verb} command is not yet ported to the Rust host"),
-            &[],
-        ),
+        "users" => users::users(app, args),
+        "phone" => phone::phone(app, args),
         "pkg" => package::package(app, args),
+        "svc" => svc::svc(app, args),
         _ => {
             app.write_stderr(USAGE);
             EXIT_USAGE

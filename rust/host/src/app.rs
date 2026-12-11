@@ -330,6 +330,12 @@ impl App {
         }
     }
 
+    /// Parses pacman log to find installation date for a package, mirroring Go's `packageInstalledAt`.
+    pub fn package_installed_at(&self, package_name: &str) -> Option<String> {
+        use crate::pacman_log::parse_pacman_log;
+        parse_pacman_log(self.pacman_log(), package_name)
+    }
+
     /// Reads the package table for a specific distribution, mirroring Go's `packageTable`.
     pub fn package_table_for(
         &self,
