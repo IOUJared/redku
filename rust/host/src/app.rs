@@ -14,6 +14,7 @@ use std::path::Path;
 use crate::detect::{detect_init, InitSystem};
 use crate::exit::{EXIT_FAILURE, EXIT_USAGE};
 use crate::runner::{Command, Io, Result, Runner, SignalError};
+use crate::table::{read_package_table, read_package_translations, PackageTable};
 
 /// Package manager types, mirroring Go's `PackageManager` enum.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -301,6 +302,68 @@ impl App {
     /// Sets the package overlay table path for production use.
     pub fn set_overlay(&mut self, path: String) {
         self.overlay = path;
+    }
+
+    /// Reads the fedora package table path, mirroring Go's `fedoraTable`.
+    /// Returns the path to the fedora package table, or an error if not found.
+    pub fn fedora_table(&self) -> std::result::Result<String, String> {
+        // In Go, this checks for /usr/share/redku/packages/fedora.tsv
+        // and falls back to the default package table
+        let fedora_path = "/usr/share/redku/packages/fedora.tsv";
+        if std::path::Path::new(fedora_path).exists() {
+            Ok(fedora_path.to_string())
+        } else {
+            Err("fedora package table not found".to_string())
+        }
+    }
+
+    /// Reads the xbps package table path, mirroring Go's `xbpsTable`.
+    /// Returns the path to the xbps package table, or an error if not found.
+    pub fn xbps_table(&self) -> std::result::Result<String, String> {
+        // In Go, this checks for /usr/share/redku/packages/xbps.tsv
+        // and falls back to the default package table
+        let xbps_path = "/usr/share/redku/packages/xbps.tsv";
+        if std::path::Path::new(xbps_path).exists() {
+            Ok(xbps_path.to_string())
+        } else {
+            Err("xbps package table not found".to_string())
+        }
+    }
+
+    /// Reads the package table for a specific distribution, mirroring Go's `packageTable`.
+    pub fn package_table_for(
+        &self,
+        path: &str,
+        distribution: &str,
+    ) -> std::result::Result<PackageTable, String> {
+        read_package_table(path, distribution).map_err(|e| e)
+    }
+
+    /// Gets the xbps package table with overlay support, mirroring Go's `xbpsTable`.
+    pub fn xbps_table_with_overlay(&self) -> std::result::Result<PackageTable, String> {
+        let path = if self.overlay.is_empty() {
+            self.package_table()
+        } else {
+            &self.overlay
+        };
+
+        let table = self.package_table_for(path, "void")?;
+
+        // In Go, this would apply overlay, but for now we return the base table
+        Ok(table)
+    }
+
+    /// Gets the fedora package table with overlay support, mirroring Go's `fedoraTable`.
+    pub fn fedora_table_with_overlay(&self) -> std::result::Result<PackageTable, String> {
+        let fedora_path = "/usr/share/redku/packages/fedora.tsv";
+        if std::path::Path::new(fedora_path).exists() {
+            let table = self.package_table_for(fedora_path, "fedora")?;
+            Ok(table)
+        } else {
+            // Fall back to void table
+            let table = self.package_table_for(self.package_table(), "void")?;
+            Ok(table)
+        }
     }
 
     /// Reads the account (passwd) database path.

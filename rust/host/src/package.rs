@@ -3,6 +3,7 @@
 
 use crate::app::{App, PackageManager};
 use crate::exit::{EXIT_OK, EXIT_USAGE};
+use crate::table::PackageTable;
 
 /// The package verb handler.
 /// Dispatches to subcommands: advice, installed-at, status, why, etc.
@@ -65,12 +66,60 @@ fn package_advice(app: &mut App, args: &[String]) -> i32 {
             format!("sudo pacman -S {}", args.join(" "))
         }
         PackageManager::DNF => {
-            // For DNF, we would need fedoraTable() - placeholder for now
-            format!("sudo dnf install {}", args.join(" "))
+            // For DNF, use fedora table for translations
+            let table = match app.fedora_table_with_overlay() {
+                Ok(t) => t,
+                Err(_) => {
+                    // Fall back to void table
+                    match app.xbps_table_with_overlay() {
+                        Ok(t) => t,
+                        Err(_) => PackageTable::new(),
+                    }
+                }
+            };
+
+            // Simple translation: use first name if mapped, otherwise original
+            let translated: Vec<String> = args
+                .iter()
+                .map(|name| {
+                    if let Some(mapping) = table.get(name) {
+                        if !mapping.names.is_empty() {
+                            mapping.names[0].clone()
+                        } else {
+                            name.clone()
+                        }
+                    } else {
+                        name.clone()
+                    }
+                })
+                .collect();
+
+            format!("sudo dnf install {}", translated.join(" "))
         }
         PackageManager::XBPS => {
-            // For XBPS, we would need xbpsTable() - placeholder for now
-            format!("sudo xbps-install -S {}", args.join(" "))
+            // For XBPS, use xbps table for translations
+            let table = match app.xbps_table_with_overlay() {
+                Ok(t) => t,
+                Err(_) => PackageTable::new(),
+            };
+
+            // Simple translation: use first name if mapped, otherwise original
+            let translated: Vec<String> = args
+                .iter()
+                .map(|name| {
+                    if let Some(mapping) = table.get(name) {
+                        if !mapping.names.is_empty() {
+                            mapping.names[0].clone()
+                        } else {
+                            name.clone()
+                        }
+                    } else {
+                        name.clone()
+                    }
+                })
+                .collect();
+
+            format!("sudo xbps-install -S {}", translated.join(" "))
         }
     };
 

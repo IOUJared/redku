@@ -33,6 +33,7 @@ pub mod users;
 
 // Package management modules
 pub mod package;
+pub mod table;
 
 use crate::app::App;
 use crate::exit::{EXIT_OK, EXIT_USAGE};
