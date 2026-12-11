@@ -4,10 +4,13 @@
 //! `REDKU_HOST_PKGMGR` override wins; otherwise the host is probed by stat
 //! and `$PATH` lookup.
 
+use serde::Serialize;
+
 use crate::app::{go_quote, App};
 
 /// The running init system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum InitSystem {
     Systemd,
     Runit,
@@ -29,7 +32,8 @@ impl std::fmt::Display for InitSystem {
 }
 
 /// The package manager the host installs and updates with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum PackageManager {
     Pacman,
     XBPS,

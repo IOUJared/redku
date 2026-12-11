@@ -2,10 +2,11 @@
 //! Redku's runtime components script against. This is the second Track 2
 //! slice: the dispatcher plus the ported verbs (`init`, `pkgmgr`, `snapshots`,
 //! `repo`, `power`, `network`, `initramfs`, `time`, `keymap`, `auth`,
-//! `session`), mirroring
+//! `session`, `capabilities`), mirroring
 //! `ryoku/cli/internal/host` (`command.go`, `host.go`, `detect.go`,
 //! `snapshots.go`, `repo.go`, `power.go`, `network.go`, `initramfs.go`,
-//! `system.go`, `auth.go`, `session.go`) verb for verb.
+//! `system.go`, `auth.go`, `session.go`, `capabilities.go`, `users.go`)
+//! verb for verb.
 //!
 //! Verbs the Go binary wires but this slice does not port yet die with a
 //! clear "not yet ported" message; the shipped Go `redku-host` still provides
@@ -13,6 +14,7 @@
 
 pub mod app;
 pub mod auth;
+pub mod capabilities;
 pub mod detect;
 pub mod exit;
 pub mod initramfs;
@@ -25,6 +27,7 @@ pub mod snapshots;
 pub mod system;
 #[cfg(test)]
 mod testutil;
+pub mod users;
 
 use crate::app::App;
 use crate::exit::{EXIT_OK, EXIT_USAGE};
@@ -146,12 +149,12 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "keymap" => system::keymap_verb(app, args),
         "auth" => auth::auth_verb(app, args),
         "session" => session::session_verb(app, args),
+        "capabilities" => capabilities::capabilities_verb(app, args),
         // Verbs the Go binary wires but this slice does not port yet.
-        "capabilities" | "svc" | "app" | "inhibit" | "transient" | "pkg" | "phone" | "users" => app
-            .failf(
-                &format!("the {verb} command is not yet ported to the Rust host"),
-                &[],
-            ),
+        "svc" | "app" | "inhibit" | "transient" | "pkg" | "phone" | "users" => app.failf(
+            &format!("the {verb} command is not yet ported to the Rust host"),
+            &[],
+        ),
         _ => {
             app.write_stderr(USAGE);
             EXIT_USAGE
@@ -211,7 +214,7 @@ mod tests {
 
     #[test]
     fn unported_verbs_exit_1_with_a_clear_message() {
-        for verb in ["capabilities", "svc", "users"] {
+        for verb in ["svc", "users"] {
             let (mut app, _, stderr) = test_app(FakeRunner::new(), &[]);
             assert_eq!(dispatch(&mut app, &[verb.to_string()]), 1, "{verb}");
             assert_eq!(

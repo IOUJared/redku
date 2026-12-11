@@ -50,6 +50,15 @@ pub struct Config {
     /// The fingerprint PAM module paths checked for presence; empty means the
     /// production default pair.
     pub pam_module_paths: Vec<String>,
+    /// `/usr/share/redku/packages/void.tsv`: the default package table;
+    /// `capabilities` reports the fedora table instead on a dnf host.
+    pub package_table: String,
+    /// `/etc/passwd`: the account database `capabilities` reads.
+    pub passwd_path: String,
+    /// `/etc/group`: the group database `capabilities` reads.
+    pub group_path: String,
+    /// `/home`: the home root `capabilities` inspects for storage.
+    pub home_root: String,
     /// The caller's effective UID, used to decide whether a helper needs
     /// privilege escalation. `uid_set` mirrors Go's `UIDSet` so a test can pin
     /// UID 0 (root) without tripping the `geteuid` default.
@@ -77,6 +86,10 @@ impl Config {
             pam_dir: String::new(),
             vendor_pam_dir: String::new(),
             pam_module_paths: Vec::new(),
+            package_table: String::new(),
+            passwd_path: String::new(),
+            group_path: String::new(),
+            home_root: String::new(),
             uid_set: false,
             uid: 0,
         }
@@ -100,6 +113,10 @@ pub struct App {
     pam_dir: String,
     vendor_pam_dir: String,
     pam_module_paths: Vec<String>,
+    package_table: String,
+    passwd_path: String,
+    group_path: String,
+    home_root: String,
     uid: u32,
 }
 
@@ -133,6 +150,10 @@ impl App {
                     "/usr/lib64/security/pam_fprintd_grosshack.so",
                 ],
             ),
+            package_table: defaulted(cfg.package_table, "/usr/share/redku/packages/void.tsv"),
+            passwd_path: defaulted(cfg.passwd_path, "/etc/passwd"),
+            group_path: defaulted(cfg.group_path, "/etc/group"),
+            home_root: defaulted(cfg.home_root, "/home"),
             // Go's `New`: an unset UID of zero means "the real euid", so a test
             // pins root with `UIDSet = true, UID = 0`.
             uid: if cfg.uid_set || cfg.uid != 0 {
@@ -206,6 +227,26 @@ impl App {
     /// Reads the fingerprint PAM module paths.
     pub fn pam_module_paths(&self) -> &[String] {
         &self.pam_module_paths
+    }
+
+    /// Reads the package table path.
+    pub fn package_table(&self) -> &str {
+        &self.package_table
+    }
+
+    /// Reads the account (passwd) database path.
+    pub fn passwd_path(&self) -> &str {
+        &self.passwd_path
+    }
+
+    /// Reads the group database path.
+    pub fn group_path(&self) -> &str {
+        &self.group_path
+    }
+
+    /// Reads the home root.
+    pub fn home_root(&self) -> &str {
+        &self.home_root
     }
 
     /// The caller's effective UID, mirroring Go's `a.cfg.UID`.
@@ -341,6 +382,18 @@ impl App {
     /// `app.cfg.PAMModulePaths` directly.
     pub(crate) fn set_pam_module_paths(&mut self, paths: Vec<String>) {
         self.pam_module_paths = paths;
+    }
+
+    /// Re-points the passwd database, mirroring a Go test setting
+    /// `app.cfg.PasswdPath` directly.
+    pub(crate) fn set_passwd_path(&mut self, path: String) {
+        self.passwd_path = path;
+    }
+
+    /// Re-points the group database, mirroring a Go test setting
+    /// `app.cfg.GroupPath` directly.
+    pub(crate) fn set_group_path(&mut self, path: String) {
+        self.group_path = path;
     }
 
     /// Pins the caller's UID, mirroring a Go test setting
