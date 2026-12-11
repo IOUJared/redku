@@ -4451,6 +4451,8 @@ dependencies = [
  "libc",
  "redku-i18n",
  "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

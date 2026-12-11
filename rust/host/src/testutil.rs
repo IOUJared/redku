@@ -76,6 +76,12 @@ impl Capture {
     pub fn text(&self) -> String {
         String::from_utf8(self.0.borrow().clone()).unwrap()
     }
+
+    /// Empties the buffer, mirroring Go's `bytes.Buffer.Reset()` so a test can
+    /// reuse one capture across several verb calls.
+    pub fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
 }
 
 impl std::io::Write for Capture {
@@ -117,6 +123,9 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         // succeeds without a real xorg.conf.d tree; a test that cares about
         // the X11 file overrides it via `set_x11_keymap_path`.
         x11_keymap_path: "/dev/null".to_string(),
+        pam_dir: String::new(),
+        vendor_pam_dir: String::new(),
+        pam_module_paths: Vec::new(),
         uid_set: false,
         uid: 0,
     });

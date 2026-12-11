@@ -40,6 +40,14 @@ pub struct Config {
     /// `/etc/X11/xorg.conf.d/00-keyboard.conf`: the login screen keymap file
     /// `keymap set` writes on runit.
     pub x11_keymap_path: String,
+    /// `/etc/pam.d`: the PAM stack directory `auth fingerprint` edits.
+    pub pam_dir: String,
+    /// `/usr/lib/pam.d`: the vendor PAM stack directory `auth fingerprint`
+    /// seeds `/etc` from.
+    pub vendor_pam_dir: String,
+    /// The fingerprint PAM module paths checked for presence; empty means the
+    /// production default pair.
+    pub pam_module_paths: Vec<String>,
     /// The caller's effective UID, used to decide whether a helper needs
     /// privilege escalation. `uid_set` mirrors Go's `UIDSet` so a test can pin
     /// UID 0 (root) without tripping the `geteuid` default.
@@ -63,6 +71,9 @@ impl Config {
             localtime_path: String::new(),
             rc_conf_path: String::new(),
             x11_keymap_path: String::new(),
+            pam_dir: String::new(),
+            vendor_pam_dir: String::new(),
+            pam_module_paths: Vec::new(),
             uid_set: false,
             uid: 0,
         }
@@ -82,6 +93,9 @@ pub struct App {
     localtime_path: String,
     rc_conf_path: String,
     x11_keymap_path: String,
+    pam_dir: String,
+    vendor_pam_dir: String,
+    pam_module_paths: Vec<String>,
     uid: u32,
 }
 
@@ -104,6 +118,15 @@ impl App {
             x11_keymap_path: defaulted(
                 cfg.x11_keymap_path,
                 "/etc/X11/xorg.conf.d/00-keyboard.conf",
+            ),
+            pam_dir: defaulted(cfg.pam_dir, "/etc/pam.d"),
+            vendor_pam_dir: defaulted(cfg.vendor_pam_dir, "/usr/lib/pam.d"),
+            pam_module_paths: defaulted_vec(
+                cfg.pam_module_paths,
+                &[
+                    "/usr/lib/security/pam_fprintd_grosshack.so",
+                    "/usr/lib64/security/pam_fprintd_grosshack.so",
+                ],
             ),
             // Go's `New`: an unset UID of zero means "the real euid", so a test
             // pins root with `UIDSet = true, UID = 0`.
@@ -158,6 +181,21 @@ impl App {
     /// Reads the X11 keymap path.
     pub fn x11_keymap_path(&self) -> &str {
         &self.x11_keymap_path
+    }
+
+    /// Reads the PAM stack directory.
+    pub fn pam_dir(&self) -> &str {
+        &self.pam_dir
+    }
+
+    /// Reads the vendor PAM stack directory.
+    pub fn vendor_pam_dir(&self) -> &str {
+        &self.vendor_pam_dir
+    }
+
+    /// Reads the fingerprint PAM module paths.
+    pub fn pam_module_paths(&self) -> &[String] {
+        &self.pam_module_paths
     }
 
     /// The caller's effective UID, mirroring Go's `a.cfg.UID`.
@@ -265,6 +303,24 @@ impl App {
         self.x11_keymap_path = path;
     }
 
+    /// Re-points the PAM stack directory, mirroring a Go test setting
+    /// `app.cfg.PAMDir` directly.
+    pub(crate) fn set_pam_dir(&mut self, path: String) {
+        self.pam_dir = path;
+    }
+
+    /// Re-points the vendor PAM stack directory, mirroring a Go test setting
+    /// `app.cfg.VendorPAMDir` directly.
+    pub(crate) fn set_vendor_pam_dir(&mut self, path: String) {
+        self.vendor_pam_dir = path;
+    }
+
+    /// Re-points the fingerprint PAM module paths, mirroring a Go test setting
+    /// `app.cfg.PAMModulePaths` directly.
+    pub(crate) fn set_pam_module_paths(&mut self, paths: Vec<String>) {
+        self.pam_module_paths = paths;
+    }
+
     /// Pins the caller's UID, mirroring a Go test setting
     /// `app.cfg.UID, app.cfg.UIDSet` together.
     pub(crate) fn set_uid(&mut self, uid: u32) {
@@ -290,6 +346,16 @@ fn defaulted(value: String, fallback: &str) -> String {
         fallback.to_string()
     } else {
         value
+    }
+}
+
+/// `values` when non-empty, else `fallback`, mirroring Go's
+/// `if len(x) == 0` fill for the PAM module path slice.
+fn defaulted_vec(values: Vec<String>, fallback: &[&str]) -> Vec<String> {
+    if values.is_empty() {
+        fallback.iter().map(|s| (*s).to_string()).collect()
+    } else {
+        values
     }
 }
 
