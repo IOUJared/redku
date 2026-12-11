@@ -272,11 +272,13 @@ binaries (`redku`, `redku-host`). The vendored `rust/vendor` tree (wired by
 `ryoku/cli/internal/host` (`command.go`, `host.go`, `detect.go`,
 `snapshots.go`, `repo.go`) verb for verb, including the byte-exact `Usage`
 string and the `%q` override-error text. Later slices port `power` (init
-routing + `redku-power` forwarding) and `network` (helper forwarding with
-`pkexec` escalation, gated on `Config.UID`/`UIDSet`), mirroring `power.go`
-and `network.go`. The remaining verbs (`capabilities`, `svc`, `app`,
-`transient`, `session`, `pkg`, `time`, `keymap`, `initramfs`, `auth`,
-`phone`, `users`) die with a "not yet ported"
+routing + `redku-power` forwarding), `network` (helper forwarding with
+`pkexec` escalation, gated on `Config.UID`/`UIDSet`), and `initramfs`
+(pkexec re-invoke or the manager's mkinitcpio/dracut/xbps-reconfigure
+backend), mirroring `power.go`, `network.go` and `initramfs.go`. The
+remaining verbs (`capabilities`, `svc`, `app`, `inhibit`, `transient`,
+`session`, `pkg`, `time`, `keymap`, `auth`, `phone`, `users`) die with a
+"not yet ported"
 message, exit 1, exactly as the `redku` CLI slice does. The crate is NOT yet
 wired into `packaging/arch/PKGBUILD`/`stage.sh`; the shipped Go `redku-host`
 stays until the remaining slices land their parity gates and the cutover
