@@ -4445,6 +4445,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "redku-host"
+version = "0.1.0"
+dependencies = [
+ "redku-i18n",
+]
+
+[[package]]
 name = "redku-hub-backend"
 version = "0.1.0"
 dependencies = [

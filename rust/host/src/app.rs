@@ -1,0 +1,248 @@
+//! The `redku-host` app: configuration, the production defaults, and the
+//! small helpers every verb shares. Mirrors `ryoku/cli/internal/host/host.go`
+//! (`Config`, `App`, `New`, `Default`, `getenv`, `run`, `failf`,
+//! `commandExit`), but ports only the fields this detection slice uses. The
+//! remaining `Config` paths (service dirs, package tables, PAM modules,
+//! phone/zoneinfo/…) land with the slices that read them.
+
+use std::fmt::Write as _;
+use std::io::Write as _;
+
+use crate::exit::EXIT_FAILURE;
+use crate::runner::{Command, Result, Runner};
+
+/// An environment reader; "" when unset, mirroring `os.Getenv`. Aliased
+/// because the boxed closure type reads poorly inline.
+pub type Getenv = Box<dyn Fn(&str) -> String>;
+
+/// Production injection points, resolved to concrete values by [`App::new`].
+/// The `None`/empty variants select the real process and filesystem, exactly
+/// as Go's `New` fills nils from `os` defaults.
+pub struct Config {
+    pub runner: Option<Box<dyn Runner>>,
+    pub stdout: Option<Box<dyn std::io::Write>>,
+    pub stderr: Option<Box<dyn std::io::Write>>,
+    pub getenv: Option<Getenv>,
+    /// `/run/systemd/system`: a directory here means systemd, else runit.
+    pub systemd_runtime_dir: String,
+    /// `/etc/snapper/configs/root`: the snapper config a snapshot needs.
+    pub snapper_root_config: String,
+    /// `/proc/cmdline`: the kernel command line a snapshot-look boot names.
+    pub proc_cmdline: String,
+}
+
+impl Config {
+    /// The zero config; every injection point falls back to its production
+    /// default in [`App::new`], matching Go's `New(Config{})`.
+    pub fn empty() -> Config {
+        Config {
+            runner: None,
+            stdout: None,
+            stderr: None,
+            getenv: None,
+            systemd_runtime_dir: String::new(),
+            snapper_root_config: String::new(),
+            proc_cmdline: String::new(),
+        }
+    }
+}
+
+/// The resolved host seam, mirroring Go's `App`.
+pub struct App {
+    runner: Box<dyn Runner>,
+    stdout: Box<dyn std::io::Write>,
+    stderr: Box<dyn std::io::Write>,
+    getenv: Getenv,
+    systemd_runtime_dir: String,
+    snapper_root_config: String,
+    proc_cmdline: String,
+}
+
+impl App {
+    /// Resolves `cfg` against the production defaults and returns the app.
+    pub fn new(cfg: Config) -> App {
+        App {
+            runner: cfg
+                .runner
+                .unwrap_or_else(|| Box::new(crate::runner::ExecRunner)),
+            stdout: cfg.stdout.unwrap_or_else(|| Box::new(std::io::stdout())),
+            stderr: cfg.stderr.unwrap_or_else(|| Box::new(std::io::stderr())),
+            getenv: cfg.getenv.unwrap_or_else(|| Box::new(env_var)),
+            systemd_runtime_dir: defaulted(cfg.systemd_runtime_dir, "/run/systemd/system"),
+            snapper_root_config: defaulted(cfg.snapper_root_config, "/etc/snapper/configs/root"),
+            proc_cmdline: defaulted(cfg.proc_cmdline, "/proc/cmdline"),
+        }
+    }
+
+    /// The production seam backed by the current process and filesystem.
+    pub fn default_app() -> App {
+        App::new(Config::empty())
+    }
+
+    /// Reads an environment variable; "" when unset, mirroring `os.Getenv`.
+    pub fn getenv(&self, key: &str) -> String {
+        (self.getenv)(key)
+    }
+
+    /// Reads the systemd runtime dir path.
+    pub fn systemd_runtime_dir(&self) -> &str {
+        &self.systemd_runtime_dir
+    }
+
+    /// Reads the snapper root config path.
+    pub fn snapper_root_config(&self) -> &str {
+        &self.snapper_root_config
+    }
+
+    /// Reads the proc cmdline path.
+    pub fn proc_cmdline(&self) -> &str {
+        &self.proc_cmdline
+    }
+
+    /// Runs a command wired to the app's stdout and stderr, returning its
+    /// exit code. Mirrors Go's `run`.
+    pub fn run(&mut self, name: &str, args: &[&str]) -> Result {
+        self.runner.run(&Command::new(name, args))
+    }
+
+    /// Looks a program up on `$PATH`. Mirrors `Runner.LookPath`.
+    pub fn look_path(&self, name: &str) -> bool {
+        self.runner.look_path(name)
+    }
+
+    /// Writes a line to stdout. Mirrors `fmt.Fprintln(a.cfg.Stdout, …)`.
+    pub fn write_stdout_line(&mut self, line: &str) {
+        let _ = self.stdout.write_all(line.as_bytes());
+        let _ = self.stdout.write_all(b"\n");
+    }
+
+    /// Writes a line to stderr. Mirrors `fmt.Fprintln(a.cfg.Stderr, …)`.
+    pub fn write_stderr_line(&mut self, line: &str) {
+        let _ = self.stderr.write_all(line.as_bytes());
+        let _ = self.stderr.write_all(b"\n");
+    }
+
+    /// Writes raw text to stdout. Mirrors `fmt.Fprint(a.cfg.Stdout, …)`.
+    pub fn write_stdout(&mut self, text: &str) {
+        let _ = self.stdout.write_all(text.as_bytes());
+    }
+
+    /// Writes raw text to stderr. Mirrors `fmt.Fprint(a.cfg.Stderr, …)`.
+    pub fn write_stderr(&mut self, text: &str) {
+        let _ = self.stderr.write_all(text.as_bytes());
+    }
+
+    /// Prints `redku-host: <message>` to stderr and returns exit 1, mirroring
+    /// Go's `failf` (`%s`/`%d`/`%v` fill the format, as `fmt.Fprintf`).
+    pub fn failf(&mut self, format: &str, args: &[&dyn std::fmt::Display]) -> i32 {
+        let message = redku_i18n::tf(format, args);
+        self.write_stderr_line(&format!("redku-host: {message}"));
+        EXIT_FAILURE
+    }
+}
+
+#[cfg(test)]
+impl App {
+    /// Re-points the systemd runtime dir, mirroring a Go test setting
+    /// `app.cfg.SystemdRuntimeDir` directly.
+    pub(crate) fn set_systemd_runtime_dir(&mut self, path: String) {
+        self.systemd_runtime_dir = path;
+    }
+
+    /// Re-points the snapper root config, mirroring a Go test setting
+    /// `app.cfg.SnapperRootConfig` directly.
+    pub(crate) fn set_snapper_root_config(&mut self, path: String) {
+        self.snapper_root_config = path;
+    }
+
+    /// Re-points the proc cmdline, mirroring a Go test setting
+    /// `app.cfg.ProcCmdline` directly.
+    pub(crate) fn set_proc_cmdline(&mut self, path: String) {
+        self.proc_cmdline = path;
+    }
+}
+
+/// Reads `key` from the process environment; "" when unset or not Unicode.
+fn env_var(key: &str) -> String {
+    std::env::var(key).unwrap_or_default()
+}
+
+/// `value` when non-empty, else `fallback`, mirroring Go's `if x == ""` fill.
+fn defaulted(value: String, fallback: &str) -> String {
+    if value.is_empty() {
+        fallback.to_string()
+    } else {
+        value
+    }
+}
+
+/// Maps a command result to the process exit code: 0 stays 0, anything else
+/// is failure. Mirrors Go's `commandExit`.
+pub fn command_exit(result: &Result) -> i32 {
+    if result.code == 0 {
+        0
+    } else {
+        EXIT_FAILURE
+    }
+}
+
+/// Go's `%q` for the string domain this seam sees: a double-quoted literal
+/// with `\"`, `\\` and the common control escapes, printable characters
+/// otherwise verbatim. Rust's `{:?}` differs on non-ASCII and exotic control
+/// bytes; those never appear in an init or package-manager override.
+pub fn go_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c if c.is_control() => {
+                let _ = write!(out, "\\x{:02x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_exit_preserves_zero_and_folds_nonzero() {
+        assert_eq!(
+            command_exit(&Result {
+                code: 0,
+                ..Result::default()
+            }),
+            0
+        );
+        assert_eq!(
+            command_exit(&Result {
+                code: 7,
+                ..Result::default()
+            }),
+            1
+        );
+        assert_eq!(
+            command_exit(&Result {
+                code: -1,
+                ..Result::default()
+            }),
+            1
+        );
+    }
+
+    #[test]
+    fn go_quote_matches_go_for_ascii() {
+        assert_eq!(go_quote("upstart"), "\"upstart\"");
+        assert_eq!(go_quote("a\"b"), "\"a\\\"b\"");
+        assert_eq!(go_quote("a\nb"), "\"a\\nb\"");
+    }
+}

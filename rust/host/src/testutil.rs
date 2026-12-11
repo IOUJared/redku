@@ -1,0 +1,126 @@
+//! Test doubles shared by the host crate's tests, mirroring
+//! `ryoku/cli/internal/host/testutil_test.go` (`fakeRunner`, `testApp`,
+//! `argv`): a recording runner, a captured-output pair, and the command
+//! renderer. Compiled only under `cargo test`.
+
+#![cfg(test)]
+
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
+
+use crate::app::Config;
+use crate::runner::{Command, Result, Runner};
+
+/// A recording runner: remembers every command, reports which programs exist
+/// on `$PATH`, and replays canned results in order. Its state is shared
+/// (`Rc<RefCell<..>>`) and it is `Clone`, so a test clones it into the app
+/// and keeps a handle to inspect the commands afterwards, exactly as Go
+/// tests read `fakeRunner.commands`.
+#[derive(Clone)]
+pub struct FakeRunner {
+    commands: Rc<RefCell<Vec<Command>>>,
+    paths: Rc<RefCell<HashMap<String, bool>>>,
+    results: Rc<RefCell<VecDeque<Result>>>,
+}
+
+impl FakeRunner {
+    pub fn new() -> FakeRunner {
+        FakeRunner {
+            commands: Rc::new(RefCell::new(Vec::new())),
+            paths: Rc::new(RefCell::new(HashMap::new())),
+            results: Rc::new(RefCell::new(VecDeque::new())),
+        }
+    }
+
+    pub fn path(&self, name: &str, present: bool) {
+        self.paths.borrow_mut().insert(name.to_string(), present);
+    }
+
+    pub fn result(&self, result: Result) {
+        self.results.borrow_mut().push_back(result);
+    }
+
+    pub fn commands(&self) -> Vec<Command> {
+        self.commands.borrow().clone()
+    }
+}
+
+impl Default for FakeRunner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Runner for FakeRunner {
+    fn run(&mut self, command: &Command) -> Result {
+        self.commands.borrow_mut().push(command.clone());
+        self.results.borrow_mut().pop_front().unwrap_or_default()
+    }
+
+    fn look_path(&self, name: &str) -> bool {
+        self.paths.borrow().get(name).copied().unwrap_or(false)
+    }
+}
+
+/// A `Write` sink whose bytes tests can read back, mirroring Go's
+/// `bytes.Buffer`.
+#[derive(Clone)]
+pub struct Capture(Rc<RefCell<Vec<u8>>>);
+
+impl Capture {
+    pub fn new() -> Capture {
+        Capture(Rc::new(RefCell::new(Vec::new())))
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.borrow().clone()).unwrap()
+    }
+}
+
+impl std::io::Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Builds a host `App` wired to a recording runner, the given env map, and
+/// captured stdout/stderr. `snapper_root_config` and `proc_cmdline` default
+/// to `/dev/null` so a verb never reads the host; tests mutate them via the
+/// `#[cfg(test)]` setters, exactly as Go tests set `app.cfg.*` directly.
+pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, Capture, Capture) {
+    let stdout = Capture::new();
+    let stderr = Capture::new();
+    let env: HashMap<String, String> = env
+        .iter()
+        .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+        .collect();
+    let app = crate::app::App::new(Config {
+        runner: Some(Box::new(runner)),
+        stdout: Some(Box::new(stdout.clone())),
+        stderr: Some(Box::new(stderr.clone())),
+        getenv: Some(Box::new(move |key: &str| {
+            env.get(key).cloned().unwrap_or_default()
+        })),
+        systemd_runtime_dir: String::new(),
+        snapper_root_config: "/dev/null".to_string(),
+        proc_cmdline: "/dev/null".to_string(),
+    });
+    (app, stdout, stderr)
+}
+
+/// Renders a command the way the Go tests compare it: name + space-joined
+/// args, mirroring the Go `argv` helper.
+pub fn argv(command: &Command) -> String {
+    let mut out = command.name.clone();
+    for arg in &command.args {
+        out.push(' ');
+        out.push_str(arg);
+    }
+    out
+}

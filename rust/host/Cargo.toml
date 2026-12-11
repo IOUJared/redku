@@ -1,0 +1,17 @@
+[package]
+name = "redku-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Host abstraction CLI (redku-host): detection verbs, mirrors ryoku/cli/internal/host"
+
+[lib]
+name = "redku_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "redku-host"
+path = "src/main.rs"
+
+[dependencies]
+redku-i18n = { path = "../i18n" }
