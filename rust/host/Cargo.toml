@@ -16,3 +16,4 @@ path = "src/main.rs"
 [dependencies]
 redku-i18n = { path = "../i18n" }
 libc = "0.2"
+regex = "1"

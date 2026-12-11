@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 
 use crate::exit::EXIT_FAILURE;
-use crate::runner::{Command, Result, Runner};
+use crate::runner::{Command, Io, Result, Runner};
 
 /// An environment reader; "" when unset, mirroring `os.Getenv`. Aliased
 /// because the boxed closure type reads poorly inline.
@@ -128,6 +128,20 @@ impl App {
     /// Looks a program up on `$PATH`. Mirrors `Runner.LookPath`.
     pub fn look_path(&self, name: &str) -> bool {
         self.runner.look_path(name)
+    }
+
+    /// Runs a command with stdout captured into `Result::output` and stderr
+    /// discarded, mirroring Go's `query`.
+    pub fn query(&mut self, name: &str, args: &[&str]) -> Result {
+        self.runner
+            .run(&Command::new(name, args).with_io(Io::Capture))
+    }
+
+    /// Runs a command with stdout and stderr discarded, mirroring Go's
+    /// `probe`.
+    pub fn probe(&mut self, name: &str, args: &[&str]) -> Result {
+        self.runner
+            .run(&Command::new(name, args).with_io(Io::Discard))
     }
 
     /// Writes a line to stdout. Mirrors `fmt.Fprintln(a.cfg.Stdout, …)`.

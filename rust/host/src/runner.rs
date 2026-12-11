@@ -1,17 +1,33 @@
 //! The command runner seam, mirroring Go's `Runner` interface and its two
-//! implementations. The detection slice exercises only [`Runner::run`] (with
-//! wired stdio) and [`Runner::look_path`]; `SignalGroup`, `Alive`, `Detached`
-//! and `Replace` land with the service, transient and process-helper slices
-//! that need them.
+//! implementations. The detection slice exercises [`Runner::run`] (with
+//! wired stdio), [`Runner::look_path`], and now the [`Io::Capture`] stdio
+//! wiring behind `App::query`; `SignalGroup`, `Alive`, `Detached` and
+//! `Replace` land with the service, transient and process-helper slices that
+//! need them.
 
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
-/// One command to run: the program and its arguments. Stdio wiring lives in
-/// the runner, exactly as Go's `Command` carries it and the caller sets it.
+/// How a command's stdout and stderr are wired, mirroring the three ways Go
+/// builds a `Command`: `run` wires the app's streams, `query` captures stdout
+/// for the caller, and `probe` discards both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Io {
+    Inherit,
+    Capture,
+    Discard,
+}
+
+/// One command to run: the program, its arguments, and its stdio wiring.
+/// Mirrors Go's `Command` (`Name`, `Args`, plus the `Stdout`/`Stderr` the
+/// `run`/`query`/`probe` helpers set); `Env`, `Detached`, `Replace` and
+/// `AppendPath` land with the process-helper and transient slices that need
+/// them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub name: String,
     pub args: Vec<String>,
+    pub io: Io,
 }
 
 impl Command {
@@ -19,7 +35,14 @@ impl Command {
         Command {
             name: name.to_string(),
             args: args.iter().map(|arg| (*arg).to_string()).collect(),
+            io: Io::Inherit,
         }
+    }
+
+    /// Sets the stdio wiring; [`Command::new`] starts as [`Io::Inherit`].
+    pub fn with_io(mut self, io: Io) -> Command {
+        self.io = io;
+        self
     }
 }
 
@@ -40,28 +63,68 @@ pub trait Runner {
     fn look_path(&self, name: &str) -> bool;
 }
 
-/// The production runner: `std::process::Command`, inheriting stdio. Mirrors
-/// Go's `ExecRunner` for the non-detached, non-replacing path this slice uses.
+/// The production runner: `std::process::Command`, honoring the stdio wiring
+/// in [`Command::io`]. Mirrors Go's `ExecRunner` for the non-detached,
+/// non-replacing path: `Inherit` streams to the process's own stdio, `Capture`
+/// collects stdout and stderr into one buffer exactly as Go's `query`, and
+/// `Discard` drops both.
 #[derive(Debug, Default)]
 pub struct ExecRunner;
 
 impl Runner for ExecRunner {
     fn run(&mut self, command: &Command) -> Result {
-        match std::process::Command::new(&command.name)
-            .args(&command.args)
-            .status()
-        {
-            Ok(status) => Result {
-                // Go's `ExitCode()` reports -1 for a signal-killed process;
-                // `command_exit` folds that to failure either way, but keep
-                // the raw value so later slices can read it as Go does.
-                code: status.code().unwrap_or(-1),
-                ..Result::default()
+        let mut cmd = std::process::Command::new(&command.name);
+        cmd.args(&command.args);
+        match command.io {
+            // Go's `query` runs `cmd.Output()`, which captures stdout and
+            // stderr into one buffer. Consumers (xbps-query, timedatectl) write
+            // no stderr on success, so stdout-then-stderr concatenation is
+            // equivalent and still folds a non-zero exit into `Result::code`.
+            Io::Capture => match cmd
+                .stdin(Stdio::inherit())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .output()
+            {
+                Ok(output) => {
+                    let mut combined = String::from_utf8_lossy(&output.stdout).into_owned();
+                    combined.push_str(&String::from_utf8_lossy(&output.stderr));
+                    Result {
+                        // Go's `ExitCode()` reports -1 for a signal-killed
+                        // process; `command_exit` folds that to failure either
+                        // way, but keep the raw value as Go does.
+                        code: output.status.code().unwrap_or(-1),
+                        output: combined,
+                        ..Result::default()
+                    }
+                }
+                Err(_) => Result {
+                    code: crate::exit::EXIT_FAILURE,
+                    ..Result::default()
+                },
             },
-            // Spawn failure: Go returns `ExitFailure` (1).
-            Err(_) => Result {
-                code: crate::exit::EXIT_FAILURE,
-                ..Result::default()
+            Io::Discard => {
+                cmd.stdout(Stdio::null()).stderr(Stdio::null());
+                match cmd.status() {
+                    Ok(status) => Result {
+                        code: status.code().unwrap_or(-1),
+                        ..Result::default()
+                    },
+                    Err(_) => Result {
+                        code: crate::exit::EXIT_FAILURE,
+                        ..Result::default()
+                    },
+                }
+            }
+            Io::Inherit => match cmd.status() {
+                Ok(status) => Result {
+                    code: status.code().unwrap_or(-1),
+                    ..Result::default()
+                },
+                Err(_) => Result {
+                    code: crate::exit::EXIT_FAILURE,
+                    ..Result::default()
+                },
             },
         }
     }
