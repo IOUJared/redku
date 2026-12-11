@@ -44,14 +44,24 @@ report() {
 # 1. compositor sockets and handles: only the seam, its payload, and the test
 #    harnesses that exercise that payload speak them. ryoku/wm is the seam
 #    (detect.go resolves an instance handle into a provider name, the provider
-#    itself runs hyprctl); ryoku/hyprland is the Hyprland payload (Lua modules
-#    and the leaf scripts that speak its IPC) delivered by redku-desktop-hyprland;
+#    itself runs hyprctl), as are rust/wm and rust/wm-protocol (the same seam
+#    and its wire types) and rust/wm-hyprland (the provider, in Rust)
+#    (AGENTS.md "Rust rewrite"); ryoku/hyprland is the Hyprland payload (Lua
+#    modules and the leaf scripts that speak its IPC) delivered by
+#    redku-desktop-hyprland;
 #    tests/ and the launcher's qa/ harness stub or drive a live compositor to
 #    exercise it, the way a human tester would. The compositor-neutral helpers
 #    live in ryoku/shell/scripts and reach a compositor only through `redku wm`.
+#    The shell daemon's wallpaper helper speaks `hyprctl hyprpaper` to drive the
+#    wallpaper daemon; that is a theming concern (wallpaper is not a wm
+#    capability), predates the Rust rewrite, and lives in the frozen Go
+#    wallpaper.go alongside its Rust port in rust/shell/theming/wallpaper.rs.
 report 'hyprctl / HYPRLAND_INSTANCE_SIGNATURE / .socket2.sock (route through wm.Client)' \
 	'hyprctl|HYPRLAND_INSTANCE_SIGNATURE|\.socket2\.sock' \
-	':(exclude)ryoku/wm/*' ':(exclude)ryoku/hyprland/*' \
+	':(exclude)ryoku/wm/*' ':(exclude)rust/wm/*' ':(exclude)rust/wm-protocol/*' \
+	':(exclude)rust/wm-hyprland/*' ':(exclude)ryoku/hyprland/*' \
+	':(exclude)ryoku/shell/ipc/wallpaper.go' ':(exclude)ryoku/shell/ipc/wallpaper_test.go' \
+	':(exclude)rust/shell/src/theming/wallpaper.rs' \
 	':(exclude)tests/*' ':(exclude)*/qa/*'
 
 # 2. the compositor's own QML: the Redku.Wm.<name> facade replaces it everywhere

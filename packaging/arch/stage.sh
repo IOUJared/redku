@@ -74,15 +74,16 @@ install_glob() {
 }
 
 # --------------------------------------------------------------------------- #
-# Compiled programs. Seven Go binaries and the two native QML plugins; the QML
-# plugins arrive prebuilt in the qml dir.
+# Compiled programs. The CLI pair is Go; the daemon, hub backend, wm
+# provider, palette bridge and GPUI Hub are the Rust ports. The two native
+# QML plugins arrive prebuilt in the qml dir.
 # --------------------------------------------------------------------------- #
 
 for prog in redku redku-host redku-shell redku-hub redku-palette-bridge \
-  redku-wm-hyprland; do
+  redku-wm-hyprland redku-hub-ui; do
   install_bin "$bins/$prog"
 done
-say "installed the Go programs"
+say "installed the compiled programs"
 
 # --------------------------------------------------------------------------- #
 # Shell helpers the daemon, the bar and the keybinds call by bare name.

@@ -1,0 +1,1867 @@
+//! Keybinds editor page for the GPUI Hub.
+//!
+//! Port of `KeybindsPage.qml`'s Shortcuts and Custom surfaces: a
+//! searchable legend of every shipped bind (category rail + category
+//! cards, fuzzy search), per-row rebind recording, reset-to-shipped and
+//! enable/disable overrides, and the custom-bind editor (keys text,
+//! action picker, command text, press/release toggle, add/remove).
+//!
+//! Persistence follows the QML page exactly, not the shape this slice
+//! was originally specced with: there are no `binds` backend verbs.
+//! Custom binds, rebinds and switched-off binds live in the desktop
+//! store under `desktop.keybinds` (rows of `{keys, action, value,
+//! release}`), `desktop.keybindRebinds` (`{defaultChord: chosenChord}`)
+//! and `desktop.keybindDisabled` (`[defaultChord]`), edited through
+//! the Hub draft (`hyprVal`/`hyprEdit`) and written back whole by
+//! `redku-hub desktop save`. This page keeps the same draft discipline
+//! as the page_lists editors: load the effective store on open, keep
+//! records locally, Save writes the whole store back with only the
+//! three keybind keys replaced, Revert reloads. Text edits sync into
+//! the records on the next interaction (button press), the GPUI
+//! equivalent of the QML commit-on-editing-finished.
+//!
+//! The legend comes from `redku-hub keybinds` (`backend::run_json`):
+//! the typed `backend::LegendBind` drops the `hint`, `kind` and
+//! `rebindable` fields the QML rows branch on, so the wire JSON is
+//! parsed locally instead.
+//!
+//! Slice deviations from the QML page:
+//! - The Apps tab (launcher roles, login shell, Starship pickers) is
+//!   not ported; Shortcuts and Custom only.
+//! - The chord recorder captures GPUI key-down events while a
+//!   page-level focus handle holds focus. It has no
+//!   ShortcutInhibitor/submap equivalent, so a chord already bound as
+//!   an app action (Super+Q / Ctrl+Q quit in main.rs) fires the action
+//!   instead of recording; typed combo entry always works.
+//! - Keycaps render as plain bordered tokens, the rail is a fixed
+//!   column (the QML rail scrolls independently), and tooltips are
+//!   plain text tags.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use gpui::{
+    div, prelude::*, px, rgba, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
+    KeyDownEvent, Keystroke, Render, ScrollHandle, Stateful, Subscription, Window,
+};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use crate::backend;
+use crate::text_field::TextField;
+
+// Palette matching main.rs sidebar/page styling.
+const ACCENT: u32 = 0x7aa2f7ff;
+const ON_ACCENT: u32 = 0x10131aff;
+const PAGE_BG: u32 = 0x1a1d24ff;
+const TEXT: u32 = 0xe6e9f0ff;
+const DIM: u32 = 0x9aa5ceff;
+const FAINT: u32 = 0x565f89ff;
+const LINE: u32 = 0x2a2e3aff;
+const FIELD_BORDER: u32 = 0x3b4252ff;
+const CHIP_BG: u32 = 0x14161cff;
+const ERR: u32 = 0xe06c75ff;
+
+// ---------------------------------------------------------------------------
+// Store helpers: dotted-path get/set over the nested effective store,
+// the Hub.qml pathGet/pathSet pair (same as page_lists).
+// ---------------------------------------------------------------------------
+
+fn path_get<'a>(store: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut cur = store;
+    for part in path.split('.') {
+        cur = cur.as_object()?.get(part)?;
+    }
+    Some(cur)
+}
+
+fn path_set(store: &mut Value, path: &str, value: Value) {
+    if !store.is_object() {
+        *store = json!({});
+    }
+    let parts: Vec<&str> = path.split('.').collect();
+    let mut cur = store;
+    for part in &parts[..parts.len() - 1] {
+        let obj = cur.as_object_mut().expect("path_set walks objects");
+        let next = obj.entry(part.to_string()).or_insert_with(|| json!({}));
+        if !next.is_object() {
+            *next = json!({});
+        }
+        cur = next;
+    }
+    cur.as_object_mut()
+        .expect("path_set walks objects")
+        .insert(parts[parts.len() - 1].to_string(), value);
+}
+
+/// Loads the whole effective store from the backend.
+fn load_store() -> Result<Value, String> {
+    backend::run_json(&["desktop", "get"])
+}
+
+/// Writes the whole store back; only the caller's keys differ from what
+/// `desktop get` returned, so every other key survives untouched.
+fn save_store(store: &Value) -> Result<(), String> {
+    let text = serde_json::to_string(store).map_err(|err| err.to_string())?;
+    backend::run(&["desktop", "save", &text])?;
+    Ok(())
+}
+
+fn str_field(row: &Map<String, Value>, key: &str) -> String {
+    row.get(key)
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+// ---------------------------------------------------------------------------
+// TextField plumbing (same as page_lists).
+// ---------------------------------------------------------------------------
+
+fn make_field<V: 'static>(
+    cx: &mut Context<V>,
+    placeholder: &str,
+    initial: &str,
+) -> Entity<TextField> {
+    let field = cx.new(|cx| TextField::new(cx, placeholder));
+    if !initial.is_empty() {
+        field.update(cx, |field, _cx| field.text = initial.to_string());
+    }
+    field
+}
+
+fn field_text<V: 'static>(field: &Entity<TextField>, cx: &mut Context<V>) -> String {
+    field.read(cx).text.clone()
+}
+
+fn set_field_text<V: 'static>(field: &Entity<TextField>, cx: &mut Context<V>, text: &str) {
+    field.update(cx, |field, _cx| field.text = text.to_string());
+}
+
+// ---------------------------------------------------------------------------
+// Shared widgets, styled after main.rs / page_lists.
+// ---------------------------------------------------------------------------
+
+fn solid_button(id: impl Into<ElementId>, label: &str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .font_weight(FontWeight::BOLD)
+        .bg(rgba(ACCENT))
+        .text_color(rgba(ON_ACCENT))
+        .child(label.to_string())
+}
+
+fn ghost_button(id: impl Into<ElementId>, label: &str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(rgba(FIELD_BORDER))
+        .text_color(rgba(DIM))
+        .child(label.to_string())
+}
+
+fn remove_button(id: impl Into<ElementId>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(px(32.))
+        .h(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(rgba(FIELD_BORDER))
+        .text_color(rgba(DIM))
+        .child("\u{2212}")
+}
+
+fn chip(id: impl Into<ElementId>, label: &str, selected: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(if selected {
+            rgba(ACCENT)
+        } else {
+            rgba(FIELD_BORDER)
+        })
+        .bg(if selected {
+            rgba(ACCENT)
+        } else {
+            rgba(CHIP_BG)
+        })
+        .text_color(if selected { rgba(ON_ACCENT) } else { rgba(DIM) })
+        .child(label.to_string())
+}
+
+fn tag(text: &str) -> impl IntoElement {
+    div()
+        .px_2()
+        .py_0()
+        .rounded_md()
+        .border_1()
+        .border_color(rgba(FIELD_BORDER))
+        .text_size(px(11.))
+        .text_color(rgba(FAINT))
+        .child(text.to_string())
+}
+
+fn notice_line(notice: &str, is_error: bool) -> impl IntoElement {
+    div().child(
+        div()
+            .text_size(px(13.))
+            .text_color(if is_error { rgba(ERR) } else { rgba(DIM) })
+            .child(notice.to_string()),
+    )
+}
+
+fn empty_line(text: &str) -> impl IntoElement {
+    div().py_4().text_color(rgba(FAINT)).child(text.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Legend wire types: mirror of `redku-hub keybinds` output
+// (ryoku/hub/backend/keybinds.go `bind`, fields from wm.BindRow plus
+// desc/combo). backend::LegendBind omits hint/kind/rebindable.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[allow(dead_code)] // id/chord/disabled mirror the backend row shape; parsed for completeness
+struct LegendBind {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    desc: String,
+    #[serde(default)]
+    hint: String,
+    #[serde(default)]
+    keys: Option<Vec<String>>,
+    /// Shipped default chord ("SUPER + Q", families keep `{n}`).
+    #[serde(default)]
+    combo: String,
+    /// Effective chord after the saved rebind.
+    #[serde(default)]
+    chord: String,
+    /// "wm" | "shell" | "app" | "custom".
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    rebindable: bool,
+    #[serde(default)]
+    unhonored: String,
+    #[serde(default)]
+    disabled: bool,
+}
+
+impl LegendBind {
+    fn title(&self) -> &str {
+        if self.desc.is_empty() {
+            &self.label
+        } else {
+            &self.desc
+        }
+    }
+    fn is_custom(&self) -> bool {
+        self.kind == "custom"
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct LegendCategory {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    binds: Vec<LegendBind>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct Legend {
+    #[serde(default)]
+    categories: Vec<LegendCategory>,
+}
+
+fn load_legend() -> Result<Legend, String> {
+    let value = backend::run_json(&["keybinds"])?;
+    serde_json::from_value(value).map_err(|err| format!("keybinds: {err}"))
+}
+
+// ---------------------------------------------------------------------------
+// Combo helpers: ports of Combos.js + fuzzy.js string rules.
+// ---------------------------------------------------------------------------
+
+/// Normalise a combo for compare: case, spacing and modifier order
+/// collapse, so "SUPER + Q", "super+q" and "Q + Super" are one key.
+fn norm_keys(s: &str) -> String {
+    let mut out: Vec<String> = s
+        .split('+')
+        .map(|part| part.trim().to_lowercase())
+        .filter(|part| !part.is_empty())
+        .collect();
+    out.sort();
+    out.join("+")
+}
+
+fn is_family_chord(chord: &str) -> bool {
+    chord.contains("{n}")
+}
+
+/// The ten chords a family binds; a plain chord yields itself.
+fn expand_family(chord: &str) -> Vec<String> {
+    if !chord.contains("{n}") {
+        return if chord.is_empty() {
+            Vec::new()
+        } else {
+            vec![chord.to_string()]
+        };
+    }
+    (1..=10)
+        .map(|n| chord.replace("{n}", &(n % 10).to_string()))
+        .collect()
+}
+
+/// Turn a recorded chord into family form ({n} / KP_{n}); "" when the
+/// key is not a digit.
+fn family_from(chord: &str) -> String {
+    let mut toks: Vec<&str> = chord
+        .split('+')
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect();
+    let Some(key) = toks.last().copied() else {
+        return String::new();
+    };
+    let placeholder = if key.len() == 1 && key.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        "{n}"
+    } else if key.len() == 4
+        && key.starts_with("KP_")
+        && key.chars().nth(3).is_some_and(|c| c.is_ascii_digit())
+    {
+        "KP_{n}"
+    } else {
+        return String::new();
+    };
+    let last = toks.len() - 1;
+    toks[last] = placeholder;
+    toks.join(" + ")
+}
+
+/// Display token for one raw combo part (the QML capToken map).
+fn cap_token(tok: &str) -> String {
+    let shown = match tok {
+        "SUPER" => "Super",
+        "SHIFT" => "Shift",
+        "CTRL" | "CONTROL" => "Ctrl",
+        "ALT" => "Alt",
+        "Return" => "Enter",
+        "Escape" => "Esc",
+        "space" | "Space" => "Space",
+        "Prior" => "Page Up",
+        "Next" => "Page Down",
+        "grave" => "`",
+        "comma" => ",",
+        "minus" => "-",
+        "equal" => "=",
+        "bracketleft" => "[",
+        "bracketright" => "]",
+        "mouse:272" => "LMB",
+        "mouse:273" => "RMB",
+        "mouse_up" => "Scroll Up",
+        "mouse_down" => "Scroll Down",
+        "XF86AudioRaiseVolume" => "Vol +",
+        "XF86AudioLowerVolume" => "Vol -",
+        "XF86AudioMute" => "Mute",
+        "XF86AudioPlay" => "Play",
+        "XF86AudioPause" => "Pause",
+        "XF86AudioNext" => "Next",
+        "XF86AudioPrev" => "Prev",
+        "XF86MonBrightnessUp" => "Brightness +",
+        "XF86MonBrightnessDown" => "Brightness -",
+        "XF86TouchpadToggle" => "Touchpad",
+        "XF86TouchpadOn" => "Touchpad On",
+        "XF86TouchpadOff" => "Touchpad Off",
+        "{n}" => "1 \u{2026} 0",
+        "KP_{n}" => "Num 1 \u{2026} 0",
+        other => {
+            if other.len() == 4
+                && other.starts_with("KP_")
+                && other.chars().nth(3).is_some_and(|c| c.is_ascii_digit())
+            {
+                return format!("Num {}", &other[3..4]);
+            }
+            return other.to_string();
+        }
+    };
+    shown.to_string()
+}
+
+fn combo_to_caps(raw: &str) -> Vec<String> {
+    raw.split('+')
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .map(cap_token)
+        .collect()
+}
+
+/// Tiny subsequence fuzzy scorer (fuzzy.js `score`): every query char
+/// must appear in order; -1 is no match.
+fn fuzzy_score(query: &str, text: &str) -> i32 {
+    if query.is_empty() {
+        return 0;
+    }
+    let query: Vec<char> = query.to_lowercase().chars().collect();
+    let text: Vec<char> = text.to_lowercase().chars().collect();
+    let mut qi = 0usize;
+    let mut streak = 0i32;
+    let mut prev: i32 = -2;
+    let mut total = 0i32;
+    for (ti, tc) in text.iter().enumerate() {
+        if qi >= query.len() {
+            break;
+        }
+        if *tc == query[qi] {
+            let mut bonus = 1;
+            if ti as i32 == prev + 1 {
+                streak += 1;
+                bonus += streak * 3;
+            } else {
+                streak = 0;
+            }
+            let pc = if ti > 0 { text[ti - 1] } else { ' ' };
+            if pc == ' ' || pc == '+' {
+                bonus += 6;
+            }
+            if ti == 0 {
+                bonus += 8;
+            }
+            total += bonus;
+            prev = ti as i32;
+            qi += 1;
+        }
+    }
+    if qi == query.len() {
+        total
+    } else {
+        -1
+    }
+}
+
+/// The digit range a family stands for, as search text ("num 3" and
+/// "workspace 3" reach the number-pad family).
+fn family_expand_text(bind: &LegendBind) -> String {
+    if !bind.combo.contains("{n}") {
+        return String::new();
+    }
+    let kp = bind.combo.contains("KP_{n}");
+    (1..=10)
+        .map(|n| {
+            if kp {
+                format!("Num {}", n % 10)
+            } else {
+                (n % 10).to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// GPUI key name -> store token (Combos.qtKeyName vocabulary). None
+/// keeps the recorder waiting (modifiers and unmapped keys).
+fn chord_key_token(key: &str) -> Option<String> {
+    let named = match key {
+        "escape" => Some("Escape"),
+        "enter" | "return" => Some("Return"),
+        "space" => Some("Space"),
+        "tab" => Some("Tab"),
+        "left" => Some("Left"),
+        "right" => Some("Right"),
+        "up" => Some("Up"),
+        "down" => Some("Down"),
+        "backspace" => Some("BackSpace"),
+        "delete" => Some("Delete"),
+        "home" => Some("Home"),
+        "end" => Some("End"),
+        "pageup" => Some("Prior"),
+        "pagedown" => Some("Next"),
+        "insert" => Some("Insert"),
+        "print" => Some("Print"),
+        "minus" => Some("minus"),
+        "equal" => Some("equal"),
+        "comma" => Some("comma"),
+        "period" => Some("period"),
+        "slash" => Some("slash"),
+        "backslash" => Some("backslash"),
+        "semicolon" => Some("semicolon"),
+        "apostrophe" => Some("apostrophe"),
+        "bracketleft" => Some("bracketleft"),
+        "bracketright" => Some("bracketright"),
+        "grave" => Some("grave"),
+        _ => None,
+    };
+    if let Some(named) = named {
+        return Some(named.to_string());
+    }
+    let mut chars = key.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_uppercase().to_string()),
+        (Some(c), None) if c.is_ascii_digit() => Some(c.to_string()),
+        _ => {
+            if key.len() >= 2
+                && key.starts_with('f')
+                && key[1..].chars().all(|c| c.is_ascii_digit())
+            {
+                if let Ok(n) = key[1..].parse::<u32>() {
+                    if (1..=12).contains(&n) {
+                        return Some(key.to_ascii_uppercase());
+                    }
+                }
+            }
+            None
+        }
+    }
+}
+
+/// Keystroke -> store chord string, modifiers in Combos order
+/// (SUPER, CTRL, ALT, SHIFT) then the key. None until a mapped
+/// non-modifier key lands.
+fn chord_from(keystroke: &Keystroke) -> Option<String> {
+    let name = chord_key_token(&keystroke.key.to_lowercase())?;
+    let mut toks: Vec<&str> = Vec::new();
+    if keystroke.modifiers.platform {
+        toks.push("SUPER");
+    }
+    if keystroke.modifiers.control {
+        toks.push("CTRL");
+    }
+    if keystroke.modifiers.alt {
+        toks.push("ALT");
+    }
+    if keystroke.modifiers.shift {
+        toks.push("SHIFT");
+    }
+    toks.push(name.as_str());
+    Some(toks.join(" + "))
+}
+
+// ---------------------------------------------------------------------------
+// Custom-bind rows and the page.
+// ---------------------------------------------------------------------------
+
+/// The four custom-bind actions (KeybindsPage.qml actionOpts): keys are
+/// the exact strings the backend switches on.
+const ACTION_OPTS: &[(&str, &str)] = &[
+    ("exec", "Run command"),
+    ("close", "Close window"),
+    ("fullscreen", "Fullscreen"),
+    ("togglefloating", "Toggle floating"),
+];
+
+fn action_label(key: &str) -> String {
+    ACTION_OPTS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, label)| label.to_string())
+        .unwrap_or_else(|| key.to_string())
+}
+
+struct CustomRow {
+    raw: Map<String, Value>,
+    keys_field: Entity<TextField>,
+    value_field: Entity<TextField>,
+}
+
+impl CustomRow {
+    fn keys(&self) -> String {
+        str_field(&self.raw, "keys")
+    }
+    fn action(&self) -> String {
+        let action = str_field(&self.raw, "action");
+        if action.is_empty() {
+            "exec".to_string()
+        } else {
+            action
+        }
+    }
+    fn is_release(&self) -> bool {
+        self.raw.get("release").and_then(|v| v.as_bool()) == Some(true)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Shortcuts,
+    Custom,
+}
+
+#[derive(Clone)]
+enum RecordTarget {
+    /// Index into the custom rows.
+    Custom(usize),
+    /// Shipped default combo being rebound.
+    Shipped(String),
+}
+
+pub struct KeybindsPage {
+    store: Value,
+    loaded: bool,
+    notice: String,
+    notice_error: bool,
+    scroll: ScrollHandle,
+    custom_scroll: ScrollHandle,
+    search: Entity<TextField>,
+    _search_sub: Subscription,
+    tab: Tab,
+    selected_cat: String,
+    categories: Vec<LegendCategory>,
+    legend_error: Option<String>,
+    custom: Vec<CustomRow>,
+    rebinds: BTreeMap<String, String>,
+    disabled: Vec<String>,
+    // Baseline JSON of the three store keys at load, for the dirty flag.
+    base_keybinds: String,
+    base_rebinds: String,
+    base_disabled: String,
+    picker_row: Option<usize>,
+    recording: Option<RecordTarget>,
+    record_need_number: bool,
+    record_handle: FocusHandle,
+}
+
+impl KeybindsPage {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| TextField::new(cx, "Search shortcuts"));
+        // Live filtering: every keystroke notifies the field, which
+        // re-renders this page with the new query.
+        let search_sub = cx.observe(&search, |_this, _entity, cx| {
+            cx.notify();
+        });
+        let mut page = KeybindsPage {
+            store: json!({}),
+            loaded: false,
+            notice: String::new(),
+            notice_error: false,
+            scroll: ScrollHandle::new(),
+            custom_scroll: ScrollHandle::new(),
+            search,
+            _search_sub: search_sub,
+            tab: Tab::Shortcuts,
+            selected_cat: String::new(),
+            categories: Vec::new(),
+            legend_error: None,
+            custom: Vec::new(),
+            rebinds: BTreeMap::new(),
+            disabled: Vec::new(),
+            base_keybinds: String::new(),
+            base_rebinds: String::new(),
+            base_disabled: String::new(),
+            picker_row: None,
+            recording: None,
+            record_need_number: false,
+            record_handle: cx.focus_handle(),
+        };
+        page.reload(cx);
+        page
+    }
+
+    // -- loading ---------------------------------------------------------
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        match load_store() {
+            Ok(store) => {
+                self.store = store;
+                self.loaded = true;
+                self.notice_error = false;
+                self.picker_row = None;
+                self.recording = None;
+                self.build_rows(cx);
+                self.snapshot_baseline();
+            }
+            Err(err) => {
+                self.notice = format!("Could not load the desktop store: {err}");
+                self.notice_error = true;
+            }
+        }
+        self.load_legend();
+    }
+
+    fn load_legend(&mut self) {
+        match load_legend() {
+            Ok(legend) => {
+                self.legend_error = None;
+                self.categories = legend.categories;
+            }
+            Err(err) => {
+                self.legend_error = Some(err);
+            }
+        }
+    }
+
+    fn build_rows(&mut self, cx: &mut Context<Self>) {
+        self.custom = path_get(&self.store, "desktop.keybinds")
+            .and_then(|value| value.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_object().cloned())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|raw| {
+                let keys = str_field(&raw, "keys");
+                let value = str_field(&raw, "value");
+                CustomRow {
+                    keys_field: make_field(cx, "SUPER + J", &keys),
+                    value_field: make_field(cx, "command to run", &value),
+                    raw,
+                }
+            })
+            .collect();
+        self.rebinds = path_get(&self.store, "desktop.keybindRebinds")
+            .and_then(|value| value.as_object())
+            .map(|obj| {
+                obj.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.disabled = path_get(&self.store, "desktop.keybindDisabled")
+            .and_then(|value| value.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+
+    fn exported_keybinds(&self) -> Value {
+        Value::Array(
+            self.custom
+                .iter()
+                .map(|row| Value::Object(row.raw.clone()))
+                .collect(),
+        )
+    }
+
+    fn exported_rebinds(&self) -> Value {
+        Value::Object(
+            self.rebinds
+                .iter()
+                .map(|(k, v)| (k.clone(), json!(v)))
+                .collect(),
+        )
+    }
+
+    fn snapshot_baseline(&mut self) {
+        self.base_keybinds = serde_json::to_string(&self.exported_keybinds()).unwrap_or_default();
+        self.base_rebinds = serde_json::to_string(&self.exported_rebinds()).unwrap_or_default();
+        self.base_disabled = serde_json::to_string(&json!(self.disabled)).unwrap_or_default();
+    }
+
+    fn is_dirty(&self) -> bool {
+        serde_json::to_string(&self.exported_keybinds()).unwrap_or_default() != self.base_keybinds
+            || serde_json::to_string(&self.exported_rebinds()).unwrap_or_default()
+                != self.base_rebinds
+            || serde_json::to_string(&json!(self.disabled)).unwrap_or_default()
+                != self.base_disabled
+    }
+
+    // -- draft state (KeybindsPage.qml patch/setRebind/setDisabled) ----------------
+
+    fn effective_combo(&self, def_combo: &str) -> String {
+        match self.rebinds.get(def_combo) {
+            Some(chosen) if !chosen.is_empty() => chosen.clone(),
+            _ => def_combo.to_string(),
+        }
+    }
+
+    fn is_rebound(&self, def_combo: &str) -> bool {
+        match self.rebinds.get(def_combo) {
+            Some(chosen) => !chosen.is_empty() && chosen != def_combo,
+            None => false,
+        }
+    }
+
+    fn is_disabled(&self, def_combo: &str) -> bool {
+        self.disabled.iter().any(|c| c == def_combo)
+    }
+
+    fn set_rebind(&mut self, def_combo: &str, chord: &str) {
+        if chord.is_empty() || chord == def_combo {
+            self.rebinds.remove(def_combo);
+        } else {
+            self.rebinds
+                .insert(def_combo.to_string(), chord.to_string());
+        }
+    }
+
+    fn set_disabled(&mut self, def_combo: &str, off: bool) {
+        self.disabled.retain(|c| c != def_combo);
+        if off {
+            self.disabled.push(def_combo.to_string());
+        }
+    }
+
+    fn clear_rebinds(&mut self, cx: &mut Context<Self>) {
+        self.sync_custom(cx);
+        self.rebinds.clear();
+        self.disabled.clear();
+        cx.notify();
+    }
+
+    // -- conflicts (Combos.js classifications) -----------------------------------
+
+    /// Norm set of every shipped effective chord, families expanded.
+    fn shipped_keys(&self) -> HashSet<String> {
+        let mut set = HashSet::new();
+        for cat in &self.categories {
+            for bind in &cat.binds {
+                for chord in expand_family(&self.effective_combo(&bind.combo)) {
+                    let norm = norm_keys(&chord);
+                    if !norm.is_empty() {
+                        set.insert(norm);
+                    }
+                }
+            }
+        }
+        set
+    }
+
+    fn effective_counts(&self) -> HashMap<String, usize> {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for cat in &self.categories {
+            for bind in &cat.binds {
+                if self.is_disabled(&bind.combo) {
+                    continue;
+                }
+                for chord in expand_family(&self.effective_combo(&bind.combo)) {
+                    let norm = norm_keys(&chord);
+                    if !norm.is_empty() {
+                        *counts.entry(norm).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        for row in &self.custom {
+            let norm = norm_keys(&row.keys());
+            if !norm.is_empty() {
+                *counts.entry(norm).or_insert(0) += 1;
+            }
+        }
+        counts
+    }
+
+    fn row_conflict(&self, index: usize, shipped: &HashSet<String>) -> &'static str {
+        let Some(row) = self.custom.get(index) else {
+            return "";
+        };
+        let norm = norm_keys(&row.keys());
+        if norm.is_empty() {
+            return "";
+        }
+        if shipped.contains(&norm) {
+            return "shipped";
+        }
+        let dupes = self
+            .custom
+            .iter()
+            .filter(|r| norm_keys(&r.keys()) == norm)
+            .count();
+        if dupes > 1 {
+            "duplicate"
+        } else {
+            ""
+        }
+    }
+
+    fn combo_conflict(&self, def_combo: &str, counts: &HashMap<String, usize>) -> bool {
+        if self.is_disabled(def_combo) {
+            return false;
+        }
+        expand_family(&self.effective_combo(def_combo))
+            .iter()
+            .any(|chord| {
+                let norm = norm_keys(chord);
+                !norm.is_empty() && counts.get(&norm).copied().unwrap_or(0) > 1
+            })
+    }
+
+    fn conflict_count(&self) -> usize {
+        let shipped = self.shipped_keys();
+        let counts = self.effective_counts();
+        let mut n = 0;
+        for i in 0..self.custom.len() {
+            if !self.row_conflict(i, &shipped).is_empty() {
+                n += 1;
+            }
+        }
+        for cat in &self.categories {
+            for bind in &cat.binds {
+                if self.is_rebound(&bind.combo) && self.combo_conflict(&bind.combo, &counts) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    fn shipped_desc_for(&self, norm: &str) -> Option<String> {
+        for cat in &self.categories {
+            for bind in &cat.binds {
+                for chord in expand_family(&self.effective_combo(&bind.combo)) {
+                    if norm_keys(&chord) == norm {
+                        return Some(bind.title().to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn custom_index_for(&self, combo: &str) -> Option<usize> {
+        let norm = norm_keys(combo);
+        if norm.is_empty() {
+            return None;
+        }
+        self.custom
+            .iter()
+            .position(|row| norm_keys(&row.keys()) == norm)
+    }
+
+    // -- search (fuzzy.js over the legend) ----------------------------------------
+
+    fn bind_score(&self, bind: &LegendBind, category: &str, query: &str) -> i32 {
+        if query.is_empty() {
+            return 0;
+        }
+        let key_str = bind
+            .keys
+            .as_ref()
+            .map(|keys| keys.join(" "))
+            .unwrap_or_default();
+        let fam = family_expand_text(bind);
+        let hay = format!(
+            "{} {} {} {} {}",
+            bind.title(),
+            bind.hint,
+            category,
+            key_str,
+            fam
+        );
+        fuzzy_score(query, &hay)
+    }
+
+    fn cat_count(&self, cat: &LegendCategory, query: &str) -> usize {
+        if query.is_empty() {
+            cat.binds.len()
+        } else {
+            cat.binds
+                .iter()
+                .filter(|bind| self.bind_score(bind, &cat.name, query) >= 0)
+                .count()
+        }
+    }
+
+    // -- custom-row editing ---------------------------------------------------------
+
+    fn sync_row(&mut self, cx: &mut Context<Self>, index: usize) {
+        if let Some(row) = self.custom.get_mut(index) {
+            let keys = field_text(&row.keys_field, cx);
+            let value = field_text(&row.value_field, cx);
+            row.raw.insert("keys".to_string(), json!(keys));
+            // Only "exec" carries a command; set_action clears it otherwise.
+            if row.action() == "exec" {
+                row.raw.insert("value".to_string(), json!(value));
+            }
+        }
+    }
+
+    fn sync_custom(&mut self, cx: &mut Context<Self>) {
+        for index in 0..self.custom.len() {
+            self.sync_row(cx, index);
+        }
+    }
+
+    fn set_notice(&mut self, text: &str, error: bool) {
+        self.notice = text.to_string();
+        self.notice_error = error;
+    }
+
+    fn add_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_custom(cx);
+        let mut raw = Map::new();
+        raw.insert("keys".to_string(), json!(""));
+        raw.insert("action".to_string(), json!("exec"));
+        raw.insert("value".to_string(), json!(""));
+        raw.insert("release".to_string(), json!(false));
+        self.custom.push(CustomRow {
+            keys_field: make_field(cx, "SUPER + J", ""),
+            value_field: make_field(cx, "command to run", ""),
+            raw,
+        });
+        let index = self.custom.len() - 1;
+        // QML drops straight into recording the new row.
+        self.start_record(RecordTarget::Custom(index), window, cx);
+        cx.notify();
+    }
+
+    fn remove_custom(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_custom(cx);
+        if index < self.custom.len() {
+            self.custom.remove(index);
+        }
+        match self.picker_row {
+            Some(open) if open == index => self.picker_row = None,
+            Some(open) if open > index => self.picker_row = Some(open - 1),
+            _ => {}
+        }
+        if matches!(self.recording, Some(RecordTarget::Custom(i)) if i == index) {
+            self.recording = None;
+        }
+        cx.notify();
+    }
+
+    fn clear_custom(&mut self, cx: &mut Context<Self>) {
+        self.custom.clear();
+        self.picker_row = None;
+        self.recording = None;
+        cx.notify();
+    }
+
+    fn toggle_release(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_row(cx, index);
+        if let Some(row) = self.custom.get_mut(index) {
+            let next = !row.is_release();
+            row.raw.insert("release".to_string(), json!(next));
+        }
+        cx.notify();
+    }
+
+    fn toggle_picker(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_row(cx, index);
+        self.picker_row = if self.picker_row == Some(index) {
+            None
+        } else {
+            Some(index)
+        };
+        cx.notify();
+    }
+
+    /// Switching action clears the value: only "exec" carries a command.
+    fn set_action(&mut self, cx: &mut Context<Self>, index: usize, key: &str) {
+        self.sync_row(cx, index);
+        let value_field = self.custom.get(index).map(|row| row.value_field.clone());
+        if let Some(row) = self.custom.get_mut(index) {
+            row.raw.insert("action".to_string(), json!(key));
+            if key != "exec" {
+                row.raw.insert("value".to_string(), json!(""));
+            }
+        }
+        if key != "exec" {
+            if let Some(field) = value_field {
+                set_field_text(&field, cx, "");
+            }
+        }
+        self.picker_row = None;
+        cx.notify();
+    }
+
+    // -- shipped-row editing ------------------------------------------------------------
+
+    fn reset_bind(&mut self, cx: &mut Context<Self>, def_combo: &str) {
+        self.sync_custom(cx);
+        self.set_rebind(def_combo, "");
+        cx.notify();
+    }
+
+    fn toggle_bind_disabled(&mut self, cx: &mut Context<Self>, def_combo: &str) {
+        self.sync_custom(cx);
+        let off = !self.is_disabled(def_combo);
+        self.set_disabled(def_combo, off);
+        cx.notify();
+    }
+
+    /// Edit a custom legend row: land on the Custom tab and record the
+    /// matching custom row, as the QML beginEdit does.
+    fn edit_custom_bind(&mut self, window: &mut Window, cx: &mut Context<Self>, combo: &str) {
+        self.sync_custom(cx);
+        self.tab = Tab::Custom;
+        if let Some(index) = self.custom_index_for(combo) {
+            self.start_record(RecordTarget::Custom(index), window, cx);
+        }
+        cx.notify();
+    }
+
+    // -- chord recorder -----------------------------------------------------------------
+
+    fn start_record(&mut self, target: RecordTarget, window: &mut Window, cx: &mut Context<Self>) {
+        self.recording = Some(target);
+        self.record_need_number = false;
+        let handle = self.record_handle.clone();
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    fn stop_record(&mut self) {
+        self.recording = None;
+        self.record_need_number = false;
+    }
+
+    fn on_record_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let Some(target) = self.recording.clone() else {
+            return;
+        };
+        if event.is_held {
+            return;
+        }
+        if event.keystroke.key == "escape" {
+            self.stop_record();
+            cx.notify();
+            return;
+        }
+        let Some(chord) = chord_from(&event.keystroke) else {
+            return; // modifiers / unmapped keys: keep waiting
+        };
+        let family = matches!(&target, RecordTarget::Shipped(def) if is_family_chord(def));
+        if family {
+            let fam = family_from(&chord);
+            if fam.is_empty() {
+                self.record_need_number = true;
+                cx.notify();
+                return;
+            }
+            self.commit_record(target, &fam, cx);
+            return;
+        }
+        self.commit_record(target, &chord, cx);
+    }
+
+    fn commit_record(&mut self, target: RecordTarget, chord: &str, cx: &mut Context<Self>) {
+        match target {
+            RecordTarget::Custom(index) => {
+                self.sync_row(cx, index);
+                let field = self.custom.get(index).map(|row| row.keys_field.clone());
+                if let Some(row) = self.custom.get_mut(index) {
+                    row.raw.insert("keys".to_string(), json!(chord));
+                }
+                if let Some(field) = field {
+                    set_field_text(&field, cx, chord);
+                }
+            }
+            RecordTarget::Shipped(def) => {
+                self.set_rebind(&def, chord);
+            }
+        }
+        self.stop_record();
+        cx.notify();
+    }
+
+    // -- save / revert ----------------------------------------------------------------------
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if !self.loaded {
+            self.set_notice("Store not loaded yet; use Revert to retry.", true);
+            cx.notify();
+            return;
+        }
+        self.sync_custom(cx);
+        self.stop_record();
+        let mut store = self.store.clone();
+        path_set(&mut store, "desktop.keybinds", self.exported_keybinds());
+        path_set(
+            &mut store,
+            "desktop.keybindRebinds",
+            self.exported_rebinds(),
+        );
+        path_set(&mut store, "desktop.keybindDisabled", json!(self.disabled));
+        match save_store(&store) {
+            Ok(()) => {
+                self.store = store;
+                self.snapshot_baseline();
+                // The provider recomputes the effective legend on save.
+                self.load_legend();
+                self.set_notice("Saved.", false);
+            }
+            Err(err) => self.set_notice(&format!("Save failed: {err}"), true),
+        }
+        cx.notify();
+    }
+
+    fn revert(&mut self, cx: &mut Context<Self>) {
+        self.reload(cx);
+        if self.loaded && !self.notice_error {
+            self.set_notice("Reverted to the saved store.", false);
+        }
+        cx.notify();
+    }
+
+    // -- views --------------------------------------------------------------------------------
+
+    fn caps_view(&self, tokens: &[String], muted: bool, clash: bool) -> impl IntoElement {
+        let mut row = div().flex().gap_1().items_center();
+        for (i, token) in tokens.iter().enumerate() {
+            if i > 0 {
+                row = row.child(div().text_size(px(12.)).text_color(rgba(FAINT)).child("+"));
+            }
+            row = row.child(
+                div()
+                    .px_2()
+                    .py_0()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if clash {
+                        rgba(TEXT)
+                    } else {
+                        rgba(FIELD_BORDER)
+                    })
+                    .text_size(px(12.))
+                    .text_color(if muted { rgba(FAINT) } else { rgba(DIM) })
+                    .child(token.clone()),
+            );
+        }
+        row
+    }
+
+    fn quality_id(base: &'static str, index: usize, slot: u64) -> ElementId {
+        (base, index as u64 * 8 + slot).into()
+    }
+
+    fn shipped_row_view(
+        &self,
+        index: usize,
+        bind: &LegendBind,
+        counts: &HashMap<String, usize>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let combo = bind.combo.clone();
+        let off = self.is_disabled(&combo);
+        let rebound = self.is_rebound(&combo);
+        let unhonored = !bind.unhonored.is_empty();
+        let custom = bind.is_custom();
+        let editable = !unhonored && (bind.rebindable || custom);
+        let dedicated = !bind.rebindable && !custom && !unhonored;
+        let clash = rebound && self.combo_conflict(&combo, counts);
+
+        let caps: Vec<String> = if off {
+            Vec::new()
+        } else if rebound {
+            combo_to_caps(&self.effective_combo(&combo))
+        } else {
+            match &bind.keys {
+                Some(keys) => keys.clone(),
+                None => combo_to_caps(&self.effective_combo(&combo)),
+            }
+        };
+
+        let label_color = if off {
+            rgba(FAINT)
+        } else if unhonored {
+            rgba(DIM)
+        } else {
+            rgba(TEXT)
+        };
+
+        let mut labels = div().flex_1().min_w_0().flex_col().gap_0();
+        labels = labels.child(div().text_color(label_color).child(if off {
+            format!("{} (off)", bind.title())
+        } else {
+            bind.title().to_string()
+        }));
+        if !bind.hint.is_empty() {
+            labels = labels.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(FAINT))
+                    .child(bind.hint.clone()),
+            );
+        }
+
+        let mut controls = div().flex().gap_1().items_center();
+        if rebound {
+            let def = combo.clone();
+            controls = controls.child(
+                ghost_button(Self::quality_id("kb-reset", index, 0), "Reset").on_click(
+                    cx.listener(move |this, _event, _window, cx| this.reset_bind(cx, &def)),
+                ),
+            );
+        }
+        if editable && !off {
+            let def = combo.clone();
+            let is_custom = custom;
+            controls = controls.child(
+                ghost_button(Self::quality_id("kb-record", index, 1), "Record").on_click(
+                    cx.listener(move |this, _event, window, cx| {
+                        if is_custom {
+                            this.edit_custom_bind(window, cx, &def);
+                        } else {
+                            this.sync_custom(cx);
+                            this.start_record(RecordTarget::Shipped(def.clone()), window, cx);
+                        }
+                    }),
+                ),
+            );
+        }
+        if bind.rebindable && !custom {
+            let def = combo.clone();
+            controls =
+                controls.child(
+                    ghost_button(
+                        Self::quality_id("kb-toggle", index, 2),
+                        if off { "Enable" } else { "Disable" },
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.toggle_bind_disabled(cx, &def)
+                    })),
+                );
+        }
+
+        let mut tags = div().flex().gap_1().items_center();
+        if unhonored {
+            tags = tags.child(tag("not on this desktop"));
+        }
+        if custom {
+            tags = tags.child(tag("custom"));
+        }
+        if clash {
+            tags = tags.child(tag("conflict"));
+        }
+        if dedicated {
+            tags = tags.child(tag("dedicated key"));
+        }
+
+        div()
+            .flex()
+            .gap_3()
+            .items_center()
+            .px_2()
+            .py_2()
+            .rounded_md()
+            .border_b_1()
+            .border_color(rgba(LINE))
+            .child(if off {
+                div()
+                    .w(px(150.))
+                    .text_size(px(12.))
+                    .text_color(rgba(FAINT))
+                    .child("no shortcut")
+            } else {
+                div()
+                    .w(px(150.))
+                    .child(self.caps_view(&caps, unhonored, clash))
+            })
+            .child(labels)
+            .child(tags)
+            .child(controls)
+    }
+
+    fn custom_row_view(
+        &self,
+        index: usize,
+        conflict: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let row = &self.custom[index];
+        let action = row.action();
+        let needs_value = action == "exec";
+
+        let mut line = div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .child(div().w(px(170.)).child(row.keys_field.clone()))
+            .child(
+                ghost_button(Self::quality_id("kb-crecord", index, 0), "Record").on_click(
+                    cx.listener(move |this, _event, window, cx| {
+                        this.sync_row(cx, index);
+                        this.start_record(RecordTarget::Custom(index), window, cx);
+                    }),
+                ),
+            )
+            .child(
+                ghost_button(
+                    Self::quality_id("kb-caction", index, 1),
+                    &format!("{} \u{25be}", action_label(&action)),
+                )
+                .on_click(
+                    cx.listener(move |this, _event, _window, cx| this.toggle_picker(cx, index)),
+                ),
+            );
+        if needs_value {
+            line = line.child(div().flex_1().min_w_0().child(row.value_field.clone()));
+        }
+        line = line
+            .child(
+                chip(
+                    Self::quality_id("kb-crelease", index, 2),
+                    if row.is_release() { "RELEASE" } else { "PRESS" },
+                    row.is_release(),
+                )
+                .on_click(
+                    cx.listener(move |this, _event, _window, cx| this.toggle_release(cx, index)),
+                ),
+            )
+            .child(
+                remove_button(Self::quality_id("kb-cremove", index, 3)).on_click(
+                    cx.listener(move |this, _event, _window, cx| this.remove_custom(cx, index)),
+                ),
+            );
+
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(if conflict.is_empty() {
+                rgba(LINE)
+            } else {
+                rgba(TEXT)
+            })
+            .child(line);
+
+        if self.picker_row == Some(index) {
+            let mut panel = div().flex().flex_wrap().gap_1();
+            for (slot, (key, label)) in ACTION_OPTS.iter().enumerate() {
+                let key = key.to_string();
+                panel = panel.child(
+                    chip(
+                        ("kb-cpicker", index as u64 * 8 + slot as u64),
+                        label,
+                        *key == action,
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.set_action(cx, index, &key);
+                    })),
+                );
+            }
+            card = card.child(panel);
+        }
+
+        if !conflict.is_empty() {
+            let note = if conflict == "duplicate" {
+                "Duplicate of another custom bind".to_string()
+            } else {
+                match self.shipped_desc_for(&norm_keys(&row.keys())) {
+                    Some(desc) => format!("Shadows shipped: {desc}"),
+                    None => "Shadows a shipped bind".to_string(),
+                }
+            };
+            card = card.child(div().text_size(px(12.)).text_color(rgba(TEXT)).child(note));
+        }
+        card
+    }
+
+    fn shortcuts_body(&self, query: &str, cx: &mut Context<Self>) -> impl IntoElement {
+        let searching = !query.is_empty();
+        let counts = self.effective_counts();
+
+        // Shown categories: filtered while searching, else the picked
+        // category (All = every category).
+        let shown: Vec<(String, Vec<LegendBind>)> = if searching {
+            self.categories
+                .iter()
+                .filter_map(|cat| {
+                    let keep: Vec<LegendBind> = cat
+                        .binds
+                        .iter()
+                        .filter(|bind| self.bind_score(bind, &cat.name, query) >= 0)
+                        .cloned()
+                        .collect();
+                    if keep.is_empty() {
+                        None
+                    } else {
+                        Some((cat.name.clone(), keep))
+                    }
+                })
+                .collect()
+        } else if self.selected_cat.is_empty() {
+            self.categories
+                .iter()
+                .map(|cat| (cat.name.clone(), cat.binds.clone()))
+                .collect()
+        } else {
+            self.categories
+                .iter()
+                .filter(|cat| cat.name == self.selected_cat)
+                .map(|cat| (cat.name.clone(), cat.binds.clone()))
+                .collect()
+        };
+
+        // Category rail: All + every category with counts.
+        let total: usize = self
+            .categories
+            .iter()
+            .map(|cat| self.cat_count(cat, query))
+            .sum();
+        let mut rail = div().w(px(200.)).flex_col().gap_1().p_3();
+        let rail_item = |id: &'static str,
+                         slot: u64,
+                         name: &str,
+                         label: &str,
+                         count: usize,
+                         active: bool,
+                         cx: &mut Context<Self>|
+         -> Stateful<Div> {
+            let name = name.to_string();
+            let search = self.search.clone();
+            div()
+                .id((id, slot))
+                .h(px(34.))
+                .px_3()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .rounded_md()
+                .cursor_pointer()
+                .bg(if active { rgba(ACCENT) } else { rgba(CHIP_BG) })
+                .text_color(if active { rgba(ON_ACCENT) } else { rgba(DIM) })
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    this.sync_custom(cx);
+                    set_field_text(&search, cx, "");
+                    this.selected_cat = name.clone();
+                    cx.notify();
+                }))
+                .child(div().min_w_0().child(label.to_string()))
+                .child(div().text_size(px(12.)).child(count.to_string()))
+        };
+        rail = rail.child(rail_item(
+            "kb-rail-all",
+            0,
+            "",
+            "All",
+            total,
+            !searching && self.selected_cat.is_empty(),
+            cx,
+        ));
+        for (i, cat) in self.categories.iter().enumerate() {
+            rail = rail.child(rail_item(
+                "kb-rail",
+                i as u64,
+                &cat.name,
+                &cat.name,
+                self.cat_count(cat, query),
+                !searching && self.selected_cat == cat.name,
+                cx,
+            ));
+        }
+
+        // Content column: category cards in one scroll.
+        let row_base = 0usize;
+        let mut content = div().flex().flex_col().gap_3();
+        if self.legend_error.is_some() {
+            content = content.child(div().text_color(rgba(ERR)).child(format!(
+                "No legend available: {}",
+                self.legend_error.as_deref().unwrap_or_default()
+            )));
+        } else if shown.is_empty() {
+            let message = if searching {
+                format!("No shortcuts match \u{201c}{query}\u{201d}")
+            } else {
+                "No shortcuts here.".to_string()
+            };
+            content = content.child(empty_line(&message));
+        }
+        let mut flat_index = row_base;
+        for (cat_name, binds) in &shown {
+            let mut card = div()
+                .flex()
+                .flex_col()
+                .rounded_md()
+                .border_1()
+                .border_color(rgba(LINE))
+                .p_3()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .pb_2()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgba(ACCENT))
+                                .child(cat_name.to_uppercase()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgba(FAINT))
+                                .child(binds.len().to_string()),
+                        ),
+                );
+            for bind in binds {
+                card = card.child(self.shipped_row_view(flat_index, bind, &counts, cx));
+                flat_index += 1;
+            }
+            content = content.child(card);
+        }
+
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_row()
+            .child(rail)
+            .child(div().w(px(1.)).bg(rgba(LINE)))
+            .child(
+                div()
+                    .id("kb-scroll")
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .p_3()
+                    .child(content),
+            )
+    }
+
+    fn custom_body(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let shipped = self.shipped_keys();
+        let head = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .text_color(rgba(DIM))
+                    .child("Custom shortcuts layered over the shipped ones, kept in the Hub and conflict-checked. Click Record and press the combo, or type it, e.g. SUPER + J. Binds hand-written in the compositor's own config never appear here."),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child(format!(
+                                "{} BIND{}",
+                                self.custom.len(),
+                                if self.custom.len() == 1 { "" } else { "S" }
+                            )),
+                    )
+                    .child(ghost_button("kb-clear-custom", "CLEAR ALL").on_click(
+                        cx.listener(|this, _event, _window, cx| this.clear_custom(cx)),
+                    ))
+                    .child(
+                        ghost_button("kb-add-custom", "+ Add").on_click(
+                            cx.listener(|this, _event, window, cx| this.add_custom(window, cx)),
+                        ),
+                    ),
+            );
+
+        let mut list = div().flex().flex_col().gap_2();
+        if self.custom.is_empty() {
+            list = list.child(empty_line(
+                "No custom shortcuts yet. Add one to bind a command or a window action.",
+            ));
+        }
+        for index in 0..self.custom.len() {
+            let conflict = self.row_conflict(index, &shipped);
+            list = list.child(self.custom_row_view(index, conflict, cx));
+        }
+
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .child(head)
+            .child(
+                div()
+                    .id("kb-custom-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.custom_scroll)
+                    .child(list),
+            )
+            .into_any()
+    }
+}
+
+impl Render for KeybindsPage {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let query = self.search.read(cx).text.trim().to_string();
+        let searching = !query.is_empty();
+        let match_count: usize = self
+            .categories
+            .iter()
+            .map(|cat| self.cat_count(cat, &query))
+            .sum();
+
+        let header = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(TEXT))
+                    .child("Keybinds"),
+            )
+            .child(
+                div()
+                    .text_color(rgba(DIM))
+                    .child("Every desktop shortcut in one place. Search, rebind, or add your own."),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .pt_2()
+                    .child(
+                        chip("kb-tab-shortcuts", "Shortcuts", self.tab == Tab::Shortcuts).on_click(
+                            cx.listener(|this, _event, _window, cx| {
+                                this.sync_custom(cx);
+                                this.tab = Tab::Shortcuts;
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        chip("kb-tab-custom", "Custom", self.tab == Tab::Custom).on_click(
+                            cx.listener(|this, _event, _window, cx| {
+                                this.sync_custom(cx);
+                                this.tab = Tab::Custom;
+                                cx.notify();
+                            }),
+                        ),
+                    ),
+            )
+            .child(notice_line(&self.notice, self.notice_error));
+
+        let body = match self.tab {
+            Tab::Shortcuts => {
+                let mut search_row = div().flex().gap_2().items_center().px_4().pt_3();
+                search_row = search_row.child(div().flex_1().min_w_0().child(self.search.clone()));
+                if searching {
+                    search_row =
+                        search_row.child(div().text_size(px(12.)).text_color(rgba(FAINT)).child(
+                            format!(
+                                "{match_count} {}",
+                                if match_count == 1 { "match" } else { "matches" }
+                            ),
+                        ));
+                }
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(search_row)
+                    .child(self.shortcuts_body(&query, cx))
+                    .into_any()
+            }
+            Tab::Custom => self.custom_body(cx),
+        };
+
+        let conflicts = self.conflict_count();
+        let dirty = self.is_dirty();
+        let status_text = if conflicts > 0 {
+            format!(
+                "{conflicts} conflicting {}",
+                if conflicts == 1 {
+                    "shortcut"
+                } else {
+                    "shortcuts"
+                }
+            )
+        } else if dirty {
+            "Unsaved changes".to_string()
+        } else {
+            "Saved".to_string()
+        };
+
+        let reset_label = match self.tab {
+            Tab::Shortcuts => "RESET REBINDS",
+            Tab::Custom => "RESTORE DEFAULTS",
+        };
+        let mut recording_line = div();
+        if self.recording.is_some() {
+            recording_line =
+                recording_line.child(div().px_4().py_1().text_color(rgba(ACCENT)).child(
+                    if self.record_need_number {
+                        "Press a number key (Esc cancels)"
+                    } else {
+                        "Press your shortcut (Esc cancels)"
+                    },
+                ));
+        }
+
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px_4()
+            .py_3()
+            .border_t_1()
+            .border_color(rgba(LINE))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_color(rgba(DIM)).child(status_text)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(ghost_button("kb-reset", reset_label).on_click(cx.listener(
+                        move |this, _event, _window, cx| match this.tab {
+                            Tab::Shortcuts => this.clear_rebinds(cx),
+                            Tab::Custom => this.clear_custom(cx),
+                        },
+                    )))
+                    .child(
+                        ghost_button("kb-revert", "REVERT")
+                            .on_click(cx.listener(|this, _event, _window, cx| this.revert(cx))),
+                    )
+                    .child(
+                        solid_button("kb-save", "SAVE")
+                            .on_click(cx.listener(|this, _event, _window, cx| this.save(cx))),
+                    ),
+            );
+
+        div()
+            .id("kb-root")
+            .track_focus(&self.record_handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                this.on_record_key(event, cx);
+            }))
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .bg(rgba(PAGE_BG))
+            .text_color(rgba(TEXT))
+            .child(div().px_4().pt_4().child(header))
+            .child(recording_line)
+            .child(body)
+            .child(footer)
+    }
+}

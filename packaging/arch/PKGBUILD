@@ -21,7 +21,7 @@ license=('GPL-3.0-or-later' 'MIT')
 # satisfied; `redku-desktop-hyprland` is the variant the Hyprland login entry
 # would otherwise ask for.
 provides=('redku-desktop-hyprland' 'redku-desktop-compositor')
-makedepends=('go' 'cmake' 'ninja')
+makedepends=('go' 'rust' 'cmake' 'ninja')
 depends=(
   # compositor, its session helpers and its portal
   'hyprland'
@@ -104,9 +104,10 @@ build() {
   local out="$srcdir/out" qml="$srcdir/qml"
   mkdir -p "$out" "$qml"
 
-  # Go helpers. CGO is off so the binaries do not pick up a glibc floor above
-  # the one the rest of the package has; PIE and stripped symbols match the
-  # Arch hardening flags. The vendor trees make the build offline.
+  # Go helpers: the CLI and its host service are not ported yet. CGO is off
+  # so the binaries do not pick up a glibc floor above the one the rest of
+  # the package has; PIE and stripped symbols match the Arch hardening
+  # flags. The vendor trees make the build offline.
   local -a gobuild=(go build -trimpath -buildmode=pie -ldflags='-s -w')
   (
     cd "$_repo/ryoku/cli"
@@ -114,25 +115,25 @@ build() {
     "${gobuild[@]}" -mod=vendor -o "$out/redku" .
     "${gobuild[@]}" -mod=vendor -o "$out/redku-host" ./cmd/ryoku-host
   )
+
+  # Rust programs (the rewrite/rust-gpui ports that passed their parity
+  # gates): the hub backend, the shell daemon, the wm provider, the
+  # palette bridge and the GPUI Hub window. The vendored tree under
+  # rust/vendor (wired by rust/.cargo/config.toml) makes the build
+  # offline; the target dir stays in $srcdir so the checkout stays clean.
   (
-    cd "$_repo/ryoku/hub/backend"
-    export CGO_ENABLED=0
-    "${gobuild[@]}" -mod=vendor -o "$out/redku-hub" .
-  )
-  (
-    cd "$_repo/ryoku/shell/ipc"
-    export CGO_ENABLED=0
-    "${gobuild[@]}" -mod=vendor -o "$out/redku-shell" .
-  )
-  (
-    cd "$_repo/ryoku/wm"
-    export CGO_ENABLED=0
-    "${gobuild[@]}" -mod=vendor -o "$out/redku-wm-hyprland" ./hyprland
-  )
-  (
-    cd "$_repo/ryoku/palette-bridge"
-    export CGO_ENABLED=0
-    "${gobuild[@]}" -mod=mod -o "$out/redku-palette-bridge" .
+    cd "$_repo/rust"
+    export CARGO_NET_OFFLINE=true
+    export CARGO_TARGET_DIR="$srcdir/cargo-target"
+    cargo build --release --locked --offline \
+      -p redku-hub-backend -p redku-shell -p redku-wm-hyprland \
+      -p redku-palette-bridge -p redku-hub-ui
+    local bin
+    for bin in redku-hub redku-shell redku-wm-hyprland \
+      redku-palette-bridge redku-hub-ui; do
+      install -Dm755 "$CARGO_TARGET_DIR/release/$bin" "$out/$bin"
+      strip "$out/$bin"
+    done
   )
 
   # Native QML plugins (Ryoku.Blobs, Ryoku.Spatial3D). Keep the build tree in
@@ -142,10 +143,13 @@ build() {
 }
 
 check() {
-  local module
-  for module in cli hub/backend shell/ipc wm palette-bridge; do
-    ( cd "$_repo/ryoku/$module" && go test -count=1 ./... )
-  done
+  ( cd "$_repo/ryoku/cli" && go test -count=1 ./... )
+  (
+    cd "$_repo/rust"
+    export CARGO_NET_OFFLINE=true
+    export CARGO_TARGET_DIR="$srcdir/cargo-target"
+    cargo test --workspace --locked --offline
+  )
 }
 
 package() {

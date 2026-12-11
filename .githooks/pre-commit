@@ -16,8 +16,9 @@ fail() {
 }
 
 # vendored trees: those files are third-party, carry their own style, and their
-# strings are not ours to rewrite. The em-dash scan skips them.
-exempt='^ryoku/lockscreen/qylock/|^ryoku/shell/quickshell/shell/modules/bar/barstyles/qsbar/|^ryoku/shell/quickshell/shell/modules/bar/barstyles/python/|^ryoku/shell/quickshell/shell/modules/bar/barstyles/nomarchy/'
+# strings are not ours to rewrite. The em-dash scan skips them. Any `vendor/`
+# tree counts, including the Rust crates vendored for offline `makepkg`.
+exempt='^ryoku/lockscreen/qylock/|^ryoku/shell/quickshell/shell/modules/bar/barstyles/qsbar/|^ryoku/shell/quickshell/shell/modules/bar/barstyles/python/|^ryoku/shell/quickshell/shell/modules/bar/barstyles/nomarchy/|(^|/)vendor/'
 text='\.(md|txt|sh|bash|yml|yaml|toml|json|jsonc|conf|lua|tpl|fish|desktop|rules)$|(^|/)(README|NOTICE|LICENSE)$'
 
 mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACM)

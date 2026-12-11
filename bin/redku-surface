@@ -59,7 +59,9 @@ EXCLUDED = [
         r"\.ts$",
         # Module bookkeeping: names, require, replace, vendor trees.
         r"(^|/)go\.mod$",
-        r"(^|/)vendor/modules\.txt$",
+        # Vendored third-party source (Go deps, Rust crates, frozen module
+        # copies) is not the installed surface and keeps upstream names.
+        r"(^|/)vendor/",
         # Names repository directories, not the installed surface.
         r"^\.coderabbit\.yaml$",
         r"^\.gitattributes$",
@@ -126,6 +128,17 @@ PROTECTED = [
         r"ryokumanifest",
         # The native-messaging host name the signed Zen extension talks to.
         r"ryoku_theme\b",
+        # Rust internal identifiers mirror the Go camelCase names the surface
+        # keeps. The snake_case spelling is what the underscore/digitprefix
+        # rules would otherwise rename: ryokuConfigDir -> ryoku_config_dir,
+        # ThemeRyokuApps -> theme_ryoku_apps, applyRyokuTheme ->
+        # apply_ryoku_theme, and the kept `ryoku-frame` style spelled
+        # ryoku_frame inside a snake_case test name.
+        r"ryoku_(?:config_dir|cache_dir|gpu|version)\b",
+        r"(?<=_)ryoku_(?:apps|theme|frame)",
+        # A repository-layout path built with a format placeholder (Rust's
+        # leaf_scripts_dir: `ryoku/{name}/scripts`), naming the ryoku/ tree.
+        r"ryoku/\{[A-Za-z_][\w]*\}/",
         # The upstream Fedora signing key name, which we do not ship.
         r"RPM-GPG-KEY-ryoku",
         # The install-time account name.

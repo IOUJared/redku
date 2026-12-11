@@ -1,0 +1,10 @@
+[package]
+name = "redku-palette-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loopback HTTP/SSE palette bridge, mirrors ryoku/palette-bridge (stdlib only)"
+
+[[bin]]
+name = "redku-palette-bridge"
+path = "src/main.rs"

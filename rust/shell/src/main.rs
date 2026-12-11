@@ -1,0 +1,85 @@
+//! redku-shell: single control plane for the desktop shell. As
+//! `redku-shell daemon` it supervises the Quickshell components, brings
+//! up helpers, and owns one Unix socket. As `redku-shell <command>` it
+//! forwards that command to the daemon; Hyprland keybinds use this form.
+
+mod client;
+mod clipboard;
+mod daemon;
+mod dbus_services;
+mod dispatch;
+mod input;
+mod lifecycle;
+mod media;
+mod network;
+mod nightlight;
+mod settings;
+mod theming;
+mod topics;
+
+fn usage() {
+    eprintln!("usage:");
+    eprintln!("  redku-shell daemon");
+    eprintln!("  redku-shell <launcher|overview|clipboard|settings|quicksettings|notifications|cheatsheet|screenshot>");
+    eprintln!("  redku-shell menu <app-launcher|quick-settings|screenshot>");
+    eprintln!("  redku-shell plugin <id>");
+    eprintln!("  redku-shell lock");
+    eprintln!("  redku-shell suspend");
+    eprintln!("  redku-shell theme [<scheme>|catalog]");
+    eprintln!("  redku-shell wallpaper [set <path>]");
+    eprintln!("  redku-shell gtk apply <light|dark>");
+    eprintln!("  redku-shell voice");
+    eprintln!(
+        "  redku-shell bar <list|catalog|move|show|hide|set|position|form|defaults|settings>"
+    );
+    eprintln!("  redku-shell powerprofiles <state|set PROFILE>");
+    eprintln!("  redku-shell <reload|status|ping|quit>");
+}
+
+fn main() {
+    // Before anything else: strip Quickshell's inherited crash-recovery
+    // handles so every qs we spawn honours its -c config.
+    lifecycle::scrub_quickshell_crash_env();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        usage();
+        std::process::exit(2);
+    }
+    if args[0] == "daemon" {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        if let Err(err) = runtime.block_on(daemon::run_daemon()) {
+            eprintln!("redku-shell: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args[0] == "theme" && args.len() == 2 && args[1] == "catalog" {
+        // Static catalog, larger than the daemon's socket reply: print
+        // locally without a round trip.
+        println!("{}", theming::theme_catalog_json());
+        return;
+    }
+    if args[0] == "matugen-preview" && args.len() == 2 {
+        if let Err(err) = theming::matugen_preview(&args[1]) {
+            eprintln!("redku-shell: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args[0] == "icons" {
+        std::process::exit(theming::run_icons(&args[1..]));
+    }
+    if args[0] == "no-display-entries" {
+        std::process::exit(theming::run_no_display_entries());
+    }
+    if args[0] == "browser-host" {
+        std::process::exit(theming::run_browser_host());
+    }
+    if let Err(err) = client::send_command(&args.join(" ")) {
+        eprintln!("redku-shell: {err}");
+        std::process::exit(1);
+    }
+}

@@ -65,6 +65,13 @@ build_go() { # build_go <dir> <output> [package]
     awk -v t="${total:-0}" '/^[^ :]+$/ { n++; printf "[%d/%d] %s\n", n, t, $0; next } { print }')
 }
 
+# Rust builds for the ported programs, from the one workspace in rust/.
+# The vendored tree (rust/.cargo/config.toml) keeps the build offline in a
+# checkout that carries it; release binaries land in rust/target/release.
+build_rust() { # build_rust <crate>
+  (cd "$repo_root/rust" && cargo build --release --locked -p "$1")
+}
+
 # Errexit can leave from inside a helper or subshell before its caller regains
 # control. Close the active marker from the parent shell's exit path.
 piece_exit() {
@@ -563,23 +570,22 @@ fi
 
 # Build the daemon/client and put it on PATH.
 piece shell "redku-shell, the desktop daemon"
-build_go "$here/ipc" redku-shell
+build_rust redku-shell
 piece_end
 mkdir -p "$bindir"
-install -m755 "$here/ipc/redku-shell" "$bindir/redku-shell"
+install -m755 "$repo_root/rust/target/release/redku-shell" "$bindir/redku-shell"
 say "installed $bindir/redku-shell"
 # Build every window-manager provider the repo carries, not just the running
 # one: a checkout must be able to deploy, then switch compositors and find the
 # other provider already on PATH. deploy routes the config-swap pause and reload
-# below through whichever one is live.
+# below through whichever one is live. Providers are Rust crates now; the
+# Go trees under ryoku/wm stay frozen for reference.
 piece wm "compositor providers"
-for p in "$here/../wm"/*/; do
-  [[ -f "$p/main.go" ]] || continue
-  name=${p%/}; name=${name##*/}
-  say "building redku-wm-$name"
-  build_go "$p" "redku-wm-$name"
-  install -m755 "$p/redku-wm-$name" "$bindir/redku-wm-$name"
-  say "installed $bindir/redku-wm-$name"
+for crate in redku-wm-hyprland; do
+  say "building $crate"
+  build_rust "$crate"
+  install -m755 "$repo_root/rust/target/release/$crate" "$bindir/$crate"
+  say "installed $bindir/$crate"
 done
 piece_end
 # Every shell leaf script the bar, launcher, Hub, keybinds, recorder and the
@@ -633,13 +639,16 @@ done
 # packaged boxes).
 rm -f "$bindir"/redku-{depth,parallax-engine}
 
-# Build the Redku Hub backend (a separate Go binary; the hub's quickshell config
-# shells out to it for the keybind legend and its TOML config).
+# Build the Redku Hub backend and the GPUI Hub window (the Rust ports; the
+# QS Hub config stays as the daemon's fallback when redku-hub-ui is absent).
 piece hub "redku-hub, the settings backend"
-build_go "$here/../hub/backend" redku-hub
+build_rust redku-hub-backend
+build_rust redku-hub-ui
 piece_end
-install -m755 "$here/../hub/backend/redku-hub" "$bindir/redku-hub"
+install -m755 "$repo_root/rust/target/release/redku-hub" "$bindir/redku-hub"
 say "installed $bindir/redku-hub"
+install -m755 "$repo_root/rust/target/release/redku-hub-ui" "$bindir/redku-hub-ui"
+say "installed $bindir/redku-hub-ui"
 piece cli "the redku command"
 build_go "$here/../cli" redku
 build_go "$here/../cli" redku-host ./cmd/ryoku-host

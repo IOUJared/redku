@@ -1,0 +1,24 @@
+# Standalone port of ryoku/hub/backend/assets/redux/setup.py (the Hub's
+# transactional Redux installer). Deliberately NOT a member of the rust/
+# workspace yet, mirroring rust/spike's isolation, until it passes its
+# parity gate and the packaging cutover lands; then it joins the workspace
+# like the other redku-* crates. The empty [workspace] table below is what
+# keeps it out.
+[workspace]
+
+[package]
+name = "redku-redux-setup"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Transactional installer for the Hub's Redux adapter option (port of setup.py)"
+
+[[bin]]
+name = "redku-redux-setup"
+path = "src/main.rs"
+
+[dependencies]
+sha2 = "0.11"
+
+[profile.release]
+strip = "symbols"

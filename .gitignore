@@ -65,3 +65,6 @@ __pycache__/
 .prowl/setup-applies.json
 .prowl-setup.lock
 # /prowl-agent: derived state
+
+# Prototype spike: throwaway GPUI experiment, findings recorded in AGENTS.md.
+/rust/spike/

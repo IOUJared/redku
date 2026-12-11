@@ -1,0 +1,23 @@
+# Rust rewrite of the Go programs (see AGENTS.md, "Rust rewrite").
+# One crate per Go module, shipped binary names unchanged. Crates are added
+# per parity gate; the Go tree stays the shipped source until a crate lands.
+[workspace]
+resolver = "2"
+members = [
+    "hub",
+    "shell",
+    "hub-backend",
+    "i18n",
+    "palette-bridge",
+    "wm",
+    "wm-hyprland",
+    "wm-protocol",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+version = "0.1.0"
+
+[profile.release]
+strip = "symbols"

@@ -1,0 +1,16 @@
+[package]
+name = "redku-wm-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Window-manager seam wire types, mirrors ryoku/wm (caps/state/action/binds)"
+
+[lib]
+name = "redku_wm_protocol"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

@@ -1,0 +1,24 @@
+[package]
+name = "redku-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shell daemon + client (redku-shell), mirrors ryoku/shell/ipc"
+
+[[bin]]
+name = "redku-shell"
+path = "src/main.rs"
+
+[dependencies]
+redku-wm = { path = "../wm" }
+redku-wm-protocol = { path = "../wm-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "process", "signal", "time", "sync", "io-util", "macros", "fs"] }
+zbus = { version = "=5", features = ["tokio"] }
+num-bigint = "0.4"
+aes = "0.8"
+cbc = "0.1"
+hkdf = "0.12"
+sha2 = "0.10"
+reqwest = { version = "0.12", features = ["rustls-tls", "json", "stream"] }

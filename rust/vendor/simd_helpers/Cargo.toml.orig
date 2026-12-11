@@ -1,0 +1,18 @@
+[package]
+name = "simd_helpers"
+version = "0.1.1"
+authors = ["Luca Barbato <lu_zero@gentoo.org>"]
+edition = "2021"
+rust-version = "1.56"
+description = "Helpers to write more compact simd code"
+repository = "https://github.com/lu-zero/simd_helpers"
+readme = "README.md"
+keywords = ["proc-macro", "simd"]
+categories = ["development-tools", "rust-patterns"]
+license = "MIT"
+
+[lib]
+proc-macro = true
+test = false
+
+[dependencies]

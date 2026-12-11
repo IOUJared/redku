@@ -125,3 +125,148 @@ output is token-lean TOON by default; add --format human|toon|json|markdown. If
 your harness also wires Prowl as an MCP server, the same index is reachable
 there; the CLI needs no server and is the first choice.
 <!-- /prowl-agent -->
+
+## Rust rewrite
+
+The Go programs are being rewritten in Rust on the long-lived
+`rewrite/rust-gpui` branch, in a top-level `rust/` Cargo workspace beside
+the Go tree. Go stays buildable and shipped until a crate passes its
+parity gate; only then does the binary cut over (packaging `build()`/
+`stage.sh`, `deploy.sh`, CI) and that Go module freezes.
+
+- **Drop-in contracts.** Same binary names (`redku`, `redku-host`,
+  `redku-hub`, `redku-shell`, `redku-palette-bridge`,
+  `redku-wm-hyprland`), subcommands, exit codes, socket paths and
+  framings, stdout JSON shapes, and config locations. QML, Hyprland
+  binds, units, and scripts keep working against either implementation.
+  The Go test scenarios are the parity spec: mirror them in Rust tests
+  (failing first), then the full Go suite per module before cutover.
+- **Layout.** One crate per Go module, named `redku-*` from the start
+  (bin/redku-surface would rename upstream-style crate names in `.rs`
+  files; `redku-*` needs no such exceptions), plus internal shared
+  crates where Go already
+  shares (`redku-wm-protocol` types, `redku-support` helpers). Nothing
+  outside the wm crate may name a compositor, same as Go.
+- **Sequence.** i18n + palette-bridge first (proves vendoring, CI, and
+  gates); then a GPUI runtime spike on a real Hyprland box (layer-shell
+  output targeting, IME/text input, wgpu); then wm seam + provider, Hub
+  window + `redku-hub`, the shell daemon, and CLI/doctor/host in slices.
+  Shell GPUI surfaces wait on the spike. The QML lockscreen stays until
+  a GPUI session-lock path is proven; layer-shell alone is not a lock.
+- **GPUI pin.** Official `gpui =0.3.0` + `gpui_platform =0.3.0`
+  (wayland feature), exact pair, upgraded together. Controls are
+  hand-rolled on GPUI core first; a widget kit is evaluated after the
+  spike, not before.
+- **Crates.** Vendored for offline `makepkg` (committed `Cargo.lock`),
+  like the Go vendor trees. Phase-1 crates are std-only. When they
+  land: `zbus` pinned at 5.x (6.0 drops `blocking`) for D-Bus
+  client+server, `tokio` only in the shell daemon, `toml` behind golden
+  round-trip tests against BurntSushi output. In JSON/pkexec modes
+  stdout carries JSON only; diagnostics go to stderr.
+- **Python.** The Redux `setup.py` installer ports with the Hub phase;
+  `adapter.py` waits on replacing its Python-only PhotonEngine backend.
+  The Nautilus extension stays Python (PyGObject host) and QML-coupled
+  test scripts stay until their subjects port.
+
+| Task | Command (from `rust/`) |
+| --- | --- |
+| Test | `cargo test --workspace` |
+| Lint | `cargo clippy --workspace --all-targets -- -D warnings` |
+| Format check | `cargo fmt --all --check` |
+| Build | `cargo build --workspace` |
+
+Status: `redku-i18n` and `redku-palette-bridge` are ported with parity
+tests (including the inotify ancestor-recovery cases). Known cosmetic
+wire diffs vs Go: no `Date:` header, explicit `Connection: close`, and
+close-delimited (not chunked) SSE bodies; statuses, bodies, ETag, and
+SSE frames are byte-identical.
+
+GPUI spike (2026-12-10, `rust/spike/`, prototype, not shipped): on
+Hyprland 0.57.2 with two 2560x1440 outputs and RADV, layer-shell surfaces
+render via wgpu, and per-output targeting by `DisplayId` works on both
+monitors. Caveats found: `cx.displays()` order is unstable between runs
+(match by bounds, not index); an L+R-anchored surface keeps GPUI's
+explicit width instead of stretching, so bars must size from the
+display bounds; Top-layer surfaces stack below fullscreen windows.
+Keyboard input into a focused view works; IME composition is unverified
+(no input method runs on the spike box, and synthetic keys never reach
+the text-input commit path; the Hub phase must re-test that path
+following GPUI's input example registration).
+
+Phase 3 (wm seam + provider) is ported: `redku-wm-protocol` (wire types),
+`redku-wm` (client, detection, compat scan, bind catalogue, reclaim), and
+`redku-wm-hyprland` (all 13 verbs). Verified against live Hyprland and a
+fake-compositor harness: caps/state/schema/session/binds/defaults are
+parsed-equal to Go, apply's generated Lua files are byte-identical,
+act argv is golden-equal across 38 cases, and watch frame sequences
+match. Known cosmetic diffs: JSON floats render `1.0` where Go renders
+`1` (parsed-equal), and `unhonored` is sorted where Go's map order is
+nondeterministic. First external crates: serde/serde_json, regex, toml
+(`preserve_order`). Packaging cutover (PKGBUILD/stage/deploy building
+the Rust provider) happens per binary at its parity gate, not before.
+
+Phase 4 (Hub) is ported: `redku-hub` backend (all 19 verbs; zbus 5
+blocking for ASUS Aura), the GPUI Hub window (`redku-hub-ui`: Keybinds
+legend, Bar Studio, Config get/set, Status; text entry via the
+platform commit path with `window.handle_input` registration), and the
+Redux installer as standalone `redku-redux-setup` (adapter.py stays
+Python). Verified by a Go-vs-Rust parity harness (116/117 checks;
+remaining diff is serde-vs-Go JSON error wording): stdout parsed-equal
+per verb, stub argv logs equal, final file trees byte-identical
+(matugen.json included). Known cosmetic diffs: JSON floats (`1.0` vs
+`1`) in some payloads, io/serde error wording. Aura/QMK/OpenRGB
+hardware paths are unit-tested, not live-verified (no hardware here).
+
+Phase 5 (shell daemon) is ported: `redku-shell` (tokio; zbus 5):
+lifecycle/supervision/dispatch, D-Bus services (StatusNotifierWatcher
+tray, PolicyKit agent behind the `REDKU_POLKIT_AGENT=1` gate with the
+byte-faithful PAM helper protocol, gnome-keyring SystemPrompter with
+the DH/HKDF/AES gcr exchange), settings/theming/clipboard, and the
+device topics (NetworkManager, MPRIS/calendar/weather, night
+light/power profiles, keyboard/mouse capture). Verified by a
+Go-vs-Rust socket parity harness (25/25: settings frames incl. caps
+byte-equal, themePalette equal, `powerprofiles.state` equal, theme
+catalog byte-identical, final store equal) plus 442 translated crate
+tests. Integration fixes worth knowing: the sleep guard's blocking
+login1 connection is created on a plain thread (zbus blocking cannot
+start its runtime inside a tokio worker), and `block_on_with` hops to
+the blocking pool when called from a worker (a spawned future
+stranded in the blocked worker's local queue otherwise starves;
+regression tested). Known deviations: presence/file-watch and several device
+watchers poll (250 ms–2 s) instead of kernel events; matugen and
+clipboard thumbnails decode via ffmpeg subprocesses (Go's own
+fallback path); tray PNGs use a hand-rolled stored-block encoder.
+Cosmetic: JSON floats (`1.0` vs `1`) in some payloads.
+
+Phase 6 (Hub pages) is complete: every QML Hub page is ported to GPUI
+(General, Users, Displays, Connections, Input, Graphics & Power,
+Animations, Lockscreen, Window Manager, Layer Rules, Bar Studio,
+Desktop, Controls, App Launcher, Sounds, Keybinds editor, App
+Overrides, Window Rules, Performance, Session, Profile; 22 sidebar
+sections in QML group order, pages lazily created on first open; the
+phase-4 Keybinds legend slice is superseded by the full editor).
+Persistence follows each QML page's own model (settings patch,
+whole-store save, or its own JSON file: `launcher.json`,
+`performance.json`, `profile.json`). Live-verified on a real session:
+the Keybinds editor renders 105 binds from the Rust backend; General
+and Connections render their daemon states honestly when no daemon
+answers. Slice deviations, documented per file: synchronous
+load-on-open instead of live subscriptions, drag reorder via
+buttons, path text fields instead of file pickers, no spinners or
+modals, no i18n. The QML Hub remains the shipped frontend until the
+packaging cutover.
+
+<!-- prowl-agent:map -->
+## Prowl project map
+
+Auto-generated from the Prowl index, refreshed on each `overview`/`init`. Prefer retrieving from Prowl (and reading the cited files) over grepping or relying on training memory; this is the current shape of the repo.
+
+- size: 2914 files, 76330 symbols, 8621 edges (resolved 2678, external deps 4908, unresolved 1035)
+- languages: go:1602 qml:654 bash:217 javascript:154 markdown:60 lua:48 json:43 cpp:36
+- subsystems: ryoku/shell(455,qml) · ryoku/hub(57,qml) · ryoku/ui(57,qml) · ryoku/shell(19,css) · ryoku/hyprland(18,lua) · ryoku/lockscreen(16,qml) · ryoku/shell(15,json) · ryoku/shell(13,generic)
+- entrypoints: ryoku/shell/quickshell/shell/shell.qml · ryoku/hub/quickshell/pages/InputPage.qml · ryoku/hub/quickshell/pages/AnimationsPage.qml · ryoku/hub/quickshell/pages/DisplaysPage.qml · ryoku/hub/quickshell/pages/LauncherPage.qml · ryoku/hub/quickshell/pages/ProfilePage.qml · ryoku/hyprland/hyprland.lua · ryoku/hub/quickshell/pages/KeybindsPage.qml · (+153 more)
+- central files (most depended-on): tests/qylock-auth-retry/imports/Quickshell/Quickshell.qml · ryoku/ui/Singletons/Tokens.qml · ryoku/lockscreen/qylock/themes/clockwork/orbital/i18n/I18n.qml · ryoku/shell/quickshell/shell/modules/bar/barstyles/qsbar/Theme.qml · ryoku/shell/quickshell/shell/services/Perf.qml
+- read these guides first: README.md · AGENTS.md · CONTRIBUTING.md
+
+Depth on demand: `prowl find|def|outline|references <name>`, `search <text>`, `context search "<question>"`, `sketch <ui>`.
+<!-- /prowl-agent:map -->

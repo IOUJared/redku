@@ -1,0 +1,1900 @@
+//! List-editor pages for the GPUI Hub: Session, Window Rules, App
+//! Overrides, Layer Rules. Each page edits one array-valued key of the
+//! desktop store (`desktop.autostart`/`desktop.env`,
+//! `desktop.windowRules`, `desktop.appOverrides`,
+//! `wm.hyprland.layerRules`), mirroring the QML pages of the same names.
+//!
+//! Persistence model (GPUI slice — deliberately simpler than the QML
+//! draft/committed ledger in Hub.qml): each page loads the whole
+//! effective store on open via `redku-hub desktop get`, keeps its records
+//! locally, and Save writes the whole store back via
+//! `redku-hub desktop save <json>` with only its own list replaced —
+//! every other store key round-trips untouched. Revert reloads from the
+//! backend. Consequence: two of these pages open at once could clobber
+//! each other's unsaved edits on Save; the Hub shows one section at a
+//! time, so this is the accepted slice trade-off.
+//!
+//! Text edits commit on interaction, not per keystroke: every button
+//! handler first syncs the row TextFields back into the record maps
+//! (Save, Add, Remove, Clear, action/segment changes), the GPUI
+//! equivalent of the QML pages' commit-on-editing-finished discipline.
+//! The shared TextField entity cannot be given a cursor position
+//! programmatically, so a freshly loaded field shows its insertion
+//! cursor at offset 0 until the user moves it.
+//!
+//! Other slice deviations from the QML pages: AppOverrides numerics are
+//! text fields parsed on commit (not the QML slider/stepper); its effect
+//! toggles are two-state cycle buttons matching the provider
+//! (`genAppOverride` honours only "off" for blur/shadow/dim/anim and
+//! "on" for opaque): effects cycle inherit <-> off, opaque cycles
+//! inherit <-> on; the WindowRules action catalogue is
+//! an inline expanding chip panel (ids from the daemon settings
+//! snapshot, QML fallback list when unavailable) rather than the Picker
+//! overlay; the Session cards stack vertically instead of side by side;
+//! capability gating (`modelsKey`), i18n, and the AppOverrides
+//! open-window picker are not ported in this slice.
+
+use gpui::{
+    div, prelude::*, px, rgba, Context, Div, ElementId, Entity, FontWeight, Render, ScrollHandle,
+    Stateful, Window,
+};
+use serde_json::{json, Map, Value};
+
+use crate::backend;
+use crate::text_field::TextField;
+
+// Palette matching main.rs sidebar/page styling.
+const ACCENT: u32 = 0x7aa2f7ff;
+const ON_ACCENT: u32 = 0x10131aff;
+const PAGE_BG: u32 = 0x1a1d24ff;
+const TEXT: u32 = 0xe6e9f0ff;
+const DIM: u32 = 0x9aa5ceff;
+const FAINT: u32 = 0x565f89ff;
+const LINE: u32 = 0x2a2e3aff;
+const FIELD_BORDER: u32 = 0x3b4252ff;
+const CHIP_BG: u32 = 0x14161cff;
+const ERR: u32 = 0xe06c75ff;
+
+// ---------------------------------------------------------------------------
+// Store helpers: dotted-path get/set over the nested effective store,
+// the Hub.qml pathGet/pathSet pair.
+// ---------------------------------------------------------------------------
+
+fn path_get<'a>(store: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut cur = store;
+    for part in path.split('.') {
+        cur = cur.as_object()?.get(part)?;
+    }
+    Some(cur)
+}
+
+fn path_set(store: &mut Value, path: &str, value: Value) {
+    if !store.is_object() {
+        *store = json!({});
+    }
+    let parts: Vec<&str> = path.split('.').collect();
+    let mut cur = store;
+    for part in &parts[..parts.len() - 1] {
+        let obj = cur.as_object_mut().expect("path_set walks objects");
+        let next = obj.entry(part.to_string()).or_insert_with(|| json!({}));
+        if !next.is_object() {
+            *next = json!({});
+        }
+        cur = next;
+    }
+    cur.as_object_mut()
+        .expect("path_set walks objects")
+        .insert(parts[parts.len() - 1].to_string(), value);
+}
+
+/// Loads the whole effective store from the backend.
+fn load_store() -> Result<Value, String> {
+    backend::run_json(&["desktop", "get"])
+}
+
+/// Writes the whole store back; only the caller's list differs from what
+/// `desktop get` returned, so every other key survives untouched.
+fn save_store(store: &Value) -> Result<(), String> {
+    let text = serde_json::to_string(store).map_err(|err| err.to_string())?;
+    backend::run(&["desktop", "save", &text])?;
+    Ok(())
+}
+
+fn object_rows(store: &Value, path: &str) -> Vec<Map<String, Value>> {
+    path_get(store, path)
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_object().cloned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn write_rows(store: &mut Value, path: &str, rows: &[Map<String, Value>]) {
+    let items: Vec<Value> = rows.iter().map(|row| Value::Object(row.clone())).collect();
+    path_set(store, path, Value::Array(items));
+}
+
+fn str_field(row: &Map<String, Value>, key: &str) -> String {
+    row.get(key)
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+// ---------------------------------------------------------------------------
+// TextField plumbing.
+// ---------------------------------------------------------------------------
+
+fn make_field<V: 'static>(
+    cx: &mut Context<V>,
+    placeholder: &str,
+    initial: &str,
+) -> Entity<TextField> {
+    let field = cx.new(|cx| TextField::new(cx, placeholder));
+    if !initial.is_empty() {
+        field.update(cx, |field, _cx| field.text = initial.to_string());
+    }
+    field
+}
+
+fn field_text<V: 'static>(field: &Entity<TextField>, cx: &mut Context<V>) -> String {
+    field.read(cx).text.clone()
+}
+
+fn set_field_text<V: 'static>(field: &Entity<TextField>, cx: &mut Context<V>, text: &str) {
+    field.update(cx, |field, _cx| field.text = text.to_string());
+}
+
+// ---------------------------------------------------------------------------
+// Shared widgets, styled after the main.rs sidebar buttons.
+// ---------------------------------------------------------------------------
+
+/// Solid accent button (Save).
+fn solid_button(id: impl Into<ElementId>, label: &str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .font_weight(FontWeight::BOLD)
+        .bg(rgba(ACCENT))
+        .text_color(rgba(ON_ACCENT))
+        .child(label.to_string())
+}
+
+/// Outlined ghost button (Revert, Clear all, Add, ...).
+fn ghost_button(id: impl Into<ElementId>, label: &str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(rgba(FIELD_BORDER))
+        .text_color(rgba(DIM))
+        .child(label.to_string())
+}
+
+/// Per-row remove button (the QML pages' paired minus).
+fn remove_button(id: impl Into<ElementId>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(px(32.))
+        .h(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(rgba(FIELD_BORDER))
+        .text_color(rgba(DIM))
+        .child("\u{2212}")
+}
+
+/// A selectable chip / segmented member: accent when selected.
+fn chip(id: impl Into<ElementId>, label: &str, selected: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(if selected {
+            rgba(ACCENT)
+        } else {
+            rgba(FIELD_BORDER)
+        })
+        .bg(if selected {
+            rgba(ACCENT)
+        } else {
+            rgba(CHIP_BG)
+        })
+        .text_color(if selected { rgba(ON_ACCENT) } else { rgba(DIM) })
+        .child(label.to_string())
+}
+
+fn page_header(title: &str, blurb: &str) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_size(px(20.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgba(TEXT))
+                .child(title.to_string()),
+        )
+        .child(div().text_color(rgba(DIM)).child(blurb.to_string()))
+}
+
+/// The Save/Revert row shared (in shape) by all four pages.
+fn save_revert_row<V: 'static>(
+    cx: &mut Context<V>,
+    on_save: impl Fn(&mut V, &mut Context<V>) + 'static,
+    on_revert: impl Fn(&mut V, &mut Context<V>) + 'static,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .gap_2()
+        .child(
+            ghost_button("revert", "Revert")
+                .on_click(cx.listener(move |this, _event, _window, cx| on_revert(this, cx))),
+        )
+        .child(
+            solid_button("save", "Save")
+                .on_click(cx.listener(move |this, _event, _window, cx| on_save(this, cx))),
+        )
+}
+
+fn notice_line(notice: &str, is_error: bool) -> impl IntoElement {
+    div().child(
+        div()
+            .text_size(px(13.))
+            .text_color(if is_error { rgba(ERR) } else { rgba(DIM) })
+            .child(notice.to_string()),
+    )
+}
+
+fn empty_line(text: &str) -> impl IntoElement {
+    div().py_4().text_color(rgba(FAINT)).child(text.to_string())
+}
+
+fn card_header(title: &str, count: usize, noun: &str) -> impl IntoElement {
+    div()
+        .flex()
+        .justify_between()
+        .items_center()
+        .child(
+            div()
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgba(TEXT))
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(rgba(FAINT))
+                .child(format!(
+                    "{count} {noun}{}",
+                    if count == 1 { "" } else { "S" }
+                )),
+        )
+}
+
+// ---------------------------------------------------------------------------
+// SessionPage: desktop.autostart[] + desktop.env[]
+// ---------------------------------------------------------------------------
+
+struct CmdRow {
+    raw: Map<String, Value>,
+    field: Entity<TextField>,
+}
+
+struct EnvRow {
+    raw: Map<String, Value>,
+    key_field: Entity<TextField>,
+    value_field: Entity<TextField>,
+}
+
+pub struct SessionPage {
+    store: Value,
+    loaded: bool,
+    notice: String,
+    notice_error: bool,
+    scroll: ScrollHandle,
+    cmds: Vec<CmdRow>,
+    envs: Vec<EnvRow>,
+}
+
+impl SessionPage {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let mut page = SessionPage {
+            store: json!({}),
+            loaded: false,
+            notice: String::new(),
+            notice_error: false,
+            scroll: ScrollHandle::new(),
+            cmds: Vec::new(),
+            envs: Vec::new(),
+        };
+        page.reload(cx);
+        page
+    }
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        match load_store() {
+            Ok(store) => {
+                self.store = store;
+                self.loaded = true;
+                self.notice_error = false;
+                self.build_rows(cx);
+            }
+            Err(err) => {
+                // Keep whatever state we had; only the first load lands here
+                // with empty rows, and Save stays guarded by `loaded`.
+                self.notice = format!("Could not load the session store: {err}");
+                self.notice_error = true;
+            }
+        }
+    }
+
+    fn build_rows(&mut self, cx: &mut Context<Self>) {
+        self.cmds = path_get(&self.store, "desktop.autostart")
+            .and_then(|value| value.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Object(map) => Some(map.clone()),
+                        // Tolerate a bare string entry; the stored shape is
+                        // {command}, so reads accept both, writes use objects.
+                        Value::String(command) => {
+                            let mut map = Map::new();
+                            map.insert("command".to_string(), json!(command));
+                            Some(map)
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|raw| {
+                let initial = str_field(&raw, "command");
+                CmdRow {
+                    raw,
+                    field: make_field(cx, "command to run (e.g. nm-applet)", &initial),
+                }
+            })
+            .collect();
+        self.envs = object_rows(&self.store, "desktop.env")
+            .into_iter()
+            .map(|raw| EnvRow {
+                key_field: make_field(
+                    cx,
+                    "NAME (e.g. MOZ_ENABLE_WAYLAND)",
+                    &str_field(&raw, "key"),
+                ),
+                value_field: make_field(cx, "value (e.g. 1)", &str_field(&raw, "value")),
+                raw,
+            })
+            .collect();
+    }
+
+    fn sync_cmds(&mut self, cx: &mut Context<Self>) {
+        for row in &mut self.cmds {
+            let text = field_text(&row.field, cx);
+            row.raw.insert("command".to_string(), json!(text));
+        }
+    }
+
+    fn sync_envs(&mut self, cx: &mut Context<Self>) {
+        for row in &mut self.envs {
+            let key = field_text(&row.key_field, cx);
+            let value = field_text(&row.value_field, cx);
+            row.raw.insert("key".to_string(), json!(key));
+            row.raw.insert("value".to_string(), json!(value));
+        }
+    }
+
+    fn set_notice(&mut self, text: &str, error: bool) {
+        self.notice = text.to_string();
+        self.notice_error = error;
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if !self.loaded {
+            self.set_notice("Store not loaded yet; use Revert to retry.", true);
+            cx.notify();
+            return;
+        }
+        self.sync_cmds(cx);
+        self.sync_envs(cx);
+        let mut store = self.store.clone();
+        let cmds: Vec<Map<String, Value>> = self.cmds.iter().map(|row| row.raw.clone()).collect();
+        let envs: Vec<Map<String, Value>> = self.envs.iter().map(|row| row.raw.clone()).collect();
+        write_rows(&mut store, "desktop.autostart", &cmds);
+        write_rows(&mut store, "desktop.env", &envs);
+        match save_store(&store) {
+            Ok(()) => {
+                self.store = store;
+                self.set_notice("Saved. Takes effect at the next login.", false);
+            }
+            Err(err) => self.set_notice(&format!("Save failed: {err}"), true),
+        }
+        cx.notify();
+    }
+
+    fn revert(&mut self, cx: &mut Context<Self>) {
+        self.reload(cx);
+        if self.loaded && !self.notice_error {
+            self.set_notice("Reverted to the saved store.", false);
+        }
+        cx.notify();
+    }
+
+    fn add_cmd(&mut self, cx: &mut Context<Self>) {
+        self.sync_cmds(cx);
+        let mut raw = Map::new();
+        raw.insert("command".to_string(), json!(""));
+        self.cmds.push(CmdRow {
+            raw,
+            field: make_field(cx, "command to run (e.g. nm-applet)", ""),
+        });
+        cx.notify();
+    }
+
+    fn remove_cmd(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_cmds(cx);
+        if index < self.cmds.len() {
+            self.cmds.remove(index);
+        }
+        cx.notify();
+    }
+
+    fn clear_cmds(&mut self, cx: &mut Context<Self>) {
+        self.cmds.clear();
+        cx.notify();
+    }
+
+    fn add_env(&mut self, cx: &mut Context<Self>) {
+        self.sync_envs(cx);
+        let mut raw = Map::new();
+        raw.insert("key".to_string(), json!(""));
+        raw.insert("value".to_string(), json!(""));
+        self.envs.push(EnvRow {
+            key_field: make_field(cx, "NAME (e.g. MOZ_ENABLE_WAYLAND)", ""),
+            value_field: make_field(cx, "value (e.g. 1)", ""),
+            raw,
+        });
+        cx.notify();
+    }
+
+    fn remove_env(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_envs(cx);
+        if index < self.envs.len() {
+            self.envs.remove(index);
+        }
+        cx.notify();
+    }
+
+    fn clear_envs(&mut self, cx: &mut Context<Self>) {
+        self.envs.clear();
+        cx.notify();
+    }
+
+    fn cmd_row_view(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .child(div().flex_1().child(self.cmds[index].field.clone()))
+            .child(
+                remove_button(("cmd-remove", index as u64)).on_click(
+                    cx.listener(move |this, _event, _window, cx| this.remove_cmd(cx, index)),
+                ),
+            )
+    }
+
+    fn env_row_view(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .child(div().flex_1().child(self.envs[index].key_field.clone()))
+            .child(div().flex_1().child(self.envs[index].value_field.clone()))
+            .child(
+                remove_button(("env-remove", index as u64)).on_click(
+                    cx.listener(move |this, _event, _window, cx| this.remove_env(cx, index)),
+                ),
+            )
+    }
+}
+
+impl Render for SessionPage {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut login_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .child(card_header("AT LOGIN", self.cmds.len(), "ENTRY"))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child("commands run at login"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(ghost_button("clear-cmds", "CLEAR ALL").on_click(
+                                cx.listener(|this, _event, _window, cx| this.clear_cmds(cx)),
+                            ))
+                            .child(ghost_button("add-cmd", "+ Add").on_click(
+                                cx.listener(|this, _event, _window, cx| this.add_cmd(cx)),
+                            )),
+                    ),
+            );
+        if self.cmds.is_empty() {
+            login_card = login_card.child(empty_line(
+                "No autostart commands yet. Add one to get started.",
+            ));
+        }
+        for index in 0..self.cmds.len() {
+            login_card = login_card.child(self.cmd_row_view(index, cx));
+        }
+
+        let mut env_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .child(card_header("ENVIRONMENT", self.envs.len(), "ENTRY"))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child("variables exported to the session"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(ghost_button("clear-envs", "CLEAR ALL").on_click(
+                                cx.listener(|this, _event, _window, cx| this.clear_envs(cx)),
+                            ))
+                            .child(ghost_button("add-env", "+ Add").on_click(
+                                cx.listener(|this, _event, _window, cx| this.add_env(cx)),
+                            )),
+                    ),
+            );
+        if self.envs.is_empty() {
+            env_card = env_card.child(empty_line(
+                "No custom variables yet. Add one to get started.",
+            ));
+        }
+        for index in 0..self.envs.len() {
+            env_card = env_card.child(self.env_row_view(index, cx));
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(rgba(PAGE_BG))
+            .text_color(rgba(TEXT))
+            .p_6()
+            .gap_3()
+            .child(page_header(
+                "Session",
+                "What runs at login, and the variables your session exports.",
+            ))
+            .child(save_revert_row(
+                cx,
+                |this, cx| this.save(cx),
+                |this, cx| this.revert(cx),
+            ))
+            .child(notice_line(&self.notice, self.notice_error))
+            .child(
+                div()
+                    .id("session-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(login_card)
+                    .child(env_card),
+            )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WindowRulesPage: desktop.windowRules[]
+// ---------------------------------------------------------------------------
+
+/// Fallback catalogue from WindowRulesPage.qml, used until (or unless) the
+/// daemon settings snapshot arrives with the provider's own list.
+const FALLBACK_ACTIONS: &[&str] = &[
+    "float",
+    "tile",
+    "pin",
+    "fullscreen",
+    "maximize",
+    "center",
+    "size",
+    "move",
+    "workspace",
+    "opacity",
+    "noblur",
+    "noborder",
+    "noshadow",
+    "norounding",
+    "nodim",
+    "noanim",
+    "opaque",
+    "xray",
+    "nofocus",
+    "stayfocused",
+    "keepaspectratio",
+    "pseudo",
+    "immediate",
+    "idleinhibit",
+    "suppressevent",
+];
+
+/// id -> label across every provider's vocabulary (WindowRulesPage.qml).
+fn action_label(key: &str) -> String {
+    let label = match key {
+        "float" => "Float",
+        "tile" => "Tile",
+        "pin" => "Pin",
+        "fullscreen" => "Fullscreen",
+        "maximize" => "Maximize",
+        "center" => "Centre",
+        "size" => "Size (WxH)",
+        "move" => "Move (X,Y)",
+        "workspace" => "Workspace",
+        "opacity" => "Opacity",
+        "noblur" => "No blur",
+        "blur" => "Blur",
+        "noborder" => "No border",
+        "noshadow" => "No shadow",
+        "norounding" => "Square corners",
+        "nodim" => "Never dim",
+        "noanim" => "No animations",
+        "opaque" => "Force opaque",
+        "xray" => "X-ray",
+        "nofocus" => "Never take focus",
+        "stayfocused" => "Hold focus (dialogs)",
+        "keepaspectratio" => "Keep aspect ratio",
+        "pseudo" => "Pseudo-tile",
+        "immediate" => "Immediate (tearing)",
+        "idleinhibit" => "Block idle/sleep",
+        "suppressevent" => "Ignore app request",
+        "columnwidth" => "Default column width",
+        "minsize" => "Minimum size",
+        "maxsize" => "Maximum size",
+        "scrollfactor" => "Scroll factor",
+        "tiledstate" => "Tiled state",
+        "babaisfloat" => "Float animation",
+        "blockout" => "Hide from screencasts",
+        other => return other.to_string(),
+    };
+    label.to_string()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ValueKind {
+    None,
+    Text(&'static str),
+    IdleInhibit,
+    SuppressEvent,
+}
+
+fn value_kind(action: &str) -> ValueKind {
+    match action {
+        "opacity" => ValueKind::Text("0.0 - 1.0"),
+        "size" => ValueKind::Text("1200x800"),
+        "move" => ValueKind::Text("100,60"),
+        "workspace" => ValueKind::Text("2"),
+        "columnwidth" => ValueKind::Text("0.5"),
+        "minsize" => ValueKind::Text("800x600"),
+        "maxsize" => ValueKind::Text("1600x1200"),
+        "scrollfactor" => ValueKind::Text("1.5"),
+        "idleinhibit" => ValueKind::IdleInhibit,
+        "suppressevent" => ValueKind::SuppressEvent,
+        _ => ValueKind::None,
+    }
+}
+
+fn action_value_default(action: &str) -> &'static str {
+    match action {
+        "idleinhibit" => "always",
+        "suppressevent" => "maximize",
+        _ => "",
+    }
+}
+
+const IDLE_OPTIONS: &[(&str, &str)] = &[
+    ("always", "Always"),
+    ("focus", "Focus"),
+    ("fullscreen", "Fullscreen"),
+];
+
+const SUPPRESS_OPTIONS: &[(&str, &str)] = &[
+    ("maximize", "Maximize"),
+    ("fullscreen", "Fullscreen"),
+    ("activate", "Activate"),
+    ("activatefocus", "Activate focus"),
+];
+
+struct RuleRow {
+    raw: Map<String, Value>,
+    class_field: Entity<TextField>,
+    title_field: Entity<TextField>,
+    /// Present only while the action takes a free-form text value.
+    value_field: Option<Entity<TextField>>,
+}
+
+pub struct WindowRulesPage {
+    store: Value,
+    loaded: bool,
+    notice: String,
+    notice_error: bool,
+    scroll: ScrollHandle,
+    rows: Vec<RuleRow>,
+    action_keys: Vec<String>,
+    picker_row: Option<usize>,
+}
+
+impl WindowRulesPage {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let mut page = WindowRulesPage {
+            store: json!({}),
+            loaded: false,
+            notice: String::new(),
+            notice_error: false,
+            scroll: ScrollHandle::new(),
+            rows: Vec::new(),
+            // The daemon frame may not answer (or may carry no list yet);
+            // the QML fallback covers both until it does. One snapshot on
+            // open is the slice's substitute for the live subscription.
+            action_keys: backend::daemon_subscribe_snapshot("settings")
+                .ok()
+                .and_then(|frame| {
+                    frame.get("windowRuleActions")?.as_array().map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| item.as_str().map(str::to_string))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .filter(|keys| !keys.is_empty())
+                .unwrap_or_else(|| FALLBACK_ACTIONS.iter().map(|key| key.to_string()).collect()),
+            picker_row: None,
+        };
+        page.reload(cx);
+        page
+    }
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        match load_store() {
+            Ok(store) => {
+                self.store = store;
+                self.loaded = true;
+                self.notice_error = false;
+                self.picker_row = None;
+                self.build_rows(cx);
+            }
+            Err(err) => {
+                self.notice = format!("Could not load the window-rules store: {err}");
+                self.notice_error = true;
+            }
+        }
+    }
+
+    fn build_rows(&mut self, cx: &mut Context<Self>) {
+        self.rows = object_rows(&self.store, "desktop.windowRules")
+            .into_iter()
+            .map(|raw| {
+                let value_field = match value_kind(&str_field(&raw, "action")) {
+                    ValueKind::Text(hint) => Some(make_field(cx, hint, &str_field(&raw, "value"))),
+                    _ => None,
+                };
+                RuleRow {
+                    class_field: make_field(
+                        cx,
+                        "Match class (e.g. firefox)",
+                        &str_field(&raw, "class"),
+                    ),
+                    title_field: make_field(
+                        cx,
+                        "Match title (e.g. Picture-in-Picture)",
+                        &str_field(&raw, "title"),
+                    ),
+                    value_field,
+                    raw,
+                }
+            })
+            .collect();
+    }
+
+    fn sync_row(&mut self, cx: &mut Context<Self>, index: usize) {
+        if let Some(row) = self.rows.get_mut(index) {
+            let class = field_text(&row.class_field, cx);
+            let title = field_text(&row.title_field, cx);
+            row.raw.insert("class".to_string(), json!(class));
+            row.raw.insert("title".to_string(), json!(title));
+            if matches!(
+                value_kind(&str_field(&row.raw, "action")),
+                ValueKind::Text(_)
+            ) {
+                if let Some(field) = &row.value_field {
+                    let value = field_text(field, cx);
+                    row.raw.insert("value".to_string(), json!(value));
+                }
+            }
+        }
+    }
+
+    fn sync_all(&mut self, cx: &mut Context<Self>) {
+        for index in 0..self.rows.len() {
+            self.sync_row(cx, index);
+        }
+    }
+
+    fn set_notice(&mut self, text: &str, error: bool) {
+        self.notice = text.to_string();
+        self.notice_error = error;
+    }
+
+    /// Switching action resets the value to that action's default and
+    /// rebuilds the value field for the new kind (QML setAction).
+    fn set_action(&mut self, cx: &mut Context<Self>, index: usize, key: &str) {
+        self.sync_row(cx, index);
+        let default = action_value_default(key);
+        if let Some(row) = self.rows.get_mut(index) {
+            row.raw.insert("action".to_string(), json!(key));
+            row.raw.insert("value".to_string(), json!(default));
+            row.value_field = match value_kind(key) {
+                ValueKind::Text(hint) => Some(make_field(cx, hint, default)),
+                _ => None,
+            };
+        }
+        self.picker_row = None;
+        cx.notify();
+    }
+
+    fn set_value(&mut self, cx: &mut Context<Self>, index: usize, value: &str) {
+        self.sync_row(cx, index);
+        if let Some(row) = self.rows.get_mut(index) {
+            row.raw.insert("value".to_string(), json!(value));
+        }
+        cx.notify();
+    }
+
+    fn toggle_picker(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_row(cx, index);
+        self.picker_row = if self.picker_row == Some(index) {
+            None
+        } else {
+            Some(index)
+        };
+        cx.notify();
+    }
+
+    fn add_rule(&mut self, cx: &mut Context<Self>) {
+        self.sync_all(cx);
+        let mut raw = Map::new();
+        raw.insert("class".to_string(), json!(""));
+        raw.insert("title".to_string(), json!(""));
+        raw.insert("action".to_string(), json!("float"));
+        raw.insert("value".to_string(), json!(""));
+        self.rows.push(RuleRow {
+            class_field: make_field(cx, "Match class (e.g. firefox)", ""),
+            title_field: make_field(cx, "Match title (e.g. Picture-in-Picture)", ""),
+            value_field: None,
+            raw,
+        });
+        cx.notify();
+    }
+
+    fn remove_rule(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_all(cx);
+        if index < self.rows.len() {
+            self.rows.remove(index);
+        }
+        if self.picker_row == Some(index) {
+            self.picker_row = None;
+        } else if let Some(open) = self.picker_row {
+            if open > index {
+                self.picker_row = Some(open - 1);
+            }
+        }
+        cx.notify();
+    }
+
+    fn clear_all(&mut self, cx: &mut Context<Self>) {
+        self.rows.clear();
+        self.picker_row = None;
+        cx.notify();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if !self.loaded {
+            self.set_notice("Store not loaded yet; use Revert to retry.", true);
+            cx.notify();
+            return;
+        }
+        self.sync_all(cx);
+        let mut store = self.store.clone();
+        let rows: Vec<Map<String, Value>> = self.rows.iter().map(|row| row.raw.clone()).collect();
+        write_rows(&mut store, "desktop.windowRules", &rows);
+        match save_store(&store) {
+            Ok(()) => {
+                self.store = store;
+                self.set_notice("Saved.", false);
+            }
+            Err(err) => self.set_notice(&format!("Save failed: {err}"), true),
+        }
+        cx.notify();
+    }
+
+    fn revert(&mut self, cx: &mut Context<Self>) {
+        self.reload(cx);
+        if self.loaded && !self.notice_error {
+            self.set_notice("Reverted to the saved store.", false);
+        }
+        cx.notify();
+    }
+
+    fn enum_row_view(
+        &self,
+        index: usize,
+        options: &[(&str, &str)],
+        current_key: &str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut row = div().flex().gap_1().flex_wrap();
+        for (option_index, (key, label)) in options.iter().enumerate() {
+            let key = key.to_string();
+            row = row.child(
+                chip(
+                    ("wr-value", index as u64 * 32 + option_index as u64),
+                    label,
+                    key == current_key,
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    this.set_value(cx, index, &key);
+                })),
+            );
+        }
+        row
+    }
+
+    fn rule_view(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = &self.rows[index];
+        let action = str_field(&row.raw, "action");
+        let kind = value_kind(&action);
+
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().flex_1().child(row.class_field.clone()))
+                    .child(div().flex_1().child(row.title_field.clone()))
+                    .child(remove_button(("wr-remove", index as u64)).on_click(
+                        cx.listener(move |this, _event, _window, cx| this.remove_rule(cx, index)),
+                    )),
+            );
+
+        let mut action_row = div().flex().gap_2().items_center().child(
+            ghost_button(
+                ("wr-action", index as u64 * 32),
+                &format!("{} ▾", action_label(&action)),
+            )
+            .on_click(cx.listener(move |this, _event, _window, cx| this.toggle_picker(cx, index))),
+        );
+        match kind {
+            ValueKind::Text(_) => {
+                if let Some(field) = &row.value_field {
+                    action_row = action_row.child(div().w(px(180.)).child(field.clone()));
+                }
+            }
+            ValueKind::IdleInhibit => {
+                let current = str_field(&row.raw, "value");
+                action_row = action_row.child(self.enum_row_view(
+                    index,
+                    IDLE_OPTIONS,
+                    if current.is_empty() {
+                        "always"
+                    } else {
+                        &current
+                    },
+                    cx,
+                ));
+            }
+            ValueKind::SuppressEvent => {
+                let current = str_field(&row.raw, "value");
+                action_row = action_row.child(self.enum_row_view(
+                    index,
+                    SUPPRESS_OPTIONS,
+                    if current.is_empty() {
+                        "maximize"
+                    } else {
+                        &current
+                    },
+                    cx,
+                ));
+            }
+            ValueKind::None => {}
+        }
+        card = card.child(action_row);
+
+        if self.picker_row == Some(index) {
+            let mut panel = div().flex().flex_wrap().gap_1();
+            for (option_index, key) in self.action_keys.iter().enumerate() {
+                let key = key.clone();
+                panel = panel.child(
+                    chip(
+                        ("wr-picker", index as u64 * 64 + option_index as u64),
+                        &action_label(&key),
+                        key == action,
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.set_action(cx, index, &key);
+                    })),
+                );
+            }
+            card = card.child(panel);
+        }
+        card
+    }
+}
+
+impl Render for WindowRulesPage {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = div().flex().flex_col().gap_2();
+        if self.rows.is_empty() {
+            list = list.child(empty_line(
+                "No custom rules yet. Add one to override how a specific window opens.",
+            ));
+        }
+        for index in 0..self.rows.len() {
+            list = list.child(self.rule_view(index, cx));
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(rgba(PAGE_BG))
+            .text_color(rgba(TEXT))
+            .p_6()
+            .gap_3()
+            .child(page_header(
+                "Window Rules",
+                "Rules for how one window opens, applied on Save.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child(format!(
+                                "{} RULE{}",
+                                self.rows.len(),
+                                if self.rows.len() == 1 { "" } else { "S" }
+                            )),
+                    )
+                    .child(
+                        ghost_button("wr-clear", "CLEAR ALL")
+                            .on_click(cx.listener(|this, _event, _window, cx| this.clear_all(cx))),
+                    )
+                    .child(
+                        ghost_button("wr-add", "+ Rule")
+                            .on_click(cx.listener(|this, _event, _window, cx| this.add_rule(cx))),
+                    ),
+            )
+            .child(save_revert_row(
+                cx,
+                |this, cx| this.save(cx),
+                |this, cx| this.revert(cx),
+            ))
+            .child(notice_line(&self.notice, self.notice_error))
+            .child(
+                div()
+                    .id("wr-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(list),
+            )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AppOverridesPage: desktop.appOverrides[]
+// ---------------------------------------------------------------------------
+
+struct OvRow {
+    raw: Map<String, Value>,
+    class_field: Entity<TextField>,
+    title_field: Entity<TextField>,
+    opacity_field: Entity<TextField>,
+    rounding_field: Entity<TextField>,
+    border_field: Entity<TextField>,
+}
+
+/// The numeric value of a field, or None for inherit (missing or the -1
+/// sentinel — 0 is a legal custom value, distinct from -1).
+fn num_get(row: &Map<String, Value>, key: &str) -> Option<f64> {
+    row.get(key)
+        .and_then(|value| value.as_f64())
+        .filter(|value| *value >= 0.0)
+}
+
+fn fmt_num(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        format!("{value}")
+    }
+}
+
+fn num_default(key: &str) -> f64 {
+    match key {
+        "opacity" => 0.9,
+        "rounding" => 8.0,
+        _ => 2.0,
+    }
+}
+
+fn num_placeholder(key: &str) -> &'static str {
+    match key {
+        "opacity" => "0.0 - 1.0",
+        "rounding" => "px",
+        _ => "px",
+    }
+}
+
+const EFFECT_FIELDS: &[(&str, &str)] = &[
+    ("blur", "Blur"),
+    ("shadow", "Shadow"),
+    ("dim", "Dim inactive"),
+    ("anim", "Animations"),
+    ("opaque", "Force opaque"),
+];
+
+pub struct AppOverridesPage {
+    store: Value,
+    loaded: bool,
+    notice: String,
+    notice_error: bool,
+    scroll: ScrollHandle,
+    rows: Vec<OvRow>,
+}
+
+impl AppOverridesPage {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let mut page = AppOverridesPage {
+            store: json!({}),
+            loaded: false,
+            notice: String::new(),
+            notice_error: false,
+            scroll: ScrollHandle::new(),
+            rows: Vec::new(),
+        };
+        page.reload(cx);
+        page
+    }
+
+    fn new_row(cx: &mut Context<Self>, raw: Map<String, Value>) -> OvRow {
+        let initial = |key: &str| num_get(&raw, key).map(fmt_num).unwrap_or_default();
+        OvRow {
+            class_field: make_field(cx, "Match class (e.g. kitty)", &str_field(&raw, "class")),
+            title_field: make_field(cx, "Match title (optional)", &str_field(&raw, "title")),
+            opacity_field: make_field(cx, num_placeholder("opacity"), &initial("opacity")),
+            rounding_field: make_field(cx, num_placeholder("rounding"), &initial("rounding")),
+            border_field: make_field(cx, num_placeholder("borderSize"), &initial("borderSize")),
+            raw,
+        }
+    }
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        match load_store() {
+            Ok(store) => {
+                self.store = store;
+                self.loaded = true;
+                self.notice_error = false;
+                self.rows = object_rows(&self.store, "desktop.appOverrides")
+                    .into_iter()
+                    .map(|raw| Self::new_row(cx, raw))
+                    .collect();
+            }
+            Err(err) => {
+                self.notice = format!("Could not load the app-overrides store: {err}");
+                self.notice_error = true;
+            }
+        }
+    }
+
+    fn set_notice(&mut self, text: &str, error: bool) {
+        self.notice = text.to_string();
+        self.notice_error = error;
+    }
+
+    /// Folds the text fields into the record maps. A numeric field that
+    /// fails to parse keeps its previous stored value and is reported.
+    fn sync_row(&mut self, cx: &mut Context<Self>, index: usize) {
+        let warning = {
+            let Some(row) = self.rows.get_mut(index) else {
+                return;
+            };
+            let class = field_text(&row.class_field, cx);
+            let title = field_text(&row.title_field, cx);
+            row.raw.insert("class".to_string(), json!(class));
+            row.raw.insert("title".to_string(), json!(title));
+
+            // (json key, field, integer-valued?)
+            let fields = [
+                ("opacity", &row.opacity_field, false),
+                ("rounding", &row.rounding_field, true),
+                ("borderSize", &row.border_field, true),
+            ];
+            let mut warning = None;
+            for (key, field, integer) in fields {
+                if num_get(&row.raw, key).is_none() {
+                    continue; // inherit: the hidden field holds no live edit
+                }
+                let text = field_text(field, cx);
+                match text.trim().parse::<f64>() {
+                    Ok(value) if value >= 0.0 => {
+                        if integer {
+                            row.raw.insert(key.to_string(), json!(value.round() as i64));
+                        } else {
+                            row.raw.insert(key.to_string(), json!(value));
+                        }
+                    }
+                    _ => {
+                        warning = Some(format!(
+                            "{key}: \"{text}\" is not a number; kept the previous value."
+                        ));
+                    }
+                }
+            }
+            warning
+        };
+        if let Some(warning) = warning {
+            self.set_notice(&warning, true);
+        }
+    }
+
+    fn sync_all(&mut self, cx: &mut Context<Self>) {
+        for index in 0..self.rows.len() {
+            self.sync_row(cx, index);
+        }
+    }
+
+    /// Inherit/Custom segmented: inherit writes the -1 sentinel; custom
+    /// seeds the field default when the record was inheriting (the QML
+    /// page's amnesia, reproduced).
+    fn set_num_mode(&mut self, cx: &mut Context<Self>, index: usize, key: &str, custom: bool) {
+        self.sync_row(cx, index);
+        let field = match (index, key) {
+            (_, "opacity") => self.rows[index].opacity_field.clone(),
+            (_, "rounding") => self.rows[index].rounding_field.clone(),
+            _ => self.rows[index].border_field.clone(),
+        };
+        let row = &mut self.rows[index];
+        if custom {
+            let value = num_get(&row.raw, key).unwrap_or_else(|| num_default(key));
+            if key == "opacity" {
+                row.raw.insert(key.to_string(), json!(value));
+            } else {
+                row.raw.insert(key.to_string(), json!(value.round() as i64));
+            }
+            set_field_text(&field, cx, &fmt_num(value));
+        } else {
+            row.raw.insert(key.to_string(), json!(-1));
+            set_field_text(&field, cx, "");
+        }
+        cx.notify();
+    }
+
+    /// Effect cycle (two-state, like the QML segmented control):
+    /// effects (blur/shadow/dim/anim) toggle inherit <-> "off", opaque
+    /// toggles inherit <-> "on" — the only states the provider honours.
+    fn cycle_effect(&mut self, cx: &mut Context<Self>, index: usize, key: &str) {
+        self.sync_row(cx, index);
+        let active = if key == "opaque" { "on" } else { "off" };
+        let row = &mut self.rows[index];
+        let current = row
+            .raw
+            .get(key)
+            .and_then(|value| value.as_str())
+            .unwrap_or("inherit");
+        let next = if current == active { "inherit" } else { active };
+        row.raw.insert(key.to_string(), json!(next));
+        cx.notify();
+    }
+
+    fn add_app(&mut self, cx: &mut Context<Self>) {
+        self.sync_all(cx);
+        // The QML seed IS the per-record default contract: -1 sentinels +
+        // "inherit" enums.
+        let mut raw = Map::new();
+        raw.insert("class".to_string(), json!(""));
+        raw.insert("title".to_string(), json!(""));
+        raw.insert("opacity".to_string(), json!(-1));
+        raw.insert("rounding".to_string(), json!(-1));
+        raw.insert("borderSize".to_string(), json!(-1));
+        for (key, _) in EFFECT_FIELDS {
+            raw.insert(key.to_string(), json!("inherit"));
+        }
+        self.rows.push(Self::new_row(cx, raw));
+        cx.notify();
+    }
+
+    fn remove_app(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_all(cx);
+        if index < self.rows.len() {
+            self.rows.remove(index);
+        }
+        cx.notify();
+    }
+
+    fn clear_all(&mut self, cx: &mut Context<Self>) {
+        self.rows.clear();
+        cx.notify();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if !self.loaded {
+            self.set_notice("Store not loaded yet; use Revert to retry.", true);
+            cx.notify();
+            return;
+        }
+        self.sync_all(cx);
+        let mut store = self.store.clone();
+        let rows: Vec<Map<String, Value>> = self.rows.iter().map(|row| row.raw.clone()).collect();
+        write_rows(&mut store, "desktop.appOverrides", &rows);
+        match save_store(&store) {
+            Ok(()) => {
+                self.store = store;
+                self.set_notice("Saved.", false);
+            }
+            Err(err) => self.set_notice(&format!("Save failed: {err}"), true),
+        }
+        cx.notify();
+    }
+
+    fn revert(&mut self, cx: &mut Context<Self>) {
+        self.reload(cx);
+        if self.loaded && !self.notice_error {
+            self.set_notice("Reverted to the saved store.", false);
+        }
+        cx.notify();
+    }
+
+    fn num_row_view(
+        &self,
+        index: usize,
+        row_index: u64,
+        label: &str,
+        key: &'static str,
+        field: &Entity<TextField>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let row = &self.rows[index];
+        let custom = num_get(&row.raw, key).is_some();
+        let mut line = div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .w(px(110.))
+                    .text_color(rgba(DIM))
+                    .child(label.to_string()),
+            )
+            .child(
+                chip(("ov-inherit", row_index), "Inherit", !custom).on_click(cx.listener(
+                    move |this, _event, _window, cx| this.set_num_mode(cx, index, key, false),
+                )),
+            )
+            .child(
+                chip(("ov-custom", row_index), "Custom", custom).on_click(cx.listener(
+                    move |this, _event, _window, cx| this.set_num_mode(cx, index, key, true),
+                )),
+            );
+        if custom {
+            line = line.child(div().w(px(140.)).child(field.clone()));
+        }
+        line
+    }
+
+    fn effect_row_view(
+        &self,
+        index: usize,
+        row_index: u64,
+        label: &str,
+        key: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let current = self.rows[index]
+            .raw
+            .get(key)
+            .and_then(|value| value.as_str())
+            .unwrap_or("inherit");
+        let shown = match current {
+            "inherit" => "Inherit",
+            "off" => "Off",
+            "on" => "On",
+            other => other,
+        };
+        div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .w(px(110.))
+                    .text_color(rgba(DIM))
+                    .child(label.to_string()),
+            )
+            .child(ghost_button(("ov-effect", row_index), shown).on_click(
+                cx.listener(move |this, _event, _window, cx| this.cycle_effect(cx, index, key)),
+            ))
+    }
+
+    fn app_view(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = &self.rows[index];
+        let base = index as u64 * 64;
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().flex_1().child(row.class_field.clone()))
+                    .child(div().flex_1().child(row.title_field.clone()))
+                    .child(remove_button(("ov-remove", index as u64)).on_click(
+                        cx.listener(move |this, _event, _window, cx| this.remove_app(cx, index)),
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(TEXT))
+                    .child("LOOK — Inherit follows the global Appearance."),
+            )
+            .child(self.num_row_view(index, base, "Opacity", "opacity", &row.opacity_field, cx))
+            .child(self.num_row_view(
+                index,
+                base + 1,
+                "Corners",
+                "rounding",
+                &row.rounding_field,
+                cx,
+            ))
+            .child(self.num_row_view(
+                index,
+                base + 2,
+                "Border",
+                "borderSize",
+                &row.border_field,
+                cx,
+            ))
+            .child(div().text_size(px(12.)).text_color(rgba(TEXT)).child(
+                "EFFECTS — Force opaque removes transparency entirely (overrides Opacity).",
+            ));
+        for (offset, (key, label)) in EFFECT_FIELDS.iter().enumerate() {
+            body =
+                body.child(self.effect_row_view(index, base + 3 + offset as u64, label, key, cx));
+        }
+        body
+    }
+}
+
+impl Render for AppOverridesPage {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = div().flex().flex_col().gap_3();
+        if self.rows.is_empty() {
+            list = list.child(empty_line(
+                "No app overrides yet. Add one to give it its own opacity, corners, blur, and more.",
+            ));
+        }
+        for index in 0..self.rows.len() {
+            list = list.child(self.app_view(index, cx));
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(rgba(PAGE_BG))
+            .text_color(rgba(TEXT))
+            .p_6()
+            .gap_3()
+            .child(page_header(
+                "App Overrides",
+                "One app's own look. Anything left on Inherit follows the global.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child(format!(
+                                "{} APP{}",
+                                self.rows.len(),
+                                if self.rows.len() == 1 { "" } else { "S" }
+                            )),
+                    )
+                    .child(
+                        ghost_button("ov-clear", "CLEAR ALL")
+                            .on_click(cx.listener(|this, _event, _window, cx| this.clear_all(cx))),
+                    )
+                    .child(
+                        ghost_button("ov-add", "+ App")
+                            .on_click(cx.listener(|this, _event, _window, cx| this.add_app(cx))),
+                    ),
+            )
+            .child(save_revert_row(
+                cx,
+                |this, cx| this.save(cx),
+                |this, cx| this.revert(cx),
+            ))
+            .child(notice_line(&self.notice, self.notice_error))
+            .child(
+                div()
+                    .id("ov-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(list),
+            )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LayerRulesPage: wm.hyprland.layerRules[]
+// ---------------------------------------------------------------------------
+
+/// The seven layer-shell tweaks (LayerRulesPage.qml). Only ignorealpha
+/// carries a value (a 0..1 threshold).
+const LAYER_ACTIONS: &[(&str, &str)] = &[
+    ("blur", "Blur"),
+    ("blurpopups", "Blur popups"),
+    ("ignorealpha", "Ignore alpha"),
+    ("noanim", "No animations"),
+    ("dimaround", "Dim around"),
+    ("xray", "Blur X-ray"),
+    ("abovelock", "Show above lock"),
+];
+
+struct LayerRow {
+    raw: Map<String, Value>,
+    ns_field: Entity<TextField>,
+    value_field: Entity<TextField>,
+}
+
+pub struct LayerRulesPage {
+    store: Value,
+    loaded: bool,
+    notice: String,
+    notice_error: bool,
+    scroll: ScrollHandle,
+    rows: Vec<LayerRow>,
+}
+
+impl LayerRulesPage {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let mut page = LayerRulesPage {
+            store: json!({}),
+            loaded: false,
+            notice: String::new(),
+            notice_error: false,
+            scroll: ScrollHandle::new(),
+            rows: Vec::new(),
+        };
+        page.reload(cx);
+        page
+    }
+
+    fn new_row(cx: &mut Context<Self>, raw: Map<String, Value>) -> LayerRow {
+        LayerRow {
+            ns_field: make_field(
+                cx,
+                "namespace  (e.g. launcher, overview, bar)",
+                &str_field(&raw, "namespace"),
+            ),
+            value_field: make_field(cx, "0.0 - 1.0", &str_field(&raw, "value")),
+            raw,
+        }
+    }
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        match load_store() {
+            Ok(store) => {
+                self.store = store;
+                self.loaded = true;
+                self.notice_error = false;
+                self.rows = object_rows(&self.store, "wm.hyprland.layerRules")
+                    .into_iter()
+                    .map(|raw| Self::new_row(cx, raw))
+                    .collect();
+            }
+            Err(err) => {
+                self.notice = format!("Could not load the layer-rules store: {err}");
+                self.notice_error = true;
+            }
+        }
+    }
+
+    fn set_notice(&mut self, text: &str, error: bool) {
+        self.notice = text.to_string();
+        self.notice_error = error;
+    }
+
+    fn sync_row(&mut self, cx: &mut Context<Self>, index: usize) {
+        if let Some(row) = self.rows.get_mut(index) {
+            let namespace = field_text(&row.ns_field, cx);
+            row.raw.insert("namespace".to_string(), json!(namespace));
+            if str_field(&row.raw, "action") == "ignorealpha" {
+                let value = field_text(&row.value_field, cx);
+                row.raw.insert("value".to_string(), json!(value));
+            }
+        }
+    }
+
+    fn sync_all(&mut self, cx: &mut Context<Self>) {
+        for index in 0..self.rows.len() {
+            self.sync_row(cx, index);
+        }
+    }
+
+    /// Switching action seeds ignorealpha's default and clears the value
+    /// for every valueless action (QML setAction).
+    fn set_action(&mut self, cx: &mut Context<Self>, index: usize, key: &str) {
+        self.sync_row(cx, index);
+        let value_field = self.rows[index].value_field.clone();
+        let row = &mut self.rows[index];
+        row.raw.insert("action".to_string(), json!(key));
+        let seeded = if key == "ignorealpha" { "0.5" } else { "" };
+        row.raw.insert("value".to_string(), json!(seeded));
+        set_field_text(&value_field, cx, seeded);
+        cx.notify();
+    }
+
+    fn add_rule(&mut self, cx: &mut Context<Self>) {
+        self.sync_all(cx);
+        let mut raw = Map::new();
+        raw.insert("namespace".to_string(), json!(""));
+        raw.insert("action".to_string(), json!("blur"));
+        raw.insert("value".to_string(), json!(""));
+        self.rows.push(Self::new_row(cx, raw));
+        cx.notify();
+    }
+
+    fn remove_rule(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.sync_all(cx);
+        if index < self.rows.len() {
+            self.rows.remove(index);
+        }
+        cx.notify();
+    }
+
+    fn clear_all(&mut self, cx: &mut Context<Self>) {
+        self.rows.clear();
+        cx.notify();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if !self.loaded {
+            self.set_notice("Store not loaded yet; use Revert to retry.", true);
+            cx.notify();
+            return;
+        }
+        self.sync_all(cx);
+        let mut store = self.store.clone();
+        let rows: Vec<Map<String, Value>> = self.rows.iter().map(|row| row.raw.clone()).collect();
+        write_rows(&mut store, "wm.hyprland.layerRules", &rows);
+        match save_store(&store) {
+            Ok(()) => {
+                self.store = store;
+                self.set_notice("Saved.", false);
+            }
+            Err(err) => self.set_notice(&format!("Save failed: {err}"), true),
+        }
+        cx.notify();
+    }
+
+    fn revert(&mut self, cx: &mut Context<Self>) {
+        self.reload(cx);
+        if self.loaded && !self.notice_error {
+            self.set_notice("Reverted to the saved store.", false);
+        }
+        cx.notify();
+    }
+
+    fn rule_view(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = &self.rows[index];
+        let action = str_field(&row.raw, "action");
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().flex_1().child(row.ns_field.clone()))
+                    .child(remove_button(("lr-remove", index as u64)).on_click(
+                        cx.listener(move |this, _event, _window, cx| this.remove_rule(cx, index)),
+                    )),
+            );
+
+        let mut chips = div().flex().flex_wrap().gap_1();
+        for (option_index, (key, label)) in LAYER_ACTIONS.iter().enumerate() {
+            let key = key.to_string();
+            chips = chips.child(
+                chip(
+                    ("lr-action", index as u64 * 16 + option_index as u64),
+                    label,
+                    key == action,
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    this.set_action(cx, index, &key);
+                })),
+            );
+        }
+        card = card.child(chips);
+
+        if action == "ignorealpha" {
+            card = card.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(DIM))
+                            .child("ALPHA"),
+                    )
+                    .child(div().w(px(150.)).child(row.value_field.clone())),
+            );
+        }
+        card
+    }
+}
+
+impl Render for LayerRulesPage {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = div().flex().flex_col().gap_2();
+        if self.rows.is_empty() {
+            list = list.child(empty_line(
+                "No custom layer rules yet. Add one to get started.",
+            ));
+        }
+        for index in 0..self.rows.len() {
+            list = list.child(self.rule_view(index, cx));
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(rgba(PAGE_BG))
+            .text_color(rgba(TEXT))
+            .p_6()
+            .gap_3()
+            .child(page_header(
+                "Layer Rules",
+                "Layer surfaces by namespace: blur, dim, motion, order.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child(format!(
+                                "{} {}",
+                                self.rows.len(),
+                                if self.rows.len() == 1 {
+                                    "ENTRY"
+                                } else {
+                                    "ENTRIES"
+                                }
+                            )),
+                    )
+                    .child(
+                        ghost_button("lr-clear", "CLEAR ALL")
+                            .on_click(cx.listener(|this, _event, _window, cx| this.clear_all(cx))),
+                    )
+                    .child(
+                        ghost_button("lr-add", "+ Rule")
+                            .on_click(cx.listener(|this, _event, _window, cx| this.add_rule(cx))),
+                    ),
+            )
+            .child(save_revert_row(
+                cx,
+                |this, cx| this.save(cx),
+                |this, cx| this.revert(cx),
+            ))
+            .child(notice_line(&self.notice, self.notice_error))
+            .child(
+                div()
+                    .id("lr-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(list),
+            )
+    }
+}

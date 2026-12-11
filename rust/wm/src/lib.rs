@@ -1,0 +1,486 @@
+//! The seam between the Redku desktop and the window manager under it: a
+//! provider binary speaks the contract verbs, and nothing else needs to
+//! know which compositor is running. Mirrors `ryoku/wm` (client.go).
+//!
+//! Consumers ask what the compositor can do, never which one it is.
+
+pub mod binds;
+pub mod compat;
+pub mod cursor;
+pub mod detect;
+pub mod greeter;
+pub mod reclaim;
+pub mod touchpad;
+
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+
+pub use compat::Compatibility;
+pub use detect::Detection;
+pub use redku_wm_protocol as protocol;
+
+/// Errors a provider call can return. `NoProvider` is not fatal: callers
+/// treat it as "no compositor features". `Unsupported` is a different
+/// message to a user than `NoProvider`: the provider is there, the
+/// compositor just cannot do that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WmError {
+    NoProvider,
+    Unsupported(String),
+    Provider(String),
+}
+
+impl std::fmt::Display for WmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WmError::NoProvider => write!(f, "no window manager provider available"),
+            WmError::Unsupported(detail) => {
+                write!(f, "window manager does not support this action: {detail}")
+            }
+            WmError::Provider(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for WmError {}
+
+pub type Result<T> = std::result::Result<T, WmError>;
+
+fn provider_error(message: String) -> WmError {
+    WmError::Provider(message)
+}
+
+/// Whether `bin` resolves on PATH (an empty name never does).
+pub fn look_path(bin: &str) -> bool {
+    if bin.is_empty() {
+        return false;
+    }
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path_var).any(|dir| {
+        let candidate = dir.join(bin);
+        is_executable(&candidate)
+    })
+}
+
+pub(crate) fn is_executable(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::metadata(path) {
+        Ok(metadata) => metadata.is_file() && metadata.mode() & 0o111 != 0,
+        Err(_) => false,
+    }
+}
+
+// The provider runs in its own process group and dies with us: a cancelled
+// watch must not leave a compositor query behind. Isolated unsafe; the
+// pre-exec closure only calls setpgid/prctl on the child about to exec.
+extern "C" {
+    fn setpgid(pid: i32, pgid: i32) -> i32;
+    fn prctl(option: i32, arg2: usize) -> i32;
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+const PR_SET_PDEATHSIG: i32 = 1;
+const SIGTERM: i32 = 15;
+const SIGKILL: i32 = 9;
+
+fn configure_child(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure runs in the forked child before exec and calls
+    // only async-signal-safe setpgid/prctl.
+    unsafe {
+        command.pre_exec(|| {
+            setpgid(0, 0);
+            prctl(PR_SET_PDEATHSIG, SIGTERM as usize);
+            Ok(())
+        });
+    }
+}
+
+fn kill_group(child: &Child) {
+    // SAFETY: pid is our spawned child (group leader via setpgid); ESRCH
+    // (already gone) is ignored by the caller semantics.
+    unsafe {
+        kill(-(child.id() as i32), SIGKILL);
+    }
+}
+
+/// Resolves the provider binary once and speaks the verbs to it. Safe for
+/// concurrent use; a successful Caps probe is cached for the process
+/// lifetime, a failed probe is not, so a daemon that asked before the
+/// provider was answering re-probes on the next call.
+pub struct Client {
+    detection: Detection,
+    bin: String,
+    caps_cache: Mutex<Option<protocol::Caps>>,
+}
+
+impl Client {
+    /// Resolves the active provider without running it, so constructing
+    /// one in a daemon's init never blocks on a compositor coming up.
+    pub fn open() -> Client {
+        let detection = detect::detect();
+        let bin = if detection.name.is_empty() {
+            String::new()
+        } else {
+            format!("redku-wm-{}", detection.name)
+        };
+        Client {
+            detection,
+            bin,
+            caps_cache: Mutex::new(None),
+        }
+    }
+
+    /// Targets a compositor the caller is not in: the installer preparing
+    /// a target, and `redku wm use <name>` previewing a switch.
+    pub fn open_named(name: &str) -> Client {
+        Client {
+            detection: Detection {
+                name: name.to_string(),
+                live: false,
+                source: "explicit".to_string(),
+            },
+            bin: format!("redku-wm-{name}"),
+            caps_cache: Mutex::new(None),
+        }
+    }
+
+    pub fn detection(&self) -> &Detection {
+        &self.detection
+    }
+
+    pub fn available(&self) -> bool {
+        look_path(&self.bin)
+    }
+
+    /// Probes until it succeeds once, then serves the cached answer.
+    pub fn caps(&self) -> Result<protocol::Caps> {
+        let mut cache = self.caps_cache.lock().expect("caps cache poisoned");
+        if let Some(caps) = cache.as_ref() {
+            return Ok(caps.clone());
+        }
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        let out = self.run(&["caps"])?;
+        let caps: protocol::Caps =
+            serde_json::from_slice(&out).map_err(|err| provider_error(err.to_string()))?;
+        *cache = Some(caps.clone());
+        Ok(caps)
+    }
+
+    /// The gate before offering an affordance. False on a missing provider.
+    pub fn can(&self, want: &str) -> bool {
+        match self.caps() {
+            Ok(caps) => caps.has(want),
+            Err(_) => false,
+        }
+    }
+
+    fn gate(&self, action: &str) -> Result<()> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        let need = protocol::action_capability(action);
+        if !need.is_empty() && !self.caps()?.has(need) {
+            return Err(WmError::Unsupported(action.to_string()));
+        }
+        Ok(())
+    }
+
+    pub fn act(&self, action: &str, args: &[&str]) -> Result<()> {
+        self.gate(action)?;
+        let mut argv: Vec<&str> = vec!["act", action];
+        argv.extend_from_slice(args);
+        self.run(&argv)?;
+        Ok(())
+    }
+
+    /// Act for actions that answer with a value (trimmed).
+    pub fn act_output(&self, action: &str, args: &[&str]) -> Result<String> {
+        self.gate(action)?;
+        let mut argv: Vec<&str> = vec!["act", action];
+        argv.extend_from_slice(args);
+        let out = self.run(&argv)?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    /// Hands the neutral store over by path, not stdin.
+    pub fn apply(&self, store_path: &str) -> Result<protocol::ApplyReport> {
+        self.apply_like(&["apply", store_path], "apply")
+    }
+
+    /// Asks what apply could not honour, writing nothing. Ungated.
+    pub fn dry_run(&self, store_path: &str) -> Result<protocol::ApplyReport> {
+        self.apply_like(&["apply", store_path, "--preview"], "dry run")
+    }
+
+    /// Pushes the store live without writing config. Gated on
+    /// `liveConfigEval`.
+    pub fn preview(&self, store_path: &str) -> Result<protocol::ApplyReport> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        if !self.can(protocol::CAP_LIVE_CONFIG_EVAL) {
+            return Err(WmError::Unsupported("preview".to_string()));
+        }
+        self.apply_like(&["apply", store_path, "--preview"], "preview")
+    }
+
+    fn apply_like(&self, argv: &[&str], what: &str) -> Result<protocol::ApplyReport> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        let out = self.run(argv)?;
+        serde_json::from_slice(&out)
+            .map_err(|err| provider_error(format!("{} {what}: {err}", self.bin)))
+    }
+
+    /// One full read, for callers that ask a single question and exit.
+    pub fn state(&self) -> Result<protocol::Snapshot> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        let out = self.run(&["state"])?;
+        serde_json::from_slice(&out)
+            .map_err(|err| provider_error(format!("{} state: {err}", self.bin)))
+    }
+
+    /// The provider's default subtree of the neutral store, raw JSON.
+    pub fn defaults(&self) -> Result<Vec<u8>> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        self.run(&["defaults"])
+    }
+
+    /// The provider's exclusive settings rows, each row raw; empty when a
+    /// provider declares none.
+    pub fn schema(&self) -> Result<Vec<serde_json::Value>> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        let out = self.run(&["schema"])?;
+        let text = String::from_utf8_lossy(&out);
+        if text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        serde_json::from_slice(&out).map_err(|err| provider_error(format!("schema: {err}")))
+    }
+
+    /// The effective bind legend the active provider reports.
+    pub fn binds(&self) -> Result<Vec<protocol::BindRow>> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        let out = self.run(&["binds"])?;
+        binds::decode_binds(&out)
+    }
+
+    /// The wayland-session desktop-entry body for this provider, raw.
+    pub fn session(&self) -> Result<Vec<u8>> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        self.run(&["session"])
+    }
+
+    /// Hands provider-owned foreign-config parsing through unchanged.
+    pub fn import(&self, args: &[&str]) -> Result<Vec<u8>> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        let mut argv: Vec<&str> = vec!["import"];
+        argv.extend_from_slice(args);
+        self.run(&argv)
+    }
+
+    /// Raw provider JSON for the plugin subsystem, capability-gated.
+    pub fn plugins(&self, args: &[&str]) -> Result<Vec<u8>> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        if !self.can(protocol::CAP_PLUGINS) {
+            return Err(WmError::Unsupported("plugins".to_string()));
+        }
+        let mut argv: Vec<&str> = vec!["plugins"];
+        argv.extend_from_slice(args);
+        self.run(&argv)
+    }
+
+    /// Scans a plugin tree against the active provider's declarations.
+    pub fn compatibility(&self, dir: &str) -> Result<Compatibility> {
+        let caps = self.caps()?;
+        compat::compatibility_for(dir, &caps.foreign_apis).map_err(provider_error)
+    }
+
+    /// Hands the provider an output layout by path. Gated on
+    /// `monitorConfig`.
+    pub fn apply_outputs(&self, layout_path: &str) -> Result<protocol::ApplyReport> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        if !self.can(protocol::CAP_MONITOR_CONFIG) {
+            return Err(WmError::Unsupported("output layout".to_string()));
+        }
+        self.apply_like(&["outputs", layout_path], "outputs")
+    }
+
+    /// Streams frames until the watcher is dropped or the provider exits.
+    /// The caller owns restart policy.
+    pub fn watch(&self, kinds: &[&str]) -> Result<Watcher> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        let mut argv: Vec<&str> = vec!["watch"];
+        argv.extend_from_slice(kinds);
+        let mut command = Command::new(&self.bin);
+        command
+            .args(&argv)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit());
+        configure_child(&mut command);
+        let mut child = command
+            .spawn()
+            .map_err(|err| provider_error(format!("{} {}: {err}", self.bin, argv.join(" "))))?;
+        let stdout = child.stdout.take().expect("piped stdout");
+        Ok(Watcher {
+            child,
+            reader: BufReader::new(stdout),
+        })
+    }
+
+    /// Runs one verb, folding stderr into the error so a provider
+    /// diagnostic reaches the caller's log.
+    fn run(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let mut command = Command::new(&self.bin);
+        command.args(args).stdin(Stdio::null());
+        configure_child(&mut command);
+        match command.output() {
+            Ok(output) if output.status.success() => Ok(output.stdout),
+            Ok(output) => {
+                let message = String::from_utf8_lossy(&output.stderr);
+                let message = message.trim();
+                if message.is_empty() {
+                    Err(provider_error(format!(
+                        "{} {}: {}",
+                        self.bin,
+                        args.join(" "),
+                        output.status
+                    )))
+                } else {
+                    Err(provider_error(format!(
+                        "{} {}: {}: {message}",
+                        self.bin,
+                        args.join(" "),
+                        output.status
+                    )))
+                }
+            }
+            Err(err) => Err(provider_error(format!(
+                "{} {}: {err}",
+                self.bin,
+                args.join(" ")
+            ))),
+        }
+    }
+}
+
+/// A running `watch` provider. Dropping it kills the provider's whole
+/// process group.
+pub struct Watcher {
+    child: Child,
+    reader: BufReader<std::process::ChildStdout>,
+}
+
+impl Watcher {
+    /// The next frame, skipping blank lines and undecodable frames (one
+    /// bad frame goes stale for that update only; the next repairs it).
+    /// None at end of stream.
+    pub fn next_frame(&mut self) -> Option<protocol::Frame> {
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match self.reader.read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => return None,
+                Ok(_) => {
+                    let trimmed: Vec<u8> = line
+                        .iter()
+                        .copied()
+                        .filter(|byte| !byte.is_ascii_whitespace())
+                        .collect();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if trimmed.len() > 4 * 1024 * 1024 {
+                        continue;
+                    }
+                    if let Ok(frame) = serde_json::from_slice::<protocol::Frame>(&trimmed) {
+                        return Some(frame);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Kills the provider group and reaps it, returning its exit status
+    /// text for callers that distinguish a clean stop.
+    pub fn finish(mut self) -> String {
+        kill_group(&self.child);
+        match self.child.wait() {
+            Ok(status) => status.to_string(),
+            Err(err) => err.to_string(),
+        }
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        kill_group(&self.child);
+        let _ = self.child.wait();
+    }
+}
+
+impl Read for Watcher {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.reader.read(buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn look_path_rejects_empty_and_missing() {
+        assert!(!look_path(""));
+        assert!(!look_path("redku-wm-definitely-not-a-real-provider-xyz"));
+    }
+
+    #[test]
+    fn open_named_without_binary_reports_no_provider() {
+        let client = Client::open_named("definitely-not-a-provider-xyz");
+        assert!(!client.available());
+        // A named-but-missing binary surfaces the exec failure (Go does
+        // the same); only an unnamed client reports NoProvider outright.
+        assert!(matches!(client.caps(), Err(WmError::Provider(_))));
+        assert!(!client.can(protocol::CAP_WORKSPACES));
+        assert!(client.act(protocol::ACTION_WINDOW_FOCUS, &["0x1"]).is_err());
+    }
+
+    #[test]
+    fn error_strings_match_go() {
+        assert_eq!(
+            WmError::NoProvider.to_string(),
+            "no window manager provider available"
+        );
+        assert_eq!(
+            WmError::Unsupported("window.float".to_string()).to_string(),
+            "window manager does not support this action: window.float"
+        );
+    }
+}

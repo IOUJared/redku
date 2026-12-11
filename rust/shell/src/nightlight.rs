@@ -1,0 +1,1530 @@
+//! Night light, power profiles, battery, idle (nightlight*.go,
+//! powerprofiles.go). Ported from Go `nightlight.go`,
+//! `nightlight_schedule.go`, `sun.go`, `powersounds.go`,
+//! `devicesounds.go`, `autoprofile.go`, `batteryalerts.go`.
+//!
+//! Deviations from Go, recorded:
+//! - The state-dir watcher polls (250 ms) instead of inotify+pidfd poll(2);
+//!   the settle-until-agree logic and frame cadence are the same.
+//! - The wm-output hotplug hook runs on this module's own provider watch
+//!   thread (kind `outputs`) instead of the daemon's shared wm pump.
+//! - `kickPalettePark` after a profile change is the palette chunk's hook
+//!   and is not called here.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tokio::sync::Notify;
+
+use crate::daemon::Daemon;
+use crate::topics::StateTopic;
+
+#[path = "nightlight_autoprofile.rs"]
+pub(crate) mod autoprofile;
+#[path = "nightlight_batteryalerts.rs"]
+pub(crate) mod batteryalerts;
+#[path = "nightlight_schedule.rs"]
+pub(crate) mod nightlight_schedule;
+#[path = "nightlight_powerprofiles.rs"]
+pub(crate) mod powerprofiles;
+#[path = "nightlight_sun.rs"]
+pub(crate) mod sun;
+
+pub use powerprofiles::direct_powerprofiles_cli;
+
+// ---------------------------------------------------------------------------
+// civil time (std has no calendar; Go used time.Time/time.Local)
+
+pub mod civiltime {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct CivilTime {
+        pub year: i32,
+        pub month: u32,
+        pub day: u32,
+        pub hour: u32,
+        pub minute: u32,
+        pub second: u32,
+    }
+
+    pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+        let y = if m <= 2 { y - 1 } else { y } as i64;
+        let era = if y >= 0 { y } else { y - 399 } / 400;
+        let yoe = y - era * 400;
+        let mp = ((m + 9) % 12) as i64;
+        let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146097 + doe - 719468
+    }
+
+    pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
+        let z = z + 719468;
+        let era = if z >= 0 { z } else { z - 146096 } / 146097;
+        let doe = z - era * 146097;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let y = yoe + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+        ((if m <= 2 { y + 1 } else { y }) as i32, m, d)
+    }
+
+    impl CivilTime {
+        pub fn new(
+            year: i32,
+            month: u32,
+            day: u32,
+            hour: u32,
+            minute: u32,
+            second: u32,
+        ) -> CivilTime {
+            CivilTime {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+            }
+        }
+        pub fn days(&self) -> i64 {
+            days_from_civil(self.year, self.month, self.day)
+        }
+        pub fn epoch_secs(&self) -> i64 {
+            self.days() * 86400
+                + self.hour as i64 * 3600
+                + self.minute as i64 * 60
+                + self.second as i64
+        }
+        pub fn from_epoch_secs(secs: i64) -> CivilTime {
+            let days = secs.div_euclid(86400);
+            let rem = secs.rem_euclid(86400);
+            let (year, month, day) = civil_from_days(days);
+            CivilTime {
+                year,
+                month,
+                day,
+                hour: (rem / 3600) as u32,
+                minute: ((rem % 3600) / 60) as u32,
+                second: (rem % 60) as u32,
+            }
+        }
+        pub fn add_days(&self, n: i64) -> CivilTime {
+            let mut t = *self;
+            let (y, m, d) = civil_from_days(self.days() + n);
+            t.year = y;
+            t.month = m;
+            t.day = d;
+            t
+        }
+        /// 0 = Sunday .. 6 = Saturday (1970-01-01 was Thursday).
+        pub fn weekday_sun0(&self) -> u32 {
+            ((self.days() + 4).rem_euclid(7)) as u32
+        }
+        pub fn minute_of_day(&self) -> i64 {
+            self.hour as i64 * 60 + self.minute as i64
+        }
+        pub fn format_clock(&self, clock24: bool) -> String {
+            if clock24 {
+                format!("{:02}:{:02}", self.hour, self.minute)
+            } else {
+                let (h12, suffix) = match self.hour {
+                    0 => (12, "AM"),
+                    1..=11 => (self.hour, "AM"),
+                    12 => (12, "PM"),
+                    h => (h - 12, "PM"),
+                };
+                format!("{}:{:02} {}", h12, self.minute, suffix)
+            }
+        }
+        #[allow(dead_code)]
+        pub fn format_iso(&self) -> String {
+            format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}",
+                self.year, self.month, self.day, self.hour, self.minute
+            )
+        }
+    }
+
+    pub const WEEKDAY_ABBR: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+    fn digits(s: &str, n: usize) -> Option<u32> {
+        if s.len() != n || !s.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        s.parse().ok()
+    }
+
+    /// Go `time.ParseInLocation` with layouts "2006-01-02T15:04" then "15:04".
+    /// Returns the wall-clock fields; all shell consumers compare wall clocks.
+    pub fn parse_iso_time(iso: &str) -> Option<CivilTime> {
+        let iso = iso.trim();
+        if let Some((date, time)) = iso.split_once('T') {
+            let mut dp = date.split('-');
+            let year: i32 = dp.next()?.parse().ok()?;
+            let month = digits(dp.next()?, 2)?;
+            let day = digits(dp.next()?, 2)?;
+            if dp.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+                return None;
+            }
+            let (hour, minute, second) = parse_hms(time)?;
+            return Some(CivilTime::new(year, month, day, hour, minute, second));
+        }
+        let (hour, minute, second) = parse_hms(iso)?;
+        Some(CivilTime::new(1970, 1, 1, hour, minute, second))
+    }
+
+    fn parse_hms(t: &str) -> Option<(u32, u32, u32)> {
+        let mut p = t.split(':');
+        let hour = digits(p.next()?, 2)?;
+        let minute = digits(p.next()?, 2)?;
+        let second = match p.next() {
+            None => 0,
+            Some(s) => digits(s.split('.').next()?, 2)?,
+        };
+        if p.next().is_some() || hour > 23 || minute > 59 || second > 60 {
+            return None;
+        }
+        Some((hour, minute, second))
+    }
+
+    pub fn parse_date(iso: &str) -> Option<CivilTime> {
+        let mut dp = iso.trim().split('-');
+        let year: i32 = dp.next()?.parse().ok()?;
+        let month = digits(dp.next()?, 2)?;
+        let day = digits(dp.next()?, 2)?;
+        if dp.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+            return None;
+        }
+        Some(CivilTime::new(year, month, day, 0, 0, 0))
+    }
+
+    #[repr(C)]
+    struct Tm {
+        tm_sec: i32,
+        tm_min: i32,
+        tm_hour: i32,
+        tm_mday: i32,
+        tm_mon: i32,
+        tm_year: i32,
+        tm_wday: i32,
+        tm_yday: i32,
+        tm_isdst: i32,
+        tm_gmtoff: i64,
+        tm_zone: *const u8,
+    }
+
+    extern "C" {
+        fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
+    }
+
+    pub fn now_epoch_secs() -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0)
+    }
+
+    pub fn now_epoch_f64() -> f64 {
+        match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_secs_f64(),
+            Err(_) => 0.0,
+        }
+    }
+
+    /// Local wall clock via libc `localtime_r` (no libc crate in deps).
+    pub fn now_local() -> CivilTime {
+        let t = now_epoch_secs();
+        let mut tm = Tm {
+            tm_sec: 0,
+            tm_min: 0,
+            tm_hour: 0,
+            tm_mday: 0,
+            tm_mon: 0,
+            tm_year: 0,
+            tm_wday: 0,
+            tm_yday: 0,
+            tm_isdst: 0,
+            tm_gmtoff: 0,
+            tm_zone: std::ptr::null(),
+        };
+        let r = unsafe { localtime_r(&t, &mut tm) };
+        if r.is_null() {
+            return CivilTime::from_epoch_secs(t);
+        }
+        CivilTime::new(
+            tm.tm_year + 1900,
+            (tm.tm_mon + 1) as u32,
+            tm.tm_mday as u32,
+            tm.tm_hour as u32,
+            tm.tm_min as u32,
+            tm.tm_sec as u32,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// shared filesystem config helpers (perfconfig.go / actions.go)
+
+pub(crate) fn state_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("XDG_STATE_HOME") {
+        if !d.is_empty() {
+            return PathBuf::from(d);
+        }
+    }
+    home_dir().join(".local").join("state")
+}
+
+pub(crate) fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+pub(crate) fn config_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("XDG_CONFIG_HOME") {
+        if !d.is_empty() {
+            return PathBuf::from(d).join("redku");
+        }
+    }
+    home_dir().join(".config").join("redku")
+}
+
+pub(crate) fn parse_perf_flag(body: &[u8], key: &str) -> bool {
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    v.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+pub(crate) fn perf_flag(key: &str) -> bool {
+    let Ok(b) = std::fs::read(config_dir().join("performance.json")) else {
+        return false;
+    };
+    parse_perf_flag(&b, key)
+}
+
+#[allow(dead_code)]
+pub(crate) fn perf_flag_default(key: &str, def: bool) -> bool {
+    let Ok(b) = std::fs::read(config_dir().join("performance.json")) else {
+        return def;
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&b) else {
+        return def;
+    };
+    v.get(key).and_then(Value::as_bool).unwrap_or(def)
+}
+
+pub(crate) fn read_trim(path: &Path) -> String {
+    std::fs::read_to_string(path)
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+pub(crate) fn write_json_file(path: &Path, value: &Value) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut body = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    body.push('\n');
+    let tmp = tmp_path(path);
+    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+pub(crate) fn tmp_path(path: &Path) -> PathBuf {
+    let mut s = path.as_os_str().to_os_string();
+    s.push(".tmp");
+    PathBuf::from(s)
+}
+
+// Test-only: pins the `qs ipc call` argv shape; production callers use the
+// theming/actions ipc helpers.
+#[cfg(test)]
+pub(crate) fn qs_argv(select: &[String], target: &str, func: &str, args: &[&str]) -> Vec<String> {
+    let mut argv: Vec<String> = select.to_vec();
+    argv.push("ipc".to_string());
+    argv.push("call".to_string());
+    argv.push(target.to_string());
+    argv.push(func.to_string());
+    for a in args {
+        argv.push(a.to_string());
+    }
+    argv
+}
+
+// ---------------------------------------------------------------------------
+// night light state
+
+pub const NL_DEFAULT_TEMP: i64 = 4000;
+pub const ERR_NIGHTLIGHT_UNAVAILABLE: &str = "night light is not available on this desktop";
+pub const ERR_NIGHTLIGHT_SCHEDULE: &str = "night light schedule mode must be off, sun or clock";
+
+pub struct NightlightState {
+    topic: Arc<StateTopic>,
+    caps_fn: Arc<dyn Fn() -> String + Send + Sync>,
+    process_cache: Mutex<String>,
+    state_dir: PathBuf,
+    temp_file: PathBuf,
+    script_bin: String,
+    sched: Mutex<nightlight_schedule::SchedState>,
+    sched_file: PathBuf,
+    sched_kick: Arc<Notify>,
+    rearm: Mutex<RearmState>,
+    rearm_grace_ms: std::sync::atomic::AtomicU64,
+}
+
+struct RearmState {
+    seen: bool,
+    sig: String,
+    generation: u64,
+}
+
+pub fn nightlight_paths() -> (PathBuf, PathBuf) {
+    let base = state_dir();
+    let temp = base.join("redku-nightlight");
+    (base, temp)
+}
+
+impl NightlightState {
+    pub fn new(topic: Arc<StateTopic>) -> NightlightState {
+        let (dir, temp) = nightlight_paths();
+        Self::with_paths(
+            topic,
+            dir,
+            temp,
+            Arc::new(default_caps_backend()),
+            "redku-cmd-nightlight".to_string(),
+        )
+    }
+
+    pub fn with_paths(
+        topic: Arc<StateTopic>,
+        state_dir: PathBuf,
+        temp_file: PathBuf,
+        caps_fn: Arc<dyn Fn() -> String + Send + Sync>,
+        script_bin: String,
+    ) -> NightlightState {
+        let sched_file = state_dir.join("redku-nightlight-schedule.json");
+        let st = NightlightState {
+            topic,
+            caps_fn,
+            process_cache: Mutex::new(String::new()),
+            state_dir,
+            temp_file,
+            script_bin,
+            sched: Mutex::new(nightlight_schedule::SchedState::new()),
+            sched_file,
+            sched_kick: Arc::new(Notify::new()),
+            rearm: Mutex::new(RearmState {
+                seen: false,
+                sig: String::new(),
+                generation: 0,
+            }),
+            rearm_grace_ms: std::sync::atomic::AtomicU64::new(4000),
+        };
+        st.load_schedule();
+        st
+    }
+
+    #[allow(dead_code)]
+    pub fn set_rearm_grace(&self, grace: Duration) {
+        self.rearm_grace_ms
+            .store(grace.as_millis() as u64, Ordering::SeqCst);
+    }
+    pub fn rearm_grace(&self) -> Duration {
+        Duration::from_millis(self.rearm_grace_ms.load(Ordering::SeqCst))
+    }
+
+    fn backend(&self) -> String {
+        {
+            let cache = self.process_cache.lock().unwrap();
+            if !cache.is_empty() {
+                return cache.clone();
+            }
+        }
+        let name = (self.caps_fn)();
+        if !name.is_empty() {
+            *self.process_cache.lock().unwrap() = name.clone();
+        }
+        name
+    }
+
+    pub fn intent(&self, args: &[&str]) -> Result<(), String> {
+        if self.backend().is_empty() {
+            self.publish(false);
+            return Err(ERR_NIGHTLIGHT_UNAVAILABLE.to_string());
+        }
+        let err = self.run_script(args);
+        self.publish(self.running());
+        err
+    }
+
+    fn run_script(&self, args: &[&str]) -> Result<(), String> {
+        let mut cmd = std::process::Command::new(&self.script_bin);
+        cmd.args(args);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            unsafe {
+                cmd.pre_exec(|| {
+                    // PR_SET_PDEATHSIG=1, SIGKILL=9 (Go SysProcAttr.Pdeathsig).
+                    extern "C" {
+                        fn prctl(option: i32, ...) -> i32;
+                    }
+                    if prctl(1, 9) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+        }
+        match cmd.output() {
+            Ok(out) if out.status.success() => Ok(()),
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout).to_string()
+                    + &String::from_utf8_lossy(&out.stderr);
+                eprintln!(
+                    "redku-shell: nightlight {args:?}: exit {}: {}",
+                    out.status,
+                    text.trim()
+                );
+                Err(format!("exit status: {}", out.status))
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Records a connector set; on a move with the marker set, debounces a
+    /// re-claim. Needs `Arc<Self>` for the heal thread — see
+    /// `rearm_on_outputs_shared`.
+    #[allow(dead_code)]
+    pub fn rearm_on_outputs(self: &Arc<Self>, outputs: &[redku_wm_protocol::Output]) {
+        rearm_on_outputs_arc(self, outputs);
+    }
+
+    pub fn heal_now(&self) {
+        if !self.marker_enabled() {
+            return;
+        }
+        if let Err(e) = self.intent(&["on"]) {
+            if e != ERR_NIGHTLIGHT_UNAVAILABLE {
+                eprintln!("redku-shell: night light: hotplug re-claim failed: {e}");
+            }
+        }
+    }
+
+    pub fn marker_enabled(&self) -> bool {
+        !self.state_dir.as_os_str().is_empty()
+            && self.state_dir.join("redku-nightlight-enabled").exists()
+    }
+
+    pub fn frame_value(&self, on: bool) -> Value {
+        let (margin, start, stop) = {
+            let s = self.sched.lock().unwrap();
+            (s.margin_min, s.start_min, s.stop_min)
+        };
+        json!({
+            "on": on,
+            "temperature": self.saved_temp(),
+            "schedule": self.schedule_mode(),
+            "marginMin": margin,
+            "startAt": start,
+            "stopAt": stop,
+        })
+    }
+
+    pub fn publish(&self, on: bool) {
+        let frame = self.frame_value(on);
+        self.topic.publish_json(&frame);
+    }
+
+    pub fn saved_temp(&self) -> i64 {
+        saved_temp_at(&self.temp_file)
+    }
+
+    pub fn running(&self) -> bool {
+        self.running_pid().0
+    }
+
+    pub fn running_pid(&self) -> (bool, i64) {
+        let proc = self.backend();
+        if proc.is_empty() {
+            return (false, 0);
+        }
+        running_pid_scan(&proc)
+    }
+
+    pub fn schedule_mode(&self) -> String {
+        self.sched.lock().unwrap().mode.clone()
+    }
+
+    pub fn set_schedule(
+        &self,
+        mode: &str,
+        margin_min: Option<i64>,
+        start_min: Option<i64>,
+        stop_min: Option<i64>,
+    ) -> Result<(), String> {
+        nightlight_schedule::set_schedule(self, mode, margin_min, start_min, stop_min)
+    }
+
+    pub fn tick_schedule(&self) {
+        nightlight_schedule::tick_schedule(self)
+    }
+
+    #[allow(dead_code)]
+    pub fn next_schedule_wait(&self, now: civiltime::CivilTime) -> Duration {
+        nightlight_schedule::next_schedule_wait(self, now)
+    }
+
+    pub fn kick_schedule(&self) {
+        self.sched_kick.notify_one();
+    }
+
+    pub fn load_schedule(&self) {
+        nightlight_schedule::load_schedule(self)
+    }
+
+    // Accessors used by the schedule submodule.
+    pub(crate) fn sched_lock(&self) -> std::sync::MutexGuard<'_, nightlight_schedule::SchedState> {
+        self.sched.lock().unwrap()
+    }
+    pub(crate) fn sched_file(&self) -> &Path {
+        &self.sched_file
+    }
+    pub(crate) fn kick_notify(&self) -> &Notify {
+        &self.sched_kick
+    }
+}
+
+fn default_caps_backend() -> impl Fn() -> String + Send + Sync {
+    let client = Arc::new(redku_wm::Client::open());
+    move || match client.caps() {
+        Ok(caps) => caps.night_light_process,
+        Err(_) => String::new(),
+    }
+}
+
+pub fn output_set_sig(outputs: &[redku_wm_protocol::Output]) -> String {
+    let mut names: Vec<&str> = outputs
+        .iter()
+        .filter(|o| !o.disabled)
+        .map(|o| o.name.as_str())
+        .collect();
+    names.sort_unstable();
+    names.join(",")
+}
+
+pub fn saved_temp_at(temp_file: &Path) -> i64 {
+    match std::fs::read_to_string(temp_file) {
+        Ok(body) => match body.trim().parse::<i64>() {
+            Ok(v) if v > 0 => v,
+            _ => NL_DEFAULT_TEMP,
+        },
+        Err(_) => NL_DEFAULT_TEMP,
+    }
+}
+
+pub fn proc_comm_is(pid: &str, name: &str) -> bool {
+    if pid.parse::<i64>().is_err() {
+        return false;
+    }
+    match std::fs::read_to_string(format!("/proc/{pid}/comm")) {
+        Ok(b) => b.trim() == name,
+        Err(_) => false,
+    }
+}
+
+pub fn running_pid_scan(proc: &str) -> (bool, i64) {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return (false, 0);
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if proc_comm_is(&name, proc) {
+            return (true, name.parse().unwrap_or(0));
+        }
+    }
+    (false, 0)
+}
+
+// ---------------------------------------------------------------------------
+// power sounds + device sounds (powersounds.go, devicesounds.go, inline)
+
+pub const POWER_SUPPLY_ROOT: &str = "/sys/class/power_supply";
+pub const BATTERY_LOW_PERCENT: i64 = 4;
+pub const BATTERY_LOW_REPEAT: Duration = Duration::from_secs(60);
+pub const POWER_RECONCILE: Duration = Duration::from_secs(300);
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct PowerState {
+    pub have_ac: bool,
+    pub online: bool,
+    pub present: bool,
+    pub discharging: bool,
+    pub full: bool,
+    pub percent: i64,
+}
+
+pub fn read_power_state() -> PowerState {
+    read_power_state_from(Path::new(POWER_SUPPLY_ROOT))
+}
+
+pub fn read_power_state_from(root: &Path) -> PowerState {
+    let mut st = PowerState::default();
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return st;
+    };
+    for e in entries.flatten() {
+        let base = e.path();
+        match read_trim(&base.join("type")).as_str() {
+            "Mains" => {
+                st.have_ac = true;
+                if read_trim(&base.join("online")) == "1" {
+                    st.online = true;
+                }
+            }
+            "Battery" => {
+                if read_trim(&base.join("scope")).eq_ignore_ascii_case("Device") {
+                    continue;
+                }
+                if read_trim(&base.join("present")) == "1" {
+                    st.present = true;
+                }
+                match read_trim(&base.join("status")).to_lowercase().as_str() {
+                    "discharging" => st.discharging = true,
+                    "full" => st.full = true,
+                    _ => {}
+                }
+                if let Ok(n) = read_trim(&base.join("capacity")).parse::<i64>() {
+                    st.percent = n;
+                }
+            }
+            _ => {}
+        }
+    }
+    st
+}
+
+#[derive(Default)]
+pub struct PowerCue {
+    ac_seen: bool,
+    last_ac: bool,
+    low_active: bool,
+    last_low_secs: i64,
+    full_seen: bool,
+    last_full: bool,
+}
+
+impl PowerCue {
+    pub fn step(&mut self, st: &PowerState, now_secs: i64) -> Vec<String> {
+        let mut cues = Vec::new();
+        if st.have_ac {
+            if !self.ac_seen {
+                self.ac_seen = true;
+                self.last_ac = st.online;
+            } else if st.online != self.last_ac {
+                self.last_ac = st.online;
+                cues.push(
+                    if st.online {
+                        "power-plug"
+                    } else {
+                        "power-unplug"
+                    }
+                    .to_string(),
+                );
+            }
+        }
+        if st.present {
+            let full = st.full && (st.online || !st.have_ac);
+            if !self.full_seen {
+                self.full_seen = true;
+            } else if full && !self.last_full {
+                cues.push("battery-full".to_string());
+            }
+            self.last_full = full;
+        }
+        let low = st.present && st.discharging && st.percent < BATTERY_LOW_PERCENT;
+        if low {
+            if !self.low_active
+                || now_secs - self.last_low_secs >= BATTERY_LOW_REPEAT.as_secs() as i64
+            {
+                cues.push("battery-low".to_string());
+                self.last_low_secs = now_secs;
+            }
+            self.low_active = true;
+        } else {
+            self.low_active = false;
+        }
+        cues
+    }
+}
+
+pub fn power_cue_wait(
+    c: &PowerCue,
+    bus_events: bool,
+    usb_events: bool,
+    device_cues: bool,
+    now_secs: i64,
+) -> Duration {
+    if c.low_active {
+        let wait = BATTERY_LOW_REPEAT.as_secs() as i64 - (now_secs - c.last_low_secs);
+        if wait < 1 {
+            return Duration::from_secs(1);
+        }
+        if (wait as u64) < POWER_RECONCILE.as_secs() {
+            return Duration::from_secs(wait as u64);
+        }
+    }
+    if !bus_events || (device_cues && !usb_events) {
+        return POWER_RECONCILE;
+    }
+    Duration::ZERO
+}
+
+pub const USB_DEVICES_ROOT: &str = "/sys/bus/usb/devices";
+
+pub fn usb_devices(root: &Path) -> Option<HashSet<String>> {
+    let entries = std::fs::read_dir(root).ok()?;
+    let mut out = HashSet::new();
+    for e in entries.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if n.starts_with("usb") || n.contains(':') {
+            continue;
+        }
+        out.insert(n);
+    }
+    Some(out)
+}
+
+#[derive(Default)]
+pub struct DeviceCue {
+    seen: bool,
+    last: Option<HashSet<String>>,
+    suspend_offset: Duration,
+}
+
+impl DeviceCue {
+    pub fn step_with_suspend(
+        &mut self,
+        now: Option<HashSet<String>>,
+        suspend_offset: Duration,
+    ) -> Vec<String> {
+        let reseed = !self.seen || suspend_offset > self.suspend_offset + Duration::from_millis(20);
+        self.suspend_offset = suspend_offset;
+        self.step_now(now, reseed)
+    }
+    pub fn step_now(&mut self, now: Option<HashSet<String>>, reseed: bool) -> Vec<String> {
+        let Some(now) = now else { return Vec::new() };
+        let prev = self.last.take();
+        self.seen = true;
+        self.last = Some(now.clone());
+        if reseed {
+            return Vec::new();
+        }
+        let mut cues = Vec::new();
+        if let Some(prev) = &prev {
+            if now.iter().any(|n| !prev.contains(n)) {
+                cues.push("device-added".to_string());
+            }
+            if prev.iter().any(|n| !now.contains(n)) {
+                cues.push("device-removed".to_string());
+            }
+        }
+        cues
+    }
+}
+
+/// CLOCK_BOOTTIME - CLOCK_MONOTONIC via clock_gettime (sleepwake.go).
+pub fn system_suspend_offset() -> Duration {
+    #[repr(C)]
+    struct Timespec {
+        tv_sec: i64,
+        tv_nsec: i64,
+    }
+    extern "C" {
+        fn clock_gettime(clk: i32, ts: *mut Timespec) -> i32;
+    }
+    let mut boot = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let mut mono = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let r1 = unsafe { clock_gettime(7, &mut boot) };
+    let r2 = unsafe { clock_gettime(1, &mut mono) };
+    if r1 != 0 || r2 != 0 {
+        return Duration::ZERO;
+    }
+    let diff_ns = (boot.tv_sec - mono.tv_sec) * 1_000_000_000 + (boot.tv_nsec - mono.tv_nsec);
+    if diff_ns <= 0 {
+        Duration::ZERO
+    } else {
+        Duration::from_nanos(diff_ns as u64)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// register
+
+pub fn register(daemon: &Daemon) {
+    let topic = daemon.register_topic("nightlight");
+    let state = Arc::new(NightlightState::new(topic));
+    let publish_state = Arc::clone(&state);
+    publish_state.publish(publish_state.running());
+
+    // battery-alerts.test is registered by settings (Go registers it
+    // from startSettings); not duplicated here.
+
+    {
+        let s = Arc::clone(&state);
+        daemon.register_call("nightlight.toggle", move |_args: Value| {
+            s.intent(&["toggle"])?;
+            Ok(Value::Null)
+        });
+    }
+    {
+        let s = Arc::clone(&state);
+        daemon.register_call("nightlight.set", move |args: Value| {
+            nightlight_set(&s, &args)
+        });
+    }
+
+    // power profiles + battery alerts sounds watchers
+    powerprofiles::register_powerprofiles(daemon);
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let s = Arc::clone(&state);
+        handle.spawn(async move { watch_nightlight(s).await });
+        let s2 = Arc::clone(&state);
+        handle.spawn(async move { nightlight_schedule::run_schedule_loop(s2).await });
+        handle.spawn(async { autoprofile::watch_auto_power_saver().await });
+        handle.spawn(async { watch_power_sounds().await });
+        let s3 = Arc::clone(&state);
+        std::thread::spawn(move || watch_wm_outputs(s3));
+    }
+}
+
+fn nightlight_set(s: &NightlightState, args: &Value) -> Result<Value, String> {
+    let obj = args.as_object().cloned().unwrap_or_default();
+    let on = obj.get("on").and_then(Value::as_bool);
+    let temperature = obj.get("temperature").and_then(Value::as_i64).unwrap_or(0);
+    let schedule = obj
+        .get("schedule")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let margin_min = obj.get("marginMin").and_then(Value::as_i64);
+    let start_at = obj.get("startAt").and_then(Value::as_i64);
+    let stop_at = obj.get("stopAt").and_then(Value::as_i64);
+
+    if schedule.is_some() || start_at.is_some() || stop_at.is_some() {
+        let mode = schedule.unwrap_or_else(|| s.schedule_mode());
+        s.set_schedule(&mode, margin_min, start_at, stop_at)?;
+        s.tick_schedule();
+        s.publish(s.running());
+        if on.is_none() {
+            return Ok(json!({"ok": true, "schedule": s.schedule_mode()}));
+        }
+    }
+    if let Some(true) = on {
+        if temperature > 0 {
+            let temp = temperature.to_string();
+            s.intent(&["on", &temp])?;
+        } else {
+            s.intent(&["on"])?;
+        }
+        return Ok(Value::Null);
+    }
+    if on.is_some() {
+        s.intent(&["off"])?;
+        return Ok(Value::Null);
+    }
+    Ok(json!({"ok": true, "schedule": s.schedule_mode()}))
+}
+
+/// Polling watcher (250 ms tick + settle), replacing Go's inotify+pidfd loop.
+async fn watch_nightlight(s: Arc<NightlightState>) {
+    let (mut on, _pid) = s.running_pid();
+    let mut temp = s.saved_temp();
+    loop {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let marker = s.marker_enabled();
+        let (cur, _pid) = s.running_pid();
+        let mut next = cur;
+        if marker != cur {
+            // settle: wait up to 2 s for /proc truth to agree with intent
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+            loop {
+                let (got, _) = s.running_pid();
+                next = got;
+                if got == marker || tokio::time::Instant::now() >= deadline {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        let next_temp = s.saved_temp();
+        if next != on || next_temp != temp {
+            on = next;
+            temp = next_temp;
+            s.publish(on);
+        }
+    }
+}
+
+/// Own provider watch for output frames -> hotplug re-claim (see module docs).
+fn watch_wm_outputs(state: Arc<NightlightState>) {
+    let client = redku_wm::Client::open();
+    let mut backoff = Duration::from_millis(150);
+    loop {
+        if let Ok(mut watcher) = client.watch(&["outputs"]) {
+            while let Some(frame) = watcher.next_frame() {
+                if frame.kind == "outputs" {
+                    rearm_on_outputs_arc(&state, &frame.outputs);
+                }
+            }
+            let _ = watcher.finish();
+        }
+        std::thread::sleep(backoff);
+        backoff = (backoff * 2).min(Duration::from_secs(5));
+    }
+}
+
+/// Debounced re-claim for the Arc-held state (the &self method cannot spawn
+/// a debounced heal without an Arc; the watch thread owns this path).
+fn rearm_on_outputs_arc(state: &Arc<NightlightState>, outputs: &[redku_wm_protocol::Output]) {
+    let sig = output_set_sig(outputs);
+    let changed = {
+        let mut r = state.rearm.lock().unwrap();
+        let changed = r.seen && sig != r.sig;
+        r.seen = true;
+        r.sig = sig;
+        changed
+    };
+    if !changed || !state.marker_enabled() {
+        return;
+    }
+    // Only a moved set re-arms the debounce (Go resets its heal timer
+    // solely on change); identical frames never push the re-claim back.
+    let generation = {
+        let mut r = state.rearm.lock().unwrap();
+        r.generation += 1;
+        r.generation
+    };
+    let grace = state.rearm_grace();
+    let st = Arc::clone(state);
+    std::thread::spawn(move || {
+        std::thread::sleep(grace);
+        if st.rearm.lock().unwrap().generation != generation {
+            return;
+        }
+        st.heal_now();
+    });
+}
+
+async fn watch_power_sounds() {
+    let mut cue = PowerCue::default();
+    let mut dc = DeviceCue::default();
+    // UPower signal stream (best effort; reconcile timer covers absence).
+    let (sig_tx, mut sig_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+    let mut bus_events = crate::network::spawn_upower_signal_stream(sig_tx).await;
+    // USB uevent netlink thread (best effort).
+    let (usb_tx, mut usb_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let mut usb_events = spawn_usb_uevent_watcher(usb_tx);
+
+    loop {
+        let now = civiltime::now_epoch_secs();
+        for c in cue.step(&read_power_state(), now) {
+            crate::media::sounds::play_sound(&c);
+        }
+        let prefs = crate::media::sounds::sound_prefs();
+        let device_cues = prefs.events.device_added.enabled || prefs.events.device_removed.enabled;
+        if device_cues {
+            for c in dc.step_with_suspend(
+                usb_devices(Path::new(USB_DEVICES_ROOT)),
+                system_suspend_offset(),
+            ) {
+                crate::media::sounds::play_sound(&c);
+            }
+        } else {
+            dc = DeviceCue::default();
+        }
+        let wait = power_cue_wait(&cue, bus_events, usb_events, device_cues, now);
+        // Wait for the earliest of: signal, usb event, timer.
+        let mut slept = false;
+        if wait.is_zero() && !bus_events && !usb_events {
+            // Fully eventless: reconcile on the computed wait (5 min).
+            tokio::time::sleep(POWER_RECONCILE).await;
+            slept = true;
+        }
+        if slept {
+            continue;
+        }
+        tokio::select! {
+            sig = sig_rx.recv() => {
+                match sig {
+                    Some((path, member)) => {
+                        if !autoprofile::power_state_signal(Some((&path, &member))) {
+                            // unrelated: loop without stepping is wrong; Go
+                            // re-waits. Emulate by continuing to a re-step
+                            // only for relevant signals.
+                            continue;
+                        }
+                    }
+                    None => { bus_events = false; }
+                }
+            }
+            usb = usb_rx.recv() => {
+                if usb.is_none() { usb_events = false; }
+            }
+            _ = tokio::time::sleep(if wait.is_zero() { POWER_RECONCILE } else { wait }) => {}
+        }
+    }
+}
+
+/// Netlink uevent watcher thread -> channel. Returns false when the socket
+/// could not be created (Go's watchUSBChanges error path).
+pub(crate) fn spawn_usb_uevent_watcher(tx: tokio::sync::mpsc::UnboundedSender<()>) -> bool {
+    #[repr(C)]
+    struct SockaddrNl {
+        nl_family: u16,
+        nl_pad: u16,
+        nl_pid: u32,
+        nl_groups: u32,
+    }
+    extern "C" {
+        fn socket(domain: i32, ty: i32, protocol: i32) -> i32;
+        fn bind(fd: i32, addr: *const SockaddrNl, len: u32) -> i32;
+        fn close(fd: i32) -> i32;
+        fn recv(fd: i32, buf: *mut u8, len: usize, flags: i32) -> isize;
+    }
+    const AF_NETLINK: i32 = 16;
+    const SOCK_DGRAM: i32 = 2;
+    const SOCK_CLOEXEC: i32 = 0o2000000;
+    const NETLINK_KOBJECT_UEVENT: i32 = 15;
+    let fd = unsafe {
+        socket(
+            AF_NETLINK,
+            SOCK_DGRAM | SOCK_CLOEXEC,
+            NETLINK_KOBJECT_UEVENT,
+        )
+    };
+    if fd < 0 {
+        return false;
+    }
+    let addr = SockaddrNl {
+        nl_family: AF_NETLINK as u16,
+        nl_pad: 0,
+        nl_pid: 0,
+        nl_groups: 1,
+    };
+    if unsafe { bind(fd, &addr, std::mem::size_of::<SockaddrNl>() as u32) } != 0 {
+        unsafe { close(fd) };
+        return false;
+    }
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 16 * 1024];
+        loop {
+            let n = unsafe { recv(fd, buf.as_mut_ptr(), buf.len(), 0) };
+            if n <= 0 {
+                break;
+            }
+            if parse_usb_uevent(&buf[..n as usize]).is_none() {
+                continue;
+            }
+            if tx.send(()).is_err() {
+                break;
+            }
+        }
+        unsafe { close(fd) };
+    });
+    true
+}
+
+pub(crate) fn parse_usb_uevent(buf: &[u8]) -> Option<(&str, &str)> {
+    let mut action = "";
+    let mut subsystem = "";
+    for field in buf.split(|b| *b == 0) {
+        if let Some(v) = field.strip_prefix(b"ACTION=") {
+            action = std::str::from_utf8(v).unwrap_or("");
+        } else if let Some(v) = field.strip_prefix(b"SUBSYSTEM=") {
+            subsystem = std::str::from_utf8(v).unwrap_or("");
+        }
+    }
+    if subsystem == "usb" && (action == "add" || action == "remove") {
+        Some((action, subsystem))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nightlight_schedule::{SCHED_CLOCK, SCHED_OFF, SCHED_SUN};
+    use super::*;
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
+
+    fn tempdir(tag: &str) -> PathBuf {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("redku-nl-test-{tag}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_exe(path: &Path, body: &str) {
+        std::fs::write(path, body).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    struct NlFake {
+        state_dir: PathBuf,
+        marker: PathBuf,
+        temp: PathBuf,
+        backend: String,
+        fake: PathBuf,
+        shim: PathBuf,
+    }
+
+    fn build_fake(tag: &str, backend: &str, caps_fail_first: bool) -> NlFake {
+        let state = tempdir(tag);
+        let bin = tempdir(&format!("{tag}-bin"));
+        let fake = bin.join(backend);
+        write_exe(&fake, "#!/bin/sh\nsleep \"${1:-600}\" &\nchild=$!\ntrap 'kill \"$child\" 2>/dev/null; exit 0' TERM INT HUP\nwait \"$child\"\n");
+        let pid = state.join("fake.pid");
+        let marker = state.join("redku-nightlight-enabled");
+        let temp = state.join("redku-nightlight");
+        let shim = bin.join("redku-cmd-nightlight");
+        let script = format!(
+            "#!/usr/bin/env bash\nset -u\npid=\"{}\"; marker=\"{}\"; temp=\"{}\"; fake=\"{}\"; name=\"{}\"\nup() {{ pgrep -x \"$name\" >/dev/null 2>&1; }}\ncase \"${{1:-toggle}}\" in\n  on)\n    printf '%s\\n' \"${{2:-$(cat \"$temp\" 2>/dev/null || echo 4000)}}\" >\"$temp\"\n    : >\"$marker\"\n    if [[ -f $pid ]]; then kill \"$(cat \"$pid\")\" 2>/dev/null; fi\n    sleep 0.3\n    setsid \"$fake\" 600 >/dev/null 2>&1 </dev/null & echo $! >\"$pid\"\n    for _ in $(seq 1 200); do up && break; sleep 0.01; done\n    ;;\n  toggle)\n    if up; then \"$0\" off; else \"$0\" on; fi\n    ;;\n  off)\n    [[ -f $pid ]] && kill \"$(cat \"$pid\")\" 2>/dev/null\n    rm -f \"$pid\" \"$marker\"\n    ;;\nesac\nexit 0\n",
+            pid.display(), marker.display(), temp.display(), fake.display(), backend
+        );
+        write_exe(&shim, &script);
+        let _ = caps_fail_first;
+        NlFake {
+            state_dir: state,
+            marker,
+            temp,
+            backend: backend.to_string(),
+            fake,
+            shim,
+        }
+    }
+
+    fn fake_state(
+        f: &NlFake,
+        topic: Arc<StateTopic>,
+        caps_fail_counter: Option<Arc<std::sync::atomic::AtomicU64>>,
+    ) -> Arc<NightlightState> {
+        let backend = f.backend.clone();
+        let caps: Arc<dyn Fn() -> String + Send + Sync> = match caps_fail_counter {
+            None => Arc::new(move || backend.clone()),
+            Some(counter) => Arc::new(move || {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    String::new()
+                } else {
+                    backend.clone()
+                }
+            }),
+        };
+        Arc::new(NightlightState::with_paths(
+            topic,
+            f.state_dir.clone(),
+            f.temp.clone(),
+            caps,
+            f.shim.to_string_lossy().to_string(),
+        ))
+    }
+
+    fn cleanup(f: &NlFake) {
+        let _ = std::process::Command::new(&f.shim).arg("off").status();
+    }
+
+    #[test]
+    fn saved_temp_cases() {
+        let dir = tempdir("temp");
+        let temp_file = dir.join("redku-nightlight");
+        assert_eq!(saved_temp_at(&temp_file), NL_DEFAULT_TEMP);
+        std::fs::write(&temp_file, "3500\n").unwrap();
+        assert_eq!(saved_temp_at(&temp_file), 3500);
+        std::fs::write(&temp_file, "not-a-temp").unwrap();
+        assert_eq!(saved_temp_at(&temp_file), NL_DEFAULT_TEMP);
+        std::fs::write(&temp_file, "0").unwrap();
+        assert_eq!(saved_temp_at(&temp_file), NL_DEFAULT_TEMP);
+    }
+
+    #[test]
+    fn proc_comm_is_self() {
+        use std::io::Read as _;
+        let pid = std::process::id().to_string();
+        assert!(!proc_comm_is(&pid, "wlsunset"));
+        let mut comm = String::new();
+        std::fs::File::open("/proc/self/comm")
+            .unwrap()
+            .read_to_string(&mut comm)
+            .unwrap();
+        assert!(proc_comm_is(&pid, comm.trim()));
+        assert!(!proc_comm_is("nope", "x"));
+    }
+
+    #[test]
+    fn frame_shape_and_schedule_fields() {
+        let dir = tempdir("frame");
+        let topic = Arc::new(StateTopic::new());
+        let mut n = NightlightState::with_paths(
+            topic.clone(),
+            dir.clone(),
+            dir.join("redku-nightlight"),
+            Arc::new(|| "hyprsunset".to_string()),
+            "redku-cmd-nightlight".to_string(),
+        );
+        std::fs::write(dir.join("redku-nightlight"), "4200\n").unwrap();
+        let v = n.frame_value(true);
+        assert_eq!(v["on"], true);
+        assert_eq!(v["temperature"], 4200);
+        assert_eq!(v["schedule"], SCHED_OFF);
+        n.set_schedule(SCHED_SUN, Some(45), None, None).unwrap();
+        let v = n.frame_value(true);
+        assert_eq!(v["schedule"], "sun");
+        assert_eq!(v["marginMin"], 45);
+        let _ = &mut n;
+    }
+
+    #[test]
+    fn intent_publishes_truth_after_spawn() {
+        let f = build_fake("intent", "nlfakeintent", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic, None);
+        n.intent(&["on", "4200"]).expect("intent on");
+        assert!(n.running(), "light must read on right after intent");
+        assert_eq!(n.frame_value(n.running())["temperature"], 4200);
+        cleanup(&f);
+    }
+
+    #[test]
+    fn lazy_backend_name() {
+        let counter = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let f = build_fake("lazy", "nlfakelazy", true);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic, Some(counter));
+        let err = n.intent(&["on"]).unwrap_err();
+        assert_eq!(err, ERR_NIGHTLIGHT_UNAVAILABLE);
+        assert!(!n.frame_value(n.running())["on"].as_bool().unwrap());
+        n.intent(&["on", "4000"])
+            .expect("second intent after caps answers");
+        assert!(n.running());
+        cleanup(&f);
+    }
+
+    #[test]
+    fn hotplug_rearms() {
+        let f = build_fake("plug", "nlfakeplug", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic, None);
+        n.set_rearm_grace(Duration::from_millis(200));
+        n.intent(&["on", "4100"]).expect("intent on");
+        assert!(n.running());
+        let pid_file = f.state_dir.join("fake.pid");
+        let first = std::fs::read_to_string(&pid_file).expect("pid file");
+        let out = |names: &[&str]| -> Vec<redku_wm_protocol::Output> {
+            names
+                .iter()
+                .map(|name| redku_wm_protocol::Output {
+                    name: name.to_string(),
+                    ..Default::default()
+                })
+                .collect()
+        };
+        n.rearm_on_outputs(&out(&["eDP-1"]));
+        n.rearm_on_outputs(&out(&["eDP-1", "DP-1"]));
+        n.rearm_on_outputs(&out(&["eDP-1", "DP-1"]));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let cur = std::fs::read_to_string(&pid_file).unwrap_or_default();
+            if cur != first && !cur.is_empty() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "hotplug did not re-claim the gamma"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(n.running());
+        assert_eq!(n.saved_temp(), 4100);
+        cleanup(&f);
+    }
+
+    #[test]
+    fn hotplug_ignored_when_off() {
+        let f = build_fake("plugoff", "nlfakeplugoff", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic, None);
+        n.set_rearm_grace(Duration::from_millis(200));
+        let out = |names: &[&str]| -> Vec<redku_wm_protocol::Output> {
+            names
+                .iter()
+                .map(|name| redku_wm_protocol::Output {
+                    name: name.to_string(),
+                    ..Default::default()
+                })
+                .collect()
+        };
+        n.rearm_on_outputs(&out(&["eDP-1"]));
+        n.rearm_on_outputs(&out(&["eDP-1", "DP-1"]));
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(!n.running());
+        assert!(!f.marker.exists());
+        cleanup(&f);
+    }
+
+    #[test]
+    fn hotplug_after_off_does_not_revive() {
+        let f = build_fake("plugstop", "nlfakeplugstop", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic, None);
+        n.set_rearm_grace(Duration::from_millis(800));
+        n.intent(&["on"]).expect("intent on");
+        assert!(n.running());
+        let out = |names: &[&str]| -> Vec<redku_wm_protocol::Output> {
+            names
+                .iter()
+                .map(|name| redku_wm_protocol::Output {
+                    name: name.to_string(),
+                    ..Default::default()
+                })
+                .collect()
+        };
+        n.rearm_on_outputs(&out(&["eDP-1"]));
+        n.intent(&["off"]).expect("intent off");
+        n.rearm_on_outputs(&out(&["eDP-1", "DP-1"]));
+        std::thread::sleep(Duration::from_millis(1600));
+        assert!(!n.running());
+        cleanup(&f);
+    }
+
+    #[test]
+    fn clock_tick_edges() {
+        let f = build_fake("clocktick", "nlfakeclock", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic, None);
+        let now = civiltime::now_local();
+        let cur = now.minute_of_day();
+        n.set_schedule(SCHED_CLOCK, None, Some(cur), Some(cur))
+            .unwrap();
+        nightlight_schedule::tick_schedule_at(&n, now);
+        assert!(n.running(), "all-day window must turn the light on");
+        let out_start = (cur + 1) % (24 * 60);
+        let out_stop = (cur - 1 + 24 * 60) % (24 * 60);
+        n.set_schedule(SCHED_CLOCK, None, Some(out_start), Some(out_stop))
+            .unwrap();
+        nightlight_schedule::tick_schedule_at(&n, now);
+        assert!(!n.running(), "window away from now must turn it off");
+        cleanup(&f);
+    }
+
+    #[test]
+    fn tick_fails_safe_without_sun() {
+        if sun::day_sun().window().is_some() {
+            return; // package window already observed by another test
+        }
+        let dir = tempdir("failsafe");
+        let recorder = dir.join("recorder.sh");
+        let log = dir.join("calls.log");
+        write_exe(
+            &recorder,
+            &format!("#!/bin/sh\necho called >> \"{}\"\n", log.display()),
+        );
+        let topic = Arc::new(StateTopic::new());
+        let n = NightlightState::with_paths(
+            topic,
+            dir.clone(),
+            dir.join("redku-nightlight"),
+            Arc::new(|| "hyprsunset".to_string()),
+            recorder.to_string_lossy().to_string(),
+        );
+        n.set_schedule(SCHED_SUN, Some(0), None, None).unwrap();
+        n.tick_schedule();
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            !log.exists(),
+            "tick with no sun data must not run the script"
+        );
+    }
+
+    #[tokio::test]
+    async fn watcher_settles_marker_before_backend() {
+        let f = build_fake("watchsettle", "nlfakewatch", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic.clone(), None);
+        let watcher = Arc::clone(&n);
+        tokio::spawn(async move { watch_nightlight(watcher).await });
+        std::fs::write(&f.temp, "4600\n").unwrap();
+        let marker_at = Instant::now();
+        std::fs::write(&f.marker, "").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut back = std::process::Command::new(&f.fake)
+            .arg("600")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("start late backend");
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < deadline {
+            if n.running() && n.saved_temp() == 4600 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(n.running(), "watcher must settle to on");
+        assert_eq!(n.saved_temp(), 4600);
+        assert!(
+            marker_at.elapsed() <= Duration::from_millis(2500),
+            "settle took {:?}",
+            marker_at.elapsed()
+        );
+        let _ = back.kill();
+        let _ = back.wait();
+        cleanup(&f);
+        let _ = topic;
+        let _ = std::io::stdout().flush();
+    }
+
+    #[test]
+    fn qs_argv_shape() {
+        let argv = qs_argv(
+            &["-c".into(), "shell".into()],
+            "battery-alerts-native",
+            "test",
+            &[],
+        );
+        assert_eq!(
+            argv,
+            vec![
+                "-c",
+                "shell",
+                "ipc",
+                "call",
+                "battery-alerts-native",
+                "test"
+            ]
+        );
+    }
+}

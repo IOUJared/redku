@@ -1,0 +1,18 @@
+[package]
+name = "redku-wm-hyprland"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hyprland window-manager provider binary, mirrors ryoku/wm/hyprland"
+
+[[bin]]
+name = "redku-wm-hyprland"
+path = "src/main.rs"
+
+[dependencies]
+redku-wm = { path = "../wm" }
+redku-wm-protocol = { path = "../wm-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+toml = { version = "0.9", features = ["preserve_order"] }
