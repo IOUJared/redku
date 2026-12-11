@@ -162,7 +162,7 @@ impl App {
 
 /// Writes `contents` to `path` with the given mode, mirroring Go's
 /// `os.WriteFile(path, contents, mode)`.
-fn write_file(path: &Path, contents: &[u8], mode: u32) -> std::io::Result<()> {
+pub(crate) fn write_file(path: &Path, contents: &[u8], mode: u32) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     let mut file = std::fs::OpenOptions::new()
@@ -175,7 +175,7 @@ fn write_file(path: &Path, contents: &[u8], mode: u32) -> std::io::Result<()> {
 }
 
 /// Creates `path` and pins its mode, mirroring Go's `os.Mkdir(path, mode)`.
-fn make_dir(path: &Path, mode: u32) -> std::io::Result<()> {
+pub(crate) fn make_dir(path: &Path, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::create_dir(path)?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
@@ -184,14 +184,14 @@ fn make_dir(path: &Path, mode: u32) -> std::io::Result<()> {
 /// Creates `path` recursively and pins the final directory's mode, mirroring
 /// Go's `os.MkdirAll(path, mode)`: parents use the default (umask-filtered)
 /// mode, the leaf is pinned to `mode`.
-fn make_dir_all(path: &Path, mode: u32) -> std::io::Result<()> {
+pub(crate) fn make_dir_all(path: &Path, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::create_dir_all(path)?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
 }
 
 /// Mirrors Go's `shellQuote`: single-quote and escape embedded `'` as `'\''`.
-fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
@@ -454,7 +454,7 @@ fn write_runit_transient_service(
 
 /// Mirrors Go's `os.MkdirTemp(root, pattern)`: a fresh directory under `root`,
 /// pinned to `0o700` exactly as `MkdirTemp` creates (and the caller re-pins).
-fn make_temp_dir(root: &Path, pattern: &str) -> Result<PathBuf, String> {
+pub(crate) fn make_temp_dir(root: &Path, pattern: &str) -> Result<PathBuf, String> {
     use std::os::unix::fs::PermissionsExt as _;
     for _ in 0..100 {
         let mut suffix = [0u8; 6];
@@ -522,7 +522,7 @@ fn transient_pid(app: &App, name: &str) -> (i32, i32) {
 
 /// Go's `os.RemoveAll`: removes a file or directory tree, treating a missing
 /// path as success (unlike `remove_dir_all`, which errors on a missing path).
-fn remove_all(path: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_all(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_dir_all(path) {
         Ok(()) => Ok(()),
         Err(_) => match std::fs::remove_file(path) {

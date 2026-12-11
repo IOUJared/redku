@@ -62,6 +62,10 @@ pub struct Config {
     /// `/usr/share/redku/packages/void.tsv`: the default package table;
     /// `capabilities` reports the fedora table instead on a dnf host.
     pub package_table: String,
+    /// `/var/log/pacman.log`: the pacman log file path read by `packageInstalledAt`.
+    pub pacman_log: String,
+    /// The package overlay table path, from `REDKU_HOST_PKG_OVERLAY` or `--overlay`.
+    pub overlay: String,
     /// `/etc/passwd`: the account database `capabilities` reads.
     pub passwd_path: String,
     /// `/etc/group`: the group database `capabilities` reads.
@@ -105,6 +109,8 @@ impl Config {
             vendor_pam_dir: String::new(),
             pam_module_paths: Vec::new(),
             package_table: String::new(),
+            pacman_log: String::new(),
+            overlay: String::new(),
             passwd_path: String::new(),
             group_path: String::new(),
             home_root: String::new(),
@@ -135,6 +141,8 @@ pub struct App {
     vendor_pam_dir: String,
     pam_module_paths: Vec<String>,
     package_table: String,
+    pacman_log: String,
+    overlay: String,
     passwd_path: String,
     group_path: String,
     home_root: String,
@@ -175,6 +183,8 @@ impl App {
                 ],
             ),
             package_table: defaulted(cfg.package_table, "/usr/share/redku/packages/void.tsv"),
+            pacman_log: defaulted(cfg.pacman_log, "/var/log/pacman.log"),
+            overlay: cfg.overlay,
             passwd_path: defaulted(cfg.passwd_path, "/etc/passwd"),
             group_path: defaulted(cfg.group_path, "/etc/group"),
             home_root: defaulted(cfg.home_root, "/home"),
@@ -262,6 +272,16 @@ impl App {
     /// Reads the package table path.
     pub fn package_table(&self) -> &str {
         &self.package_table
+    }
+
+    /// Reads the pacman log file path.
+    pub fn pacman_log(&self) -> &str {
+        &self.pacman_log
+    }
+
+    /// Reads the package overlay table path.
+    pub fn overlay(&self) -> &str {
+        &self.overlay
     }
 
     /// Reads the account (passwd) database path.
