@@ -266,6 +266,20 @@ binaries (`redku`, `redku-host`). The vendored `rust/vendor` tree (wired by
 `cc` crate's C deps (ring, the wayland backend shim) avoid makepkg's
 `-flto=auto`. The CLI pair is the last Go still shipped, pending its port.
 
+`redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
+`rust/host/` crate ports the dispatcher and the detection verbs (`init`,
+`pkgmgr`, `snapshots [create <desc>]`, `repo channel`), mirroring
+`ryoku/cli/internal/host` (`command.go`, `host.go`, `detect.go`,
+`snapshots.go`, `repo.go`) verb for verb, including the byte-exact `Usage`
+string and the `%q` override-error text. The remaining verbs (`capabilities`,
+`svc`, `app`, `transient`, `session`, `pkg`, `power`, `time`, `keymap`,
+`initramfs`, `auth`, `network`, `phone`, `users`) die with a "not yet ported"
+message, exit 1, exactly as the `redku` CLI slice does. The crate is NOT yet
+wired into `packaging/arch/PKGBUILD`/`stage.sh`; the shipped Go `redku-host`
+stays until the remaining slices land their parity gates and the cutover
+flips, at which point the detection overrides and snapshot strings are
+already byte-identical.
+
 <!-- prowl-agent:map -->
 ## Prowl project map
 
