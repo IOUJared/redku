@@ -1,9 +1,9 @@
 //! The `redku-host` app: configuration, the production defaults, and the
 //! small helpers every verb shares. Mirrors `ryoku/cli/internal/host/host.go`
-//! (`Config`, `App`, `New`, `Default`, `getenv`, `run`, `failf`,
-//! `commandExit`), but ports only the fields this detection slice uses. The
-//! remaining `Config` paths (service dirs, package tables, PAM modules,
-//! phone/zoneinfo/…) land with the slices that read them.
+//! (`Config`, `App`, `New`, `Default`, `getenv`, `run`, `query`, `probe`,
+//! `failf`, `commandExit`). The remaining `Config` paths (service dirs,
+//! package tables, PAM modules, the init lib dir, …) land with the slices
+//! that read them.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -29,6 +29,17 @@ pub struct Config {
     pub snapper_root_config: String,
     /// `/proc/cmdline`: the kernel command line a snapshot-look boot names.
     pub proc_cmdline: String,
+    /// `/usr/share/zoneinfo`: the zoneinfo database directory the `time`
+    /// verb reads and links against.
+    pub zoneinfo_dir: String,
+    /// `/etc/localtime`: the system timezone symlink `time zone` reads and
+    /// `time set-zone` replaces.
+    pub localtime_path: String,
+    /// `/etc/rc.conf`: the runit console keymap file `keymap set` rewrites.
+    pub rc_conf_path: String,
+    /// `/etc/X11/xorg.conf.d/00-keyboard.conf`: the login screen keymap file
+    /// `keymap set` writes on runit.
+    pub x11_keymap_path: String,
     /// The caller's effective UID, used to decide whether a helper needs
     /// privilege escalation. `uid_set` mirrors Go's `UIDSet` so a test can pin
     /// UID 0 (root) without tripping the `geteuid` default.
@@ -48,6 +59,10 @@ impl Config {
             systemd_runtime_dir: String::new(),
             snapper_root_config: String::new(),
             proc_cmdline: String::new(),
+            zoneinfo_dir: String::new(),
+            localtime_path: String::new(),
+            rc_conf_path: String::new(),
+            x11_keymap_path: String::new(),
             uid_set: false,
             uid: 0,
         }
@@ -63,6 +78,10 @@ pub struct App {
     systemd_runtime_dir: String,
     snapper_root_config: String,
     proc_cmdline: String,
+    zoneinfo_dir: String,
+    localtime_path: String,
+    rc_conf_path: String,
+    x11_keymap_path: String,
     uid: u32,
 }
 
@@ -79,6 +98,13 @@ impl App {
             systemd_runtime_dir: defaulted(cfg.systemd_runtime_dir, "/run/systemd/system"),
             snapper_root_config: defaulted(cfg.snapper_root_config, "/etc/snapper/configs/root"),
             proc_cmdline: defaulted(cfg.proc_cmdline, "/proc/cmdline"),
+            zoneinfo_dir: defaulted(cfg.zoneinfo_dir, "/usr/share/zoneinfo"),
+            localtime_path: defaulted(cfg.localtime_path, "/etc/localtime"),
+            rc_conf_path: defaulted(cfg.rc_conf_path, "/etc/rc.conf"),
+            x11_keymap_path: defaulted(
+                cfg.x11_keymap_path,
+                "/etc/X11/xorg.conf.d/00-keyboard.conf",
+            ),
             // Go's `New`: an unset UID of zero means "the real euid", so a test
             // pins root with `UIDSet = true, UID = 0`.
             uid: if cfg.uid_set || cfg.uid != 0 {
@@ -112,6 +138,26 @@ impl App {
     /// Reads the proc cmdline path.
     pub fn proc_cmdline(&self) -> &str {
         &self.proc_cmdline
+    }
+
+    /// Reads the zoneinfo dir path.
+    pub fn zoneinfo_dir(&self) -> &str {
+        &self.zoneinfo_dir
+    }
+
+    /// Reads the localtime symlink path.
+    pub fn localtime_path(&self) -> &str {
+        &self.localtime_path
+    }
+
+    /// Reads the rc.conf path.
+    pub fn rc_conf_path(&self) -> &str {
+        &self.rc_conf_path
+    }
+
+    /// Reads the X11 keymap path.
+    pub fn x11_keymap_path(&self) -> &str {
+        &self.x11_keymap_path
     }
 
     /// The caller's effective UID, mirroring Go's `a.cfg.UID`.
@@ -193,6 +239,30 @@ impl App {
     /// `app.cfg.ProcCmdline` directly.
     pub(crate) fn set_proc_cmdline(&mut self, path: String) {
         self.proc_cmdline = path;
+    }
+
+    /// Re-points the zoneinfo dir, mirroring a Go test setting
+    /// `app.cfg.ZoneinfoDir` directly.
+    pub(crate) fn set_zoneinfo_dir(&mut self, path: String) {
+        self.zoneinfo_dir = path;
+    }
+
+    /// Re-points the localtime symlink, mirroring a Go test setting
+    /// `app.cfg.LocaltimePath` directly.
+    pub(crate) fn set_localtime_path(&mut self, path: String) {
+        self.localtime_path = path;
+    }
+
+    /// Re-points the rc.conf path, mirroring a Go test setting
+    /// `app.cfg.RCConfPath` directly.
+    pub(crate) fn set_rc_conf_path(&mut self, path: String) {
+        self.rc_conf_path = path;
+    }
+
+    /// Re-points the X11 keymap path, mirroring a Go test setting
+    /// `app.cfg.X11KeymapPath` directly.
+    pub(crate) fn set_x11_keymap_path(&mut self, path: String) {
+        self.x11_keymap_path = path;
     }
 
     /// Pins the caller's UID, mirroring a Go test setting

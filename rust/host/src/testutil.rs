@@ -110,6 +110,13 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         systemd_runtime_dir: String::new(),
         snapper_root_config: "/dev/null".to_string(),
         proc_cmdline: "/dev/null".to_string(),
+        zoneinfo_dir: String::new(),
+        localtime_path: String::new(),
+        rc_conf_path: String::new(),
+        // Go's testApp points X11KeymapPath at os.DevNull so the runit write
+        // succeeds without a real xorg.conf.d tree; a test that cares about
+        // the X11 file overrides it via `set_x11_keymap_path`.
+        x11_keymap_path: "/dev/null".to_string(),
         uid_set: false,
         uid: 0,
     });
@@ -125,4 +132,16 @@ pub fn argv(command: &Command) -> String {
         out.push_str(arg);
     }
     out
+}
+
+/// Creates a fresh, process-unique directory under the system temp dir and
+/// returns its path, mirroring Go's `t.TempDir()`. The caller cleans it up;
+/// uniqueness keeps parallel tests from colliding.
+pub fn temp_dir(label: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("redku-host-{label}-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    dir
 }
