@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -51,48 +52,79 @@ func writeWallState(path string) error {
 	return os.Rename(name, out)
 }
 
-// hyprpaperRunning asks the compositor whether a hyprpaper instance answers. A
-// session that logged in before the daemon was installed has none, and the
-// first pick would otherwise look like a failure.
+// hyprpaperRunning is a process check: hyprctl's hyprpaper IPC no longer
+// matches hyprpaper 0.8's Hyprwire socket (every request answers "invalid
+// hyprpaper request"), so painting goes through a config file instead.
 func hyprpaperRunning() bool {
-	out, err := exec.Command("hyprctl", "hyprpaper", "listloaded").CombinedOutput()
-	if err != nil {
-		return false
-	}
-	return !strings.Contains(strings.ToLower(string(out)), "no such request")
+	return exec.Command("pgrep", "-x", "hyprpaper").Run() == nil
 }
 
-// ensureHyprpaper starts hyprpaper detached and waits for its socket. Best
-// effort: a missing binary is reported by the caller's next preload.
+func hyprpaperConf() string { return filepath.Join(stateDir(), "hyprpaper.conf") }
+
+func wallpaperMonitors() []string {
+	out, err := exec.Command("hyprctl", "monitors", "-j").Output()
+	var names []string
+	if err == nil {
+		var mons []struct {
+			Name string `json:"name"`
+		}
+		if jerr := json.Unmarshal(out, &mons); jerr == nil {
+			for _, m := range mons {
+				if m.Name != "" {
+					names = append(names, m.Name)
+				}
+			}
+		}
+	}
+	if len(names) == 0 {
+		names = []string{""}
+	}
+	return names
+}
+
+func writeHyprpaperConf(img string) error {
+	if err := os.MkdirAll(stateDir(), 0o755); err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, m := range wallpaperMonitors() {
+		fmt.Fprintf(&b, "wallpaper {\n    monitor = %s\n    path = %s\n}\n", m, img)
+	}
+	return os.WriteFile(hyprpaperConf(), []byte(b.String()), 0o644)
+}
+
+func spawnHyprpaper() error {
+	cmd := exec.Command("hyprpaper")
+	if _, err := os.Stat(hyprpaperConf()); err == nil {
+		cmd.Args = append(cmd.Args, "-c", hyprpaperConf())
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Stdout, cmd.Stderr = nil, nil
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
+}
+
+func restartHyprpaper() error {
+	_ = exec.Command("pkill", "-x", "hyprpaper").Run()
+	return spawnHyprpaper()
+}
+
+// ensureHyprpaper starts hyprpaper detached (with the daemon's config when
+// one is recorded) and waits for the process. Best effort.
 func ensureHyprpaper() {
 	if hyprpaperRunning() {
 		return
 	}
-	cmd := exec.Command("hyprpaper")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Stdout, cmd.Stderr = nil, nil
-	if err := cmd.Start(); err != nil {
-		return
-	}
-	go cmd.Wait()
+	_ = spawnHyprpaper()
 	for i := 0; i < 20; i++ {
 		if hyprpaperRunning() {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-}
-
-func hyprctlHyprpaper(args ...string) error {
-	out, err := exec.Command("hyprctl", append([]string{"hyprpaper"}, args...)...).CombinedOutput()
-	if err == nil {
-		return nil
-	}
-	msg := strings.TrimSpace(string(out))
-	if msg == "" {
-		msg = err.Error()
-	}
-	return fmt.Errorf("%s", msg)
 }
 
 // setWallpaper records path as the current still, hands it to hyprpaper on every
@@ -112,17 +144,13 @@ func (d *daemon) setWallpaper(path string) string {
 	if !stillExtensions[strings.ToLower(filepath.Ext(abs))] {
 		return "err wallpaper: hyprpaper paints stills only (.jpg, .png, .webp, .gif)"
 	}
-	ensureHyprpaper()
-	if err := hyprctlHyprpaper("preload", abs); err != nil {
-		return "err wallpaper: preload: " + err.Error()
-	}
-	// An empty monitor slot means every output: one still for the whole desktop,
-	// which is what the picker offers.
-	if err := hyprctlHyprpaper("wallpaper", ","+abs); err != nil {
-		return "err wallpaper: apply: " + err.Error()
-	}
-	_ = hyprctlHyprpaper("unload", "unused")
 	if err := writeWallState(abs); err != nil {
+		return "err wallpaper: " + err.Error()
+	}
+	if err := writeHyprpaperConf(abs); err != nil {
+		return "err wallpaper: " + err.Error()
+	}
+	if err := restartHyprpaper(); err != nil {
 		return "err wallpaper: " + err.Error()
 	}
 	d.scheduleTheme()
@@ -130,18 +158,17 @@ func (d *daemon) setWallpaper(path string) string {
 }
 
 // restoreWallpaper repaints the still recorded at the last pick on a fresh
-// session. hyprpaper keeps no config file and starts with a blank surface, so
-// without this a login would sit on the compositor's fallback colour until the
-// user picked again. Best effort and silent: no record, no hyprctl, or a file
-// that has since moved all mean "leave it blank and wait for a pick".
+// session by writing the daemon hyprpaper config and restarting it. Best
+// effort and silent: no record, or a file that has since moved, means
+// "leave it blank and wait for a pick".
 func (d *daemon) restoreWallpaper() {
 	abs := restorableStill()
 	if abs == "" {
 		return
 	}
-	ensureHyprpaper()
-	_ = hyprctlHyprpaper("preload", abs)
-	_ = hyprctlHyprpaper("wallpaper", ","+abs)
+	if err := writeHyprpaperConf(abs); err == nil {
+		_ = restartHyprpaper()
+	}
 }
 
 // restorableStill answers the recorded still worth repainting, or "" when the

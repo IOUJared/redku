@@ -254,27 +254,64 @@ fn setsid_preexec(cmd: &mut std::process::Command) {
 }
 
 pub(crate) fn hyprpaper_running() -> bool {
-    let out = std::process::Command::new("hyprctl")
-        .args(["hyprpaper", "listloaded"])
-        .output();
-    match out {
-        Ok(out) if out.status.success() => {
-            !String::from_utf8_lossy(&out.stdout)
-                .to_lowercase()
-                .contains("no such request")
-                && !String::from_utf8_lossy(&out.stderr)
-                    .to_lowercase()
-                    .contains("no such request")
-        }
-        _ => false,
-    }
+    // hyprctl's hyprpaper IPC no longer matches hyprpaper 0.8's Hyprwire
+    // socket (every request answers "invalid hyprpaper request"), so
+    // liveness is a process check and painting goes through a config file.
+    std::process::Command::new("pgrep")
+        .args(["-x", "hyprpaper"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
-pub(crate) fn ensure_hyprpaper() {
-    if hyprpaper_running() {
-        return;
+fn hyprpaper_conf() -> PathBuf {
+    state_dir().join("hyprpaper.conf")
+}
+
+fn monitors() -> Vec<String> {
+    let out = std::process::Command::new("hyprctl")
+        .args(["monitors", "-j"])
+        .output();
+    let mut names = Vec::new();
+    if let Ok(out) = out {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+            if let Some(arr) = v.as_array() {
+                for m in arr {
+                    if let Some(n) = m.get("name").and_then(|n| n.as_str()) {
+                        if !n.is_empty() {
+                            names.push(n.to_string());
+                        }
+                    }
+                }
+            }
+        }
     }
+    if names.is_empty() {
+        names.push(String::new());
+    }
+    names
+}
+
+fn write_hyprpaper_conf(img: &str) -> Result<(), String> {
+    let dir = state_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut s = String::new();
+    for m in monitors() {
+        s.push_str(&format!(
+            "wallpaper {{\n    monitor = {m}\n    path = {img}\n}}\n"
+        ));
+    }
+    std::fs::write(hyprpaper_conf(), s).map_err(|e| e.to_string())
+}
+
+fn spawn_hyprpaper() -> Result<(), String> {
     let mut cmd = std::process::Command::new("hyprpaper");
+    let conf = hyprpaper_conf();
+    if conf.is_file() {
+        cmd.args(["-c", &conf.to_string_lossy()]);
+    }
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
     setsid_preexec(&mut cmd);
     match cmd.spawn() {
@@ -282,8 +319,27 @@ pub(crate) fn ensure_hyprpaper() {
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
+            Ok(())
         }
-        Err(_) => return,
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn restart_hyprpaper() -> Result<(), String> {
+    let _ = std::process::Command::new("pkill")
+        .args(["-x", "hyprpaper"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    spawn_hyprpaper()
+}
+
+pub(crate) fn ensure_hyprpaper() {
+    if hyprpaper_running() {
+        return;
+    }
+    if spawn_hyprpaper().is_err() {
+        return;
     }
     for _ in 0..20 {
         if hyprpaper_running() {
@@ -291,26 +347,6 @@ pub(crate) fn ensure_hyprpaper() {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-}
-
-pub(crate) fn hyprctl_hyprpaper(args: &[&str]) -> Result<(), String> {
-    let mut argv: Vec<&str> = vec!["hyprpaper"];
-    argv.extend_from_slice(args);
-    let out = std::process::Command::new("hyprctl")
-        .args(&argv)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let mut msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if msg.is_empty() {
-        msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    }
-    if msg.is_empty() {
-        msg = format!("exit {}", out.status.code().unwrap_or(-1));
-    }
-    Err(msg)
 }
 
 /// setWallpaper (wallpaper.go): returns "ok" or "err ..." reply strings.
@@ -338,15 +374,13 @@ pub(crate) fn set_wallpaper(path: &str) -> String {
     if !is_still_ext(&abs) {
         return "err wallpaper: hyprpaper paints stills only (.jpg, .png, .webp, .gif)".to_string();
     }
-    ensure_hyprpaper();
-    if let Err(e) = hyprctl_hyprpaper(&["preload", &abs]) {
-        return format!("err wallpaper: preload: {e}");
-    }
-    if let Err(e) = hyprctl_hyprpaper(&["wallpaper", &format!(",{abs}")]) {
-        return format!("err wallpaper: apply: {e}");
-    }
-    let _ = hyprctl_hyprpaper(&["unload", "unused"]);
     if let Err(e) = write_wall_state(&abs) {
+        return format!("err wallpaper: {e}");
+    }
+    if let Err(e) = write_hyprpaper_conf(&abs) {
+        return format!("err wallpaper: {e}");
+    }
+    if let Err(e) = restart_hyprpaper() {
         return format!("err wallpaper: {e}");
     }
     super::schedule_theme();
@@ -358,9 +392,9 @@ pub(crate) fn restore_wallpaper() {
     if abs.is_empty() {
         return;
     }
-    ensure_hyprpaper();
-    let _ = hyprctl_hyprpaper(&["preload", &abs]);
-    let _ = hyprctl_hyprpaper(&["wallpaper", &format!(",{abs}")]);
+    if write_hyprpaper_conf(&abs).is_ok() {
+        let _ = restart_hyprpaper();
+    }
 }
 
 pub(crate) fn restorable_still() -> String {
@@ -400,10 +434,20 @@ mod tests {
             dir.path(),
             "hyprctl",
             &format!(
-                "if [ \"$1\" = hyprpaper ] && [ \"$2\" = listloaded ]; then echo 'loaded: 1'; exit 0; fi\nprintf '%s\\n' \"$*\" >> \"{}\"\nexit 0",
+                "if [ \"$1\" = monitors ]; then echo '[{{\"name\":\"DP-1\"}},{{\"name\":\"DP-2\"}}]'; exit 0; fi\nprintf '%s\\n' \"$*\" >> \"{}\"\nexit 0",
                 log.display()
             ),
         );
+        for tool in ["hyprpaper", "pkill"] {
+            write_shim(
+                dir.path(),
+                tool,
+                &format!(
+                    "printf '%s %s\\n' \"{tool}\" \"$*\" >> \"{}\"\nexit 0",
+                    log.display()
+                ),
+            );
+        }
         (dir, log)
     }
 
@@ -411,6 +455,19 @@ mod tests {
         std::fs::read_to_string(log)
             .map(|s| s.trim().lines().map(|l| l.to_string()).collect())
             .unwrap_or_default()
+    }
+
+    // The hyprpaper spawn is detached, so its shim may log a moment after
+    // set_wallpaper returns; pkill (synchronous) lands first.
+    fn wait_for_spawn(log: &Path) -> Vec<String> {
+        for _ in 0..100 {
+            let calls = read_calls(log);
+            if calls.len() >= 2 {
+                return calls;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        read_calls(log)
     }
 
     #[test]
@@ -427,13 +484,20 @@ mod tests {
         assert_eq!(set_wallpaper(&img.to_string_lossy()), "ok");
         let recorded = std::fs::read_to_string(state.join("redku-wallpaper")).unwrap();
         assert_eq!(recorded.trim(), img.to_str().unwrap());
-        let calls = read_calls(&log);
-        let want = vec![
-            format!("hyprpaper preload {}", img.display()),
-            format!("hyprpaper wallpaper ,{}", img.display()),
-            "hyprpaper unload unused".to_string(),
-        ];
-        assert_eq!(calls, want);
+        let conf = std::fs::read_to_string(state.join("hyprpaper.conf")).unwrap();
+        let want_conf = format!(
+            "wallpaper {{\n    monitor = DP-1\n    path = {0}\n}}\nwallpaper {{\n    monitor = DP-2\n    path = {0}\n}}\n",
+            img.display()
+        );
+        assert_eq!(conf, want_conf);
+        let calls = wait_for_spawn(&log);
+        assert_eq!(
+            calls,
+            vec![
+                "pkill -x hyprpaper".to_string(),
+                format!("hyprpaper -c {}", state.join("hyprpaper.conf").display()),
+            ]
+        );
     }
 
     #[test]
@@ -462,6 +526,7 @@ mod tests {
             );
         }
         assert!(!state.join("redku-wallpaper").exists());
+        assert!(!state.join("hyprpaper.conf").exists());
     }
 
     #[test]
@@ -506,11 +571,13 @@ mod tests {
         // schedule_theme no-ops while PAINT_TX is unset (no register() call).
         let args: Vec<String> = vec!["set".to_string(), img.to_string_lossy().to_string()];
         assert_eq!(wallpaper_verb(&args), "ok");
-        let calls = read_calls(&log);
+        let calls = wait_for_spawn(&log);
         assert!(
-            !calls.is_empty() && calls[0] == format!("hyprpaper preload {}", img.display()),
+            calls.iter().any(|c| c.starts_with("hyprpaper -c ")),
             "{calls:?}"
         );
+        let conf = std::fs::read_to_string(state.join("hyprpaper.conf")).unwrap();
+        assert!(conf.contains(img.to_str().unwrap()), "{conf}");
         let got = wallpaper_verb(&["take".to_string()]);
         assert!(got.starts_with("err wallpaper:"), "{got}");
     }

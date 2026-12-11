@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeHyprctl puts a stub hyprctl on PATH that records its argv and answers the
@@ -14,11 +15,17 @@ func fakeHyprctl(t *testing.T) string {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls")
 	script := "#!/bin/sh\n" +
-		"if [ \"$1\" = hyprpaper ] && [ \"$2\" = listloaded ]; then echo 'loaded: 1'; exit 0; fi\n" +
+		"if [ \"$1\" = monitors ]; then echo '[{\"name\":\"DP-1\"},{\"name\":\"DP-2\"}]'; exit 0; fi\n" +
 		"printf '%s\\n' \"$*\" >> " + log + "\n" +
 		"exit 0\n"
 	if err := os.WriteFile(filepath.Join(dir, "hyprctl"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	for _, tool := range []string{"hyprpaper", "pkill"} {
+		s := "#!/bin/sh\nprintf '%s %s\\n' \"" + tool + "\" \"$*\" >> " + log + "\nexit 0\n"
+		if err := os.WriteFile(filepath.Join(dir, tool), []byte(s), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log
@@ -55,14 +62,27 @@ func TestSetWallpaperPaintsAndRecords(t *testing.T) {
 		t.Fatalf("state = %q, want %q", got, img)
 	}
 
-	calls := readCalls(t, log)
-	want := []string{
-		"hyprpaper preload " + img,
-		"hyprpaper wallpaper ," + img,
-		"hyprpaper unload unused",
+	conf, err := os.ReadFile(filepath.Join(state, "hyprpaper.conf"))
+	if err != nil {
+		t.Fatalf("hyprpaper conf: %v", err)
 	}
+	wantConf := "wallpaper {\n    monitor = DP-1\n    path = " + img + "\n}\n" +
+		"wallpaper {\n    monitor = DP-2\n    path = " + img + "\n}\n"
+	if string(conf) != wantConf {
+		t.Fatalf("hyprpaper conf = %q, want %q", conf, wantConf)
+	}
+	// The hyprpaper spawn is detached; poll briefly for its log line.
+	var calls []string
+	for i := 0; i < 100; i++ {
+		calls = readCalls(t, log)
+		if len(calls) >= 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	want := []string{"pkill -x hyprpaper", "hyprpaper -c " + filepath.Join(state, "hyprpaper.conf")}
 	if len(calls) != len(want) {
-		t.Fatalf("hyprctl calls = %q, want %q", calls, want)
+		t.Fatalf("calls = %q, want %q", calls, want)
 	}
 	for i := range want {
 		if calls[i] != want[i] {
@@ -101,6 +121,9 @@ func TestSetWallpaperRejectsNonStill(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(stateDir(), "redku-wallpaper")); !os.IsNotExist(err) {
 		t.Fatal("a rejected pick wrote the state file")
+	}
+	if _, err := os.Stat(filepath.Join(stateDir(), "hyprpaper.conf")); !os.IsNotExist(err) {
+		t.Fatal("a rejected pick wrote the hyprpaper conf")
 	}
 }
 
@@ -149,9 +172,26 @@ func TestDispatchWallpaper(t *testing.T) {
 	if got := d.dispatch("wallpaper set " + img); got != "ok" {
 		t.Fatalf("dispatch(wallpaper set) = %q, want ok", got)
 	}
-	calls := readCalls(t, log)
-	if len(calls) == 0 || calls[0] != "hyprpaper preload "+img {
-		t.Fatalf("stills call = %q", calls)
+	spawned := false
+	for i := 0; i < 100 && !spawned; i++ {
+		for _, c := range readCalls(t, log) {
+			if strings.HasPrefix(c, "hyprpaper -c ") {
+				spawned = true
+			}
+		}
+		if !spawned {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if !spawned {
+		t.Fatalf("hyprpaper spawn missing from calls = %q", readCalls(t, log))
+	}
+	conf, err := os.ReadFile(filepath.Join(stateDir(), "hyprpaper.conf"))
+	if err != nil {
+		t.Fatalf("hyprpaper conf: %v", err)
+	}
+	if !strings.Contains(string(conf), img) {
+		t.Fatalf("hyprpaper conf = %q, want it to mention %q", conf, img)
 	}
 	if got := d.dispatch("wallpaper take"); !strings.HasPrefix(got, "err wallpaper:") {
 		t.Fatalf("dispatch(wallpaper take) = %q, want rejection", got)
