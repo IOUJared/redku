@@ -284,9 +284,13 @@ also ported, mirroring `auth.go`; and `session` (`start` execs the runit
 `session-start` helper in place or drives systemd's
 `dbus-update-activation-environment` / `redku-power-cutover` /
 `systemctl try-restart` chain) is ported, mirroring `session.go`, while its
-`ensure`/`check`/`fix-wrappers` subcommands stay in Go's `turnstile.go`. The
+`ensure`/`check`/`fix-wrappers` subcommands stay in Go's `turnstile.go`.
+`capabilities` (one JSON object with the package manager, init, snapshots,
+AUR, and account-management/storage capabilities, including the
+`fedoraTablePath` dnf swap and the five `usersCapability` permission specs) is
+ported, mirroring `capabilities.go` and the `users.go` helpers it reads. The
 remaining verbs
-(`capabilities`, `svc`, `app`, `inhibit`, `transient`, `pkg`,
+(`svc`, `app`, `inhibit`, `transient`, `pkg`,
 `phone`, `users`) die with a "not yet ported"
 message, exit 1, exactly as the `redku` CLI slice does. The crate is NOT yet
 wired into `packaging/arch/PKGBUILD`/`stage.sh`; the shipped Go `redku-host`
