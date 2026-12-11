@@ -26,6 +26,7 @@ pub mod runner;
 pub mod session;
 pub mod snapshots;
 pub mod system;
+pub mod table;
 #[cfg(test)]
 mod testutil;
 pub mod transient;
