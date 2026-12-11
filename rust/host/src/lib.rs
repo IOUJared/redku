@@ -12,6 +12,8 @@
 pub mod app;
 pub mod detect;
 pub mod exit;
+pub mod network;
+pub mod power;
 pub mod repo;
 pub mod runner;
 pub mod snapshots;
@@ -131,9 +133,11 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "pkgmgr" => detect::pkgmgr_verb(app, args),
         "snapshots" => snapshots::snapshot_verb(app, args),
         "repo" => repo::repo_verb(app, args),
+        "power" => power::power_verb(app, args),
+        "network" => network::network_verb(app, args),
         // Verbs the Go binary wires but this slice does not port yet.
-        "capabilities" | "svc" | "app" | "inhibit" | "transient" | "session" | "pkg" | "power"
-        | "time" | "keymap" | "initramfs" | "auth" | "network" | "phone" | "users" => app.failf(
+        "capabilities" | "svc" | "app" | "inhibit" | "transient" | "session" | "pkg" | "time"
+        | "keymap" | "initramfs" | "auth" | "phone" | "users" => app.failf(
             &format!("the {verb} command is not yet ported to the Rust host"),
             &[],
         ),

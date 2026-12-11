@@ -29,6 +29,11 @@ pub struct Config {
     pub snapper_root_config: String,
     /// `/proc/cmdline`: the kernel command line a snapshot-look boot names.
     pub proc_cmdline: String,
+    /// The caller's effective UID, used to decide whether a helper needs
+    /// privilege escalation. `uid_set` mirrors Go's `UIDSet` so a test can pin
+    /// UID 0 (root) without tripping the `geteuid` default.
+    pub uid_set: bool,
+    pub uid: u32,
 }
 
 impl Config {
@@ -43,6 +48,8 @@ impl Config {
             systemd_runtime_dir: String::new(),
             snapper_root_config: String::new(),
             proc_cmdline: String::new(),
+            uid_set: false,
+            uid: 0,
         }
     }
 }
@@ -56,6 +63,7 @@ pub struct App {
     systemd_runtime_dir: String,
     snapper_root_config: String,
     proc_cmdline: String,
+    uid: u32,
 }
 
 impl App {
@@ -71,6 +79,13 @@ impl App {
             systemd_runtime_dir: defaulted(cfg.systemd_runtime_dir, "/run/systemd/system"),
             snapper_root_config: defaulted(cfg.snapper_root_config, "/etc/snapper/configs/root"),
             proc_cmdline: defaulted(cfg.proc_cmdline, "/proc/cmdline"),
+            // Go's `New`: an unset UID of zero means "the real euid", so a test
+            // pins root with `UIDSet = true, UID = 0`.
+            uid: if cfg.uid_set || cfg.uid != 0 {
+                cfg.uid
+            } else {
+                geteuid()
+            },
         }
     }
 
@@ -97,6 +112,11 @@ impl App {
     /// Reads the proc cmdline path.
     pub fn proc_cmdline(&self) -> &str {
         &self.proc_cmdline
+    }
+
+    /// The caller's effective UID, mirroring Go's `a.cfg.UID`.
+    pub fn uid(&self) -> u32 {
+        self.uid
     }
 
     /// Runs a command wired to the app's stdout and stderr, returning its
@@ -160,11 +180,24 @@ impl App {
     pub(crate) fn set_proc_cmdline(&mut self, path: String) {
         self.proc_cmdline = path;
     }
+
+    /// Pins the caller's UID, mirroring a Go test setting
+    /// `app.cfg.UID, app.cfg.UIDSet` together.
+    pub(crate) fn set_uid(&mut self, uid: u32) {
+        self.uid = uid;
+    }
 }
 
 /// Reads `key` from the process environment; "" when unset or not Unicode.
 fn env_var(key: &str) -> String {
     std::env::var(key).unwrap_or_default()
+}
+
+/// The caller's effective UID, mirroring `os.Geteuid`. `geteuid(2)` never
+/// fails on Linux, so this has no error path.
+fn geteuid() -> u32 {
+    // SAFETY: geteuid(2) is async-signal-safe and infallible.
+    unsafe { libc::geteuid() }
 }
 
 /// `value` when non-empty, else `fallback`, mirroring Go's `if x == ""` fill.

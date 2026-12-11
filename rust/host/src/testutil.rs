@@ -110,6 +110,8 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         systemd_runtime_dir: String::new(),
         snapper_root_config: "/dev/null".to_string(),
         proc_cmdline: "/dev/null".to_string(),
+        uid_set: false,
+        uid: 0,
     });
     (app, stdout, stderr)
 }
