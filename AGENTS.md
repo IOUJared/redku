@@ -288,9 +288,16 @@ also ported, mirroring `auth.go`; and `session` (`start` execs the runit
 `capabilities` (one JSON object with the package manager, init, snapshots,
 AUR, and account-management/storage capabilities, including the
 `fedoraTablePath` dnf swap and the five `usersCapability` permission specs) is
-ported, mirroring `capabilities.go` and the `users.go` helpers it reads. The
+ported, mirroring `capabilities.go` and the `users.go` helpers it reads.
+`app` (launch a command in a unique `app-redku-<label>-<hex>.scope` unit via
+`systemd-run`, or as a detached child on runit, scrubbing the QUICKSHELL crash
+environment around the launch) is ported, mirroring `app.go`; `inhibit` (exec
+`systemd-inhibit`/`elogind-inhibit` in place so login1's PID agrees) mirrors
+`environment.go`'s `Inhibit` and `envName`; and `transient` (systemd
+`systemd-run` scope/service and runit service directories with `sv` probing)
+mirrors `transient.go`. The
 remaining verbs
-(`svc`, `app`, `inhibit`, `transient`, `pkg`,
+(`svc`, `pkg`,
 `phone`, `users`) die with a "not yet ported"
 message, exit 1, exactly as the `redku` CLI slice does. The crate is NOT yet
 wired into `packaging/arch/PKGBUILD`/`stage.sh`; the shipped Go `redku-host`
