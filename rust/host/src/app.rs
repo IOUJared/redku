@@ -15,6 +15,14 @@ use crate::detect::{detect_init, InitSystem};
 use crate::exit::{EXIT_FAILURE, EXIT_USAGE};
 use crate::runner::{Command, Io, Result, Runner, SignalError};
 
+/// Package manager types, mirroring Go's `PackageManager` enum.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum PackageManager {
+    Pacman,
+    XBPS,
+    DNF,
+}
+
 /// The exit code the `app` verb returns when the requested program is not on
 /// `$PATH`, mirroring Go's `appCommandNotFound`.
 pub const APP_COMMAND_NOT_FOUND: i32 = 127;
@@ -284,6 +292,17 @@ impl App {
         &self.overlay
     }
 
+    /// Sets the package overlay table path, mirroring Go's direct field assignment in tests.
+    #[cfg(test)]
+    pub(crate) fn set_overlay(&mut self, path: String) {
+        self.overlay = path;
+    }
+
+    /// Sets the package overlay table path for production use.
+    pub fn set_overlay(&mut self, path: String) {
+        self.overlay = path;
+    }
+
     /// Reads the account (passwd) database path.
     pub fn passwd_path(&self) -> &str {
         &self.passwd_path
@@ -302,6 +321,34 @@ impl App {
     /// The caller's effective UID, mirroring Go's `a.cfg.UID`.
     pub fn uid(&self) -> u32 {
         self.uid
+    }
+
+    /// Determines the package manager in use, mirroring Go's `PackageManager()`.
+    /// Checks environment override first, then looks for package managers in order:
+    /// pacman, xbps-install, then rpm+dnf/dnf5.
+    pub fn package_manager(&self) -> std::result::Result<PackageManager, String> {
+        // Check environment override first
+        if let Some(override_value) = self.getenv("REDKU_HOST_PKGMGR").as_str().strip_suffix('\0') {
+            match override_value {
+                "pacman" => return Ok(PackageManager::Pacman),
+                "xbps" => return Ok(PackageManager::XBPS),
+                "dnf" => return Ok(PackageManager::DNF),
+                _ => return Err(format!("invalid REDKU_HOST_PKGMGR {}", override_value)),
+            }
+        }
+
+        // Check for package managers
+        if self.look_path("pacman") {
+            return Ok(PackageManager::Pacman);
+        }
+        if self.look_path("xbps-install") {
+            return Ok(PackageManager::XBPS);
+        }
+        if self.look_path("rpm") && (self.look_path("dnf5") || self.look_path("dnf")) {
+            return Ok(PackageManager::DNF);
+        }
+
+        Err("no supported package manager found".to_string())
     }
 
     /// The `$HOME` directory, mirroring Go's `home`: the configured getenv's
