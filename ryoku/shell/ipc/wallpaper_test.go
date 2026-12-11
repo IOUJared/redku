@@ -104,6 +104,39 @@ func TestSetWallpaperRejectsNonStill(t *testing.T) {
 	}
 }
 
+func TestRestorableStillMigratesLegacyState(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	img := filepath.Join(t.TempDir(), "legacy.png")
+	if err := os.WriteFile(img, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "ryoku-wallpaper"), []byte(img+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := restorableStill(); got != img {
+		t.Fatalf("restorableStill = %q, want %q", got, img)
+	}
+	got, err := os.ReadFile(filepath.Join(state, "redku-wallpaper"))
+	if err != nil {
+		t.Fatalf("migrated state file: %v", err)
+	}
+	if strings.TrimSpace(string(got)) != img {
+		t.Fatalf("migrated state = %q, want %q", got, img)
+	}
+	// A current record wins and is never overwritten by the legacy file.
+	img2 := filepath.Join(t.TempDir(), "current.png")
+	if err := os.WriteFile(img2, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "redku-wallpaper"), []byte(img2+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := restorableStill(); got != img2 {
+		t.Fatalf("restorableStill after current write = %q, want %q", got, img2)
+	}
+}
+
 func TestDispatchWallpaper(t *testing.T) {
 	log := fakeHyprctl(t)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())

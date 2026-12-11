@@ -17,6 +17,24 @@ pub(crate) fn wall_state() -> PathBuf {
     state_dir().join("redku-wallpaper")
 }
 
+fn legacy_wall_state() -> PathBuf {
+    state_dir().join("ryoku-wallpaper")
+}
+
+/// One-time rename migration: the pre-rename daemon recorded the still in
+/// `ryoku-wallpaper`; without this a first-boot Redku daemon finds no state,
+/// never starts hyprpaper, and the upgraded desktop loses its wallpaper.
+fn migrate_legacy_wall_state() {
+    let out = wall_state();
+    if out.exists() {
+        return;
+    }
+    let legacy = legacy_wall_state();
+    if legacy.is_file() {
+        let _ = std::fs::copy(&legacy, &out);
+    }
+}
+
 pub(crate) fn is_file(p: &str) -> bool {
     Path::new(p).is_file()
 }
@@ -30,6 +48,7 @@ pub(crate) fn is_video(p: &str) -> bool {
 }
 
 pub(crate) fn read_state() -> String {
+    migrate_legacy_wall_state();
     std::fs::read_to_string(wall_state())
         .map(|s| s.trim().to_string())
         .unwrap_or_default()
@@ -345,6 +364,7 @@ pub(crate) fn restore_wallpaper() {
 }
 
 pub(crate) fn restorable_still() -> String {
+    migrate_legacy_wall_state();
     let data = match std::fs::read_to_string(wall_state()) {
         Ok(d) => d,
         Err(_) => return String::new(),
@@ -442,6 +462,34 @@ mod tests {
             );
         }
         assert!(!state.join("redku-wallpaper").exists());
+    }
+
+    #[test]
+    fn wallpaper_migrates_legacy_state() {
+        let _guard = env_lock();
+        let mut env = EnvGuard::new();
+        let state = temp_dir("walllegacy");
+        env.set("XDG_STATE_HOME", state.path().to_str().unwrap());
+        let img_dir = temp_dir("walllegacyimg");
+        let img = img_dir.join("legacy.png");
+        write_file_bytes(&img, b"x");
+        std::fs::write(
+            state.join("ryoku-wallpaper"),
+            format!("{}\n", img.display()),
+        )
+        .unwrap();
+        assert_eq!(restorable_still(), img.to_string_lossy());
+        let migrated = std::fs::read_to_string(state.join("redku-wallpaper")).unwrap();
+        assert_eq!(migrated.trim(), img.to_string_lossy());
+        // A current record wins and is never overwritten by the legacy file.
+        let img2 = img_dir.join("current.png");
+        write_file_bytes(&img2, b"x");
+        std::fs::write(
+            state.join("redku-wallpaper"),
+            format!("{}\n", img2.display()),
+        )
+        .unwrap();
+        assert_eq!(restorable_still(), img2.to_string_lossy());
     }
 
     #[test]

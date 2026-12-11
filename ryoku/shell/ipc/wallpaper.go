@@ -148,6 +148,7 @@ func (d *daemon) restoreWallpaper() {
 // record is absent, empty, or names something hyprpaper cannot paint (a file the
 // user moved, or a clip left over from the ryogami era).
 func restorableStill() string {
+	migrateLegacyWallState()
 	data, err := os.ReadFile(wallState())
 	if err != nil {
 		return ""

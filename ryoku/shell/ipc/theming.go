@@ -40,6 +40,22 @@ func findHubBin() string {
 
 func wallState() string { return filepath.Join(stateDir(), "redku-wallpaper") }
 
+// migrateLegacyWallState is the one-time rename migration: the pre-rename
+// daemon recorded the still in ryoku-wallpaper. Without it a first-boot
+// Redku daemon finds no state, never starts hyprpaper, and the upgraded
+// desktop loses its wallpaper.
+func migrateLegacyWallState() {
+	out := wallState()
+	if _, err := os.Stat(out); err == nil {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(stateDir(), "ryoku-wallpaper"))
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(out, data, 0644)
+}
+
 func isFile(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && !st.IsDir()
@@ -54,6 +70,7 @@ func isVideo(p string) bool {
 }
 
 func readState() string {
+	migrateLegacyWallState()
 	b, err := os.ReadFile(wallState())
 	if err != nil {
 		return ""
