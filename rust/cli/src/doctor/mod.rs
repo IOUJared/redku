@@ -24,6 +24,7 @@ pub(crate) mod brand_logo;
 pub(crate) mod browser_theme;
 pub(crate) mod clickfinger;
 pub(crate) mod compositor_variants;
+pub(crate) mod config_tree;
 pub(crate) mod conflicting_files;
 pub(crate) mod cursor_theme;
 pub(crate) mod desktop_store;
@@ -69,6 +70,9 @@ pub(crate) mod service_manifest;
 pub(crate) mod session_components;
 pub(crate) mod session_target;
 pub(crate) mod shell_config;
+pub(crate) mod shell_daemon;
+pub(crate) mod shell_instances;
+pub(crate) mod shell_load;
 pub(crate) mod shelly;
 pub(crate) mod shipped_apps;
 pub(crate) mod sidebar_rework;
@@ -251,6 +255,18 @@ pub(crate) type ProviderApplyFn =
 pub(crate) type ProviderCanPluginsFn = Rc<dyn Fn() -> bool>;
 /// `wm.Open().Plugins(args...)`.
 pub(crate) type ProviderPluginsFn = Rc<dyn Fn(&[&str]) -> Result<Vec<u8>, String>>;
+/// `materializeNow`.
+pub(crate) type MaterializeNowFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `startSession`.
+pub(crate) type StartSessionFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `liveShells = liveShellInstances`.
+pub(crate) type LiveShellInstancesFn = Rc<dyn Fn() -> Vec<shell_instances::ShellInstance>>;
+/// `shellLoadStableWindow`.
+pub(crate) type ShellLoadStableWindowFn = Rc<dyn Fn() -> std::time::Duration>;
+/// `shellProbeWindow`.
+pub(crate) type ShellProbeWindowFn = Rc<dyn Fn() -> std::time::Duration>;
+/// `liveInstance` (the compositor's per-session handle).
+pub(crate) type WmInstanceFn = Rc<dyn Fn() -> String>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -322,6 +338,12 @@ pub(crate) struct Hooks {
     pub provider_apply: ProviderApplyFn,
     pub provider_can_plugins: ProviderCanPluginsFn,
     pub provider_plugins: ProviderPluginsFn,
+    pub materialize_now: MaterializeNowFn,
+    pub start_session: StartSessionFn,
+    pub live_shell_instances: LiveShellInstancesFn,
+    pub shell_load_stable_window: ShellLoadStableWindowFn,
+    pub shell_probe_window: ShellProbeWindowFn,
+    pub wm_instance: WmInstanceFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -685,6 +707,17 @@ impl Default for Hooks {
                 redku_wm::Client::open()
                     .plugins(args)
                     .map_err(|err| err.to_string())
+            }),
+            materialize_now: Rc::new(crate::updater::materialize::materialize),
+            start_session: Rc::new(|| crate::sys::run("redku-power-cutover", &["session-start"])),
+            live_shell_instances: Rc::new(shell_instances::live_shell_instances),
+            shell_load_stable_window: Rc::new(|| std::time::Duration::from_secs(3)),
+            shell_probe_window: Rc::new(|| std::time::Duration::from_secs(20)),
+            wm_instance: Rc::new(|| {
+                redku_wm::Client::open()
+                    .caps()
+                    .map(|caps| caps.instance)
+                    .unwrap_or_default()
             }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
@@ -1540,6 +1573,26 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "compositor desktop variants",
         Rc::new(compositor_variants::reconcile_compositor_variants),
+        &mut checks,
+    );
+    push(
+        "compositor config tree",
+        Rc::new(config_tree::reconcile_config_tree),
+        &mut checks,
+    );
+    push(
+        "desktop loads",
+        Rc::new(shell_load::reconcile_shell_load),
+        &mut checks,
+    );
+    push(
+        "redku shell daemon",
+        Rc::new(shell_daemon::reconcile_shell_daemon),
+        &mut checks,
+    );
+    push(
+        "duplicate desktop instances",
+        Rc::new(shell_instances::reconcile_shell_instances),
         &mut checks,
     );
     // keyring unlock policy lands with the internal/keyring port.

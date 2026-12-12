@@ -28,7 +28,7 @@ pub(crate) fn parse_start_ticks(stat: &str) -> Option<u64> {
     fields[19].parse::<u64>().ok()
 }
 
-fn proc_start_ticks(pid: i32) -> Option<u64> {
+pub(crate) fn proc_start_ticks(pid: i32) -> Option<u64> {
     let body = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     parse_start_ticks(&body)
 }
