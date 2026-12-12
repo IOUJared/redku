@@ -1134,7 +1134,7 @@ impl GlobalPage {
             }
         };
 
-        GlobalPage {
+        let page = GlobalPage {
             settings,
             snapshot_error,
             feedback: String::new(),
@@ -1150,7 +1150,16 @@ impl GlobalPage {
             icon_error,
             dragging: None,
             slider_bounds: Rc::new(RefCell::new(HashMap::new())),
-        }
+        };
+        // Live settings subscription (QML Settings.revision): frames
+        // replace the tree; the timezone/location fields keep their
+        // typed text (they apply on Apply, like QML's local drafts).
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            this.settings = frame;
+            this.snapshot_error = None;
+            cx.notify();
+        });
+        page
     }
 
     fn patch(&mut self, cx: &mut Context<Self>, path: &str, value: Value) -> bool {
@@ -1650,7 +1659,7 @@ pub struct DesktopPage {
 }
 
 impl DesktopPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         let (settings, snapshot_error) = load_settings_snapshot();
         let mut page = DesktopPage {
             settings,
@@ -1662,6 +1671,11 @@ impl DesktopPage {
             clip_busy: false,
         };
         page.load_clip_stats();
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            this.settings = frame;
+            this.snapshot_error = None;
+            cx.notify();
+        });
         page
     }
 
@@ -2016,7 +2030,7 @@ impl SoundsPage {
                 rows,
             });
         }
-        SoundsPage {
+        let page = SoundsPage {
             settings,
             snapshot_error,
             feedback: String::new(),
@@ -2024,7 +2038,33 @@ impl SoundsPage {
             groups,
             dragging: None,
             slider_bounds: Rc::new(RefCell::new(HashMap::new())),
+        };
+        // Live settings subscription: clean rows track the frame;
+        // a row whose field holds typed-unapplied text is kept.
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            this.adopt_settings_frame(cx, &frame);
+        });
+        page
+    }
+
+    fn adopt_settings_frame(&mut self, cx: &mut Context<Self>, frame: &Value) {
+        self.settings = frame.clone();
+        self.snapshot_error = None;
+        for group in self.groups.iter_mut() {
+            for row in group.rows.iter_mut() {
+                let data = sound_event_data(frame, &row.event, &row.label, &row.desc);
+                row.enabled = data.enabled;
+                let field_text = row.field.read(cx).text.clone();
+                if field_text == row.file {
+                    if field_text != data.file {
+                        let text = data.file.clone();
+                        row.field.update(cx, |tf, _cx| tf.text = text);
+                    }
+                    row.file = data.file;
+                }
+            }
         }
+        cx.notify();
     }
 
     fn master_on(&self) -> bool {

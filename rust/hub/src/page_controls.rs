@@ -22,8 +22,8 @@
 //! an editor, so here they get rows of their own (Segmented position,
 //! slider/stepper/text edge gap) editing the same fields inside the
 //! same whole-object patch; patches are synchronous daemon round trips
-//! state loads once from a snapshot in `new` (no live
-//! `Settings.revision` subscription yet), like the other GPUI pages.
+//! is live: a `settings` subscription adopts frames adoptExternal-style
+//! (clean drafts track the daemon, dirty drafts are kept).
 
 use std::collections::HashSet;
 
@@ -667,7 +667,7 @@ impl ControlsPage {
             field.text = edge_gap_text;
             field
         });
-        ControlsPage {
+        let page = ControlsPage {
             config: confirmed.clone(),
             confirmed: confirmed.clone(),
             retry: confirmed,
@@ -677,7 +677,29 @@ impl ControlsPage {
             snapshot_error,
             edge_gap_field,
             scroll: ScrollHandle::new(),
+        };
+        // Live settings subscription (QML Settings.revision): frames
+        // adopt adoptExternal-style — clean drafts track the daemon,
+        // a dirty draft is kept while confirmed tracks the frame.
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            this.adopt_settings_frame(cx, &frame);
+        });
+        page
+    }
+
+    fn adopt_settings_frame(&mut self, cx: &mut Context<Self>, frame: &Value) {
+        let Some(controls) = frame.get("controls") else {
+            return;
+        };
+        let new_confirmed = normalize_controls(Some(controls));
+        let was_clean = same_config(&self.config, &self.confirmed);
+        self.confirmed = new_confirmed;
+        if was_clean {
+            self.config = self.confirmed.clone();
+            self.sync_edge_gap_field(cx);
         }
+        self.snapshot_error = None;
+        cx.notify();
     }
 
     fn footer_text(&self) -> String {
