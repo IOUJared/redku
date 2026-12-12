@@ -1,9 +1,6 @@
-//! Users page (GPUI slice): people accounts.
-//!
-//! Deviation (required note): in QML this is the Users tab of GlobalPage
-//! (`GlobalPage.qml` tailTabs → `pages/users/UsersTab.qml`); as a GPUI
-//! slice it becomes its own section/page here instead of a tab inside
-//! General. The account half ports UsersTab + `users/*` (UserCard,
+//! Users tab of the General page (QML `GlobalPage.qml` tailTabs →
+//! `pages/users/UsersTab.qml`), embedded by GlobalPage. The account
+//! half ports UsersTab + `users/*` (UserCard,
 //! AddPersonDialog, PasswordDialog, StorageLimitDialog,
 //! RemovePersonDialog). The login-shell/prompt pickers live on the
 //! Keybinds Apps tab's terminal card, as in QML.
@@ -1586,24 +1583,6 @@ impl Render for UsersPage {
             .text_color(rgba(TEXT))
             .p_6()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_size(px(20.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgba(TEXT))
-                            .child("Users"),
-                    )
-                    .child(
-                        div()
-                            .text_color(rgba(DIM))
-                            .child("People on this computer, your login shell and prompt."),
-                    ),
-            )
             .child(notice_line(&self.notice.clone(), self.notice_error))
             .child(
                 div()

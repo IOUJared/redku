@@ -620,6 +620,7 @@ enum Ctl {
 
 #[derive(Debug, Clone, Copy)]
 struct RowDef {
+    tab: &'static str,
     group: &'static str,
     key: &'static str,
     label: &'static str,
@@ -641,6 +642,7 @@ const fn row(
     ctl: Ctl,
 ) -> RowDef {
     RowDef {
+        tab: tab_of_group(group),
         group,
         key,
         label,
@@ -654,6 +656,33 @@ const fn row(
         precision: 2,
     }
 }
+
+/// The schema tab a group belongs to (GlobalPage.js `tab`): the
+/// DESKTOP group rides the Appearance tab, everything else sits on
+/// Region & fonts. Sounds/Users are tail tabs (SchemaPage tailTabs).
+const fn tab_of_group(group: &str) -> &'static str {
+    const fn eq(a: &str, b: &str) -> bool {
+        let (a, b) = (a.as_bytes(), b.as_bytes());
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] != b[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+    if eq(group, "DESKTOP") {
+        "Appearance"
+    } else {
+        "Region & fonts"
+    }
+}
+
+const GLOBAL_TABS: &[&str] = &["Region & fonts", "Appearance", "Sounds", "Users"];
 
 static GLOBAL_ROWS: &[RowDef] = &[
     RowDef {
@@ -1082,6 +1111,9 @@ fn slider_control(
 // ---------------------------------------------------------------------------
 
 pub struct GlobalPage {
+    tab: String,
+    sounds_page: Option<Entity<SoundsPage>>,
+    users_page: Option<Entity<crate::page_users::UsersPage>>,
     settings: Value,
     snapshot_error: Option<String>,
     feedback: String,
@@ -1135,6 +1167,9 @@ impl GlobalPage {
         };
 
         let page = GlobalPage {
+            tab: "Region & fonts".to_string(),
+            sounds_page: None,
+            users_page: None,
             settings,
             snapshot_error,
             feedback: String::new(),
@@ -1160,6 +1195,17 @@ impl GlobalPage {
             cx.notify();
         });
         page
+    }
+
+    /// Lazily builds the tail-tab pages on first open (QML loads
+    /// SoundsSettings/UsersTab as part of GlobalPage).
+    fn ensure_tab_pages(&mut self, cx: &mut Context<Self>) {
+        if self.tab == "Sounds" && self.sounds_page.is_none() {
+            self.sounds_page = Some(cx.new(SoundsPage::new));
+        }
+        if self.tab == "Users" && self.users_page.is_none() {
+            self.users_page = Some(cx.new(crate::page_users::UsersPage::new));
+        }
     }
 
     fn patch(&mut self, cx: &mut Context<Self>, path: &str, value: Value) -> bool {
@@ -1600,6 +1646,9 @@ impl Render for GlobalPage {
         // simple; GLOBAL_ROWS is 'static.
         let rows: Vec<&'static RowDef> = GLOBAL_ROWS.iter().collect();
         for rowdef in rows {
+            if rowdef.tab != self.tab.as_str() {
+                continue;
+            }
             if rowdef.key == "deckFrost" && !get_bool(&self.settings, "deckFrostEnabled", false) {
                 continue;
             }
@@ -1614,7 +1663,33 @@ impl Render for GlobalPage {
                 sections.push(self.render_icon_section(cx));
             }
         }
-        div()
+        // SchemaPage tab bar: schema tabs first, then the Sounds and
+        // Users tail tabs.
+        let mut tabbar = div().flex().flex_row().flex_wrap().gap_1().px_5().pt_4();
+        for (index, tab) in GLOBAL_TABS.iter().enumerate() {
+            let selected = self.tab == *tab;
+            let picked = tab.to_string();
+            tabbar = tabbar.child(
+                div()
+                    .id(("global-tab", index as u64))
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgba(if selected { ACCENT } else { BORDER }))
+                    .bg(rgba(if selected { ACCENT } else { PANEL }))
+                    .text_color(rgba(if selected { ON_ACCENT } else { DIM }))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.tab = picked.clone();
+                        this.ensure_tab_pages(cx);
+                        cx.notify();
+                    }))
+                    .child(tab.to_string()),
+            );
+        }
+
+        let mut root = div()
             .id("global-root")
             .size_full()
             .flex()
@@ -1628,7 +1703,31 @@ impl Render for GlobalPage {
                 MouseButton::Left,
                 cx.listener(|this, _ev: &MouseUpEvent, _w, cx| this.on_slider_up(cx)),
             )
-            .child(
+            .child(tabbar);
+        if self.tab == "Sounds" {
+            if let Some(page) = &self.sounds_page {
+                root = root.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(page.clone()),
+                );
+            }
+        } else if self.tab == "Users" {
+            if let Some(page) = &self.users_page {
+                root = root.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(page.clone()),
+                );
+            }
+        } else {
+            root = root.child(
                 div()
                     .id("global-scroll")
                     .flex_1()
@@ -1640,7 +1739,9 @@ impl Render for GlobalPage {
                     .flex_col()
                     .gap_3()
                     .children(sections),
-            )
+            );
+        }
+        root
     }
 }
 
@@ -2628,5 +2729,23 @@ mod tests {
         // The formats enum from GlobalPage.js leads with "".
         assert_eq!(GLOBAL_ROWS[0].opts[0], "");
         assert_eq!(GLOBAL_ROWS[0].opts.len(), 37);
+    }
+    #[test]
+    fn global_tabs_cover_every_row_group() {
+        assert_eq!(tab_of_group("DESKTOP"), "Appearance");
+        assert_eq!(tab_of_group("REGION"), "Region & fonts");
+        assert_eq!(tab_of_group("FONT"), "Region & fonts");
+        for row in GLOBAL_ROWS {
+            assert!(
+                GLOBAL_TABS.contains(&row.tab),
+                "row {} tab {} not in GLOBAL_TABS",
+                row.key,
+                row.tab
+            );
+        }
+        assert_eq!(
+            GLOBAL_TABS,
+            &["Region & fonts", "Appearance", "Sounds", "Users"]
+        );
     }
 }

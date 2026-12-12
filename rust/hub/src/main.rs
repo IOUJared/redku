@@ -41,7 +41,6 @@ actions!(hub, [Quit]);
 enum Section {
     Profile,
     Global,
-    Users,
     Displays,
     Connections,
     Input,
@@ -54,7 +53,6 @@ enum Section {
     Desktop,
     Controls,
     Launcher,
-    Sounds,
     Keybinds,
     AppOverrides,
     WindowRules,
@@ -69,7 +67,6 @@ impl Section {
         &[
             Section::Profile,
             Section::Global,
-            Section::Users,
             Section::Displays,
             Section::Connections,
             Section::Input,
@@ -82,7 +79,6 @@ impl Section {
             Section::Desktop,
             Section::Controls,
             Section::Launcher,
-            Section::Sounds,
             Section::Keybinds,
             Section::AppOverrides,
             Section::WindowRules,
@@ -97,7 +93,6 @@ impl Section {
         match self {
             Section::Profile => "Profile",
             Section::Global => "General",
-            Section::Users => "Users",
             Section::Displays => "Displays",
             Section::Connections => "Connections",
             Section::Input => "Input",
@@ -110,7 +105,6 @@ impl Section {
             Section::Desktop => "Desktop",
             Section::Controls => "Controls",
             Section::Launcher => "App Launcher",
-            Section::Sounds => "Sounds",
             Section::Keybinds => "Keybinds",
             Section::AppOverrides => "App Overrides",
             Section::WindowRules => "Window Rules",
@@ -134,7 +128,6 @@ struct Hub {
     // load state synchronously through the backend and the shell daemon).
     global: Option<Entity<page_global::GlobalPage>>,
     desktop: Option<Entity<page_global::DesktopPage>>,
-    sounds: Option<Entity<page_global::SoundsPage>>,
     session: Option<Entity<page_lists::SessionPage>>,
     window_rules: Option<Entity<page_lists::WindowRulesPage>>,
     app_overrides: Option<Entity<page_lists::AppOverridesPage>>,
@@ -150,7 +143,6 @@ struct Hub {
     keybinds_page: Option<Entity<page_keybinds::KeybindsPage>>,
     gpu: Option<Entity<page_gpu::GpuPage>>,
     profile: Option<Entity<page_profile::ProfilePage>>,
-    users: Option<Entity<page_users::UsersPage>>,
     displays: Option<Entity<page_displays::DisplaysPage>>,
 }
 
@@ -171,7 +163,6 @@ impl Hub {
             status_line: String::new(),
             global: None,
             desktop: None,
-            sounds: None,
             session: None,
             window_rules: None,
             app_overrides: None,
@@ -187,7 +178,6 @@ impl Hub {
             keybinds_page: None,
             gpu: None,
             profile: None,
-            users: None,
             displays: None,
         };
         hub.refresh_status();
@@ -227,11 +217,6 @@ impl Hub {
             Section::Desktop => {
                 if self.desktop.is_none() {
                     self.desktop = Some(cx.new(page_global::DesktopPage::new));
-                }
-            }
-            Section::Sounds => {
-                if self.sounds.is_none() {
-                    self.sounds = Some(cx.new(page_global::SoundsPage::new));
                 }
             }
             Section::Session => {
@@ -302,11 +287,6 @@ impl Hub {
             Section::Profile => {
                 if self.profile.is_none() {
                     self.profile = Some(cx.new(page_profile::ProfilePage::new));
-                }
-            }
-            Section::Users => {
-                if self.users.is_none() {
-                    self.users = Some(cx.new(page_users::UsersPage::new));
                 }
             }
             Section::Displays => {
@@ -623,7 +603,6 @@ impl Render for Hub {
             Section::Status => self.render_status(cx).into_any(),
             Section::Global => Self::render_page(&self.global),
             Section::Desktop => Self::render_page(&self.desktop),
-            Section::Sounds => Self::render_page(&self.sounds),
             Section::Session => Self::render_page(&self.session),
             Section::WindowRules => Self::render_page(&self.window_rules),
             Section::AppOverrides => Self::render_page(&self.app_overrides),
@@ -638,7 +617,6 @@ impl Render for Hub {
             Section::Controls => Self::render_page(&self.controls),
             Section::Gpu => Self::render_page(&self.gpu),
             Section::Profile => Self::render_page(&self.profile),
-            Section::Users => Self::render_page(&self.users),
             Section::Displays => Self::render_page(&self.displays),
         };
         div()
