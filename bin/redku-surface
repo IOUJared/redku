@@ -143,6 +143,10 @@ PROTECTED = [
         r"RPM-GPG-KEY-ryoku",
         # The install-time account name.
         r"/home/ryoku(?![-\w])",
+        # The legacy wallpaper state file a first-boot daemon migrates from.
+        # The installed name is redku-wallpaper; this token only ever names
+        # the old file being read, moved or seeded in a test.
+        r"ryoku-wallpaper(?![\w-])",
         # The QML namespace keeps its name, so its module directories do too:
         # the modules themselves, and the import root a build script names as a
         # directory (`$dest/Ryoku`, `$build/qml/Ryoku/$module`).
