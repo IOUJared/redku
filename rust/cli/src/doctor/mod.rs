@@ -13,6 +13,7 @@
 //! migration ledger.
 
 pub(crate) mod bar_style;
+pub(crate) mod boot_guard;
 pub(crate) mod bounded_probe;
 pub(crate) mod conflicting_files;
 pub(crate) mod dismissals;
@@ -27,8 +28,10 @@ pub(crate) mod pacman_candy;
 pub(crate) mod pacman_lock;
 pub(crate) mod provision;
 pub(crate) mod reconcile_snapshots;
+pub(crate) mod repo_pointer;
 pub(crate) mod report;
 pub(crate) mod shell_config;
+pub(crate) mod sleep_guard;
 pub(crate) mod snapper;
 pub(crate) mod snapper_access;
 pub(crate) mod snapshots_toplevel;
@@ -107,6 +110,20 @@ pub(crate) type RunOwnerLiveFn = Rc<dyn Fn(i32) -> bool>;
 pub(crate) type PkgOwnsFileFn = Rc<dyn Fn(&str) -> bool>;
 /// `sys.PacmanConf` (a var in Go so tests point it at a temp file).
 pub(crate) type PacmanConfFn = Rc<dyn Fn() -> String>;
+/// `bootGuardCheckout`.
+pub(crate) type BootGuardCheckoutFn = Rc<dyn Fn() -> bool>;
+/// `bootGuardShipped`.
+pub(crate) type BootGuardShippedFn = Rc<dyn Fn(&str) -> bool>;
+/// `bootGuardWritable`.
+pub(crate) type BootGuardWritableFn = Rc<dyn Fn() -> bool>;
+/// `bootGuardNotice`.
+pub(crate) type BootGuardNoticeFn = Rc<dyn Fn() -> Option<crate::updater::bootguard::BootNotice>>;
+/// `cutoverLockFree`.
+pub(crate) type CutoverLockFreeFn = Rc<dyn Fn() -> bool>;
+/// `userUnitActive`.
+pub(crate) type UserUnitActiveFn = Rc<dyn Fn(&str) -> bool>;
+/// `stopLeakedSleepGuard`.
+pub(crate) type StopLeakedSleepGuardFn = Rc<dyn Fn() -> Result<(), String>>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -134,6 +151,13 @@ pub(crate) struct Hooks {
     pub run_owner_live: RunOwnerLiveFn,
     pub pkg_owns_file: PkgOwnsFileFn,
     pub pacman_conf: PacmanConfFn,
+    pub boot_guard_checkout: BootGuardCheckoutFn,
+    pub boot_guard_shipped: BootGuardShippedFn,
+    pub boot_guard_writable: BootGuardWritableFn,
+    pub boot_guard_notice: BootGuardNoticeFn,
+    pub cutover_lock_free: CutoverLockFreeFn,
+    pub user_unit_active: UserUnitActiveFn,
+    pub stop_leaked_sleep_guard: StopLeakedSleepGuardFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -214,6 +238,33 @@ impl Default for Hooks {
                     .unwrap_or(false)
             }),
             pacman_conf: Rc::new(|| "/etc/pacman.conf".to_string()),
+            boot_guard_checkout: Rc::new(|| crate::sys::resolve_repo().is_some()),
+            boot_guard_shipped: Rc::new(|manager: &str| {
+                if manager == "xbps" {
+                    crate::sys::exists("/etc/sv/redku-boot-guard")
+                } else {
+                    crate::sys::exists("/usr/lib/systemd/system/redku-boot-guard.service")
+                }
+            }),
+            boot_guard_writable: Rc::new(boot_guard::boot_ok_writable),
+            boot_guard_notice: Rc::new(|| {
+                crate::updater::bootguard::boot_notice(
+                    &crate::updater::bootguard::BootGuardPaths::production(),
+                )
+            }),
+            cutover_lock_free: Rc::new(sleep_guard::cutover_lock_free),
+            user_unit_active: Rc::new(|unit: &str| {
+                host_service_code(&["--user", "is-active", unit]) == EXIT_OK
+            }),
+            stop_leaked_sleep_guard: Rc::new(|| {
+                let code =
+                    host_service_code(&["--user", "stop", "redku-power-cutover-guard.service"]);
+                if code != EXIT_OK {
+                    Err(format!("service stop exited {code}"))
+                } else {
+                    Ok(())
+                }
+            }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
                     .ok()
@@ -732,7 +783,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         Rc::new(stale_update_run::reconcile_stale_update_run),
         &mut checks,
     );
-    // leaked update sleep guard lands with the update-watch batch.
+    push(
+        "leaked update sleep guard",
+        Rc::new(sleep_guard::reconcile_leaked_sleep_guard),
+        &mut checks,
+    );
     push(
         "stale install crypt mapper",
         Rc::new(stale_crypt::reconcile_stale_crypt_mapper),
@@ -743,9 +798,19 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         Rc::new(package_channel::reconcile_ryoku_channel),
         &mut checks,
     );
-    // boot guard, checkout pointer, dev residue, desktop store, app
-    // aliases, clickfinger, cursor keys, session units, portal and
-    // audio reconcilers land in the following batches.
+    push(
+        "boot guard",
+        Rc::new(boot_guard::reconcile_boot_guard),
+        &mut checks,
+    );
+    push(
+        "update checkout pointer",
+        Rc::new(repo_pointer::reconcile_repo_pointer),
+        &mut checks,
+    );
+    // dev residue, desktop store, app aliases, clickfinger, cursor
+    // keys, session units, portal and audio reconcilers land in the
+    // following batches.
     push(
         "Material Symbols icon font",
         Rc::new(icon_font::reconcile_icon_font),
