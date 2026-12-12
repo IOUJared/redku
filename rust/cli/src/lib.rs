@@ -7,6 +7,7 @@
 //! clear "not yet ported" message; the shipped Go `redku` still provides
 //! them until each lands its parity gate and the packaging cutover flips.
 
+pub mod doctor;
 pub mod limine_efi;
 pub mod sys;
 pub mod updater;
@@ -103,15 +104,24 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "doctor" => match doctor::run(rest, &doctor::Hooks::default()) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
+        "debug" => match doctor::report::doctor_debug(rest, &doctor::Hooks::default()) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         "-h" | "--help" | "help" | "" => {
             print!("{USAGE}");
             0
         }
         // Commands the Go binary wires but this slice does not port yet.
-        "recovery" | "plugin" | "doctor" | "verify" | "debug" | "keyring" | "security-key"
-        | "keyboard" | "import" => die(&format!(
-            "the {command} command is not yet ported to the Rust CLI"
-        )),
+        "recovery" | "plugin" | "verify" | "keyring" | "security-key" | "keyboard" | "import" => {
+            die(&format!(
+                "the {command} command is not yet ported to the Rust CLI"
+            ))
+        }
         other => die(&format!("unknown command: {other}")),
     }
 }
@@ -178,7 +188,7 @@ mod tests {
 
     #[test]
     fn unported_commands_exit_1_with_a_clear_message() {
-        for command in ["doctor", "plugin", "keyring", "recovery"] {
+        for command in ["plugin", "keyring", "recovery"] {
             assert_eq!(dispatch(command, &[]), 1, "command {command:?}");
         }
     }

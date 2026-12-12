@@ -1,0 +1,1159 @@
+//! Doctor: the convergent reconcilers, mirroring `ryoku/cli/internal/doctor`
+//! package doctor. Idempotent checks (plus a fix where it's safe) for the
+//! stateful drift that `redku update` / `redku materialize` can't say
+//! declaratively: disk layout, package channel, session bits. Each one
+//! returns "ok" if the box already matches, else converges, prints the
+//! exact fix, or punts to a human.
+//!
+//! Whatever can't be fixed gets written down: `redku doctor --report`
+//! dumps the findings + system state to one shareable text file.
+//!
+//! Reconcilers are safe on every update. Retire one once every supported
+//! install has run it, so the set stays small instead of piling up like a
+//! migration ledger.
+
+pub(crate) mod bounded_probe;
+pub(crate) mod dismissals;
+pub(crate) mod explain;
+pub(crate) mod memory;
+pub(crate) mod provision;
+pub(crate) mod report;
+pub(crate) mod user_context;
+
+use std::rc::Rc;
+use std::sync::Mutex;
+
+use serde::Serialize;
+
+/// Host exit codes doctor compares against (`host.Exit*`).
+pub(crate) const EXIT_OK: i32 = 0;
+pub(crate) const EXIT_FALSE: i32 = 3;
+pub(crate) const EXIT_ABSENT: i32 = 4;
+pub(crate) const EXIT_NOT_PROVIDED: i32 = 5;
+
+const RYOKU_ISSUES_URL: &str = report::RYOKU_ISSUES_URL;
+
+// ---- host seams ---------------------------------------------------------------
+//
+// Go's package-level stubbable vars (doctorPackageManager and friends)
+// become fields of `Hooks`, with the same production behaviour: the env
+// overrides the host binary honours win first, then the binary answers.
+
+/// A failed user or system service, mirroring `host.ServiceFailure`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ServiceFailure {
+    pub scope: String,
+    pub name: String,
+}
+
+/// `doctorReconcilers`: the registered checks, in Go's order.
+pub(crate) type ReconcilersFn = Rc<dyn Fn(&Hooks) -> Vec<Reconciler>>;
+/// `doctorPackageManager`.
+pub(crate) type PackageManagerFn = Rc<dyn Fn() -> Result<String, String>>;
+/// `doctorInitSystem`.
+pub(crate) type InitSystemFn = Rc<dyn Fn() -> Result<String, String>>;
+/// `doctorSnapshots`.
+pub(crate) type SnapshotsFn = Rc<dyn Fn() -> (bool, String)>;
+/// `doctorPackageInstalled`.
+pub(crate) type PackageInstalledFn = Rc<dyn Fn(&str) -> bool>;
+/// `doctorPackageAvailability`.
+pub(crate) type PackageAvailabilityFn = Rc<dyn Fn(&str) -> i32>;
+/// `doctorPackageInstall`.
+pub(crate) type PackageInstallFn = Rc<dyn Fn(&[String]) -> i32>;
+/// `doctorInstallAdvice`.
+pub(crate) type InstallAdviceFn = Rc<dyn Fn(&[String]) -> String>;
+/// `doctorService`.
+pub(crate) type ServiceFn = Rc<dyn Fn(&[&str]) -> i32>;
+/// `doctorFailedServices`.
+pub(crate) type FailedServicesFn = Rc<dyn Fn() -> (Vec<ServiceFailure>, Option<String>)>;
+/// `doctorOrphans`.
+pub(crate) type OrphansFn = Rc<dyn Fn() -> Result<Vec<String>, String>>;
+/// `doctorFindPendingConfig`.
+pub(crate) type FindPendingConfigFn = Rc<dyn Fn(&str) -> Vec<String>>;
+/// `doctorMaterialSymbolsVisible`.
+pub(crate) type MaterialSymbolsVisibleFn = Rc<dyn Fn() -> bool>;
+/// `reportPackageVersion`.
+pub(crate) type ReportPackageVersionFn = Rc<dyn Fn(&str) -> Option<String>>;
+/// `doctorMemoryPaths`.
+pub(crate) type MemoryPathsFn = Rc<dyn Fn() -> memory::MemoryPaths>;
+/// `doctorEffectiveUID`.
+pub(crate) type EuidFn = Rc<dyn Fn() -> u32>;
+/// `doctorLookupUser`.
+pub(crate) type LookupUserFn = Rc<dyn Fn(&str) -> Result<user_context::DoctorUser, String>>;
+/// `doctorCurrentUser`.
+pub(crate) type CurrentUserFn = Rc<dyn Fn() -> Result<user_context::DoctorUser, String>>;
+/// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
+pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
+
+/// The seams doctor's reconcilers run against. Production defaults talk
+/// to `redku-host`; tests stub the fields they exercise.
+#[derive(Clone)]
+#[allow(dead_code)] // fields the reconciler batches read as they land
+pub(crate) struct Hooks {
+    pub reconcilers: ReconcilersFn,
+    pub package_manager: PackageManagerFn,
+    pub init_system: InitSystemFn,
+    pub snapshots: SnapshotsFn,
+    pub package_installed: PackageInstalledFn,
+    pub package_availability: PackageAvailabilityFn,
+    pub package_install: PackageInstallFn,
+    pub install_advice: InstallAdviceFn,
+    pub service: ServiceFn,
+    /// (failures, error): the system-scope failure carries the user ones
+    /// Go returns alongside `errSystemServiceHealthUnavailable`.
+    pub failed_services: FailedServicesFn,
+    pub orphans: OrphansFn,
+    pub find_pending_config: FindPendingConfigFn,
+    pub material_symbols_visible: MaterialSymbolsVisibleFn,
+    pub report_package_version: ReportPackageVersionFn,
+    pub memory_paths: MemoryPathsFn,
+    pub euid: EuidFn,
+    pub lookup_user: LookupUserFn,
+    pub current_user: CurrentUserFn,
+    pub resolved_user: Rc<Mutex<Option<user_context::DoctorUser>>>,
+}
+
+impl Default for Hooks {
+    fn default() -> Hooks {
+        Hooks {
+            reconcilers: Rc::new(|hooks: &Hooks| reconcilers(hooks)),
+            package_manager: Rc::new(default_package_manager),
+            init_system: Rc::new(default_init_system),
+            snapshots: Rc::new(default_snapshots),
+            package_installed: Rc::new(|name| host_pkg_code(&["installed", name]) == EXIT_OK),
+            package_availability: Rc::new(|name| host_pkg_code(&["available", name])),
+            package_install: Rc::new(|names| {
+                let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+                host_pkg_code_refs(&refs)
+            }),
+            install_advice: Rc::new(|names| {
+                let mut argv: Vec<&str> = vec!["pkg", "advice"];
+                argv.extend(names.iter().map(String::as_str));
+                match crate::sys::run_out("redku-host", &argv) {
+                    Ok(out) => out.trim_end().to_string(),
+                    Err(_) => String::new(),
+                }
+            }),
+            service: Rc::new(host_service_code),
+            failed_services: Rc::new(default_failed_services),
+            orphans: Rc::new(|| {
+                crate::sys::run_out("redku-host", &["pkg", "orphans"]).map(|out| {
+                    out.lines()
+                        .map(|line| line.trim().to_string())
+                        .filter(|line| !line.is_empty())
+                        .collect()
+                })
+            }),
+            find_pending_config: Rc::new(|pattern| {
+                let out = crate::sys::run_out("find", &["/etc", "-type", "f", "-name", pattern])
+                    .unwrap_or_default();
+                non_empty_lines(&out)
+            }),
+            material_symbols_visible: Rc::new(|| {
+                match crate::sys::run_out(
+                    "fc-list",
+                    &[":family=Material Symbols Rounded", "family"],
+                ) {
+                    Ok(out) => out.contains("Material Symbols Rounded"),
+                    Err(_) => false,
+                }
+            }),
+            report_package_version: Rc::new(|name| {
+                crate::sys::run_out("redku-host", &["pkg", "version", name])
+                    .ok()
+                    .map(|out| out.trim().to_string())
+            }),
+            memory_paths: Rc::new(memory::production_memory_paths),
+            euid: Rc::new(|| unsafe { libc::geteuid() }),
+            lookup_user: Rc::new(user_context::lookup_user),
+            current_user: Rc::new(user_context::current_user),
+            resolved_user: Rc::new(Mutex::new(None)),
+        }
+    }
+}
+
+fn host_pkg_code(args: &[&str]) -> i32 {
+    host_pkg_code_refs(args)
+}
+
+fn host_pkg_code_refs(args: &[&str]) -> i32 {
+    let mut argv: Vec<&str> = vec!["pkg"];
+    argv.extend_from_slice(args);
+    host_code(&argv)
+}
+
+fn host_service_code(args: &[&str]) -> i32 {
+    let mut argv: Vec<&str> = vec!["svc"];
+    argv.extend_from_slice(args);
+    host_code(&argv)
+}
+
+fn host_code(argv: &[&str]) -> i32 {
+    match std::process::Command::new("redku-host")
+        .args(argv)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+    {
+        Ok(status) => status.code().unwrap_or(-1),
+        Err(_) => 1,
+    }
+}
+
+/// The host package manager (`host.Default().PackageManager`): the env
+/// override wins, then the binary answers.
+fn default_package_manager() -> Result<String, String> {
+    if let Ok(manager) = std::env::var("REDKU_HOST_PKGMGR") {
+        let manager = manager.trim();
+        if !manager.is_empty() {
+            if matches!(manager, "pacman" | "xbps" | "dnf") {
+                return Ok(manager.to_string());
+            }
+            return Err(redku_i18n::tf(
+                "invalid REDKU_HOST_PKGMGR %s",
+                &[&format!("\"{manager}\"")],
+            ));
+        }
+    }
+    match crate::sys::run_out("redku-host", &["pkgmgr"]) {
+        Ok(out) => {
+            let manager = out.trim();
+            if matches!(manager, "pacman" | "xbps" | "dnf") {
+                Ok(manager.to_string())
+            } else if manager.is_empty() {
+                Err("no supported package manager found".to_string())
+            } else {
+                Err(format!("no supported package manager found: {manager}"))
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// The host init system (`host.Default().Init`): the env override wins,
+/// then the systemd runtime dir decides.
+fn default_init_system() -> Result<String, String> {
+    if let Ok(init) = std::env::var("REDKU_HOST_INIT") {
+        let init = init.trim();
+        if !init.is_empty() {
+            if matches!(init, "systemd" | "runit") {
+                return Ok(init.to_string());
+            }
+            return Err(redku_i18n::tf(
+                "invalid REDKU_HOST_INIT %s",
+                &[&format!("\"{init}\"")],
+            ));
+        }
+    }
+    if std::fs::metadata("/run/systemd/system")
+        .map(|info| info.is_dir())
+        .unwrap_or(false)
+    {
+        Ok("systemd".to_string())
+    } else {
+        Ok("runit".to_string())
+    }
+}
+
+/// Whether the host provides Redku's snapper safety net, mirroring
+/// `host.Default().Snapshots`.
+fn default_snapshots() -> (bool, String) {
+    let manager = match default_package_manager() {
+        Ok(manager) => manager,
+        Err(_) => {
+            return (
+                false,
+                redku_i18n::t(
+                    "Snapshots are not available on this host, so updates cannot be rolled back.",
+                )
+                .to_string(),
+            );
+        }
+    };
+    if !matches!(manager.as_str(), "pacman" | "xbps" | "dnf") {
+        return (
+            false,
+            redku_i18n::t(
+                "Snapshots are not available on this host, so updates cannot be rolled back.",
+            )
+            .to_string(),
+        );
+    }
+    if let Some(preview) = snapshot_preview() {
+        return (
+            false,
+            redku_i18n::tf(
+                "This boot runs %s read-only and keeps its changes in RAM. Run `sudo redku boot-menu restore` to make it the system, or reboot to go back.",
+                &[&snapshot_label(&preview)],
+            ),
+        );
+    }
+    (true, String::new())
+}
+
+fn snapshot_preview() -> Option<String> {
+    let data = std::fs::read_to_string("/proc/cmdline").ok()?;
+    for field in data.split_whitespace() {
+        if let Some(value) = field.strip_prefix("rd.redku.preview=") {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+fn snapshot_label(path: &str) -> String {
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    if parts.len() == 3 && parts[0] == ".snapshots" && parts[2] == "snapshot" {
+        return redku_i18n::tf("snapshot %s", &[&parts[1]]);
+    }
+    path.to_string()
+}
+
+/// Failed services in both scopes, mirroring Go's `failedServices`: the
+/// user scope through the host seam, the system scope through
+/// `sudo -n redku-host svc --system failed`, whose failure keeps the
+/// user list and reports the sentinel message.
+fn default_failed_services() -> (Vec<ServiceFailure>, Option<String>) {
+    let mut user_failures: Vec<ServiceFailure> = Vec::new();
+    let init = default_init_system().unwrap_or_default();
+    if init == "systemd" {
+        match std::process::Command::new("systemctl")
+            .args(["--user", "--failed", "--no-legend", "--plain"])
+            .stdin(std::process::Stdio::null())
+            .output()
+        {
+            Ok(output) if output.status.success() => {
+                let text = String::from_utf8_lossy(&output.stdout);
+                for line in text.lines() {
+                    if let Some(name) = line.split_whitespace().next() {
+                        user_failures.push(ServiceFailure {
+                            scope: "--user".to_string(),
+                            name: name.to_string(),
+                        });
+                    }
+                }
+            }
+            Ok(output) => {
+                return (
+                    Vec::new(),
+                    Some(format!(
+                        "list failed user services: systemctl exited {}",
+                        output.status.code().unwrap_or(-1)
+                    )),
+                );
+            }
+            Err(err) => return (Vec::new(), Some(err.to_string())),
+        }
+    } else {
+        match crate::sys::run_out("redku-host", &["svc", "--user", "failed"]) {
+            Ok(out) => {
+                for name in non_empty_lines(&out) {
+                    user_failures.push(ServiceFailure {
+                        scope: "--user".to_string(),
+                        name: name.trim().to_string(),
+                    });
+                }
+            }
+            Err(err) => return (Vec::new(), Some(err)),
+        }
+    }
+
+    let host_bin =
+        std::env::var("REDKU_HOST_BIN").unwrap_or_else(|_| "/usr/bin/redku-host".to_string());
+    let host_bin = if host_bin.is_empty() {
+        "/usr/bin/redku-host".to_string()
+    } else {
+        host_bin
+    };
+    match crate::sys::run_out("sudo", &["-n", &host_bin, "svc", "--system", "failed"]) {
+        Err(_) => (
+            user_failures,
+            Some("system service health unavailable".to_string()),
+        ),
+        Ok(out) => {
+            let mut failures: Vec<ServiceFailure> = non_empty_lines(&out)
+                .into_iter()
+                .map(|name| ServiceFailure {
+                    scope: "--system".to_string(),
+                    name: name.trim().to_string(),
+                })
+                .collect();
+            failures.extend(user_failures);
+            (failures, None)
+        }
+    }
+}
+
+/// Names the account doctor grants access to a root resource, read from
+/// the environment so it holds whether doctor runs as the user or sudo.
+/// Mirrors `doctorUser`.
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn doctor_user() -> String {
+    if let Ok(user) = std::env::var("USER") {
+        if !user.is_empty() {
+            return user;
+        }
+    }
+    std::env::var("LOGNAME").unwrap_or_default()
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn has_pacman(hooks: &Hooks) -> bool {
+    matches!((hooks.package_manager)(), Ok(manager) if manager == "pacman")
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn xbps_host(hooks: &Hooks) -> bool {
+    matches!((hooks.package_manager)(), Ok(manager) if manager == "xbps")
+}
+
+pub(crate) fn dnf_host(hooks: &Hooks) -> bool {
+    matches!((hooks.package_manager)(), Ok(manager) if manager == "dnf")
+}
+
+/// `(note, false)` when pacman does not apply here, mirroring `pacmanHost`.
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn pacman_host(subject: &str, hooks: &Hooks) -> (Option<RecResult>, bool) {
+    if !has_pacman(hooks) {
+        return (
+            Some(note_res(redku_i18n::tf(
+                "%s is not applicable on this host",
+                &[&subject],
+            ))),
+            false,
+        );
+    }
+    (None, true)
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn doctor_package_unavailable(hooks: &Hooks, manager: &str, name: &str) -> bool {
+    manager != "pacman" && (hooks.package_availability)(name) == EXIT_NOT_PROVIDED
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn system_service_enabled(hooks: &Hooks, name: &str) -> bool {
+    (hooks.service)(&["--system", "is-enabled", name]) == EXIT_OK
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn run_system_service(hooks: &Hooks, args: &[&str]) -> Result<(), String> {
+    let host_bin =
+        std::env::var("REDKU_HOST_BIN").unwrap_or_else(|_| "/usr/bin/redku-host".to_string());
+    let host_bin = if host_bin.is_empty() {
+        "/usr/bin/redku-host".to_string()
+    } else {
+        host_bin
+    };
+    if xbps_host(hooks) {
+        let mut argv: Vec<&str> = vec![&host_bin, "svc", "--system"];
+        argv.extend_from_slice(args);
+        crate::sys::sudo(&argv)
+    } else {
+        let mut argv: Vec<&str> = vec!["systemctl"];
+        argv.extend_from_slice(args);
+        crate::sys::sudo(&argv)
+    }
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn system_service_enable_advice(hooks: &Hooks, name: &str, now: bool) -> String {
+    if xbps_host(hooks) {
+        if now {
+            return redku_i18n::tf("sudo redku-host svc --system enable --now %s", &[&name]);
+        }
+        return redku_i18n::tf("sudo redku-host svc --system enable %s", &[&name]);
+    }
+    if now {
+        return redku_i18n::tf("sudo systemctl enable --now %s", &[&name]);
+    }
+    redku_i18n::tf("sudo systemctl enable %s", &[&name])
+}
+
+pub(crate) fn doctor_memory_paths(hooks: &Hooks) -> memory::MemoryPaths {
+    (hooks.memory_paths)()
+}
+
+pub(crate) fn non_empty_lines(s: &str) -> Vec<String> {
+    s.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.to_string())
+        .collect()
+}
+
+// ---- results ------------------------------------------------------------------
+
+#[allow(dead_code)] // variants the reconciler batches construct
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RecStatus {
+    Ok,
+    Note,
+    Fixed,
+    WouldFix,
+    Warn,
+    Failed,
+    Dismissed,
+}
+
+impl RecStatus {
+    pub(crate) fn label(&self) -> &'static str {
+        match self {
+            RecStatus::Ok => "ok",
+            RecStatus::Note => "note",
+            RecStatus::Fixed => "fixed",
+            RecStatus::WouldFix => "todo",
+            RecStatus::Warn => "warn",
+            RecStatus::Failed => "fail",
+            RecStatus::Dismissed => "dismissed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RecResult {
+    pub status: RecStatus,
+    pub detail: String,
+    pub remedy: String,
+}
+
+#[allow(dead_code)] // builder the reconciler batches use
+impl RecResult {
+    pub(crate) fn with_fix(mut self, remedy: impl Into<String>) -> RecResult {
+        self.remedy = remedy.into();
+        self
+    }
+}
+
+fn rec(status: RecStatus, detail: impl Into<String>) -> RecResult {
+    RecResult {
+        status,
+        detail: detail.into(),
+        remedy: String::new(),
+    }
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn ok_res(detail: impl Into<String>) -> RecResult {
+    rec(RecStatus::Ok, detail)
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn fixed_res(detail: impl Into<String>) -> RecResult {
+    rec(RecStatus::Fixed, detail)
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn would_res(detail: impl Into<String>) -> RecResult {
+    rec(RecStatus::WouldFix, detail)
+}
+
+pub(crate) fn warn_res(detail: impl Into<String>) -> RecResult {
+    rec(RecStatus::Warn, detail)
+}
+
+pub(crate) fn fail_res(detail: impl Into<String>) -> RecResult {
+    rec(RecStatus::Failed, detail)
+}
+
+pub(crate) fn note_res(detail: impl Into<String>) -> RecResult {
+    rec(RecStatus::Note, detail)
+}
+
+#[allow(dead_code)] // used by reconciler batches as they land
+pub(crate) fn inspection_res(permission_only: bool, detail: impl Into<String>) -> RecResult {
+    if permission_only {
+        note_res(detail)
+    } else {
+        warn_res(detail)
+    }
+}
+
+/// One registered check: a display name and its reconciler.
+#[derive(Clone)]
+pub(crate) struct Reconciler {
+    pub name: String,
+    pub run: ReconcilerRunFn,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Finding {
+    pub name: String,
+    pub res: RecResult,
+}
+
+/// Text bound for the terminal, split by stream.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct DoctorOutput {
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl DoctorOutput {
+    fn print(&self) {
+        print!("{}", self.stdout);
+        eprint!("{}", self.stderr);
+    }
+}
+
+/// The registry, in Go's order. Entries land here as each reconciler
+/// ports; the conditional Fedora/non-Fedora head follows the same shape.
+pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
+    let fedora = dnf_host(hooks);
+    let mut checks: Vec<Reconciler> = Vec::new();
+    if fedora {
+        // reconcile_fedora_legacy_boot lands with the boot batch.
+    }
+    if !fedora {
+        // reconcile_swap_subvolume lands with the snapper batch.
+    }
+    // snapper configuration / access / cleanup land with the snapper batch.
+    checks.push(Reconciler {
+        name: redku_i18n::t("memory pressure").to_string(),
+        run: Rc::new(memory::reconcile_memory_health),
+    });
+    checks
+}
+
+pub(crate) fn run_reconcilers(check_only: bool, hooks: &Hooks) -> Vec<Finding> {
+    let mut out: Vec<Finding> = Vec::new();
+    let saved = match dismissals::load_dismissals() {
+        Ok(saved) => saved,
+        Err(err) => {
+            out.push(Finding {
+                name: redku_i18n::t("doctor dismissals").to_string(),
+                res: fail_res(redku_i18n::tf("read dismissals: %v", &[&err])),
+            });
+            dismissals::Dismissals::new()
+        }
+    };
+    for reconciler in (hooks.reconcilers)(hooks) {
+        let name = reconciler.name.clone();
+        out.push(Finding {
+            name,
+            res: dismissals::run_with_dismissals(&reconciler, check_only, &saved, hooks),
+        });
+    }
+    out
+}
+
+// ---- rendering ----------------------------------------------------------------
+
+#[derive(Debug, Default)]
+pub(crate) struct RenderedFindings {
+    pub stdout: String,
+    pub stderr: String,
+    pub warns: i32,
+    pub fails: i32,
+}
+
+/// One line per finding (+ its remedy), rendered per stream. Without
+/// verbose, only non-ok lines surface — a healthy box is quiet.
+pub(crate) fn render_findings(findings: &[Finding], verbose: bool) -> RenderedFindings {
+    let width = crate::sys::term_width();
+    let mut rendered = RenderedFindings::default();
+    let mut printed = 0;
+    for finding in findings {
+        match finding.res.status {
+            RecStatus::Warn => rendered.warns += 1,
+            RecStatus::Failed => rendered.fails += 1,
+            _ => {}
+        }
+        if !verbose
+            && matches!(
+                finding.res.status,
+                RecStatus::Ok | RecStatus::Note | RecStatus::Dismissed
+            )
+        {
+            continue;
+        }
+        printed += 1;
+        let to_stderr = matches!(finding.res.status, RecStatus::Warn | RecStatus::Failed);
+        let buffer = if to_stderr {
+            &mut rendered.stderr
+        } else {
+            &mut rendered.stdout
+        };
+        buffer.push_str(&format!(
+            "  {} {}\n",
+            status_glyph(finding.res.status),
+            status_name(finding)
+        ));
+        if !finding.res.detail.is_empty() {
+            buffer.push_str(&format!(
+                "{}\n",
+                detail_style(
+                    finding.res.status,
+                    &crate::sys::wrap(&finding.res.detail, width, "      ")
+                )
+            ));
+        }
+        if !finding.res.remedy.is_empty()
+            && matches!(
+                finding.res.status,
+                RecStatus::WouldFix | RecStatus::Warn | RecStatus::Failed | RecStatus::Note
+            )
+        {
+            buffer.push_str(&format!(
+                "{}\n",
+                crate::sys::brand(&crate::sys::wrap(
+                    &format!("↳ {}", finding.res.remedy),
+                    width,
+                    "      "
+                ))
+            ));
+        }
+    }
+    if printed == 0 {
+        rendered.stdout.push_str(&format!(
+            "  {} {}\n",
+            crate::sys::green("✓"),
+            redku_i18n::t("all checks passed")
+        ));
+    }
+    rendered
+}
+
+fn status_glyph(status: RecStatus) -> String {
+    match status {
+        RecStatus::Ok | RecStatus::Fixed => crate::sys::green("✓"),
+        RecStatus::Note | RecStatus::Dismissed => crate::sys::dim("·"),
+        RecStatus::WouldFix => crate::sys::amber("›"),
+        RecStatus::Warn => crate::sys::amber("!"),
+        RecStatus::Failed => crate::sys::red("✗"),
+    }
+}
+
+fn status_name(finding: &Finding) -> String {
+    if matches!(finding.res.status, RecStatus::Ok | RecStatus::Note) {
+        return finding.name.clone();
+    }
+    let mut name = crate::sys::bold(&finding.name);
+    if finding.res.status == RecStatus::Fixed {
+        name.push_str(&crate::sys::dim(&format!(" {}", redku_i18n::t("(fixed)"))));
+    }
+    if finding.res.status == RecStatus::Dismissed {
+        name.push_str(&crate::sys::dim(&format!(
+            " {}",
+            redku_i18n::t("(dismissed)")
+        )));
+    }
+    name
+}
+
+fn detail_style(status: RecStatus, text: &str) -> String {
+    if matches!(
+        status,
+        RecStatus::Ok | RecStatus::Fixed | RecStatus::Note | RecStatus::Dismissed
+    ) {
+        crate::sys::dim(text)
+    } else {
+        text.to_string()
+    }
+}
+
+// ---- entry point ---------------------------------------------------------------
+
+fn doctor_usage() -> String {
+    let mut usage = redku_i18n::tf(
+        "Usage: redku doctor [--check] [--verbose] [--report [file]] [--explain]\n\n  (no args)        check, and apply the safe automatic fixes\n  --check, -n      report what is wrong without changing anything\n  --verbose, -v    also list the checks that passed and advisory notes\n  --report [file]  write a shareable diagnostic report for the maintainers\n                   (default: %s)\n  --explain        ask your cloud model (Groq/OpenRouter) to reason over the report\n  --json           emit findings as JSON (read-only; powers the Hub System Check)\n",
+        &[&report::report_path("")],
+    );
+    usage.push_str(
+        redku_i18n::t(
+            "\n  --dismiss <name>  dismiss a current warn or todo by its full check name\n  --restore <name>  restore a dismissed check\n  --dismissed       list saved dismissals (also accepts --json)\n  Dismissals expire when the status, detail or remedy changes beyond whitespace.\n",
+        ),
+    );
+    usage
+}
+
+/// Check, apply the safe fixes; on anything it can't fix, write a
+/// maintainer report so the user always has something to share. Mirrors
+/// `doctor.Run`.
+pub(crate) fn run(args: &[String], hooks: &Hooks) -> Result<(), String> {
+    let mut check_only = false;
+    let mut want_report = false;
+    let mut want_explain = false;
+    let mut want_json = false;
+    let mut verbose_flag = false;
+    let mut report_to = String::new();
+    let mut dismiss_action = String::new();
+    let mut dismiss_name = String::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        match arg.as_str() {
+            "--check" | "-n" | "--dry-run" => check_only = true,
+            "--report" => {
+                want_report = true;
+                if i + 1 < args.len() && !args[i + 1].starts_with('-') {
+                    report_to = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--explain" => want_explain = true,
+            "--verbose" | "-v" => verbose_flag = true,
+            "--json" => want_json = true,
+            "--dismiss" | "--restore" | "--dismissed" => {
+                if !dismiss_action.is_empty() {
+                    return Err(redku_i18n::t("choose only one dismissal action").to_string());
+                }
+                dismiss_action = arg.trim_start_matches("--").to_string();
+                if arg.as_str() == "--dismissed" {
+                    dismiss_action = "list".to_string();
+                } else {
+                    if i + 1 >= args.len()
+                        || args[i + 1].starts_with('-')
+                        || args[i + 1].trim().is_empty()
+                    {
+                        return Err(redku_i18n::tf("%s requires a check name", &[&arg]));
+                    }
+                    i += 1;
+                    dismiss_name = args[i].clone();
+                }
+            }
+            "-h" | "--help" => {
+                print!("{}", doctor_usage());
+                return Ok(());
+            }
+            other => {
+                return Err(redku_i18n::tf(
+                    "unknown argument: %s (try --help)",
+                    &[&other],
+                ));
+            }
+        }
+        i += 1;
+    }
+
+    if !dismiss_action.is_empty() {
+        if check_only
+            || want_report
+            || want_explain
+            || verbose_flag
+            || (want_json && dismiss_action != "list")
+        {
+            return Err(redku_i18n::t(
+                "dismissal actions cannot be combined with diagnostic flags",
+            )
+            .to_string());
+        }
+        user_context::configure_doctor_user(hooks, dismiss_action == "list")?;
+        let checks = if dismiss_action == "dismiss" {
+            (hooks.reconcilers)(hooks)
+        } else {
+            Vec::new()
+        };
+        let out = dismissals::manage_dismissals(
+            &dismiss_action,
+            &dismiss_name,
+            &checks,
+            want_json,
+            hooks,
+        )?;
+        out.print();
+        return Ok(());
+    }
+
+    // Read-only modes never mutate; show_all also lists ok + advisory notes.
+    let read_only = check_only || want_report || want_explain || want_json;
+    let show_all = read_only || verbose_flag;
+    user_context::configure_doctor_user(hooks, read_only)?;
+    let findings = run_reconcilers(read_only, hooks);
+    if want_json {
+        println!("{}", emit_findings_json(&findings)?);
+        return Ok(());
+    }
+    let rendered = render_findings(&findings, show_all);
+    let warns = rendered.warns;
+    let fails = rendered.fails;
+    print!("{}", rendered.stdout);
+    eprint!("{}", rendered.stderr);
+
+    if want_explain {
+        let out = explain::explain_findings(&findings, hooks)?;
+        out.print();
+        return Ok(());
+    }
+
+    if want_report {
+        let path = report::write_report(&report_to, &findings, hooks)
+            .map_err(|err| redku_i18n::tf("writing report: %v", &[&err]))?;
+        print!(
+            "\n  {} diagnostic report written to {}\n",
+            crate::sys::brand("➜"),
+            path
+        );
+        println!(
+            "    {}",
+            crate::sys::dim(&redku_i18n::tf(
+                "share it with the maintainers: %s",
+                &[&RYOKU_ISSUES_URL]
+            ))
+        );
+        return Ok(());
+    }
+
+    // Couldn't fix everything: surface the AI option + a saved report so
+    // the user always has a next step and a file to share.
+    if warns + fails > 0 {
+        let path = report::write_report("", &findings, hooks).unwrap_or_default();
+        let noun = if warns + fails > 1 {
+            redku_i18n::t("issues")
+        } else {
+            redku_i18n::t("issue")
+        };
+        eprintln!(
+            "\n  {} {}",
+            crate::sys::brand("➜"),
+            crate::sys::bold(&redku_i18n::tf("found %d %s", &[&(warns + fails), &noun]))
+        );
+        eprintln!(
+            "    {}  {}",
+            crate::sys::brand("redku doctor --explain"),
+            crate::sys::dim("AI diagnosis and a suggested fix")
+        );
+        if !path.is_empty() {
+            eprintln!(
+                "    {}",
+                crate::sys::dim(&redku_i18n::tf("report saved: %s", &[&path]))
+            );
+        }
+    }
+    if fails > 0 {
+        return Err(redku_i18n::tf("%d check(s) failed", &[&fails]));
+    }
+    Ok(())
+}
+
+// ---- JSON -----------------------------------------------------------------------
+
+#[derive(Serialize)]
+struct FindingJson {
+    name: String,
+    status: String,
+    detail: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    remedy: String,
+}
+
+/// The machine-readable findings shape `redku doctor --json` emits so
+/// the Hub can render a System Check without parsing the human output.
+pub(crate) fn emit_findings_json(findings: &[Finding]) -> Result<String, String> {
+    let out: Vec<FindingJson> = findings
+        .iter()
+        .map(|finding| FindingJson {
+            name: finding.name.clone(),
+            status: finding.res.status.label().to_string(),
+            detail: finding.res.detail.clone(),
+            remedy: finding.res.remedy.clone(),
+        })
+        .collect();
+    // Go's MarshalIndent HTML-escapes <, > and &; serde_json does not.
+    serde_json::to_string_pretty(&out)
+        .map(|body| {
+            body.replace('<', "\\u003c")
+                .replace('>', "\\u003e")
+                .replace('&', "\\u0026")
+        })
+        .map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sys::testenv::{env_lock, temp_dir, EnvGuard};
+    use std::rc::Rc;
+
+    fn test_hooks() -> Hooks {
+        Hooks {
+            euid: Rc::new(|| 1000),
+            ..Hooks::default()
+        }
+    }
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn run_rejects_bad_argument_combinations() {
+        let _lock = env_lock();
+        let home = temp_dir("doctor-run-home");
+        let _guard = EnvGuard::set(&[
+            ("HOME", &home.to_string_lossy()),
+            (
+                "XDG_STATE_HOME",
+                &home.join(".local/state").to_string_lossy(),
+            ),
+        ]);
+        let hooks = test_hooks();
+
+        let err = run(&args(&["--dismiss"]), &hooks).unwrap_err();
+        assert!(err.contains("requires a check name"), "{err}");
+
+        let err = run(&args(&["--dismissed", "--restore", "check"]), &hooks).unwrap_err();
+        assert!(err.contains("choose only one dismissal action"), "{err}");
+
+        for invalid in [
+            vec!["--dismiss", "check", "--json"],
+            vec!["--dismissed", "--report"],
+            vec!["--dismiss", "check", "--check"],
+            vec!["--restore", "check", "-v"],
+        ] {
+            let err = run(&args(&invalid), &hooks).unwrap_err();
+            assert!(
+                err.contains("cannot be combined"),
+                "{invalid:?} accepted as a dismissal combination: {err}"
+            );
+        }
+
+        let err = run(&args(&["--bogus"]), &hooks).unwrap_err();
+        assert!(err.contains("unknown argument: --bogus"), "{err}");
+
+        let err = run(&args(&["--dismiss", ""]), &hooks).unwrap_err();
+        assert!(err.contains("requires a check name"), "{err}");
+    }
+
+    #[test]
+    fn render_findings_streams_and_counts() {
+        let findings = vec![
+            Finding {
+                name: "healthy".into(),
+                res: ok_res("fine"),
+            },
+            Finding {
+                name: "advisory".into(),
+                res: note_res("fyi").with_fix("optional"),
+            },
+            Finding {
+                name: "fixed one".into(),
+                res: fixed_res("done"),
+            },
+            Finding {
+                name: "todo one".into(),
+                res: would_res("later"),
+            },
+            Finding {
+                name: "warned".into(),
+                res: warn_res("careful").with_fix("do x"),
+            },
+            Finding {
+                name: "broken".into(),
+                res: fail_res("nope"),
+            },
+            Finding {
+                name: "gone".into(),
+                res: RecResult {
+                    status: RecStatus::Dismissed,
+                    detail: "x".into(),
+                    remedy: String::new(),
+                },
+            },
+        ];
+        let quiet = render_findings(&findings, false);
+        assert_eq!(quiet.warns, 1);
+        assert_eq!(quiet.fails, 1);
+        assert!(quiet.stdout.contains("(fixed)"), "{}", quiet.stdout);
+        assert!(quiet.stdout.contains("todo one"), "{}", quiet.stdout);
+        assert!(!quiet.stdout.contains("healthy"), "{}", quiet.stdout);
+        assert!(!quiet.stdout.contains("advisory"), "{}", quiet.stdout);
+        assert!(quiet.stderr.contains("warned"), "{}", quiet.stderr);
+        assert!(quiet.stderr.contains("↳ do x"), "{}", quiet.stderr);
+        assert!(quiet.stderr.contains("broken"), "{}", quiet.stderr);
+
+        let verbose = render_findings(&findings, true);
+        assert!(verbose.stdout.contains("healthy"), "{}", verbose.stdout);
+        assert!(verbose.stdout.contains("(dismissed)"), "{}", verbose.stdout);
+
+        let all_ok = render_findings(
+            &[Finding {
+                name: "healthy".into(),
+                res: ok_res("fine"),
+            }],
+            false,
+        );
+        assert!(
+            all_ok.stdout.contains("all checks passed"),
+            "{}",
+            all_ok.stdout
+        );
+        assert_eq!(all_ok.warns + all_ok.fails, 0);
+    }
+
+    #[test]
+    fn emit_findings_json_shape() {
+        assert_eq!(emit_findings_json(&[]).unwrap(), "[]");
+        let findings = vec![
+            Finding {
+                name: "broken".into(),
+                res: fail_res("nope <x>").with_fix("fix it"),
+            },
+            Finding {
+                name: "healthy".into(),
+                res: ok_res("fine"),
+            },
+        ];
+        let json = emit_findings_json(&findings).unwrap();
+        // Go's MarshalIndent HTML-escapes angle brackets.
+        assert!(json.contains("\\u003cx\\u003e"), "{json}");
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let array = parsed.as_array().unwrap();
+        assert_eq!(array[0]["name"], "broken");
+        assert_eq!(array[0]["status"], "fail");
+        assert_eq!(array[0]["remedy"], "fix it");
+        assert_eq!(array[1]["status"], "ok");
+        assert!(array[1].get("remedy").is_none(), "{parsed}");
+    }
+
+    #[test]
+    fn status_labels_match_go() {
+        assert_eq!(RecStatus::Ok.label(), "ok");
+        assert_eq!(RecStatus::Note.label(), "note");
+        assert_eq!(RecStatus::Fixed.label(), "fixed");
+        assert_eq!(RecStatus::WouldFix.label(), "todo");
+        assert_eq!(RecStatus::Warn.label(), "warn");
+        assert_eq!(RecStatus::Failed.label(), "fail");
+        assert_eq!(RecStatus::Dismissed.label(), "dismissed");
+    }
+
+    #[test]
+    fn inspection_res_switches_on_permission_only() {
+        assert_eq!(inspection_res(true, "x").status, RecStatus::Note);
+        assert_eq!(inspection_res(false, "x").status, RecStatus::Warn);
+    }
+
+    #[test]
+    fn doctor_user_prefers_user_env() {
+        let _lock = env_lock();
+        let _guard = EnvGuard::set(&[("USER", "desktop"), ("LOGNAME", "other")]);
+        assert_eq!(doctor_user(), "desktop");
+        let _guard = EnvGuard::set(&[("USER", ""), ("LOGNAME", "other")]);
+        assert_eq!(doctor_user(), "other");
+    }
+
+    #[test]
+    fn system_service_enable_advice_by_host() {
+        let systemd_hooks = Hooks {
+            package_manager: Rc::new(|| Ok("pacman".to_string())),
+            ..Hooks::default()
+        };
+        assert_eq!(
+            system_service_enable_advice(&systemd_hooks, "x.service", true),
+            "sudo systemctl enable --now x.service"
+        );
+        assert_eq!(
+            system_service_enable_advice(&systemd_hooks, "x.service", false),
+            "sudo systemctl enable x.service"
+        );
+        let xbps_hooks = Hooks {
+            package_manager: Rc::new(|| Ok("xbps".to_string())),
+            ..Hooks::default()
+        };
+        assert_eq!(
+            system_service_enable_advice(&xbps_hooks, "x.service", true),
+            "sudo redku-host svc --system enable --now x.service"
+        );
+    }
+}
