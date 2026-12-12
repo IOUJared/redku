@@ -534,7 +534,7 @@ fn chord_key_token(key: &str) -> Option<String> {
 /// Keystroke -> store chord string, modifiers in Combos order
 /// (SUPER, CTRL, ALT, SHIFT) then the key. None until a mapped
 /// non-modifier key lands.
-fn chord_from(keystroke: &Keystroke) -> Option<String> {
+pub(crate) fn chord_from(keystroke: &Keystroke) -> Option<String> {
     let name = chord_key_token(&keystroke.key.to_lowercase())?;
     let mut toks: Vec<&str> = Vec::new();
     if keystroke.modifiers.platform {

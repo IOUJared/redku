@@ -14,8 +14,8 @@
 //! back into the store on Save; text fields are read verbatim then.
 
 use gpui::{
-    div, prelude::*, px, rgb, rgba, Context, Entity, FontWeight, KeyDownEvent, Render,
-    ScrollHandle, Subscription, Window,
+    div, prelude::*, px, rgb, rgba, Context, Entity, FocusHandle, FontWeight, KeyDownEvent,
+    KeyUpEvent, Render, ScrollHandle, Subscription, Window,
 };
 use serde_json::{json, Value};
 use std::process::Command;
@@ -154,9 +154,23 @@ pub struct InputPage {
     cursor_size: i64,
     cursor_inactive_timeout: i64,
     touchpad_status: String,
-    mouse_text: String,
+    // mouse remapper tab (daemon-owned state over the shell socket)
+    mouse_devices: Vec<Value>,
+    mouse_maps: serde_json::Map<String, Value>,
+    mouse_daemon_seen: bool,
     mouse_error: String,
-    mouse_result: String,
+    capture_for: Option<(String, i64)>,
+    capture_wait_click: bool,
+    capture_forming: String,
+    macro_editor: Option<MacroEditor>,
+    macro_key_capture: bool,
+    macro_recording: bool,
+    macro_action: String,
+    macro_modifier_only: String,
+    macro_last_at: Option<Instant>,
+    record_deadline: Option<Instant>,
+    record_supported: bool,
+    record_focus: FocusHandle,
 }
 
 // --- store helpers ---------------------------------------------------------
@@ -410,33 +424,191 @@ fn round1(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
 
-fn format_mouse_snapshot(value: &Value) -> String {
-    let mut out = String::new();
-    if let Some(devices) = value.get("devices").and_then(Value::as_array) {
-        out.push_str(&format!("devices: {}\n", devices.len()));
-        for device in devices {
-            let label = ["brand", "model", "name", "id"]
-                .iter()
-                .filter_map(|key| device.get(*key))
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(" · ");
-            if label.is_empty() {
-                out.push_str(&format!("- {}\n", truncate(&device.to_string(), 200)));
-            } else {
-                out.push_str(&format!("- {label}\n"));
-            }
+// ── mouse remapper pure helpers (InputPage.qml mouse tab) ──────────────────
+
+fn button_label(code: i64, labels: Option<&serde_json::Map<String, Value>>) -> String {
+    if let Some(labels) = labels {
+        if let Some(text) = labels.get(&code.to_string()).and_then(Value::as_str) {
+            return text.to_string();
         }
     }
-    if let Some(maps) = value.get("maps") {
-        let pretty = serde_json::to_string_pretty(maps).unwrap_or_default();
-        out.push_str(&format!("\nmaps: {}\n", truncate(&pretty, 1500)));
+    if (2..=13).contains(&code) {
+        let n = match code {
+            11 => 10,
+            12 => 11,
+            13 => 12,
+            _ => code - 1,
+        };
+        return format!("Side {n}");
     }
-    if out.trim().is_empty() {
-        let pretty = serde_json::to_string_pretty(value).unwrap_or_default();
-        out.push_str(&pretty);
+    if (656..=685).contains(&code) {
+        return format!("G{}", code - 655);
     }
-    truncate(&out, 4000)
+    if (183..=194).contains(&code) {
+        return format!("F{}", code - 170);
+    }
+    if code == 148 || code == 149 {
+        return format!("G{}", code - 147);
+    }
+    if code == 202 || code == 203 {
+        return format!("G{}", code - 199);
+    }
+    match code {
+        275 => "Side".to_string(),
+        276 => "Extra".to_string(),
+        277 => "Thumb".to_string(),
+        278 => "Thumb 2".to_string(),
+        704..=743 => format!("Macro {}", code - 703),
+        _ => format!("Button {code}"),
+    }
+}
+
+fn button_default(code: i64) -> &'static str {
+    match code {
+        275 => "Back",
+        276 => "Forward",
+        _ => "",
+    }
+}
+
+fn binding_text(target: &Value) -> String {
+    match target.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "disabled" => "Off".to_string(),
+        "button" => format!(
+            "{} click",
+            button_label(
+                target.get("button").and_then(Value::as_i64).unwrap_or(0),
+                None
+            )
+        ),
+        "sequence" => {
+            let len = target
+                .get("sequence")
+                .and_then(Value::as_array)
+                .map(|items| items.len())
+                .unwrap_or(0);
+            let repeat = target.get("repeat").and_then(Value::as_i64).unwrap_or(1);
+            if repeat > 1 {
+                format!("{len} steps ×{repeat}")
+            } else {
+                format!("{len} steps")
+            }
+        }
+        _ => target
+            .get("keys")
+            .and_then(Value::as_array)
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(Value::as_str)
+                    .map(|key| key.to_uppercase())
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// KeyEvent tokens (Combos.chordFrom) -> daemon key names; "" refuses.
+fn key_token(token: &str) -> String {
+    let named = match token {
+        "SUPER" => "super",
+        "CTRL" => "ctrl",
+        "ALT" => "alt",
+        "SHIFT" => "shift",
+        "Return" => "enter",
+        "Space" => "space",
+        "Tab" => "tab",
+        "BackSpace" => "backspace",
+        "Prior" => "pgup",
+        "Next" => "pgdn",
+        "Left" => "left",
+        "Right" => "right",
+        "Up" => "up",
+        "Down" => "down",
+        "Home" => "home",
+        "End" => "end",
+        "Insert" => "insert",
+        "Delete" => "delete",
+        "Print" => "print",
+        _ => "",
+    };
+    if !named.is_empty() {
+        return named.to_string();
+    }
+    let single = token.len() == 1
+        && token
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    let function_key = token.starts_with('F')
+        && token[1..].chars().all(|c| c.is_ascii_digit())
+        && matches!(token[1..].parse::<u32>(), Ok(1..=12));
+    if single || function_key {
+        return token.to_lowercase();
+    }
+    if [
+        "minus",
+        "equal",
+        "bracketleft",
+        "bracketright",
+        "comma",
+        "period",
+        "slash",
+        "semicolon",
+        "apostrophe",
+        "backslash",
+        "grave",
+    ]
+    .contains(&token)
+    {
+        return token.to_string();
+    }
+    String::new()
+}
+
+fn chord_to_keys(chord: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    for part in chord.split('+') {
+        let key = key_token(part.trim());
+        if key.is_empty() {
+            return None;
+        }
+        out.push(key);
+    }
+    Some(out)
+}
+
+fn macro_step_text(step: &Value) -> String {
+    let kind = step.get("kind").and_then(Value::as_str).unwrap_or("");
+    if kind == "delay" {
+        return format!(
+            "Wait {} ms",
+            step.get("delayMs").and_then(Value::as_i64).unwrap_or(0)
+        );
+    }
+    let keys = step
+        .get("keys")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|key| key.to_uppercase())
+                .collect::<Vec<_>>()
+                .join(" + ")
+        })
+        .unwrap_or_default();
+    let label = match kind {
+        "down" => "Key down",
+        "up" => "Key up",
+        _ => "Tap",
+    };
+    format!("{label} · {keys}")
+}
+
+struct MacroEditor {
+    device: String,
+    button: i64,
+    target: Value,
 }
 
 fn touchpad_status_text(value: &Value) -> String {
@@ -449,6 +621,35 @@ fn touchpad_status_text(value: &Value) -> String {
             .map(str::to_string)
             .unwrap_or_else(|| truncate(&other.to_string(), 160)),
     }
+}
+
+/// Modifier token for a lone modifier key press (QML modifierKeyToken).
+fn modifier_key_token(key: &str) -> &'static str {
+    match key.to_lowercase().as_str() {
+        "shift" => "SHIFT",
+        "control" => "CTRL",
+        "alt" => "ALT",
+        "super" | "meta" => "SUPER",
+        _ => "",
+    }
+}
+
+/// The forming readout while only modifiers are held (Combos.formingChord).
+fn modifier_forming(keystroke: &gpui::Keystroke) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    if keystroke.modifiers.platform {
+        parts.push("SUPER");
+    }
+    if keystroke.modifiers.control {
+        parts.push("CTRL");
+    }
+    if keystroke.modifiers.alt {
+        parts.push("ALT");
+    }
+    if keystroke.modifiers.shift {
+        parts.push("SHIFT");
+    }
+    parts.join(" + ")
 }
 
 impl InputPage {
@@ -540,8 +741,14 @@ impl InputPage {
             cursor_theme = "DYNAMIC".to_string();
         }
 
+        let (record_caps, _dead) = crate::page_window::load_gate_snapshot();
+        let record_supported_flag = record_caps
+            .get("submap")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let record_focus_handle = cx.focus_handle();
         let committed = store.clone();
-        let mut page = InputPage {
+        let page = InputPage {
             tab: Tab::Keyboard,
             scroll: ScrollHandle::new(),
             store_loaded,
@@ -583,9 +790,22 @@ impl InputPage {
             cursor_size: store_i64(&store, &cursor("size"), 24),
             cursor_inactive_timeout: store_i64(&store, &cursor("inactiveTimeout"), 0),
             touchpad_status: "unknown".to_string(),
-            mouse_text: "No mouse snapshot loaded yet.".to_string(),
+            mouse_devices: Vec::new(),
+            mouse_maps: serde_json::Map::new(),
+            mouse_daemon_seen: false,
             mouse_error: String::new(),
-            mouse_result: String::new(),
+            capture_for: None,
+            capture_wait_click: false,
+            capture_forming: String::new(),
+            macro_editor: None,
+            macro_key_capture: false,
+            macro_recording: false,
+            macro_action: "tap".to_string(),
+            macro_modifier_only: String::new(),
+            macro_last_at: None,
+            record_deadline: None,
+            record_supported: record_supported_flag,
+            record_focus: record_focus_handle,
             committed,
             kb_options_full: kb_options.clone(),
             keymap_state: String::new(),
@@ -598,7 +818,9 @@ impl InputPage {
             cat_scroll: ScrollHandle::new(),
             store,
         };
-        page.load_mouse_snapshot();
+        crate::live::subscribe_topic(cx, "mouse", |this, cx, frame| {
+            this.apply_mouse_frame(cx, &frame);
+        });
         crate::live::poll_ticks(cx, Duration::from_millis(500), |this, cx| {
             if this.keymap_clear_at.is_some_and(|at| Instant::now() >= at) {
                 this.keymap_clear_at = None;
@@ -607,8 +829,12 @@ impl InputPage {
                 }
                 cx.notify();
             }
-            if this.cat_kind.is_some() {
-                // keep the ring/filter responsive tick cheap: nothing to do
+            if this.record_deadline.is_some_and(|at| Instant::now() >= at) && this.capturing() {
+                if this.macro_key_capture || this.macro_recording {
+                    this.stop_macro_capture(cx);
+                } else {
+                    this.stop_bind(cx, false, "");
+                }
             }
         });
         page
@@ -842,31 +1068,504 @@ impl InputPage {
 
     // --- mouse tab (simplified) ---------------------------------------------
 
-    fn load_mouse_snapshot(&mut self) {
-        match backend::daemon_subscribe_snapshot("mouse") {
-            Ok(value) => {
-                self.mouse_error.clear();
-                self.mouse_text = format_mouse_snapshot(&value);
+    fn capturing(&self) -> bool {
+        self.capture_for.is_some() || self.macro_key_capture || self.macro_recording
+    }
+
+    fn apply_mouse_frame(&mut self, cx: &mut Context<Self>, frame: &Value) {
+        let Some(devices) = frame.get("devices").and_then(Value::as_array) else {
+            return;
+        };
+        self.mouse_daemon_seen = true;
+        self.mouse_devices = devices.clone();
+        if let Some(maps) = frame.get("maps").and_then(Value::as_object) {
+            self.mouse_maps = maps.clone();
+        }
+        if let Some(pressed) = frame.get("pressed") {
+            if self.capturing() && self.capture_wait_click {
+                let device = pressed
+                    .get("device")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let button = pressed.get("button").and_then(Value::as_i64).unwrap_or(0);
+                if device.is_empty() && button == 0 {
+                    // Waiter expired: re-arm until press or cancel.
+                    self.mouse_send(cx, "mouse.capture", json!({"timeoutMs": 8000}));
+                    return;
+                }
+                self.capture_for = Some((device, button));
+                self.capture_wait_click = false;
             }
-            Err(err) => {
-                self.mouse_error = err;
+        }
+        cx.notify();
+    }
+
+    fn mouse_send(&mut self, cx: &mut Context<Self>, method: &str, args: Value) {
+        let method_owned = method.to_string();
+        backend::spawn_daemon_call(
+            cx,
+            method.to_string(),
+            Some(args),
+            move |this, cx, result| {
+                match result {
+                    Ok(res) => {
+                        this.mouse_error.clear();
+                        if res.get("devices").is_some() {
+                            this.apply_mouse_frame(cx, &res);
+                        }
+                    }
+                    Err(err) => {
+                        let stripped = err
+                            .strip_prefix(&format!("{method_owned}: "))
+                            .map(str::to_string);
+                        let message = stripped.unwrap_or(err);
+                        this.mouse_error = if message.is_empty() {
+                            "The mouse remapper refused the change.".to_string()
+                        } else {
+                            message
+                        };
+                    }
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn enter_record_submap(&mut self, cx: &mut Context<Self>) {
+        if self.record_supported {
+            backend::spawn_daemon_call(
+                cx,
+                "wm.act".to_string(),
+                Some(json!({"action": "submap.enter", "args": ["record"]})),
+                |_this, _cx, _result| {},
+            );
+        }
+    }
+
+    fn exit_record_submap(&mut self, cx: &mut Context<Self>) {
+        if self.record_supported {
+            backend::spawn_daemon_call(
+                cx,
+                "wm.act".to_string(),
+                Some(json!({"action": "submap.reset", "args": []})),
+                |_this, _cx, _result| {},
+            );
+        }
+    }
+
+    fn arm_record_deadline(&mut self) {
+        self.record_deadline = Some(Instant::now() + Duration::from_secs(12));
+    }
+
+    fn focus_recorder(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self.record_focus.clone();
+        window.focus(&handle, cx);
+    }
+
+    fn start_bind(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        device: String,
+        button: i64,
+    ) {
+        self.capture_for = Some((device, button));
+        self.capture_wait_click = false;
+        self.capture_forming = String::new();
+        self.enter_record_submap(cx);
+        self.arm_record_deadline();
+        self.focus_recorder(window, cx);
+        cx.notify();
+    }
+
+    fn start_detect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.capture_for = Some((String::new(), 0));
+        self.capture_wait_click = true;
+        self.capture_forming = String::new();
+        self.mouse_send(cx, "mouse.capture", json!({"timeoutMs": 8000}));
+        self.enter_record_submap(cx);
+        self.arm_record_deadline();
+        self.focus_recorder(window, cx);
+        cx.notify();
+    }
+
+    fn stop_bind(&mut self, cx: &mut Context<Self>, commit: bool, chord: &str) {
+        self.record_deadline = None;
+        self.exit_record_submap(cx);
+        let captured = self.capture_for.take();
+        self.capture_wait_click = false;
+        self.capture_forming = String::new();
+        let Some((device, button)) = captured else {
+            cx.notify();
+            return;
+        };
+        if !commit {
+            cx.notify();
+            return;
+        }
+        let Some(keys) = chord_to_keys(chord) else {
+            self.mouse_error = "That key is outside the bindable set.".to_string();
+            cx.notify();
+            return;
+        };
+        self.mouse_send(
+            cx,
+            "mouse.map",
+            json!({"device": device, "button": button,
+                   "target": {"kind": "chord", "keys": keys}}),
+        );
+        cx.notify();
+    }
+
+    fn clear_binding(&mut self, cx: &mut Context<Self>, device: &str, button: i64) {
+        self.mouse_send(
+            cx,
+            "mouse.map",
+            json!({"device": device, "button": button, "target": null}),
+        );
+    }
+
+    fn mouse_device(&self, device: &str) -> Option<&Value> {
+        self.mouse_devices
+            .iter()
+            .find(|entry| entry.get("id").and_then(Value::as_str) == Some(device))
+    }
+
+    fn mouse_display_name(&self, device: &str) -> String {
+        match self.mouse_device(device) {
+            Some(dev) => {
+                let brand = dev.get("brand").and_then(Value::as_str).unwrap_or("");
+                let model = dev.get("model").and_then(Value::as_str).unwrap_or("");
+                if !brand.is_empty() && !model.is_empty() {
+                    format!("{brand} \u{00b7} {model}")
+                } else {
+                    let name = dev.get("name").and_then(Value::as_str).unwrap_or("");
+                    if name.is_empty() {
+                        device.to_string()
+                    } else {
+                        name.to_string()
+                    }
+                }
+            }
+            None => device.to_string(),
+        }
+    }
+
+    fn button_label_dev(&self, code: i64, device: &str) -> String {
+        let labels = self
+            .mouse_device(device)
+            .and_then(|dev| dev.get("labels"))
+            .and_then(Value::as_object);
+        button_label(code, labels)
+    }
+
+    fn map_for(&self, device: &str, code: i64) -> Option<Value> {
+        self.mouse_maps
+            .get(device)
+            .and_then(|entry| entry.get(code.to_string()))
+            .cloned()
+    }
+
+    fn target_text(&self, device: &str, code: i64) -> String {
+        match self.map_for(device, code) {
+            Some(target) => binding_text(&target),
+            None => {
+                let default = button_default(code);
+                if default.is_empty() {
+                    "Default".to_string()
+                } else {
+                    format!("Default ({default})")
+                }
             }
         }
     }
 
-    fn mouse_capture(&mut self, cx: &mut Context<Self>) {
-        let args = json!({"timeoutMs": 5000});
-        match backend::daemon_call("mouse.capture", Some(&args)) {
-            Ok(value) => {
-                let pretty = serde_json::to_string_pretty(&value).unwrap_or_default();
-                self.mouse_result = format!("capture: {}", truncate(&pretty, 1500));
-                self.load_mouse_snapshot();
+    // -- macro editor ---------------------------------------------------------
+
+    fn open_macro(&mut self, cx: &mut Context<Self>, device: &str, button: i64) {
+        let target = match self.map_for(device, button) {
+            Some(current) if current.get("kind").and_then(Value::as_str) == Some("sequence") => {
+                current
             }
-            Err(err) => {
-                self.mouse_result = format!("capture failed: {err}");
+            _ => json!({"kind": "sequence", "sequence": [], "repeat": 1, "cancelOnRelease": false}),
+        };
+        self.macro_editor = Some(MacroEditor {
+            device: device.to_string(),
+            button,
+            target,
+        });
+        cx.notify();
+    }
+
+    fn macro_sequence_len(&self) -> usize {
+        self.macro_editor
+            .as_ref()
+            .and_then(|editor| editor.target.get("sequence"))
+            .and_then(Value::as_array)
+            .map(|items| items.len())
+            .unwrap_or(0)
+    }
+
+    fn add_macro_step(&mut self, cx: &mut Context<Self>, step: Value) {
+        if let Some(editor) = &mut self.macro_editor {
+            if let Some(seq) = editor
+                .target
+                .get_mut("sequence")
+                .and_then(Value::as_array_mut)
+            {
+                seq.push(step);
             }
         }
         cx.notify();
+    }
+
+    fn remove_macro_step(&mut self, cx: &mut Context<Self>, index: usize) {
+        if let Some(editor) = &mut self.macro_editor {
+            if let Some(seq) = editor
+                .target
+                .get_mut("sequence")
+                .and_then(Value::as_array_mut)
+            {
+                if index < seq.len() {
+                    seq.remove(index);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn move_macro_step(&mut self, cx: &mut Context<Self>, index: usize, delta: i64) {
+        if let Some(editor) = &mut self.macro_editor {
+            if let Some(seq) = editor
+                .target
+                .get_mut("sequence")
+                .and_then(Value::as_array_mut)
+            {
+                let len = seq.len() as i64;
+                let other = index as i64 + delta;
+                if other < 0 || other >= len {
+                    return;
+                }
+                let step = seq.remove(index);
+                seq.insert(other as usize, step);
+            }
+        }
+        cx.notify();
+    }
+
+    fn adjust_macro_delay(&mut self, cx: &mut Context<Self>, index: usize, delta: i64) {
+        if let Some(editor) = &mut self.macro_editor {
+            if let Some(step) = editor
+                .target
+                .get_mut("sequence")
+                .and_then(Value::as_array_mut)
+                .and_then(|seq| seq.get_mut(index))
+            {
+                let current = step.get("delayMs").and_then(Value::as_i64).unwrap_or(100);
+                let next = (current + delta).clamp(10, 60000);
+                step.as_object_mut()
+                    .expect("delay step object")
+                    .insert("delayMs".to_string(), json!(next));
+            }
+        }
+        cx.notify();
+    }
+
+    fn set_macro_repeat(&mut self, cx: &mut Context<Self>, delta: i64) {
+        if let Some(editor) = &mut self.macro_editor {
+            let current = editor
+                .target
+                .get("repeat")
+                .and_then(Value::as_i64)
+                .unwrap_or(1);
+            let next = (current + delta).clamp(1, 100);
+            editor
+                .target
+                .as_object_mut()
+                .expect("macro target object")
+                .insert("repeat".to_string(), json!(next));
+        }
+        cx.notify();
+    }
+
+    fn toggle_macro_release(&mut self, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.macro_editor {
+            let current = editor
+                .target
+                .get("cancelOnRelease")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            editor
+                .target
+                .as_object_mut()
+                .expect("macro target object")
+                .insert("cancelOnRelease".to_string(), json!(!current));
+        }
+        cx.notify();
+    }
+
+    fn start_macro_key(&mut self, window: &mut Window, cx: &mut Context<Self>, action: &str) {
+        self.macro_action = action.to_string();
+        self.macro_key_capture = true;
+        self.macro_recording = false;
+        self.capture_forming = String::new();
+        self.macro_modifier_only = String::new();
+        self.enter_record_submap(cx);
+        self.arm_record_deadline();
+        self.focus_recorder(window, cx);
+        cx.notify();
+    }
+
+    fn start_macro_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.macro_editor {
+            if let Some(seq) = editor
+                .target
+                .get_mut("sequence")
+                .and_then(Value::as_array_mut)
+            {
+                seq.clear();
+            }
+        }
+        self.macro_recording = true;
+        self.macro_key_capture = false;
+        self.capture_forming = String::new();
+        self.macro_last_at = Some(Instant::now());
+        self.macro_modifier_only = String::new();
+        self.enter_record_submap(cx);
+        self.arm_record_deadline();
+        self.focus_recorder(window, cx);
+        cx.notify();
+    }
+
+    fn stop_macro_capture(&mut self, cx: &mut Context<Self>) {
+        self.record_deadline = None;
+        self.exit_record_submap(cx);
+        self.macro_key_capture = false;
+        self.macro_recording = false;
+        self.capture_forming = String::new();
+        self.macro_modifier_only = String::new();
+        cx.notify();
+    }
+
+    fn accept_macro_chord(&mut self, cx: &mut Context<Self>, chord: &str) {
+        self.macro_modifier_only = String::new();
+        let Some(keys) = chord_to_keys(chord) else {
+            self.mouse_error = "That key is outside the bindable set.".to_string();
+            cx.notify();
+            return;
+        };
+        if self.macro_recording {
+            let now = Instant::now();
+            if self.macro_sequence_len() > 0 {
+                if let Some(last) = self.macro_last_at {
+                    let delay = now.duration_since(last).as_millis().clamp(1, 60000) as i64;
+                    self.add_macro_step(cx, json!({"kind": "delay", "delayMs": delay}));
+                }
+            }
+            self.add_macro_step(cx, json!({"kind": "tap", "keys": keys}));
+            self.macro_last_at = Some(now);
+            self.arm_record_deadline();
+            cx.notify();
+            return;
+        }
+        let action = self.macro_action.clone();
+        self.add_macro_step(cx, json!({"kind": action, "keys": keys}));
+        self.stop_macro_capture(cx);
+    }
+
+    fn save_macro(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.macro_editor.take() else {
+            return;
+        };
+        if editor
+            .target
+            .get("sequence")
+            .and_then(Value::as_array)
+            .is_some_and(|seq| seq.is_empty())
+        {
+            return;
+        }
+        self.mouse_send(
+            cx,
+            "mouse.map",
+            json!({"device": editor.device, "button": editor.button, "target": editor.target}),
+        );
+        cx.notify();
+    }
+
+    fn test_macro(&mut self, cx: &mut Context<Self>) {
+        if self.macro_sequence_len() == 0 {
+            return;
+        }
+        if let Some(editor) = &self.macro_editor {
+            let target = editor.target.clone();
+            self.mouse_send(cx, "mouse.test", json!({"target": target}));
+        }
+    }
+
+    fn add_macro_delay(&mut self, cx: &mut Context<Self>) {
+        self.add_macro_step(cx, json!({"kind": "delay", "delayMs": 100}));
+    }
+
+    // -- recorder keys --------------------------------------------------------
+
+    fn on_record_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
+        if !self.capturing() {
+            return;
+        }
+        cx.stop_propagation();
+        if event.is_held {
+            return;
+        }
+        if event.keystroke.key == "escape" {
+            if self.macro_key_capture || self.macro_recording {
+                self.stop_macro_capture(cx);
+            } else {
+                self.stop_bind(cx, false, "");
+            }
+            return;
+        }
+        if self.capture_wait_click {
+            return;
+        }
+        let chord = crate::page_keybinds::chord_from(&event.keystroke);
+        self.capture_forming = match &chord {
+            Some(_) => String::new(),
+            None => modifier_forming(&event.keystroke),
+        };
+        let Some(chord) = chord else {
+            if self.macro_key_capture || self.macro_recording {
+                let modifier = modifier_key_token(&event.keystroke.key);
+                self.macro_modifier_only =
+                    if !modifier.is_empty() && self.capture_forming == modifier {
+                        modifier.to_string()
+                    } else {
+                        String::new()
+                    };
+            }
+            cx.notify();
+            return;
+        };
+        self.macro_modifier_only = String::new();
+        if self.macro_key_capture || self.macro_recording {
+            self.accept_macro_chord(cx, &chord);
+        } else {
+            self.stop_bind(cx, true, &chord);
+        }
+    }
+
+    fn on_record_key_up(&mut self, event: &gpui::KeyUpEvent, cx: &mut Context<Self>) {
+        if !(self.macro_key_capture || self.macro_recording) {
+            return;
+        }
+        cx.stop_propagation();
+        let modifier = modifier_key_token(&event.keystroke.key);
+        if !modifier.is_empty() && modifier == self.macro_modifier_only {
+            self.capture_forming = String::new();
+            let held = modifier.to_string();
+            self.accept_macro_chord(cx, &held);
+        }
     }
 
     // --- toggle / step dispatch ----------------------------------------------
@@ -2091,59 +2790,681 @@ impl InputPage {
     }
 
     fn render_mouse(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let mut rows: Vec<gpui::AnyElement> = vec![
-            div()
-                .whitespace_normal()
-                .text_color(rgba(0x9aa5ceff))
-                .child(
-                    "Simplified mouse remap: snapshot of the daemon's devices and maps, plus a timed capture. The full chord/macro editor stays in the QML Hub."
-                        .to_string(),
-                )
-                .into_any(),
-            Self::setting_row(
-                "Mouse state",
-                "One subscribe mouse snapshot on open; Refresh re-reads it.",
+        let mut cards: Vec<gpui::AnyElement> = Vec::new();
+
+        if !self.mouse_devices.is_empty() {
+            let mut bind_rows: Vec<gpui::AnyElement> = vec![Self::setting_row(
+                "Press to detect",
+                "Click an extra button on the mouse, then the key chord you want it to send.",
+                div()
+                    .id("mouse-detect")
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgba(0x3b4252ff))
+                    .bg(rgba(0x2a2e3aff))
+                    .text_color(rgba(0xe6e9f0ff))
+                    .on_click(cx.listener(|this, _event, window, cx| {
+                        this.start_detect(window, cx);
+                    }))
+                    .child("DETECT")
+                    .into_any(),
+            )];
+            if !self.mouse_error.is_empty() {
+                bind_rows.push(Self::setting_row(
+                    "Last change",
+                    &self.mouse_error.clone(),
+                    div().into_any(),
+                ));
+            }
+            cards.push(Self::section("BIND A BUTTON", bind_rows));
+        }
+
+        if let Some(editor) = &self.macro_editor {
+            let device = editor.device.clone();
+            let button = editor.button;
+            let target = editor.target.clone();
+            let sequence = target
+                .get("sequence")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let repeat = target.get("repeat").and_then(Value::as_i64).unwrap_or(1);
+            let cancel_on_release = target
+                .get("cancelOnRelease")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let mut rows: Vec<gpui::AnyElement> = vec![
+                Self::setting_row(
+                    &self.button_label_dev(button, &device),
+                    "Runs these steps in order without holding up pointer input.",
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(0x9aa5ceff))
+                        .child(self.mouse_display_name(&device))
+                        .into_any(),
+                ),
+                Self::setting_row(
+                    "Record timing",
+                    "Play a key sequence naturally; pauses are kept as delay steps.",
+                    div()
+                        .id("macro-record")
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .border_1()
+                        .border_color(rgba(0x3b4252ff))
+                        .bg(rgba(0x2a2e3aff))
+                        .text_color(rgba(0xe6e9f0ff))
+                        .on_click(cx.listener(|this, _event, window, cx| {
+                            this.start_macro_recording(window, cx);
+                        }))
+                        .child("RECORD")
+                        .into_any(),
+                ),
+                Self::setting_row(
+                    "Add manually",
+                    "Add a tap, held edge, release edge, or a 100 ms wait.",
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .flex_none()
+                        .child(
+                            div()
+                                .id("macro-add-tap")
+                                .px_3()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .border_1()
+                                .border_color(rgba(0x3b4252ff))
+                                .bg(rgba(0x2a2e3aff))
+                                .text_color(rgba(0xe6e9f0ff))
+                                .on_click(cx.listener(|this, _event, window, cx| {
+                                    this.start_macro_key(window, cx, "tap");
+                                }))
+                                .child("TAP"),
+                        )
+                        .child(
+                            div()
+                                .id("macro-add-down")
+                                .px_3()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .border_1()
+                                .border_color(rgba(0x3b4252ff))
+                                .bg(rgba(0x2a2e3aff))
+                                .text_color(rgba(0xe6e9f0ff))
+                                .on_click(cx.listener(|this, _event, window, cx| {
+                                    this.start_macro_key(window, cx, "down");
+                                }))
+                                .child("DOWN"),
+                        )
+                        .child(
+                            div()
+                                .id("macro-add-up")
+                                .px_3()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .border_1()
+                                .border_color(rgba(0x3b4252ff))
+                                .bg(rgba(0x2a2e3aff))
+                                .text_color(rgba(0xe6e9f0ff))
+                                .on_click(cx.listener(|this, _event, window, cx| {
+                                    this.start_macro_key(window, cx, "up");
+                                }))
+                                .child("UP"),
+                        )
+                        .child(Self::action_button(cx, "macro-add-wait", "WAIT", false, {
+                            move |this, cx| {
+                                this.add_macro_delay(cx);
+                            }
+                        }))
+                        .into_any(),
+                ),
+            ];
+            for (index, step) in sequence.iter().enumerate() {
+                let is_delay = step.get("kind").and_then(Value::as_str) == Some("delay");
+                let mut controls = div().flex().flex_row().gap_1().flex_none();
+                if is_delay {
+                    let dec_index = index;
+                    controls = controls.child(Self::action_button(
+                        cx,
+                        ("macro-delay-dec", index as u64),
+                        "-",
+                        false,
+                        move |this, cx| this.adjust_macro_delay(cx, dec_index, -10),
+                    ));
+                    let inc_index = index;
+                    controls = controls.child(Self::action_button(
+                        cx,
+                        ("macro-delay-inc", index as u64),
+                        "+",
+                        false,
+                        move |this, cx| this.adjust_macro_delay(cx, inc_index, 10),
+                    ));
+                }
+                let up_index = index;
+                controls = controls.child(Self::action_button(
+                    cx,
+                    ("macro-step-up", index as u64),
+                    "UP",
+                    false,
+                    move |this, cx| this.move_macro_step(cx, up_index, -1),
+                ));
+                let down_index = index;
+                controls = controls.child(Self::action_button(
+                    cx,
+                    ("macro-step-down", index as u64),
+                    "DOWN",
+                    false,
+                    move |this, cx| this.move_macro_step(cx, down_index, 1),
+                ));
+                let remove_index = index;
+                controls = controls.child(Self::action_button(
+                    cx,
+                    ("macro-step-remove", index as u64),
+                    "REMOVE",
+                    false,
+                    move |this, cx| this.remove_macro_step(cx, remove_index),
+                ));
+                rows.push(Self::setting_row(
+                    &format!("{}. {}", index + 1, macro_step_text(step)),
+                    if is_delay {
+                        "Adjust the pause in 10 ms steps."
+                    } else {
+                        "Chord keys are emitted together."
+                    },
+                    controls.into_any(),
+                ));
+            }
+            rows.push(Self::setting_row(
+                "Repeat",
+                "Number of times the full sequence runs.",
                 div()
                     .flex()
+                    .flex_row()
+                    .items_center()
                     .gap_2()
                     .flex_none()
-                    .child(Self::action_button(cx, "mouse-refresh", "Refresh", false, |this, cx| {
-                        this.load_mouse_snapshot();
-                        cx.notify();
-                    }))
-                    .child(Self::action_button(cx, "mouse-capture", "Capture (5s)", false, |this, cx| {
-                        this.mouse_capture(cx);
-                    }))
+                    .child(Self::action_button(
+                        cx,
+                        "macro-repeat-dec",
+                        "-",
+                        false,
+                        |this, cx| {
+                            this.set_macro_repeat(cx, -1);
+                        },
+                    ))
+                    .child(
+                        div()
+                            .font_family("monospace")
+                            .text_color(rgba(0xe6e9f0ff))
+                            .child(repeat.to_string()),
+                    )
+                    .child(Self::action_button(
+                        cx,
+                        "macro-repeat-inc",
+                        "+",
+                        false,
+                        |this, cx| {
+                            this.set_macro_repeat(cx, 1);
+                        },
+                    ))
                     .into_any(),
-            ),
-        ];
-        if !self.mouse_result.is_empty() {
-            rows.push(
-                div()
-                    .whitespace_normal()
-                    .text_color(rgba(0xe6e9f0ff))
-                    .child(self.mouse_result.clone())
-                    .into_any(),
-            );
-        }
-        if !self.mouse_error.is_empty() {
-            rows.push(
-                div()
-                    .whitespace_normal()
-                    .text_color(rgb(0xe06c75))
-                    .child(format!("Mouse state unavailable: {}", self.mouse_error))
-                    .into_any(),
-            );
-        }
-        rows.push(
-            div()
-                .whitespace_normal()
-                .text_size(px(12.))
-                .text_color(rgba(0x9aa5ceff))
-                .child(self.mouse_text.clone())
+            ));
+            rows.push(Self::setting_row(
+                "On button release",
+                "Cancel immediately and release any held keys, or let the sequence finish.",
+                Self::action_button(
+                    cx,
+                    "macro-release-toggle",
+                    if cancel_on_release {
+                        "CANCEL"
+                    } else {
+                        "FINISH"
+                    },
+                    false,
+                    |this, cx| this.toggle_macro_release(cx),
+                )
                 .into_any(),
-        );
-        Self::section("MOUSE REMAP", rows)
+            ));
+            rows.push(Self::setting_row(
+                "Sequence",
+                "Test sends the draft now. Save assigns it to the mouse button.",
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .flex_none()
+                    .child(Self::action_button(
+                        cx,
+                        "macro-test",
+                        "TEST",
+                        false,
+                        |this, cx| {
+                            this.test_macro(cx);
+                        },
+                    ))
+                    .child(Self::action_button(
+                        cx,
+                        "macro-close",
+                        "CLOSE",
+                        false,
+                        |this, cx| {
+                            this.macro_editor = None;
+                            cx.notify();
+                        },
+                    ))
+                    .child(Self::action_button(
+                        cx,
+                        "macro-save",
+                        "SAVE",
+                        true,
+                        |this, cx| {
+                            this.save_macro(cx);
+                        },
+                    ))
+                    .into_any(),
+            ));
+            cards.push(Self::section("MACRO SEQUENCE", rows));
+        }
+
+        for (device_index, device) in self.mouse_devices.iter().enumerate() {
+            let device_id = device
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let brand = device.get("brand").and_then(Value::as_str).unwrap_or("");
+            let model = device.get("model").and_then(Value::as_str).unwrap_or("");
+            let name = device.get("name").and_then(Value::as_str).unwrap_or("");
+            let title = format!(
+                "{}{}",
+                if brand.is_empty() {
+                    String::new()
+                } else {
+                    format!("{brand} \u{00b7} ")
+                },
+                if !model.is_empty() {
+                    model
+                } else if !name.is_empty() {
+                    name
+                } else {
+                    &device_id
+                }
+            )
+            .to_uppercase();
+            let has_model = !model.is_empty();
+            let bus = device
+                .get("bus")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_uppercase();
+            let side: Vec<i64> = device
+                .get("sideButtons")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_i64).collect())
+                .unwrap_or_default();
+            let extra: Vec<i64> = device
+                .get("buttons")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_i64)
+                        .filter(|code| *code >= 275 && !side.contains(code))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let mut rows: Vec<gpui::AnyElement> = vec![Self::setting_row(
+                if has_model {
+                    "Recognized model"
+                } else {
+                    "Generic mouse"
+                },
+                if has_model {
+                    "Friendly names come from the built-in device catalogue."
+                } else {
+                    "Every Linux mouse remains bindable even when it is not in the catalogue."
+                },
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(0x9aa5ceff))
+                    .child(bus)
+                    .into_any(),
+            )];
+
+            if !side.is_empty() {
+                rows.push(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(0x9aa5ceff))
+                        .child("SIDE GRID")
+                        .into_any(),
+                );
+                for chunk in side.chunks(3) {
+                    let mut row = div().flex().flex_row().gap_2();
+                    for code in chunk {
+                        let code = *code;
+                        let mapped = self.map_for(&device_id, code).is_some();
+                        let cell_device = device_id.clone();
+                        let cell_device2 = device_id.clone();
+                        let cell_device3 = device_id.clone();
+                        row = row.child(
+                            div()
+                                .id((
+                                    "mouse-side-cell",
+                                    (device_index * 16) as u64 + (code as u64 % 1000),
+                                ))
+                                .relative()
+                                .flex_1()
+                                .h(px(78.))
+                                .p_2()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .border_1()
+                                .border_color(rgba(if mapped { 0xe6e9f0ff } else { 0x2a2e3aff }))
+                                .bg(rgba(0x14161cff))
+                                .on_click(cx.listener(move |this, _event, window, cx| {
+                                    this.start_bind(window, cx, cell_device.clone(), code);
+                                }))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(rgba(0xe6e9f0ff))
+                                        .child(self.button_label_dev(code, &device_id)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .font_family("monospace")
+                                        .text_color(rgba(0x9aa5ceff))
+                                        .child(self.target_text(&device_id, code)),
+                                )
+                                .child(div().absolute().left(px(4.)).bottom(px(4.)).child(
+                                    Self::action_button(
+                                        cx,
+                                        (
+                                            "mouse-side-macro",
+                                            (device_index * 16) as u64 + (code as u64 % 1000),
+                                        ),
+                                        "MACRO",
+                                        false,
+                                        move |this, cx| {
+                                            cx.stop_propagation();
+                                            this.open_macro(cx, &cell_device2, code);
+                                        },
+                                    ),
+                                ))
+                                .child(if mapped {
+                                    div()
+                                        .absolute()
+                                        .right(px(4.))
+                                        .bottom(px(4.))
+                                        .child(Self::action_button(
+                                            cx,
+                                            (
+                                                "mouse-side-clear",
+                                                (device_index * 16) as u64 + (code as u64 % 1000),
+                                            ),
+                                            "CLEAR",
+                                            false,
+                                            move |this, cx| {
+                                                cx.stop_propagation();
+                                                this.clear_binding(cx, &cell_device3, code);
+                                            },
+                                        ))
+                                        .into_any()
+                                } else {
+                                    div().into_any()
+                                }),
+                        );
+                    }
+                    rows.push(row.into_any());
+                }
+            }
+
+            for code in &extra {
+                let code = *code;
+                let mapped = self.map_for(&device_id, code).is_some();
+                let chord_device = device_id.clone();
+                let macro_device = device_id.clone();
+                let clear_device = device_id.clone();
+                let mut controls = div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .flex_none()
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .font_family("monospace")
+                            .text_color(rgba(if mapped { 0xe6e9f0ff } else { 0x9aa5ceff }))
+                            .child(self.target_text(&device_id, code)),
+                    )
+                    .child(
+                        div()
+                            .id((
+                                "mouse-chord",
+                                (device_index * 512) as u64 + (code as u64 % 1000),
+                            ))
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .border_1()
+                            .border_color(rgba(0x3b4252ff))
+                            .bg(rgba(0x2a2e3aff))
+                            .text_color(rgba(0xe6e9f0ff))
+                            .on_click(cx.listener(move |this, _event, window, cx| {
+                                this.start_bind(window, cx, chord_device.clone(), code);
+                            }))
+                            .child("CHORD"),
+                    )
+                    .child(Self::action_button(
+                        cx,
+                        (
+                            "mouse-extra-macro",
+                            (device_index * 512) as u64 + (code as u64 % 1000),
+                        ),
+                        "MACRO",
+                        false,
+                        move |this, cx| this.open_macro(cx, &macro_device, code),
+                    ));
+                if mapped {
+                    controls = controls.child(Self::action_button(
+                        cx,
+                        (
+                            "mouse-extra-clear",
+                            (device_index * 512) as u64 + (code as u64 % 1000),
+                        ),
+                        "CLEAR",
+                        false,
+                        move |this, cx| this.clear_binding(cx, &clear_device, code),
+                    ));
+                }
+                rows.push(Self::setting_row(
+                    &self.button_label_dev(code, &device_id),
+                    if mapped {
+                        "Rewritten before the focused app receives it."
+                    } else {
+                        "Still sends its default to apps."
+                    },
+                    controls.into_any(),
+                ));
+            }
+
+            if side.is_empty() && extra.is_empty() {
+                rows.push(Self::setting_row(
+                    "No extra buttons",
+                    "Left, right and wheel only; nothing here to rebind.",
+                    div().into_any(),
+                ));
+            }
+            cards.push(Self::section(&title, rows));
+        }
+
+        if !self.mouse_devices.is_empty() {
+            cards.push(Self::section(
+                "HOW IT WORKS",
+                vec![
+                    Self::setting_row(
+                        "Compositor-neutral",
+                        "The keypress is rewritten before the desktop sees it, so it works in every app, on either window manager, and on the lock screen.",
+                        div().into_any(),
+                    ),
+                    Self::setting_row(
+                        "Per mouse",
+                        "Each device keeps its own bindings; unplug it and nothing else changes.",
+                        div().into_any(),
+                    ),
+                    Self::setting_row(
+                        "Left-handed",
+                        "Bindings follow the physical button, so the Left-handed switch does not move them.",
+                        div().into_any(),
+                    ),
+                ],
+            ));
+        } else {
+            let mut rows: Vec<gpui::AnyElement> = vec![
+                Self::setting_row(
+                    "Extra buttons",
+                    if self.mouse_daemon_seen {
+                        "No mouse is connected. A laptop's own pad is never a mouse, so it stays out of this page."
+                    } else {
+                        "The shell daemon is not answering; redku doctor can repair the session."
+                    },
+                    div().into_any(),
+                ),
+                Self::setting_row(
+                    "Re-detect",
+                    "Plug a mouse in and ask again; hotplugs are noticed on their own too.",
+                    Self::action_button(cx, "mouse-redetect", "RE-DETECT", false, |this, cx| {
+                        this.mouse_send(cx, "mouse.state", json!({}));
+                    })
+                    .opacity(if self.mouse_daemon_seen { 1.0 } else { 0.45 })
+                    .into_any(),
+                ),
+            ];
+            if !self.mouse_error.is_empty() {
+                rows.push(Self::setting_row(
+                    "Last change",
+                    &self.mouse_error.clone(),
+                    div().into_any(),
+                ));
+            }
+            cards.push(Self::section("NO MOUSE DETECTED", rows));
+        }
+
+        div().flex().flex_col().gap_5().children(cards).into_any()
+    }
+
+    /// The chord/macro recorder overlay (QML recorder Item).
+    fn render_recorder_overlay(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let title = if self.capture_wait_click {
+            "PRESS THE MOUSE BUTTON"
+        } else if self.macro_recording {
+            "RECORD KEYS \u{00b7} ESC TO FINISH"
+        } else if self.macro_key_capture {
+            "PRESS A KEY CHORD"
+        } else {
+            "PRESS THE KEY CHORD"
+        };
+        let subtext = if self.capture_wait_click {
+            String::new()
+        } else if self.macro_recording {
+            format!("{} steps recorded", self.macro_sequence_len())
+        } else if self.macro_key_capture {
+            self.macro_action.to_uppercase()
+        } else {
+            match &self.capture_for {
+                Some((device, button)) => {
+                    let label = self.button_label_dev(*button, device);
+                    if device.is_empty() {
+                        label
+                    } else {
+                        format!("{label} \u{00b7} {device}")
+                    }
+                }
+                None => String::new(),
+            }
+        };
+        let forming = if !self.capture_forming.is_empty() {
+            self.capture_forming.clone()
+        } else if self.macro_recording {
+            "Esc saves the recording".to_string()
+        } else {
+            "Esc to cancel".to_string()
+        };
+        div()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x000000a6))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| {
+                    if this.macro_key_capture || this.macro_recording {
+                        this.stop_macro_capture(cx);
+                    } else {
+                        this.stop_bind(cx, false, "");
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .id("mouse-recorder-card")
+                    .w(px(380.))
+                    .p_5()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_3()
+                    .rounded_md()
+                    .bg(rgba(0x21252fff))
+                    .border_1()
+                    .border_color(rgba(0x3b4252ff))
+                    .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(12.))
+                            .text_color(rgba(0xe6e9f0ff))
+                            .child(title.to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_family("monospace")
+                            .text_color(rgba(0x9aa5ceff))
+                            .child(subtext),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_family("monospace")
+                            .text_color(rgba(if self.capture_forming.is_empty() {
+                                0x565f89ff
+                            } else {
+                                0xe6e9f0ff
+                            }))
+                            .child(forming),
+                    ),
+            )
+            .into_any()
     }
 }
 
@@ -2156,12 +3477,19 @@ impl Render for InputPage {
         let save_failed =
             self.save_result.contains("failed") || self.save_result.contains("refused");
         let mut root = div()
+            .id("input-root")
             .relative()
+            .track_focus(&self.record_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                if this.cat_kind.is_some() && event.keystroke.key == "escape" {
+                if this.capturing() {
+                    this.on_record_key(event, cx);
+                } else if this.cat_kind.is_some() && event.keystroke.key == "escape" {
                     cx.stop_propagation();
                     this.close_cat(cx);
                 }
+            }))
+            .on_key_up(cx.listener(|this, event: &KeyUpEvent, _window, cx| {
+                this.on_record_key_up(event, cx);
             }))
             .size_full()
             .flex()
@@ -2208,6 +3536,7 @@ impl Render for InputPage {
                                 self.tab == Tab::Mouse,
                                 |this, cx| {
                                     this.tab = Tab::Mouse;
+                                    this.mouse_send(cx, "mouse.state", json!({}));
                                     cx.notify();
                                 },
                             )),
@@ -2250,6 +3579,9 @@ impl Render for InputPage {
             );
         if self.cat_kind.is_some() {
             root = root.child(self.cat_overlay(cx));
+        }
+        if self.capturing() {
+            root = root.child(self.render_recorder_overlay(cx));
         }
         root
     }
@@ -2302,5 +3634,94 @@ mod kb_model_tests {
         assert_eq!(variant_label("Persian (Windows)"), "Windows");
         assert_eq!(variant_label("Colemak"), "Colemak");
         assert_eq!(variant_label("English (intl.)"), "Intl.");
+    }
+}
+
+#[cfg(test)]
+mod mouse_model_tests {
+    use super::*;
+
+    #[test]
+    fn button_labels_mirror_qml() {
+        assert_eq!(button_label(275, None), "Side");
+        assert_eq!(button_label(276, None), "Extra");
+        assert_eq!(button_label(277, None), "Thumb");
+        assert_eq!(button_label(278, None), "Thumb 2");
+        assert_eq!(button_label(2, None), "Side 1");
+        assert_eq!(button_label(11, None), "Side 10");
+        assert_eq!(button_label(13, None), "Side 12");
+        assert_eq!(button_label(656, None), "G1");
+        assert_eq!(button_label(685, None), "G30");
+        assert_eq!(button_label(183, None), "F13");
+        assert_eq!(button_label(148, None), "G1");
+        assert_eq!(button_label(202, None), "G3");
+        assert_eq!(button_label(704, None), "Macro 1");
+        assert_eq!(button_label(743, None), "Macro 40");
+        assert_eq!(button_label(999, None), "Button 999");
+        let labels: serde_json::Map<String, Value> =
+            serde_json::from_str(r#"{"275":"Backwards"}"#).unwrap();
+        assert_eq!(button_label(275, Some(&labels)), "Backwards");
+        assert_eq!(button_default(275), "Back");
+        assert_eq!(button_default(276), "Forward");
+        assert_eq!(button_default(277), "");
+    }
+
+    #[test]
+    fn binding_and_step_texts_mirror_qml() {
+        assert_eq!(binding_text(&json!({"kind": "disabled"})), "Off");
+        assert_eq!(
+            binding_text(&json!({"kind": "button", "button": 275})),
+            "Side click"
+        );
+        assert_eq!(
+            binding_text(&json!({"kind": "chord", "keys": ["ctrl", "c"]})),
+            "CTRL + C"
+        );
+        assert_eq!(
+            binding_text(&json!({"kind": "sequence", "sequence": [1, 2], "repeat": 3})),
+            "2 steps ×3"
+        );
+        assert_eq!(
+            binding_text(&json!({"kind": "sequence", "sequence": [1]})),
+            "1 steps"
+        );
+        assert_eq!(
+            macro_step_text(&json!({"kind": "delay", "delayMs": 250})),
+            "Wait 250 ms"
+        );
+        assert_eq!(
+            macro_step_text(&json!({"kind": "tap", "keys": ["ctrl", "a"]})),
+            "Tap · CTRL + A"
+        );
+        assert_eq!(
+            macro_step_text(&json!({"kind": "down", "keys": ["shift"]})),
+            "Key down · SHIFT"
+        );
+    }
+
+    #[test]
+    fn chord_tokens_mirror_qml_table() {
+        assert_eq!(key_token("SUPER"), "super");
+        assert_eq!(key_token("Return"), "enter");
+        assert_eq!(key_token("BackSpace"), "backspace");
+        assert_eq!(key_token("Prior"), "pgup");
+        assert_eq!(key_token("A"), "a");
+        assert_eq!(key_token("5"), "5");
+        assert_eq!(key_token("F12"), "f12");
+        assert_eq!(key_token("F13"), "");
+        assert_eq!(key_token("minus"), "minus");
+        assert_eq!(key_token("Hyper"), "");
+        assert_eq!(
+            chord_to_keys("CTRL + SHIFT + A"),
+            Some(vec![
+                "ctrl".to_string(),
+                "shift".to_string(),
+                "a".to_string()
+            ])
+        );
+        assert_eq!(chord_to_keys("CTRL + Hyper"), None);
+        assert_eq!(modifier_key_token("shift"), "SHIFT");
+        assert_eq!(modifier_key_token("super"), "SUPER");
+        assert_eq!(modifier_key_token("a"), "");
     }
 }
