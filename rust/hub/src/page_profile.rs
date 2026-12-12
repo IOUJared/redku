@@ -24,17 +24,22 @@
 //! The HeroEditor is ported as an inline section (preview frame with
 //! draggable focal point, gallery tiles, zoom/dither sliders, invert);
 //! profile export/import go through the platform file prompts like
-//! QML's PickFile dialogs. Remaining deviations: a custom hero shows
-//! raw in the preview (QML's live dither shader has no GPUI analogue;
-//! the dither/invert keys still save), there is no drag-drop adopt
-//! (the YOUR IMAGE tile opens the file prompt), and the plate itself
-//! (live marble/telemetry render, PNG grab export) is not ported yet.
+//! QML's PickFile dialogs. The plate renders as a structured poster
+//! above the controls: same blocks and live data (redku-sysinfo,
+//! redku-profile-stats, the LiveStats script), without QML's absolute
+//! pin/leader geometry, kinetic epithet dissolve, scan sweep, rotated
+//! marginalia spine, or EDIT-mode ghosting/eye-chips/inline text
+//! (the controls below edit the same keys). A custom hero shows raw
+//! (QML's live dither shader has no GPUI analogue; the dither/invert
+//! keys still save), there is no drag-drop adopt (the YOUR IMAGE tile
+//! opens the file prompt), and PNG grab export is unavailable (GPUI
+//! has no window-grab API).
 
 use std::path::PathBuf;
 
 use gpui::{
-    div, img, prelude::*, px, rgba, Bounds, Context, Div, ElementId, Entity, FontWeight, ObjectFit,
-    Pixels, Point, Render, ScrollHandle, Stateful, Window,
+    canvas, div, img, prelude::*, px, rgba, Bounds, Context, Div, ElementId, Entity, FontWeight,
+    ObjectFit, PathBuilder, Pixels, Point, Render, ScrollHandle, Stateful, Window,
 };
 use serde_json::{json, Value};
 
@@ -78,6 +83,21 @@ const VITALS: &[(&str, &str)] = &[
 // ---------------------------------------------------------------------------
 // profile.json helpers (ProfileStore get/put/reset)
 // ---------------------------------------------------------------------------
+
+fn run_capture(program: &str, args: &[&str]) -> (i32, String, String) {
+    match std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+    {
+        Ok(out) => (
+            out.status.code().unwrap_or(1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ),
+        Err(err) => (1, String::new(), err.to_string()),
+    }
+}
 
 fn config_home() -> PathBuf {
     if let Some(value) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
@@ -544,6 +564,346 @@ fn row_shell(label: &str, desc: &str, control: gpui::AnyElement) -> gpui::AnyEle
 // ProfilePage
 // ---------------------------------------------------------------------------
 
+// ── plate data: SysInfo / LiveStats mirrors (pure parsers) ─────────────────
+
+#[allow(dead_code)] // full SysInfo.qml field mirror; the plate reads a subset
+#[derive(Debug, Clone, Default)]
+struct SysInfoData {
+    user: String,
+    host: String,
+    distro: String,
+    arch: String,
+    kernel: String,
+    shell: String,
+    cpu: String,
+    cpu_cores: String,
+    gpu: String,
+    gpu2: String,
+    ram: String,
+    ram_pct: i64,
+    disk: String,
+    disk_pct: i64,
+    uptime: String,
+    packages: String,
+    resolution: String,
+    refresh: String,
+    codename: String,
+    package_manager: String,
+    load: String,
+    temp: String,
+    procs: String,
+    swap: String,
+    battery: String,
+    wm_ver: String,
+    monitors: String,
+    pkg_explicit: String,
+    pkg_aur: String,
+    cursor: String,
+    palette: String,
+}
+
+fn fv_sys(value: &str) -> String {
+    if value.is_empty() || value == "-" {
+        "unknown".to_string()
+    } else {
+        value.to_string()
+    }
+}
+
+/// redku-sysinfo: one field per line (SysInfo.qml poller mapping).
+fn parse_sysinfo(out: &str) -> SysInfoData {
+    let lines: Vec<&str> = out.lines().collect();
+    if lines.len() < 17 {
+        return SysInfoData::default();
+    }
+    let get = |index: usize, default: &str| {
+        let value = lines.get(index).copied().unwrap_or("").trim();
+        if value.is_empty() {
+            default.to_string()
+        } else {
+            value.to_string()
+        }
+    };
+    SysInfoData {
+        user: get(0, "user"),
+        host: get(1, "host"),
+        distro: get(2, "Linux"),
+        arch: get(3, "x86_64"),
+        kernel: get(4, "-"),
+        shell: get(5, "sh"),
+        cpu: get(6, "-"),
+        cpu_cores: get(7, "-"),
+        gpu: get(8, "-"),
+        gpu2: get(9, ""),
+        ram: get(10, "- / -"),
+        ram_pct: lines
+            .get(11)
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0),
+        disk: get(12, "- / -"),
+        disk_pct: lines
+            .get(13)
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0),
+        uptime: get(14, "-"),
+        packages: get(15, "-"),
+        resolution: get(16, "-"),
+        refresh: get(17, ""),
+        codename: {
+            let cn = get(18, "");
+            if cn.is_empty() {
+                "OPERATOR".to_string()
+            } else {
+                cn
+            }
+        },
+        package_manager: get(19, ""),
+        ..SysInfoData::default()
+    }
+}
+
+/// redku-profile-stats: the extended dossier lines.
+fn apply_profile_stats(sys: &mut SysInfoData, out: &str) {
+    let lines: Vec<&str> = out.lines().collect();
+    if lines.len() < 11 {
+        return;
+    }
+    let get = |index: usize, default: &str| {
+        let value = lines.get(index).copied().unwrap_or("").trim();
+        if value.is_empty() {
+            default.to_string()
+        } else {
+            value.to_string()
+        }
+    };
+    sys.load = get(0, "-");
+    sys.temp = get(1, "-");
+    sys.procs = get(2, "-");
+    sys.swap = get(3, "-");
+    sys.battery = get(4, "-");
+    sys.wm_ver = get(5, "-");
+    sys.monitors = get(6, "-");
+    sys.pkg_explicit = get(7, "-");
+    sys.pkg_aur = get(8, "-");
+    sys.cursor = get(9, "-");
+    sys.palette = get(10, "");
+}
+
+#[derive(Debug, Clone, Default)]
+struct LiveStatsData {
+    cpu: i64,
+    ram: i64,
+    cpu_temp: i64,
+    load: f64,
+    net_down: i64,
+    net_up: i64,
+    gpu_util: i64,
+    gpu_temp: i64,
+    vram_used: i64,
+    vram_total: i64,
+    gpu_ok: bool,
+    clock_hm: String,
+    clock_h12: String,
+    clock_ampm: String,
+}
+
+/// The LiveStats poller script, with a trailing date line for the
+/// plate clock (HH:MM|I:MM|PM markers).
+const LIVESTATS_SCRIPT: &str = r##"
+s1=$(awk '/^cpu /{i=$5+$6;t=0;for(j=2;j<=NF;j++)t+=$j;print t,i}' /proc/stat)
+n1=$(awk 'NR>2{gsub(/:/,"",$1);if($1!="lo"){rx+=$2;tx+=$10}}END{print rx+0,tx+0}' /proc/net/dev)
+sleep 0.3
+s2=$(awk '/^cpu /{i=$5+$6;t=0;for(j=2;j<=NF;j++)t+=$j;print t,i}' /proc/stat)
+n2=$(awk 'NR>2{gsub(/:/,"",$1);if($1!="lo"){rx+=$2;tx+=$10}}END{print rx+0,tx+0}' /proc/net/dev)
+cpu=$(awk -v a="$s1" -v b="$s2" 'BEGIN{split(a,x);split(b,y);dt=y[1]-x[1];di=y[2]-x[2];print (dt>0)?int(100*(dt-di)/dt+0.5):0}')
+dn=$(awk -v a="$n1" -v b="$n2" 'BEGIN{split(a,x);split(b,y);d=(y[1]-x[1])/0.3;print (d>0)?int(d):0}')
+up=$(awk -v a="$n1" -v b="$n2" 'BEGIN{split(a,x);split(b,y);d=(y[2]-x[2])/0.3;print (d>0)?int(d):0}')
+ram=$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{print int(100*(t-a)/t+0.5)}' /proc/meminfo)
+ld=$(awk '{print $1}' /proc/loadavg)
+ct=$(sensors 2>/dev/null | awk '/Tctl/{v=$2;gsub(/[^0-9.]/,"",v);print int(v);exit}')
+[ -z "$ct" ] && ct=$(awk '{print int($1/1000)}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
+asleep=0
+for st in /sys/bus/pci/drivers/nvidia/*/power/runtime_status; do
+  [ -r "$st" ] || continue
+  IFS= read -r s < "$st"
+  [ "$s" = suspended ] && asleep=1
+  break
+done
+if [ "$asleep" = 1 ]; then g=""
+else g=$(nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | tr ',' ' ')
+fi
+# no NVIDIA reading (an AMD or Intel GPU): read util, edge temp, and VRAM from
+# the amdgpu sysfs nodes, matching nvidia-smi's util temp used total order.
+if [ -z "$g" ]; then
+  for d in /sys/class/drm/card*/device; do
+    [ "$(basename "$(readlink -f "$d/driver" 2>/dev/null)")" = amdgpu ] || continue
+    [ -r "$d/gpu_busy_percent" ] || continue
+    gu=$(cat "$d/gpu_busy_percent" 2>/dev/null)
+    gt=
+    for h in "$d"/hwmon/hwmon*/temp1_input; do [ -r "$h" ] && { gt=$(awk '{print int($1/1000)}' "$h"); break; }; done
+    vu=$(awk '{print int($1/1048576)}' "$d/mem_info_vram_used" 2>/dev/null)
+    vt=$(awk '{print int($1/1048576)}' "$d/mem_info_vram_total" 2>/dev/null)
+    [ -n "$vu" ] || vu=0
+    [ -n "$vt" ] || vt=1
+    [ -n "$gu" ] && [ -n "$gt" ] && { g="$gu $gt $vu $vt"; break; }
+  done
+fi
+echo "$cpu $ram $ct $ld $dn $up $g"
+
+date '+%H:%M|%I:%M|%p'
+"##;
+
+/// Parses one LiveStats output (stats line + date line).
+fn parse_live(out: &str) -> LiveStatsData {
+    let mut live = LiveStatsData::default();
+    for line in out.lines() {
+        if line.contains('|') {
+            let parts: Vec<&str> = line.trim().split('|').collect();
+            if parts.len() >= 3 {
+                live.clock_hm = parts[0].trim().to_string();
+                live.clock_h12 = parts[1].trim().to_string();
+                live.clock_ampm = parts[2].trim().to_string();
+            }
+            continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 6 {
+            continue;
+        }
+        let parse_i = |index: usize| parts.get(index).and_then(|v| v.parse().ok()).unwrap_or(0);
+        live.cpu = parse_i(0);
+        live.ram = parse_i(1);
+        live.cpu_temp = parse_i(2);
+        live.load = parts.get(3).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        live.net_down = parse_i(4);
+        live.net_up = parse_i(5);
+        if parts.len() >= 10 {
+            live.gpu_util = parse_i(6);
+            live.gpu_temp = parse_i(7);
+            live.vram_used = parse_i(8);
+            live.vram_total = parse_i(9);
+            live.gpu_ok = true;
+        }
+    }
+    live
+}
+
+fn fmt_rate(bytes: f64) -> String {
+    if bytes < 1024.0 {
+        format!("{} B/s", bytes as i64)
+    } else if bytes < 1048576.0 {
+        let kb = bytes / 1024.0;
+        if bytes < 10240.0 {
+            format!("{kb:.1} KB/s")
+        } else {
+            format!("{kb:.0} KB/s")
+        }
+    } else {
+        format!("{:.1} MB/s", bytes / 1048576.0)
+    }
+}
+
+/// Version.parseVersion: ("STABLE", "") or the prerelease head/tail.
+fn parse_version(text: &str) -> (String, String) {
+    let clean = text.trim();
+    let Some(dash) = clean.find('-') else {
+        return ("STABLE".to_string(), String::new());
+    };
+    let prerelease = clean[dash + 1..].trim();
+    let parts: Vec<&str> = prerelease.split('.').collect();
+    let tail = parts.last().copied().unwrap_or("");
+    let head = parts[..parts.len().saturating_sub(1)]
+        .join(" ")
+        .trim()
+        .to_string();
+    if tail.is_empty() || !tail.chars().all(|c| c.is_ascii_digit()) || head.is_empty() {
+        return ("STABLE".to_string(), String::new());
+    }
+    (head.to_uppercase(), tail.to_string())
+}
+
+fn edition_summary(raw_version: &str) -> String {
+    let (index, number) = parse_version(raw_version);
+    if number.is_empty() {
+        index
+    } else {
+        format!("{index} \u{00b7} {number}")
+    }
+}
+
+/// FNV-1a edition number over machine-id + install date (QML editionNo).
+fn edition_no(machine_id: &str, install_date: &str) -> String {
+    let basis = format!("{machine_id}{install_date}");
+    let mut hash: u32 = 2166136261;
+    for byte in basis.encode_utf16() {
+        hash = (hash ^ u32::from(byte)).wrapping_mul(16777619);
+    }
+    format!("{:04}", hash % 10000)
+}
+
+/// Code 39 bars for the barcode block: (is_bar, width_in_units).
+fn barcode_bars(text: &str) -> Vec<(bool, u32)> {
+    fn glyph(ch: char) -> Option<&'static str> {
+        Some(match ch {
+            '0' => "bwbWBwBwb",
+            '1' => "BwbWbwbwB",
+            '2' => "bwBWbwbwB",
+            '3' => "BwBWbwbwb",
+            '4' => "bwbWBwbwB",
+            '5' => "BwbWBwbwb",
+            '6' => "bwBWBwbwb",
+            '7' => "bwbWbwBwB",
+            '8' => "BwbWbwBwb",
+            '9' => "bwBWbwBwb",
+            'A' => "BwbwbWbwB",
+            'B' => "bwBwbWbwB",
+            'C' => "BwBwbWbwb",
+            'D' => "bwbwBWbwB",
+            'E' => "BwbwBWbwb",
+            'F' => "bwBwBWbwb",
+            'G' => "bwbwbWBwB",
+            'H' => "BwbwbWBwb",
+            'I' => "bwBwbWBwb",
+            'J' => "bwbwBWBwb",
+            'K' => "BwbwbwbWB",
+            'L' => "bwBwbwbWB",
+            'M' => "BwBwbwBWB",
+            'N' => "bwbwBwbWB",
+            'O' => "BwbwBwbWb",
+            'P' => "bwBwBwbWb",
+            'Q' => "bwbwbwBWB",
+            'R' => "BwbwbwBWb",
+            'S' => "bwBwbwBWb",
+            'T' => "bwbwBwBWb",
+            'U' => "BWbwbwbwB",
+            'V' => "bWBwbwbwB",
+            'W' => "BWBwbwbwb",
+            'X' => "bWbwBwbwB",
+            'Y' => "BWbwBwbwb",
+            'Z' => "bWBwBwbwb",
+            '-' => "bWbwbwBwB",
+            '.' => "BWbwbwBwb",
+            ' ' => "bWbwBwBwb",
+            '*' => "bWbwBwBwb",
+            _ => return None,
+        })
+    }
+    let mut out = Vec::new();
+    let full = format!("*{text}*");
+    for ch in full.chars() {
+        let Some(pattern) = glyph(ch.to_ascii_uppercase()) else {
+            continue;
+        };
+        for element in pattern.chars() {
+            let wide = element == 'B' || element == 'W';
+            let bar = element == 'b' || element == 'B';
+            out.push((bar, if wide { 3 } else { 1 }));
+        }
+        out.push((false, 1));
+    }
+    out
+}
+
 pub struct ProfilePage {
     scroll: ScrollHandle,
     notice: String,
@@ -562,12 +922,92 @@ pub struct ProfilePage {
     profile_path: PathBuf,
     name_field: Entity<TextField>,
     tagline_field: Entity<TextField>,
+    // plate live data
+    sys: SysInfoData,
+    live: LiveStatsData,
+    machine_id: String,
+    install_date: String,
+    raw_version: String,
+    aur_supported: bool,
+    clock_24h: bool,
+    epithet_idx: usize,
+    next_live_at: Option<std::time::Instant>,
+    next_sys_at: Option<std::time::Instant>,
+    next_epithet_at: Option<std::time::Instant>,
     zoom_cell: std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
     dither_cell: std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
     hero_drag_start: Option<Point<Pixels>>,
     hero_base_focal: (f64, f64),
     confirming_reset: bool,
 }
+
+/// The session compositor's own word (SysInfo.sysWM).
+fn wm_name() -> String {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    if desktop.is_empty() {
+        "-".to_string()
+    } else {
+        let mut chars = desktop.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => "-".to_string(),
+        }
+    }
+}
+
+fn parse_hex_color(text: &str) -> Option<u32> {
+    let hex = text.trim().trim_start_matches('#');
+    if hex.len() != 6 {
+        return None;
+    }
+    u32::from_str_radix(hex, 16).ok().map(|v| v << 8 | 0xff)
+}
+
+/// The packages sine wave (ProfilePage Wave): base line plus the
+/// explicit-share portion stroked in ink.
+fn wave_canvas(frac: f32) -> gpui::AnyElement {
+    canvas(
+        move |_bounds, _window, _cx| frac,
+        move |bounds: Bounds<Pixels>, frac: f32, window: &mut Window, _cx| {
+            let width = f32::from(bounds.size.width);
+            let origin_x = f32::from(bounds.origin.x);
+            let mid = f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.0;
+            let stroke = |window: &mut Window, upto: f32, color: u32| {
+                let mut builder = PathBuilder::stroke(px(2.));
+                let mut t = 0.0f32;
+                let mut first = true;
+                while t <= upto {
+                    let point = Point {
+                        x: px(origin_x + t),
+                        y: px(mid + 3.0 * (t * 0.45).sin()),
+                    };
+                    if first {
+                        builder.move_to(point);
+                        first = false;
+                    } else {
+                        builder.line_to(point);
+                    }
+                    t += 1.5;
+                }
+                if let Ok(path) = builder.build() {
+                    window.paint_path(path, rgba(color));
+                }
+            };
+            stroke(window, width, LINE);
+            let fill = frac.clamp(0.0, 1.0) * width;
+            if fill > 1.0 {
+                stroke(window, fill, TEXT);
+            }
+        },
+    )
+    .w_full()
+    .h(px(24.))
+    .into_any()
+}
+
+const FALLBACK_RAMP: &[u32] = &[
+    0x1a1d24ff, 0x2a2e3aff, 0x3b4252ff, 0x565f89ff, 0x7aa2f7ff, 0x9aa5ceff, 0xc0caf5ff, 0xe6e9f0ff,
+];
 
 impl ProfilePage {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -581,7 +1021,7 @@ impl ProfilePage {
             Err(err) => (Vec::new(), Some(err)),
         };
 
-        ProfilePage {
+        let mut page = ProfilePage {
             scroll: ScrollHandle::new(),
             notice: String::new(),
             notice_error: false,
@@ -601,11 +1041,184 @@ impl ProfilePage {
                 "A live specimen - cracked, shot on black.",
                 &tagline_initial,
             ),
+            sys: SysInfoData::default(),
+            live: LiveStatsData::default(),
+            machine_id: String::new(),
+            install_date: String::new(),
+            raw_version: String::new(),
+            aur_supported: false,
+            clock_24h: false,
+            epithet_idx: 0,
+            next_live_at: None,
+            next_sys_at: None,
+            next_epithet_at: None,
             zoom_cell: std::rc::Rc::new(std::cell::RefCell::new(None)),
             dither_cell: std::rc::Rc::new(std::cell::RefCell::new(None)),
             hero_drag_start: None,
             hero_base_focal: (0.5, 0.4),
             confirming_reset: false,
+        };
+        page.load_plate_async(cx);
+        crate::live::poll_ticks(cx, std::time::Duration::from_millis(500), |this, cx| {
+            this.plate_tick(cx);
+        });
+        page
+    }
+
+    fn load_plate_async(&mut self, cx: &mut Context<Self>) {
+        self.next_live_at = None;
+        self.next_sys_at = None;
+        self.next_epithet_at = None;
+        self.refresh_sysinfo_async(cx);
+        self.refresh_live_async(cx);
+        // clock preference from the daemon settings snapshot
+        if let Ok(frame) = backend::daemon_subscribe_snapshot("settings") {
+            self.clock_24h = frame
+                .get("general")
+                .and_then(|v| v.get("clock_format_24_h"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+        }
+    }
+
+    fn refresh_sysinfo_async(&mut self, cx: &mut Context<Self>) {
+        backend::spawn_work(
+            cx,
+            || {
+                let (_c1, out1, _e1) = run_capture("redku-sysinfo", &[]);
+                let (_c2, out2, _e2) = run_capture("redku-profile-stats", &[]);
+                let (_c3, version, _e3) = run_capture("sh", &["-c", "redku version 2>/dev/null"]);
+                let (_c4, ids, _e4) = run_capture(
+                    "sh",
+                    &[
+                        "-c",
+                        "id=$(cat /etc/machine-id 2>/dev/null); echo $id; b=$(stat -c %W / 2>/dev/null); if [ ${b:-0} -gt 0 ]; then date -d @$b +%Y%m%d; else redku-host pkg installed-at redku-desktop 2>/dev/null; fi",
+                    ],
+                );
+                let (_c5, caps, _e5) = run_capture("redku-host", &["capabilities"]);
+                (out1, out2, version, ids, caps)
+            },
+            |this, cx, (out1, out2, version, ids, caps)| {
+                this.sys = parse_sysinfo(&out1);
+                apply_profile_stats(&mut this.sys, &out2);
+                this.raw_version = version.trim().to_string();
+                let mut lines = ids.lines();
+                this.machine_id = lines.next().unwrap_or("").trim().to_string();
+                this.install_date = lines.next().unwrap_or("").trim().to_string();
+                if let Ok(value) = serde_json::from_str::<Value>(&caps) {
+                    this.aur_supported = value
+                        .get("aur")
+                        .and_then(|aur| aur.get("supported"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn refresh_live_async(&mut self, cx: &mut Context<Self>) {
+        backend::spawn_work(
+            cx,
+            || run_capture("bash", &["-c", LIVESTATS_SCRIPT]),
+            |this, cx, (_code, out, _err)| {
+                this.live = parse_live(&out);
+                cx.notify();
+            },
+        );
+    }
+
+    fn plate_tick(&mut self, cx: &mut Context<Self>) {
+        let now = std::time::Instant::now();
+        if self.next_live_at.is_none_or(|at| now >= at) {
+            self.next_live_at = Some(now + std::time::Duration::from_millis(1500));
+            self.refresh_live_async(cx);
+        }
+        if self.next_sys_at.is_none_or(|at| now >= at) {
+            self.next_sys_at = Some(now + std::time::Duration::from_secs(30));
+            self.refresh_sysinfo_async(cx);
+        }
+        if self.next_epithet_at.is_none_or(|at| now >= at) {
+            self.next_epithet_at = Some(now + std::time::Duration::from_millis(1780));
+            let words = self.epithet_words();
+            if !words.is_empty() {
+                self.epithet_idx = (self.epithet_idx + 1) % words.len();
+            }
+            cx.notify();
+        }
+    }
+
+    fn epithet_words(&self) -> Vec<String> {
+        match get_path(&self.profile, "text.epithets") {
+            Some(Value::Array(items)) if !items.is_empty() => items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+            _ => ["POWER", "BEAUTY", "GRACE", "RUIN", "DEMISE", "VOID"]
+                .iter()
+                .map(|w| w.to_string())
+                .collect(),
+        }
+    }
+
+    fn block_on(&self, id: &str) -> bool {
+        get_path(&self.profile, &format!("blocks.{id}"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    fn clock_text(&self) -> String {
+        if self.clock_24h {
+            if self.live.clock_hm.is_empty() {
+                "--:--".to_string()
+            } else {
+                self.live.clock_hm.clone()
+            }
+        } else if self.live.clock_h12.is_empty() {
+            "--:--".to_string()
+        } else {
+            format!("{} {}", self.live.clock_h12, self.live.clock_ampm)
+        }
+    }
+
+    fn stat_big(&self, key: &str) -> String {
+        match key {
+            "core" => {
+                if self.live.cpu_temp > 0 {
+                    format!("{}\u{00b0}C", self.live.cpu_temp)
+                } else {
+                    format!("{}%", self.live.cpu)
+                }
+            }
+            "gpu" => {
+                if self.live.gpu_ok {
+                    format!("{}\u{00b0}C", self.live.gpu_temp)
+                } else {
+                    format!("{}%", self.live.gpu_util)
+                }
+            }
+            "mem" => format!("{}%", self.live.ram),
+            "net" => format!("\u{2193} {}", fmt_rate(self.live.net_down as f64)),
+            "frac" => edition_summary(&self.raw_version),
+            _ => String::new(),
+        }
+    }
+
+    fn stat_sub(&self, key: &str) -> String {
+        match key {
+            "core" => format!("CPU \u{00b7} {}%", self.live.cpu),
+            "gpu" => {
+                if self.live.gpu_ok {
+                    format!("GPU \u{00b7} {}%", self.live.gpu_util)
+                } else {
+                    "GPU \u{00b7} n/a".to_string()
+                }
+            }
+            "mem" => fv_sys(&self.sys.ram),
+            "net" => format!("\u{2191} {}", fmt_rate(self.live.net_up as f64)),
+            "frac" => parse_version(&self.raw_version).0,
+            _ => String::new(),
         }
     }
 
@@ -1532,6 +2145,514 @@ impl ProfilePage {
             .into_any()
     }
 
+    fn spec_row(&self, label: &str, value: &str) -> gpui::AnyElement {
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .h(px(18.))
+            .child(
+                div()
+                    .w(px(92.))
+                    .flex_none()
+                    .text_size(px(10.))
+                    .text_color(rgba(FAINT))
+                    .child(label.to_uppercase()),
+            )
+            .child(div().flex_1().h(px(1.)).bg(rgba(LINE)))
+            .child(
+                div()
+                    .font_family("monospace")
+                    .text_size(px(11.))
+                    .text_color(rgba(TEXT))
+                    .truncate()
+                    .child(value.to_string()),
+            )
+            .into_any()
+    }
+
+    /// The dossier plate (ProfilePage.qml): a structured poster with
+    /// the same blocks and live data, in flex layout rather than
+    /// QML's absolute pin geometry.
+    fn plate_preview(&self, _cx: &mut Context<Self>) -> gpui::AnyElement {
+        let hero_left = get_string(&self.profile, "heroSide", "right") == "left";
+        let user_fallback = fv_sys(&self.sys.user);
+        let name = get_string(&self.profile, "text.name", &user_fallback);
+        let tagline = get_string(
+            &self.profile,
+            "text.tagline",
+            "A live specimen - cracked, shot on black.",
+        );
+        let watermark = get_path(&self.profile, "text.watermarkGlyph")
+            .and_then(Value::as_str)
+            .unwrap_or("\u{8996}")
+            .to_string();
+        let marginalia = get_path(&self.profile, "text.marginalia")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                format!(
+                    "REDKU \u{00b7} {} \u{00b7} KERNEL {} \u{00b7} SHOT ON BLACK",
+                    fv_sys(&self.sys.codename),
+                    fv_sys(&self.sys.kernel)
+                )
+            });
+
+        // Hero (right by default; heroSide flips).
+        let zoom = self.hero_num("zoom", 1.0) as f32;
+        let focal_x = self.hero_num("focalX", 0.5) as f32;
+        let focal_y = self.hero_num("focalY", 0.4) as f32;
+        let mut hero_inner = div().absolute().inset_0().overflow_hidden();
+        match self.hero_kind().as_str() {
+            "custom" => {
+                let inner_w = 342.0 * zoom;
+                let inner_h = 600.0 * zoom;
+                let mut framed = div()
+                    .absolute()
+                    .left(px((342.0 - inner_w) * focal_x))
+                    .top(px((600.0 - inner_h) * focal_y))
+                    .w(px(inner_w))
+                    .h(px(inner_h));
+                if let Some(path) = self.hero_art_path() {
+                    framed = framed.child(
+                        img(path)
+                            .id("plate-hero-custom")
+                            .w_full()
+                            .h_full()
+                            .object_fit(ObjectFit::Cover),
+                    );
+                }
+                hero_inner = hero_inner.child(framed);
+            }
+            _ => {
+                if let Some(path) = self.hero_art_path() {
+                    hero_inner = hero_inner.child(
+                        img(path)
+                            .id("plate-hero")
+                            .w_full()
+                            .h_full()
+                            .object_fit(ObjectFit::Contain),
+                    );
+                }
+            }
+        }
+        // static scan bar over the bust
+        hero_inner = hero_inner.child(
+            div()
+                .absolute()
+                .left(px(190.))
+                .top(px(270.))
+                .w(px(110.))
+                .h(px(62.))
+                .bg(rgba(0xe6e9f01f))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .right(px(0.))
+                        .top(px(31.))
+                        .h(px(1.))
+                        .bg(rgba(0xe6e9f073)),
+                ),
+        );
+        let mut hero_box = div()
+            .absolute()
+            .top(px(0.))
+            .bottom(px(0.))
+            .w(px(342.))
+            .overflow_hidden();
+        hero_box = if hero_left {
+            hero_box.left(px(0.))
+        } else {
+            hero_box.right(px(0.))
+        };
+        let hero_box = hero_box.child(hero_inner);
+
+        // Telemetry callouts.
+        let pins: [(&str, &str, bool); 5] = [
+            ("core", "CORE", true),
+            ("gpu", "GPU", true),
+            ("mem", "MEMORY", true),
+            ("net", "NETWORK", true),
+            ("frac", "FRACTURE", false),
+        ];
+        let mut callouts = div().flex().flex_col().gap_2();
+        for (key, label, big) in pins {
+            if !self.vital_on(key) {
+                continue;
+            }
+            callouts = callouts.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(div().size(px(6.)).rounded_full().flex_none().bg(rgba(TEXT)))
+                    .child(div().w(px(24.)).h(px(1.)).flex_none().bg(rgba(LINE)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .font_family("monospace")
+                                    .text_size(px(10.))
+                                    .text_color(rgba(FAINT))
+                                    .child(label.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(if big { 26. } else { 18. }))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgba(TEXT))
+                                    .child(self.stat_big(key)),
+                            )
+                            .child(
+                                div()
+                                    .font_family("monospace")
+                                    .text_size(px(10.))
+                                    .text_color(rgba(DIM))
+                                    .child(self.stat_sub(key)),
+                            ),
+                    ),
+            );
+        }
+
+        // Foot blocks.
+        let mut foot = div().flex().flex_col().gap_3();
+        if self.block_on("specs") {
+            let resolution = {
+                let base = fv_sys(&self.sys.resolution);
+                if self.sys.refresh.is_empty() {
+                    base
+                } else {
+                    format!("{base} @ {}", self.sys.refresh)
+                }
+            };
+            let wm_ver = self.sys.wm_ver.trim();
+            let compositor = if wm_ver.is_empty() || wm_ver == "-" {
+                wm_name()
+            } else {
+                format!("{} v{}", wm_name(), wm_ver.trim_start_matches('v'))
+            };
+            foot = foot
+                .child(self.spec_row("Resolution", &resolution))
+                .child(self.spec_row("Compositor", &compositor))
+                .child(self.spec_row("Uptime", &fv_sys(&self.sys.uptime)));
+        }
+        if self.block_on("packages") {
+            let total: i64 = self.sys.packages.parse().unwrap_or(1).max(1);
+            let foreign: i64 = if self.aur_supported {
+                self.sys.pkg_aur.parse().unwrap_or(0)
+            } else {
+                0
+            };
+            let mine: i64 = self.sys.pkg_explicit.parse().unwrap_or(0) + foreign;
+            let frac = (mine as f32 / total as f32).clamp(0.0, 1.0);
+            let counts = if self.aur_supported {
+                format!(
+                    "{} EXPLICIT \u{00b7} {} AUR \u{00b7} {} TOTAL",
+                    self.sys.pkg_explicit, self.sys.pkg_aur, self.sys.packages
+                )
+            } else {
+                format!(
+                    "{} EXPLICIT \u{00b7} {} TOTAL",
+                    self.sys.pkg_explicit, self.sys.packages
+                )
+            };
+            foot = foot.child(wave_canvas(frac)).child(
+                div()
+                    .font_family("monospace")
+                    .text_size(px(10.))
+                    .text_color(rgba(DIM))
+                    .child(counts),
+            );
+        }
+        if self.block_on("palette") {
+            let colors: Vec<u32> = if self.sys.palette.is_empty() {
+                FALLBACK_RAMP.to_vec()
+            } else {
+                self.sys
+                    .palette
+                    .split(',')
+                    .filter_map(parse_hex_color)
+                    .collect()
+            };
+            let mut strip = div()
+                .id("plate-palette")
+                .flex()
+                .flex_row()
+                .h(px(18.))
+                .rounded_md()
+                .overflow_hidden()
+                .border_1()
+                .border_color(rgba(LINE));
+            for color in colors {
+                strip = strip.child(div().flex_1().h_full().bg(rgba(color)));
+            }
+            foot = foot.child(strip);
+        }
+        if self.block_on("barcode") {
+            let barcode_text = format!(
+                "REDKU-{}-{}",
+                self.sys.codename.to_uppercase(),
+                if self.install_date.is_empty() {
+                    "UNKNOWN".to_string()
+                } else {
+                    self.install_date.clone()
+                }
+            );
+            let mut bars = div().flex().flex_row().h(px(28.)).items_stretch();
+            for (is_bar, units) in barcode_bars(&barcode_text) {
+                bars = bars.child(div().w(px(units as f32)).h_full().bg(rgba(if is_bar {
+                    0xcdc4baff
+                } else {
+                    0x00000000
+                })));
+            }
+            foot = foot.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_end()
+                            .justify_between()
+                            .child(bars)
+                            .child(
+                                div()
+                                    .font_family("monospace")
+                                    .text_size(px(10.))
+                                    .text_color(rgba(DIM))
+                                    .child(format!(
+                                        "No. {}",
+                                        edition_no(&self.machine_id, &self.install_date)
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .font_family("monospace")
+                            .text_size(px(9.))
+                            .text_color(rgba(FAINT))
+                            .child(barcode_text),
+                    ),
+            );
+        }
+
+        let mut dossier = div()
+            .w(px(330.))
+            .flex_none()
+            .h_full()
+            .p_5()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(DIM))
+                            .child("\u{529b}"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(rgba(DIM))
+                            .child("\u{00b7}  SYSTEM DOSSIER"),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(44.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(TEXT))
+                    .whitespace_normal()
+                    .child(name),
+            )
+            .child(
+                div()
+                    .font_family("monospace")
+                    .text_size(px(12.))
+                    .text_color(rgba(DIM))
+                    .child(format!(
+                        "@{}   \u{00b7}   {}",
+                        fv_sys(&self.sys.host),
+                        self.clock_text()
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .text_color(rgba(DIM))
+                    .whitespace_normal()
+                    .child(tagline),
+            );
+        if self.block_on("telemetry") {
+            dossier = dossier
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .pt_2()
+                        .child(div().size(px(6.)).rounded_full().bg(rgba(ACCENT)))
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgba(FAINT))
+                                .child("LIVE TELEMETRY"),
+                        ),
+                )
+                .child(callouts);
+        }
+        dossier = dossier.child(div().flex_1()).child(foot);
+
+        let mut content_row = div().relative().flex().flex_row().h_full();
+        if hero_left {
+            content_row = content_row.child(div().flex_1()).child(dossier);
+        } else {
+            content_row = content_row.child(dossier).child(div().flex_1());
+        }
+
+        let words = self.epithet_words();
+        let word = words
+            .get(self.epithet_idx % words.len().max(1))
+            .cloned()
+            .unwrap_or_default();
+        let signal_path = pictures_dir().join("ryodecors").join("wave.gif");
+
+        let mut poster = div()
+            .id("plate-poster")
+            .relative()
+            .w_full()
+            .h(px(600.))
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .bg(rgba(0x14161cff))
+            .overflow_hidden()
+            .child(hero_box);
+        if self.block_on("watermark") {
+            poster = poster.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(px(220.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(0xe6e9f014))
+                            .child(watermark.clone()),
+                    ),
+            );
+        }
+        if self.block_on("epithets") {
+            let mut epithet_box = div()
+                .absolute()
+                .top(px(12.))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(px(54.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(0xe6e9f033))
+                        .child(word),
+                );
+            epithet_box = if hero_left {
+                epithet_box.right(px(24.))
+            } else {
+                epithet_box.left(px(24.))
+            };
+            poster = poster.child(epithet_box);
+            let verse_words: Vec<String> = match get_path(&self.profile, "text.verse") {
+                Some(Value::Array(items)) if !items.is_empty() => items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect(),
+                _ => ["\u{529b}", "\u{7f8e}", "\u{6ec5}", "\u{865a}"]
+                    .iter()
+                    .map(|w| w.to_string())
+                    .collect(),
+            };
+            let mut verse = div().absolute().top(px(180.)).flex().flex_col().gap_2();
+            verse = if hero_left {
+                verse.left(px(370.))
+            } else {
+                verse.right(px(370.))
+            };
+            for glyph in verse_words {
+                verse = verse.child(
+                    div()
+                        .text_size(px(26.))
+                        .text_color(rgba(0xe6e9f033))
+                        .child(glyph),
+                );
+            }
+            poster = poster.child(verse);
+        }
+        if self.block_on("marginalia") {
+            let mut marg = div()
+                .absolute()
+                .bottom(px(10.))
+                .font_family("monospace")
+                .text_size(px(10.))
+                .text_color(rgba(FAINT))
+                .truncate()
+                .child(marginalia);
+            marg = if hero_left {
+                marg.right(px(16.))
+            } else {
+                marg.left(px(16.))
+            };
+            poster = poster.child(marg);
+        }
+        if self.block_on("signal") {
+            poster = poster.child(
+                div()
+                    .absolute()
+                    .right(px(16.))
+                    .bottom(px(16.))
+                    .w(px(240.))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(FAINT))
+                            .child("SIGNAL"),
+                    )
+                    .child(
+                        img(signal_path)
+                            .id("plate-signal")
+                            .w(px(240.))
+                            .h(px(34.))
+                            .object_fit(ObjectFit::Cover),
+                    ),
+            );
+        }
+        poster.child(content_row).into_any()
+    }
+
     fn rice_row(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
         let rice = &self.rices[index];
         let slug = rice.slug.clone();
@@ -1997,6 +3118,7 @@ impl Render for ProfilePage {
                     .flex()
                     .flex_col()
                     .gap_4()
+                    .child(self.plate_preview(cx))
                     .child(self.rice_section(cx))
                     .child(self.plate_section(cx)),
             )
@@ -2023,5 +3145,81 @@ mod hero_tests {
         );
         assert_eq!(GALLERY_ART.len(), 10);
         assert!(GALLERY_ART.contains(&"rashin-hero.png"));
+    }
+}
+
+#[cfg(test)]
+mod plate_tests {
+    use super::*;
+
+    #[test]
+    fn sysinfo_parses_like_qml_mapping() {
+        let out = "jared\nhost1\nArch Linux\nx86_64\n6.9\nzsh\nRyzen\n16\nGPU X\nGPU Y\n4 / 16\n25\n40 / 200\n20\n3 days\n1500\n2560x1440\n165\nRYOKU\npacman\n";
+        let sys = parse_sysinfo(out);
+        assert_eq!(sys.user, "jared");
+        assert_eq!(sys.host, "host1");
+        assert_eq!(sys.kernel, "6.9");
+        assert_eq!(sys.ram, "4 / 16");
+        assert_eq!(sys.ram_pct, 25);
+        assert_eq!(sys.refresh, "165");
+        assert_eq!(sys.codename, "RYOKU");
+        assert_eq!(sys.package_manager, "pacman");
+        assert!(parse_sysinfo("short\n").user.is_empty());
+        let mut sys2 = SysInfoData::default();
+        apply_profile_stats(
+            &mut sys2,
+            "0.42\n61\n310\n0 / 8\n88%\nv0.57\n2\n900\n12\nBibata\n#111111,#222222\n",
+        );
+        assert_eq!(sys2.load, "0.42");
+        assert_eq!(sys2.wm_ver, "v0.57");
+        assert_eq!(sys2.palette, "#111111,#222222");
+    }
+
+    #[test]
+    fn live_parses_stats_and_clock() {
+        let live = parse_live("12 34 61 0.42 1024 2048 55 70 900 8192\n14:03|2:03|PM\n");
+        assert_eq!(live.cpu, 12);
+        assert_eq!(live.ram, 34);
+        assert_eq!(live.cpu_temp, 61);
+        assert!((live.load - 0.42).abs() < 1e-9);
+        assert_eq!(live.net_down, 1024);
+        assert!(live.gpu_ok);
+        assert_eq!(live.gpu_util, 55);
+        assert_eq!(live.clock_hm, "14:03");
+        assert_eq!(live.clock_h12, "2:03");
+        assert_eq!(live.clock_ampm, "PM");
+        let bare = parse_live("12 34 61 0.42 1024 2048\n");
+        assert!(!bare.gpu_ok);
+    }
+
+    #[test]
+    fn version_and_edition_mirror_qml() {
+        assert_eq!(
+            parse_version("1.2.3"),
+            ("STABLE".to_string(), String::new())
+        );
+        assert_eq!(
+            parse_version("0.57.2-beta.3"),
+            ("BETA".to_string(), "3".to_string())
+        );
+        assert_eq!(parse_version(""), ("STABLE".to_string(), String::new()));
+        assert_eq!(edition_summary("0.57.2-beta.3"), "BETA \u{00b7} 3");
+        assert_eq!(edition_no("ab", "12"), "2009");
+        assert_eq!(fmt_rate(512.0), "512 B/s");
+        assert_eq!(fmt_rate(2048.0), "2.0 KB/s");
+        assert_eq!(fmt_rate(102400.0), "100 KB/s");
+        assert_eq!(fmt_rate(2097152.0), "2.0 MB/s");
+    }
+
+    #[test]
+    fn barcode_bars_code39_shape() {
+        let one = barcode_bars("A");
+        // "*A*" -> 3 glyphs x (9 elements + 1 gap)
+        assert_eq!(one.len(), 30);
+        // start and stop are the same pattern
+        let first: Vec<(bool, u32)> = one[..9].to_vec();
+        let last: Vec<(bool, u32)> = one[20..29].to_vec();
+        assert_eq!(first, last);
+        assert_eq!(barcode_bars("").len(), 20);
     }
 }
