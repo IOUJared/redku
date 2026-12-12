@@ -3,13 +3,10 @@
 //! mirroring `ryoku/cli/internal/updater/watch.go` (the pieces the
 //! run-state publisher consumes; `cancelRun` lands with runstate).
 
-// The watchdog machinery is consumed by the runstate publisher slice.
-#![allow(dead_code)]
-
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::sys;
 
@@ -17,7 +14,7 @@ const QUIET_AFTER_MS: i64 = 20_000;
 const STALL_AFTER_MS: i64 = 3 * 60_000;
 
 /// The watchdog's verdict, published with every heartbeat.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WatchState {
     pub state: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -262,6 +259,57 @@ pub(crate) fn clip(s: &str, n: usize) -> String {
     let mut out: String = s.chars().take(n - 1).collect();
     out.push('…');
     out
+}
+
+/// `redku update --cancel`: stop the run the run-state names. The update
+/// traps the signal, hands back what it quiesced, and records the stop; a
+/// package transaction already committing is left to finish on its own.
+#[allow(dead_code)] // dispatched by the update slice (--cancel)
+pub(crate) fn cancel_run() -> Result<(), String> {
+    let Some(state) = crate::updater::runstate::read_state() else {
+        return Err(redku_i18n::t("no update is running").to_string());
+    };
+    if !matches!(state.phase.as_str(), "running" | "prompt" | "auth") {
+        return Err(redku_i18n::t("no update is running").to_string());
+    }
+    if !is_update_process(state.pid as i32) {
+        clear_orphaned_run(state, redku_i18n::t("The update was no longer running."));
+        return Ok(());
+    }
+    // SAFETY: pid/signum are plain integers; kill(2) is async-signal-safe.
+    let rc = unsafe { libc::kill(state.pid as i32, libc::SIGTERM) };
+    if rc != 0 {
+        return Err(redku_i18n::tf(
+            "could not stop the update (pid %d): %v",
+            &[&state.pid, &std::io::Error::last_os_error().to_string()],
+        ));
+    }
+    for _ in 0..50 {
+        if !is_update_process(state.pid as i32) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err(redku_i18n::tf(
+        "the update (pid %d) did not stop; it is still finishing a step",
+        &[&state.pid],
+    ))
+}
+
+/// Settles a run-state whose owner is gone into an error the Hub can show
+/// and dismiss, keeping the steps it reached.
+pub(crate) fn clear_orphaned_run(mut state: crate::updater::runstate::RunState, why: &str) {
+    state.phase = "error".to_string();
+    state.error = why.to_string();
+    state.prompt = None;
+    state.watch = None;
+    for step in state.steps.iter_mut() {
+        if step.state == crate::updater::runstate::STEP_RUNNING {
+            step.state = crate::updater::runstate::STEP_FAILED.to_string();
+        }
+    }
+    state.beat = crate::updater::runstate::now_ms();
+    crate::updater::runstate::write_state(&state);
 }
 
 #[cfg(test)]
