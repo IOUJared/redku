@@ -61,6 +61,8 @@ pub(crate) mod launcher_duplicates;
 pub(crate) mod launcher_frost;
 pub(crate) mod legacy_knobs;
 pub(crate) mod limine;
+pub(crate) mod limine_entries;
+pub(crate) mod limine_images;
 pub(crate) mod limine_tree;
 pub(crate) mod lockscreen;
 pub(crate) mod login_shell;
@@ -1534,10 +1536,20 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
             Rc::new(limine_tree::reconcile_limine_uki_tree),
             &mut checks,
         );
-        // installer pacman hook masks, limine kernel boot images,
-        // boot menu dead entries, boot partition headroom, boot
-        // volume writability, initramfs GPU trim and initramfs
-        // console keys land with their modules below.
+        // installer pacman hook masks lands with its module below.
+        push(
+            "limine kernel boot images",
+            Rc::new(limine_images::reconcile_limine_kernel_images),
+            &mut checks,
+        );
+        push(
+            "boot menu dead entries",
+            Rc::new(limine_entries::reconcile_limine_dead_entries),
+            &mut checks,
+        );
+        // boot partition headroom, boot volume writability,
+        // initramfs GPU trim and initramfs console keys land with
+        // their modules below.
         push(
             "limine autoboot",
             Rc::new(limine_tree::reconcile_limine_autoboot),
