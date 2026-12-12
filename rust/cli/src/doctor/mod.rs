@@ -12,11 +12,13 @@
 //! install has run it, so the set stays small instead of piling up like a
 //! migration ledger.
 
+pub(crate) mod account_seed;
 pub(crate) mod app_roles;
 pub(crate) mod audio_routing;
 pub(crate) mod audio_service;
 pub(crate) mod bar_style;
 pub(crate) mod boot_guard;
+pub(crate) mod border_pin;
 pub(crate) mod bounded_probe;
 pub(crate) mod brand_logo;
 pub(crate) mod browser_theme;
@@ -30,10 +32,12 @@ pub(crate) mod dismissals;
 pub(crate) mod explain;
 pub(crate) mod fastfetch;
 pub(crate) mod flatpak_remote;
+pub(crate) mod follow_mouse;
 pub(crate) mod frame_bars_style;
 pub(crate) mod ghostty;
 pub(crate) mod greeter;
 pub(crate) mod gtk_session;
+pub(crate) mod hyprland_config;
 pub(crate) mod icon_font;
 pub(crate) mod kernel_headers;
 pub(crate) mod launcher_duplicates;
@@ -73,11 +77,13 @@ pub(crate) mod snapshots_toplevel;
 pub(crate) mod stale_crypt;
 pub(crate) mod stale_update_run;
 pub(crate) mod swap_subvolume;
+pub(crate) mod theme_follow;
 pub(crate) mod turnstile;
 pub(crate) mod user_context;
 pub(crate) mod user_edits;
 pub(crate) mod vesktop_palette;
 pub(crate) mod width_cycle;
+pub(crate) mod wm_plugins;
 pub(crate) mod zen_policy;
 pub(crate) mod zen_userchrome;
 pub(crate) mod zshrc;
@@ -231,6 +237,18 @@ pub(crate) type FlathubReachableFn = Rc<dyn Fn() -> bool>;
 pub(crate) type AddFlathubFn = Rc<dyn Fn() -> Result<(), String>>;
 /// `zenThemeXPI`.
 pub(crate) type ZenThemeXpiFn = Rc<dyn Fn() -> String>;
+/// `updater.PlanAccountSeed`.
+pub(crate) type AccountSeedPlanFn = Rc<dyn Fn() -> crate::updater::account_seed::AccountSeedPlan>;
+/// `updater.ApplyAccountSeed`.
+pub(crate) type ApplyAccountSeedFn =
+    Rc<dyn Fn(&crate::updater::account_seed::AccountSeedPlan) -> Result<(), String>>;
+/// `wm.Open().Apply(store)`.
+pub(crate) type ProviderApplyFn =
+    Rc<dyn Fn(&str) -> Result<redku_wm::protocol::ApplyReport, String>>;
+/// `wm.Open().Can(CapPlugins)`.
+pub(crate) type ProviderCanPluginsFn = Rc<dyn Fn() -> bool>;
+/// `wm.Open().Plugins(args...)`.
+pub(crate) type ProviderPluginsFn = Rc<dyn Fn(&[&str]) -> Result<Vec<u8>, String>>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -297,6 +315,11 @@ pub(crate) struct Hooks {
     pub flathub_reachable: FlathubReachableFn,
     pub add_flathub: AddFlathubFn,
     pub zen_theme_xpi: ZenThemeXpiFn,
+    pub account_seed_plan: AccountSeedPlanFn,
+    pub apply_account_seed: ApplyAccountSeedFn,
+    pub provider_apply: ProviderApplyFn,
+    pub provider_can_plugins: ProviderCanPluginsFn,
+    pub provider_plugins: ProviderPluginsFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -640,6 +663,27 @@ impl Default for Hooks {
                 ])
             }),
             zen_theme_xpi: Rc::new(|| "/usr/share/redku/browser/ryoku-theme.xpi".to_string()),
+            account_seed_plan: Rc::new(|| {
+                crate::updater::account_seed::plan_account_seed_now(
+                    &crate::updater::Hooks::default(),
+                )
+            }),
+            apply_account_seed: Rc::new(|plan| {
+                crate::updater::account_seed::apply_account_seed(plan)
+            }),
+            provider_apply: Rc::new(|store: &str| {
+                redku_wm::Client::open()
+                    .apply(store)
+                    .map_err(|err| err.to_string())
+            }),
+            provider_can_plugins: Rc::new(|| {
+                redku_wm::Client::open().can(redku_wm::protocol::CAP_PLUGINS)
+            }),
+            provider_plugins: Rc::new(|args: &[&str]| {
+                redku_wm::Client::open()
+                    .plugins(args)
+                    .map_err(|err| err.to_string())
+            }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
                     .ok()
@@ -1449,6 +1493,41 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "brand mark image",
         Rc::new(brand_logo::reconcile_brand_logo),
+        &mut checks,
+    );
+    push(
+        "this account's Redku files",
+        Rc::new(account_seed::reconcile_account_seed),
+        &mut checks,
+    );
+    push(
+        "Hyprland config integrity",
+        Rc::new(hyprland_config::reconcile_hyprland_config),
+        &mut checks,
+    );
+    push(
+        "window manager plugin builds",
+        Rc::new(wm_plugins::reconcile_wm_plugins),
+        &mut checks,
+    );
+    push(
+        "stale window-border pin",
+        Rc::new(border_pin::reconcile_border_pin),
+        &mut checks,
+    );
+    push(
+        "orphaned theme.lua",
+        Rc::new(hyprland_config::reconcile_theme_lua),
+        &mut checks,
+    );
+    push(
+        "follow-mouse default",
+        Rc::new(follow_mouse::reconcile_follow_mouse_default),
+        &mut checks,
+    );
+    push(
+        "follow-wallpaper default",
+        Rc::new(theme_follow::reconcile_theme_follow_default),
         &mut checks,
     );
     // keyring unlock policy lands with the internal/keyring port.
