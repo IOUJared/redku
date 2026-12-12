@@ -4441,6 +4441,7 @@ dependencies = [
  "libc",
  "redku-i18n",
  "redku-wm",
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.10.9",
