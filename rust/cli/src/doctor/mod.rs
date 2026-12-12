@@ -22,6 +22,7 @@ pub(crate) mod border_pin;
 pub(crate) mod bounded_probe;
 pub(crate) mod brand_logo;
 pub(crate) mod browser_theme;
+pub(crate) mod btrfs_health;
 pub(crate) mod clickfinger;
 pub(crate) mod compositor_variants;
 pub(crate) mod config_tree;
@@ -32,6 +33,7 @@ pub(crate) mod dev_residue;
 pub(crate) mod discord_theme;
 pub(crate) mod dismissals;
 pub(crate) mod explain;
+pub(crate) mod failed_services;
 pub(crate) mod fastfetch;
 pub(crate) mod flatpak_remote;
 pub(crate) mod follow_mouse;
@@ -39,6 +41,7 @@ pub(crate) mod frame_bars_style;
 pub(crate) mod ghostty;
 pub(crate) mod greeter;
 pub(crate) mod gtk_session;
+pub(crate) mod hermes_agent;
 pub(crate) mod hyprland_config;
 pub(crate) mod icon_font;
 pub(crate) mod kernel_headers;
@@ -59,6 +62,7 @@ pub(crate) mod portal_session;
 pub(crate) mod provision;
 pub(crate) mod quickshell;
 pub(crate) mod reconcile_snapshots;
+pub(crate) mod recordings;
 pub(crate) mod repo_pointer;
 pub(crate) mod report;
 pub(crate) mod retired_apps;
@@ -267,6 +271,18 @@ pub(crate) type ShellLoadStableWindowFn = Rc<dyn Fn() -> std::time::Duration>;
 pub(crate) type ShellProbeWindowFn = Rc<dyn Fn() -> std::time::Duration>;
 /// `liveInstance` (the compositor's per-session handle).
 pub(crate) type WmInstanceFn = Rc<dyn Fn() -> String>;
+/// `failedUnits(scope)` / `FailedServicesFor`.
+pub(crate) type FailedUnitsByScopeFn = Rc<dyn Fn(&str) -> Vec<String>>;
+/// `userUnitLoaded`.
+pub(crate) type UserUnitLoadedFn = Rc<dyn Fn(&str) -> bool>;
+/// `tpmNvpcrMarked`.
+pub(crate) type TpmNvpcrMarkedFn = Rc<dyn Fn() -> bool>;
+/// `tpmNvpcrRuleInstalled`.
+pub(crate) type TpmNvpcrRuleInstalledFn = Rc<dyn Fn() -> bool>;
+/// `tpmNvpcrRetrigger`.
+pub(crate) type TpmNvpcrRetriggerFn = Rc<dyn Fn()>;
+/// `tpmNvpcrRerun`.
+pub(crate) type TpmNvpcrRerunFn = Rc<dyn Fn(&str) -> Result<(), String>>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -344,6 +360,12 @@ pub(crate) struct Hooks {
     pub shell_load_stable_window: ShellLoadStableWindowFn,
     pub shell_probe_window: ShellProbeWindowFn,
     pub wm_instance: WmInstanceFn,
+    pub failed_units_by_scope: FailedUnitsByScopeFn,
+    pub user_unit_loaded: UserUnitLoadedFn,
+    pub tpm_nvpcr_marked: TpmNvpcrMarkedFn,
+    pub tpm_nvpcr_rule_installed: TpmNvpcrRuleInstalledFn,
+    pub tpm_nvpcr_retrigger: TpmNvpcrRetriggerFn,
+    pub tpm_nvpcr_rerun: TpmNvpcrRerunFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -718,6 +740,71 @@ impl Default for Hooks {
                     .caps()
                     .map(|caps| caps.instance)
                     .unwrap_or_default()
+            }),
+            failed_units_by_scope: Rc::new(|scope: &str| {
+                let init = default_init_system().unwrap_or_default();
+                if init == "systemd" {
+                    let argv: Vec<&str> = if scope == "--user" {
+                        vec!["--user", "--failed", "--no-legend", "--plain"]
+                    } else {
+                        vec!["--failed", "--no-legend", "--plain"]
+                    };
+                    return crate::sys::run_out("systemctl", &argv)
+                        .map(|out| {
+                            out.lines()
+                                .filter_map(|line| line.split_whitespace().next())
+                                .map(|name| name.to_string())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                }
+                crate::sys::run_out("redku-host", &["svc", scope, "failed"])
+                    .map(|out| {
+                        out.lines()
+                            .map(|line| line.trim().to_string())
+                            .filter(|line| !line.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }),
+            user_unit_loaded: Rc::new(|unit: &str| {
+                crate::sys::run_out(
+                    "systemctl",
+                    &["--user", "show", unit, "--property=LoadState", "--value"],
+                )
+                .map(|out| out.trim() == "loaded")
+                .unwrap_or(false)
+            }),
+            tpm_nvpcr_marked: Rc::new(|| {
+                crate::sys::run_out("udevadm", &["info", "-q", "property", "-n", "/dev/tpmrm0"])
+                    .map(|out| out.contains("TPM2_BROKEN_NVPCR=1"))
+                    .unwrap_or(false)
+            }),
+            tpm_nvpcr_rule_installed: Rc::new(|| {
+                crate::sys::exists("/usr/lib/udev/rules.d/60-redku-tpm-nvpcr.rules")
+            }),
+            tpm_nvpcr_retrigger: Rc::new(|| {
+                let _ = crate::sys::run_quiet(
+                    "sudo",
+                    &[
+                        "-n",
+                        "udevadm",
+                        "trigger",
+                        "--action=change",
+                        "--subsystem-match=tpmrm",
+                        "--settle",
+                    ],
+                );
+            }),
+            tpm_nvpcr_rerun: Rc::new(|unit: &str| {
+                crate::sys::run_quiet("sudo", &["-n", "systemctl", "reset-failed", unit])?;
+                // The early setup is condition-skipped once the SRK is
+                // published; the measurement units now exit cleanly on
+                // a marked TPM.
+                if unit == "systemd-tpm2-setup-early.service" {
+                    return Ok(());
+                }
+                crate::sys::run_quiet("sudo", &["-n", "systemctl", "restart", unit])
             }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
@@ -1593,6 +1680,26 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "duplicate desktop instances",
         Rc::new(shell_instances::reconcile_shell_instances),
+        &mut checks,
+    );
+    push(
+        "hermes agent",
+        Rc::new(hermes_agent::reconcile_hermes_agent),
+        &mut checks,
+    );
+    push(
+        "recordings directory",
+        Rc::new(recordings::reconcile_recordings_dir),
+        &mut checks,
+    );
+    push(
+        "failed services",
+        Rc::new(failed_services::reconcile_failed_units),
+        &mut checks,
+    );
+    push(
+        "btrfs device health",
+        Rc::new(btrfs_health::reconcile_btrfs_health),
         &mut checks,
     );
     // keyring unlock policy lands with the internal/keyring port.
