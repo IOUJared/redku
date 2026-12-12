@@ -18,6 +18,7 @@ pub(crate) mod audio_service;
 pub(crate) mod bar_style;
 pub(crate) mod boot_guard;
 pub(crate) mod bounded_probe;
+pub(crate) mod brand_logo;
 pub(crate) mod browser_theme;
 pub(crate) mod clickfinger;
 pub(crate) mod conflicting_files;
@@ -27,9 +28,11 @@ pub(crate) mod dev_residue;
 pub(crate) mod discord_theme;
 pub(crate) mod dismissals;
 pub(crate) mod explain;
+pub(crate) mod fastfetch;
 pub(crate) mod flatpak_remote;
 pub(crate) mod frame_bars_style;
 pub(crate) mod ghostty;
+pub(crate) mod greeter;
 pub(crate) mod gtk_session;
 pub(crate) mod icon_font;
 pub(crate) mod kernel_headers;
@@ -1411,6 +1414,41 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "default app map",
         Rc::new(mime_defaults::reconcile_mime_defaults),
+        &mut checks,
+    );
+    push(
+        "SDDM greeter theme",
+        Rc::new(greeter::reconcile_greeter_theme),
+        &mut checks,
+    );
+    push(
+        "SDDM greeter display server",
+        Rc::new(greeter::reconcile_greeter_display_server),
+        &mut checks,
+    );
+    push(
+        "login screen cursor",
+        Rc::new(greeter::reconcile_greeter_cursor),
+        &mut checks,
+    );
+    push(
+        "fastfetch readout emblem",
+        Rc::new(fastfetch::reconcile_fastfetch_emblem),
+        &mut checks,
+    );
+    push(
+        "rice fastfetch emblem",
+        Rc::new(fastfetch::reconcile_rice_emblem),
+        &mut checks,
+    );
+    push(
+        "fastfetch OS line",
+        Rc::new(fastfetch::reconcile_fastfetch_os_line),
+        &mut checks,
+    );
+    push(
+        "brand mark image",
+        Rc::new(brand_logo::reconcile_brand_logo),
         &mut checks,
     );
     // keyring unlock policy lands with the internal/keyring port.
