@@ -22,12 +22,7 @@
 //! programmatically, so a freshly loaded field shows its insertion
 //! cursor at offset 0 until the user moves it.
 //!
-//! Other slice deviations from the QML pages: AppOverrides numerics are
-//! text fields parsed on commit (not the QML slider/stepper); its effect
-//! toggles are two-state cycle buttons matching the provider
-//! (`genAppOverride` honours only "off" for blur/shadow/dim/anim and
-//! "on" for opaque): effects cycle inherit <-> off, opaque cycles
-//! inherit <-> on; the WindowRules action catalogue is
+//! Other slice deviations from the QML pages: the WindowRules action catalogue is
 //! an inline expanding chip panel (ids from the daemon settings
 //! snapshot, QML fallback list when unavailable) rather than the Picker
 //! overlay; the Session cards stack vertically instead of side by side;
@@ -35,8 +30,8 @@
 //! open-window picker are not ported in this slice.
 
 use gpui::{
-    div, prelude::*, px, rgba, Context, Div, ElementId, Entity, FontWeight, Render, ScrollHandle,
-    Stateful, Window,
+    div, prelude::*, px, rgba, Bounds, Context, Div, ElementId, Entity, FontWeight, Pixels, Render,
+    ScrollHandle, Stateful, Window,
 };
 use serde_json::{json, Map, Value};
 
@@ -1256,9 +1251,93 @@ struct OvRow {
     raw: Map<String, Value>,
     class_field: Entity<TextField>,
     title_field: Entity<TextField>,
-    opacity_field: Entity<TextField>,
-    rounding_field: Entity<TextField>,
-    border_field: Entity<TextField>,
+    slider_cells: [std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>; 3],
+}
+
+/// Drag payload for the opacity slider.
+#[derive(Clone)]
+struct SliderDrag {
+    index: usize,
+    #[allow(dead_code)]
+    position: gpui::Point<Pixels>,
+}
+
+impl SliderDrag {
+    fn with_position(mut self, position: gpui::Point<Pixels>) -> Self {
+        self.position = position;
+        self
+    }
+}
+
+impl Render for SliderDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Records a slider track's painted bounds each frame
+/// (the page_gpu BoundsRecorder pattern).
+struct BoundsRecorder {
+    inner: gpui::Stateful<gpui::Div>,
+    cell: std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+}
+
+impl gpui::Element for BoundsRecorder {
+    type RequestLayoutState = <gpui::Stateful<gpui::Div> as gpui::Element>::RequestLayoutState;
+    type PrepaintState = <gpui::Stateful<gpui::Div> as gpui::Element>::PrepaintState;
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> (gpui::LayoutId, Self::RequestLayoutState) {
+        self.inner.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Self::PrepaintState {
+        *self.cell.borrow_mut() = Some(bounds);
+        self.inner
+            .prepaint(id, inspector_id, bounds, request_layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) {
+        self.inner.paint(
+            id,
+            inspector_id,
+            bounds,
+            request_layout,
+            prepaint,
+            window,
+            cx,
+        );
+    }
 }
 
 /// The numeric value of a field, or None for inherit (missing or the -1
@@ -1269,27 +1348,11 @@ fn num_get(row: &Map<String, Value>, key: &str) -> Option<f64> {
         .filter(|value| *value >= 0.0)
 }
 
-fn fmt_num(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{}", value as i64)
-    } else {
-        format!("{value}")
-    }
-}
-
 fn num_default(key: &str) -> f64 {
     match key {
         "opacity" => 0.9,
         "rounding" => 8.0,
         _ => 2.0,
-    }
-}
-
-fn num_placeholder(key: &str) -> &'static str {
-    match key {
-        "opacity" => "0.0 - 1.0",
-        "rounding" => "px",
-        _ => "px",
     }
 }
 
@@ -1325,13 +1388,10 @@ impl AppOverridesPage {
     }
 
     fn new_row(cx: &mut Context<Self>, raw: Map<String, Value>) -> OvRow {
-        let initial = |key: &str| num_get(&raw, key).map(fmt_num).unwrap_or_default();
         OvRow {
             class_field: make_field(cx, "Match class (e.g. kitty)", &str_field(&raw, "class")),
             title_field: make_field(cx, "Match title (optional)", &str_field(&raw, "title")),
-            opacity_field: make_field(cx, num_placeholder("opacity"), &initial("opacity")),
-            rounding_field: make_field(cx, num_placeholder("rounding"), &initial("rounding")),
-            border_field: make_field(cx, num_placeholder("borderSize"), &initial("borderSize")),
+            slider_cells: std::array::from_fn(|_| std::rc::Rc::new(std::cell::RefCell::new(None))),
             raw,
         }
     }
@@ -1371,33 +1431,7 @@ impl AppOverridesPage {
             row.raw.insert("class".to_string(), json!(class));
             row.raw.insert("title".to_string(), json!(title));
 
-            // (json key, field, integer-valued?)
-            let fields = [
-                ("opacity", &row.opacity_field, false),
-                ("rounding", &row.rounding_field, true),
-                ("borderSize", &row.border_field, true),
-            ];
-            let mut warning = None;
-            for (key, field, integer) in fields {
-                if num_get(&row.raw, key).is_none() {
-                    continue; // inherit: the hidden field holds no live edit
-                }
-                let text = field_text(field, cx);
-                match text.trim().parse::<f64>() {
-                    Ok(value) if value >= 0.0 => {
-                        if integer {
-                            row.raw.insert(key.to_string(), json!(value.round() as i64));
-                        } else {
-                            row.raw.insert(key.to_string(), json!(value));
-                        }
-                    }
-                    _ => {
-                        warning = Some(format!(
-                            "{key}: \"{text}\" is not a number; kept the previous value."
-                        ));
-                    }
-                }
-            }
+            let warning: Option<String> = None;
             warning
         };
         if let Some(warning) = warning {
@@ -1412,15 +1446,10 @@ impl AppOverridesPage {
     }
 
     /// Inherit/Custom segmented: inherit writes the -1 sentinel; custom
-    /// seeds the field default when the record was inheriting (the QML
-    /// page's amnesia, reproduced).
+    /// seeds the QML customDefault when the record was inheriting
+    /// (the old page's amnesia, reproduced).
     fn set_num_mode(&mut self, cx: &mut Context<Self>, index: usize, key: &str, custom: bool) {
         self.sync_row(cx, index);
-        let field = match (index, key) {
-            (_, "opacity") => self.rows[index].opacity_field.clone(),
-            (_, "rounding") => self.rows[index].rounding_field.clone(),
-            _ => self.rows[index].border_field.clone(),
-        };
         let row = &mut self.rows[index];
         if custom {
             let value = num_get(&row.raw, key).unwrap_or_else(|| num_default(key));
@@ -1429,10 +1458,19 @@ impl AppOverridesPage {
             } else {
                 row.raw.insert(key.to_string(), json!(value.round() as i64));
             }
-            set_field_text(&field, cx, &fmt_num(value));
         } else {
             row.raw.insert(key.to_string(), json!(-1));
-            set_field_text(&field, cx, "");
+        }
+        cx.notify();
+    }
+
+    fn set_num_value(&mut self, cx: &mut Context<Self>, index: usize, key: &str, value: f64) {
+        if let Some(row) = self.rows.get_mut(index) {
+            if key == "opacity" {
+                row.raw.insert(key.to_string(), json!(value));
+            } else {
+                row.raw.insert(key.to_string(), json!(value.round() as i64));
+            }
         }
         cx.notify();
     }
@@ -1440,17 +1478,11 @@ impl AppOverridesPage {
     /// Effect cycle (two-state, like the QML segmented control):
     /// effects (blur/shadow/dim/anim) toggle inherit <-> "off", opaque
     /// toggles inherit <-> "on" — the only states the provider honours.
-    fn cycle_effect(&mut self, cx: &mut Context<Self>, index: usize, key: &str) {
+    fn set_effect_value(&mut self, cx: &mut Context<Self>, index: usize, key: &str, value: &str) {
         self.sync_row(cx, index);
-        let active = if key == "opaque" { "on" } else { "off" };
-        let row = &mut self.rows[index];
-        let current = row
-            .raw
-            .get(key)
-            .and_then(|value| value.as_str())
-            .unwrap_or("inherit");
-        let next = if current == active { "inherit" } else { active };
-        row.raw.insert(key.to_string(), json!(next));
+        if let Some(row) = self.rows.get_mut(index) {
+            row.raw.insert(key.to_string(), json!(value));
+        }
         cx.notify();
     }
 
@@ -1518,18 +1550,18 @@ impl AppOverridesPage {
         row_index: u64,
         label: &str,
         key: &'static str,
-        field: &Entity<TextField>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let row = &self.rows[index];
-        let custom = num_get(&row.raw, key).is_some();
+        let custom_value = num_get(&row.raw, key);
+        let custom = custom_value.is_some();
         let mut line = div()
             .flex()
             .gap_2()
             .items_center()
             .child(
                 div()
-                    .w(px(110.))
+                    .w(px(92.))
                     .text_color(rgba(DIM))
                     .child(label.to_string()),
             )
@@ -1543,10 +1575,136 @@ impl AppOverridesPage {
                     move |this, _event, _window, cx| this.set_num_mode(cx, index, key, true),
                 )),
             );
-        if custom {
-            line = line.child(div().w(px(140.)).child(field.clone()));
+        if let Some(value) = custom_value {
+            if key == "opacity" {
+                line = line.child(self.ov_opacity_slider(index, row_index, value, cx));
+                line = line.child(
+                    div()
+                        .w(px(46.))
+                        .text_right()
+                        .text_color(rgba(TEXT))
+                        .child(format!("{}%", (value * 100.0).round() as i64)),
+                );
+            } else {
+                let max = if key == "rounding" { 24.0 } else { 8.0 };
+                let current = value.round();
+                let dec_key = key;
+                let dec_index = index;
+                line =
+                    line.child(ghost_button(("ov-step-dec", row_index), "−").on_click(
+                        cx.listener(move |this, _ev, _w, cx| {
+                            let cur = this
+                                .rows
+                                .get(dec_index)
+                                .and_then(|r| num_get(&r.raw, dec_key))
+                                .unwrap_or(0.0);
+                            this.set_num_value(cx, dec_index, dec_key, (cur - 1.0).max(0.0));
+                        }),
+                    ))
+                    .child(
+                        div()
+                            .w(px(46.))
+                            .text_right()
+                            .text_color(rgba(TEXT))
+                            .child(format!("{}", current as i64)),
+                    )
+                    .child(
+                        ghost_button(("ov-step-inc", row_index), "+").on_click(cx.listener(
+                            move |this, _ev, _w, cx| {
+                                let cur = this
+                                    .rows
+                                    .get(dec_index)
+                                    .and_then(|r| num_get(&r.raw, dec_key))
+                                    .unwrap_or(0.0);
+                                this.set_num_value(cx, dec_index, dec_key, (cur + 1.0).min(max));
+                            },
+                        )),
+                    );
+            }
         }
         line
+    }
+
+    /// Opacity slider over the 20-100 integer-percent domain
+    /// (QML Slid), stored back as a fraction.
+    fn ov_opacity_slider(
+        &self,
+        index: usize,
+        row_index: u64,
+        value: f64,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let cell = self.rows[index].slider_cells[0].clone();
+        let frac = (((value * 100.0).round() - 20.0) / 80.0).clamp(0.0, 1.0) as f32;
+        fn apply_at(
+            this: &mut AppOverridesPage,
+            cx: &mut Context<AppOverridesPage>,
+            index: usize,
+            x: f32,
+        ) {
+            let cell_ref = this.rows[index].slider_cells[0].clone();
+            let bounds_copy = *cell_ref.borrow();
+            if let Some(bounds) = bounds_copy {
+                let width = f32::from(bounds.size.width);
+                if width > 0.0 {
+                    let f = ((x - f32::from(bounds.origin.x)) / width).clamp(0.0, 1.0);
+                    let percent = (20.0 + f * 80.0).round();
+                    this.set_num_value(cx, index, "opacity", percent as f64 / 100.0);
+                }
+            }
+        }
+        let track = div()
+            .id(("ov-opacity-track", row_index))
+            .relative()
+            .w(px(180.))
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _w, cx| {
+                    apply_at(this, cx, index, f32::from(event.position.x));
+                }),
+            )
+            .on_drag(
+                SliderDrag {
+                    index,
+                    position: gpui::Point::default(),
+                },
+                |drag, position, _w, cx| cx.new(|_| drag.clone().with_position(position)),
+            )
+            .on_drag_move(
+                cx.listener(|this, event: &gpui::DragMoveEvent<SliderDrag>, _w, cx| {
+                    let drag = event.drag(cx).clone();
+                    apply_at(this, cx, drag.index, f32::from(event.event.position.x));
+                    let _ = drag;
+                }),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(rgba(LINE))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(px(180.0 * frac))
+                            .rounded_full()
+                            .bg(rgba(ACCENT)),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(180.0 * frac - 7.0))
+                    .top(px(5.))
+                    .size(px(14.))
+                    .rounded_full()
+                    .bg(rgba(TEXT)),
+            );
+        BoundsRecorder { inner: track, cell }.into_any()
     }
 
     fn effect_row_view(
@@ -1561,13 +1719,10 @@ impl AppOverridesPage {
             .raw
             .get(key)
             .and_then(|value| value.as_str())
-            .unwrap_or("inherit");
-        let shown = match current {
-            "inherit" => "Inherit",
-            "off" => "Off",
-            "on" => "On",
-            other => other,
-        };
+            .unwrap_or("inherit")
+            .to_string();
+        let alt = if key == "opaque" { "on" } else { "off" };
+        let alt_label = if key == "opaque" { "On" } else { "Off" };
         div()
             .flex()
             .gap_2()
@@ -1578,9 +1733,23 @@ impl AppOverridesPage {
                     .text_color(rgba(DIM))
                     .child(label.to_string()),
             )
-            .child(ghost_button(("ov-effect", row_index), shown).on_click(
-                cx.listener(move |this, _event, _window, cx| this.cycle_effect(cx, index, key)),
-            ))
+            .child(
+                chip(
+                    ("ov-effect-inherit", row_index),
+                    "Inherit",
+                    current == "inherit",
+                )
+                .on_click(cx.listener(move |this, _ev, _w, cx| {
+                    this.set_effect_value(cx, index, key, "inherit");
+                })),
+            )
+            .child(
+                chip(("ov-effect-alt", row_index), alt_label, current == alt).on_click(
+                    cx.listener(move |this, _ev, _w, cx| {
+                        this.set_effect_value(cx, index, key, alt);
+                    }),
+                ),
+            )
     }
 
     fn app_view(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1611,23 +1780,9 @@ impl AppOverridesPage {
                     .text_color(rgba(TEXT))
                     .child("LOOK — Inherit follows the global Appearance."),
             )
-            .child(self.num_row_view(index, base, "Opacity", "opacity", &row.opacity_field, cx))
-            .child(self.num_row_view(
-                index,
-                base + 1,
-                "Corners",
-                "rounding",
-                &row.rounding_field,
-                cx,
-            ))
-            .child(self.num_row_view(
-                index,
-                base + 2,
-                "Border",
-                "borderSize",
-                &row.border_field,
-                cx,
-            ))
+            .child(self.num_row_view(index, base, "Opacity", "opacity", cx))
+            .child(self.num_row_view(index, base + 1, "Corners", "rounding", cx))
+            .child(self.num_row_view(index, base + 2, "Border", "borderSize", cx))
             .child(div().text_size(px(12.)).text_color(rgba(TEXT)).child(
                 "EFFECTS — Force opaque removes transparency entirely (overrides Opacity).",
             ));
