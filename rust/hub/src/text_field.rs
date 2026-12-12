@@ -8,14 +8,22 @@
 use std::ops::Range;
 
 use gpui::{
-    actions, div, prelude::*, px, rgba, App, Bounds, Context, EntityInputHandler, FocusHandle,
-    Focusable, Pixels, UTF16Selection, Window,
+    actions, div, prelude::*, px, rgba, App, Bounds, Context, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, Pixels, UTF16Selection, Window,
 };
 
 actions!(
     hub_text_field,
-    [Backspace, Delete, Left, Right, Home, End, SelectAll]
+    [Backspace, Delete, Left, Right, Home, End, SelectAll, Submit]
 );
+
+/// Emitted when the user presses Enter in the field (the QML
+/// fields' accepted signal). Pages that want Enter-to-accept
+/// subscribe to this.
+#[allow(dead_code)] // subscribed to by page parity slices as they land
+pub struct Submitted(pub String);
+
+impl EventEmitter<Submitted> for TextField {}
 
 pub struct TextField {
     focus_handle: FocusHandle,
@@ -23,6 +31,7 @@ pub struct TextField {
     cursor: usize, // byte index in text
     marked: Option<Range<usize>>,
     placeholder: String,
+    password: bool,
 }
 
 impl TextField {
@@ -33,7 +42,25 @@ impl TextField {
             cursor: 0,
             marked: None,
             placeholder: placeholder.to_string(),
+            password: false,
         }
+    }
+
+    /// A field that echoes bullets instead of the typed text
+    /// (passphrases, keyring passwords), like QML's echoMode.
+    pub fn new_password(cx: &mut Context<Self>, placeholder: &str) -> TextField {
+        let mut field = Self::new(cx, placeholder);
+        field.password = true;
+        field
+    }
+
+    #[allow(dead_code)] // toggled by pages as they migrate to password fields
+    pub fn set_password(&mut self, on: bool) {
+        self.password = on;
+    }
+
+    fn submit(&mut self, _: &Submit, _window: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(Submitted(self.text.clone()));
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
@@ -135,6 +162,24 @@ impl TextField {
     }
 }
 
+/// Renders a password field's contents: one bullet per char,
+/// with the cursor bar inserted at the cursor's char position
+/// when focused.
+pub fn mask_text(text: &str, cursor_byte: usize, show_cursor: bool) -> String {
+    let char_pos = text[..cursor_byte.min(text.len())].chars().count();
+    let mut shown = String::new();
+    for (i, _) in text.chars().enumerate() {
+        if show_cursor && i == char_pos {
+            shown.push('\u{258f}');
+        }
+        shown.push('\u{2022}');
+    }
+    if show_cursor && char_pos == text.chars().count() {
+        shown.push('\u{258f}');
+    }
+    shown
+}
+
 impl Focusable for TextField {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -146,6 +191,8 @@ impl Render for TextField {
         let focused = _window.focused(cx).as_ref() == Some(&self.focus_handle);
         let shown = if self.text.is_empty() {
             self.placeholder.clone()
+        } else if self.password {
+            mask_text(&self.text, self.cursor, focused)
         } else if focused {
             let mut shown = self.text.clone();
             shown.insert(self.cursor, '\u{258f}');
@@ -164,6 +211,7 @@ impl Render for TextField {
             .on_action(cx.listener(Self::home))
             .on_action(cx.listener(Self::end))
             .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(Self::submit))
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, _event, window, cx| {
@@ -369,5 +417,25 @@ impl EntityInputHandler for TextField {
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
         Some(self.utf16_len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mask_text;
+
+    #[test]
+    fn mask_text_cases() {
+        // Unfocused: bullets only.
+        assert_eq!(mask_text("hunter2", 7, false), "•••••••");
+        // Focused at end: cursor bar after the bullets.
+        assert_eq!(mask_text("hunter2", 7, true), "•••••••▏");
+        // Focused in the middle (byte cursor after "hun").
+        assert_eq!(mask_text("hunter2", 3, true), "•••▏••••");
+        // Empty text shows just the cursor.
+        assert_eq!(mask_text("", 0, true), "▏");
+        assert_eq!(mask_text("", 0, false), "");
+        // Multibyte chars count once.
+        assert_eq!(mask_text("päss", 6, false), "••••");
     }
 }

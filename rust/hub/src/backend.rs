@@ -127,6 +127,66 @@ pub fn daemon_subscribe_snapshot(topic: &str) -> Result<serde_json::Value, Strin
     serde_json::from_str(trimmed).map_err(|err| format!("subscribe {topic}: {err}"))
 }
 
+/// Runs arbitrary blocking work (subprocess, socket, file IO) on
+/// the background executor and delivers the result back on the
+/// entity, so a click handler never stalls the UI thread — the
+/// GPUI analogue of QML's async send with a pending state.
+#[allow(dead_code)] // consumed by the page parity slices as they land
+pub fn spawn_work<E, T, F, G>(cx: &mut gpui::Context<E>, work: F, on_done: G)
+where
+    E: 'static,
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+    G: FnOnce(&mut E, &mut gpui::Context<E>, T) + 'static,
+{
+    cx.spawn(async move |this: gpui::WeakEntity<E>, cx| {
+        let result = cx.background_executor().spawn(async move { work() }).await;
+        let _ = this.update(cx, |state, cx| on_done(state, cx, result));
+    })
+    .detach();
+}
+
+/// An async `redku-hub` subprocess round trip.
+#[allow(dead_code)] // consumed by the page parity slices as they land
+pub fn spawn_run<E, G>(cx: &mut gpui::Context<E>, args: Vec<String>, on_done: G)
+where
+    E: 'static,
+    G: FnOnce(&mut E, &mut gpui::Context<E>, Result<String, String>) + 'static,
+{
+    cx.spawn(async move |this: gpui::WeakEntity<E>, cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move {
+                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                run(&refs)
+            })
+            .await;
+        let _ = this.update(cx, |state, cx| on_done(state, cx, result));
+    })
+    .detach();
+}
+
+/// An async daemon-socket `call` round trip.
+#[allow(dead_code)] // consumed by the page parity slices as they land
+pub fn spawn_daemon_call<E, G>(
+    cx: &mut gpui::Context<E>,
+    method: String,
+    args: Option<serde_json::Value>,
+    on_done: G,
+) where
+    E: 'static,
+    G: FnOnce(&mut E, &mut gpui::Context<E>, Result<serde_json::Value, String>) + 'static,
+{
+    cx.spawn(async move |this: gpui::WeakEntity<E>, cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move { daemon_call(&method, args.as_ref()) })
+            .await;
+        let _ = this.update(cx, |state, cx| on_done(state, cx, result));
+    })
+    .detach();
+}
+
 /// Detached `redku-shell bar settings` (the Bar Studio page's one action).
 pub fn open_bar_settings() {
     let _ = Command::new("redku-shell")

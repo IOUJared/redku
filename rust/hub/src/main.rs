@@ -11,6 +11,7 @@
 //! a section-for-section cutover.
 
 mod backend;
+mod live;
 mod page_connections;
 mod page_controls;
 mod page_displays;
@@ -601,6 +602,7 @@ fn main() {
             KeyBinding::new("home", text_field::Home, None),
             KeyBinding::new("end", text_field::End, None),
             KeyBinding::new("ctrl-a", text_field::SelectAll, None),
+            KeyBinding::new("enter", text_field::Submit, None),
             KeyBinding::new("cmd-a", text_field::SelectAll, None),
         ]);
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());

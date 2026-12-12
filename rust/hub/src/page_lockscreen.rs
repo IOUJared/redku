@@ -24,8 +24,7 @@
 //! GIF heroes and tile-click apply; the preview path from the backend is
 //! shown as text and PREVIEW still launches the real lock. The rail
 //! search filter (`hub.query`) is not available to GPUI pages, so skins
-//! are unfiltered. The keyring password field is a plain TextField (the
-//! shared field has no password echo mode). Security-key enrollment
+//! are unfiltered. Security-key enrollment
 //! spawns the same terminal command as QML but without the 2.5s poll
 //! loop; use RETRY SECURITY KEY after finishing setup. `greeterPending`
 //! is set when `lock set` succeeds instead of only while the QML process
@@ -182,6 +181,18 @@ fn make_field(
     initial: &str,
 ) -> Entity<TextField> {
     let field = cx.new(|cx| TextField::new(cx, placeholder));
+    if !initial.is_empty() {
+        field.update(cx, |field, _cx| field.text = initial.to_string());
+    }
+    field
+}
+
+fn make_password_field(
+    cx: &mut Context<LockscreenPage>,
+    placeholder: &str,
+    initial: &str,
+) -> Entity<TextField> {
+    let field = cx.new(|cx| TextField::new_password(cx, placeholder));
     if !initial.is_empty() {
         field.update(cx, |field, _cx| field.text = initial.to_string());
     }
@@ -590,7 +601,7 @@ impl LockscreenPage {
             keyring_pending: String::new(),
             keyring_convert_for: String::new(),
             keyring_confirm_reset: false,
-            keyring_pw_field: make_field(cx, "Current keyring password", ""),
+            keyring_pw_field: make_password_field(cx, "Current keyring password", ""),
             fp_enabled: true,
             fp_device: String::new(),
             fp_device_name: String::new(),

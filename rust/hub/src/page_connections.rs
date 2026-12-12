@@ -20,9 +20,7 @@
 //! JSON here: the stdin rule applies to the `redku-hub` backend command,
 //! not to a daemon call, whose payload is JSON over the socket.
 //!
-//! Slice deviations from QML: the passphrase field is a plain TextField
-//! (the shared field has no password echo mode, so the text shows while
-//! typing); WireGuard import takes a typed .conf path instead of a file
+//! Slice deviations from QML: WireGuard import takes a typed .conf path instead of a file
 //! dialog; the IP editor's revert countdown is not ticked live — after
 //! Apply on a live connection the page shows Keep / Revert now until one
 //! is pressed (or the daemon reverts and a refresh reloads); a Wi-Fi
@@ -120,9 +118,9 @@ impl ConnectionsPage {
             notice_error: false,
             busy: false,
             expanded_ssid: None,
-            wifi_pw: make_field(cx, "Password", ""),
+            wifi_pw: make_password_field(cx, "Password", ""),
             hidden_ssid: make_field(cx, "Network name (SSID)", ""),
-            hidden_pw: make_field(cx, "Password (blank for open)", ""),
+            hidden_pw: make_password_field(cx, "Password (blank for open)", ""),
             hidden_open: false,
             forget_armed: None,
             wifi_ip_open: None,
@@ -2620,6 +2618,18 @@ fn make_field<V: 'static>(
     initial: &str,
 ) -> Entity<TextField> {
     let field = cx.new(|cx| TextField::new(cx, placeholder));
+    if !initial.is_empty() {
+        field.update(cx, |field, _cx| field.text = initial.to_string());
+    }
+    field
+}
+
+fn make_password_field<V: 'static>(
+    cx: &mut Context<V>,
+    placeholder: &str,
+    initial: &str,
+) -> Entity<TextField> {
+    let field = cx.new(|cx| TextField::new_password(cx, placeholder));
     if !initial.is_empty() {
         field.update(cx, |field, _cx| field.text = initial.to_string());
     }
