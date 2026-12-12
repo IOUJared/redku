@@ -26,6 +26,7 @@ pub(crate) mod dev_residue;
 pub(crate) mod dismissals;
 pub(crate) mod explain;
 pub(crate) mod frame_bars_style;
+pub(crate) mod ghostty;
 pub(crate) mod gtk_session;
 pub(crate) mod icon_font;
 pub(crate) mod kernel_headers;
@@ -34,6 +35,7 @@ pub(crate) mod legacy_knobs;
 pub(crate) mod login_shell;
 pub(crate) mod memory;
 pub(crate) mod multilib;
+pub(crate) mod obsidian;
 pub(crate) mod package_channel;
 pub(crate) mod pacman_candy;
 pub(crate) mod pacman_lock;
@@ -45,6 +47,7 @@ pub(crate) mod reconcile_snapshots;
 pub(crate) mod repo_pointer;
 pub(crate) mod report;
 pub(crate) mod retired_apps;
+pub(crate) mod retired_compositor;
 pub(crate) mod ryogami_removed;
 pub(crate) mod ryowalls_removal;
 pub(crate) mod screenshot_menu;
@@ -63,6 +66,7 @@ pub(crate) mod stale_update_run;
 pub(crate) mod swap_subvolume;
 pub(crate) mod turnstile;
 pub(crate) mod user_context;
+pub(crate) mod vesktop_palette;
 pub(crate) mod width_cycle;
 pub(crate) mod zshrc;
 
@@ -197,6 +201,10 @@ pub(crate) type RemoveRetiredAppFn = Rc<dyn Fn(&str) -> Result<(), String>>;
 pub(crate) type KernelHeadersModulesDirFn = Rc<dyn Fn() -> String>;
 /// `kernelHeadersPackageAvailable`.
 pub(crate) type KernelHeaderAvailableFn = Rc<dyn Fn(&str) -> bool>;
+/// `retiredCompositorRun`.
+pub(crate) type RetiredCompositorRunFn = Rc<dyn Fn(&[&str]) -> Result<(), String>>;
+/// `vesktopPaletteInstaller`.
+pub(crate) type VesktopPaletteInstallerFn = Rc<dyn Fn() -> String>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -254,6 +262,8 @@ pub(crate) struct Hooks {
     pub remove_retired_app: RemoveRetiredAppFn,
     pub kernel_headers_modules_dir: KernelHeadersModulesDirFn,
     pub kernel_header_available: KernelHeaderAvailableFn,
+    pub retired_compositor_run: RetiredCompositorRunFn,
+    pub vesktop_palette_installer: VesktopPaletteInstallerFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -539,6 +549,10 @@ impl Default for Hooks {
                     .status()
                     .map(|status| status.success())
                     .unwrap_or(false)
+            }),
+            retired_compositor_run: Rc::new(|args: &[&str]| crate::sys::sudo(args)),
+            vesktop_palette_installer: Rc::new(|| {
+                "/usr/share/redku/palette-bridge/install-integrations.sh".to_string()
             }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
@@ -1249,6 +1263,26 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "retired app packages",
         Rc::new(retired_apps::reconcile_retired_apps),
+        &mut checks,
+    );
+    push(
+        "retired compositor",
+        Rc::new(retired_compositor::reconcile_retired_compositor),
+        &mut checks,
+    );
+    push(
+        "ghostty theme include",
+        Rc::new(ghostty::reconcile_ghostty),
+        &mut checks,
+    );
+    push(
+        "obsidian palette snippet",
+        Rc::new(obsidian::reconcile_obsidian_snippet),
+        &mut checks,
+    );
+    push(
+        "Vesktop palette preservation",
+        Rc::new(vesktop_palette::reconcile_vesktop_palette),
         &mut checks,
     );
     push(
