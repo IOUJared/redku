@@ -27,10 +27,6 @@
 //!   this slice, while an explicit `false` hides it. Documented deviation.
 //!
 //! Slice deviations from the QML page:
-//! - No drag canvas: monitors are selection chips plus precise X/Y
-//!   fields and EXTEND/TIDY actions (the QML drag/snap geometry lives
-//!   in `arrange.js`; the same tidy/rebase logic is ported below in pure
-//!   form and unit-tested, applied on load, on EXTEND and via TIDY).
 //! - Per-output tiling is a read-only status line
 //!   (`redku-output-tiling get`, std Command); link writes stay in QML.
 //! - Position fields apply on SET / nudge buttons, never mid-render,
@@ -39,7 +35,10 @@
 use std::collections::HashMap;
 use std::process::Command;
 
-use gpui::{div, prelude::*, px, rgba, Context, Entity, FontWeight, Render, ScrollHandle, Window};
+use gpui::{
+    div, prelude::*, px, rgba, Bounds, Context, Entity, FontWeight, Pixels, Render, ScrollHandle,
+    Window,
+};
 use serde_json::{json, Value};
 
 use crate::backend;
@@ -500,6 +499,54 @@ fn rebase_to_main(view: &mut [ViewMon], main_name: &str) {
     }
 }
 
+/// Canvas fit (QML computeView): scale + offsets fitting the
+/// ENABLED monitors' bounding box into 84% of the canvas, centred.
+#[derive(Debug, Clone, Copy)]
+struct Fit {
+    k: f64,
+    ox: f64,
+    oy: f64,
+}
+
+fn compute_view(canvas_w: f64, canvas_h: f64, view: &[ViewMon]) -> Fit {
+    let enabled: Vec<&ViewMon> = view.iter().filter(|m| !m.disabled).collect();
+    if canvas_w <= 0.0 || canvas_h <= 0.0 || enabled.is_empty() {
+        return Fit {
+            k: 0.05,
+            ox: 0.0,
+            oy: 0.0,
+        };
+    }
+    let min_x = enabled.iter().map(|m| m.x).min().unwrap_or(0);
+    let min_y = enabled.iter().map(|m| m.y).min().unwrap_or(0);
+    let max_x = enabled.iter().map(|m| m.x + m.w).max().unwrap_or(min_x + 1);
+    let max_y = enabled.iter().map(|m| m.y + m.h).max().unwrap_or(min_y + 1);
+    let bw = (max_x - min_x).max(1) as f64;
+    let bh = (max_y - min_y).max(1) as f64;
+    let mut k = (canvas_w * 0.84 / bw).min(canvas_h * 0.84 / bh);
+    if !k.is_finite() || k <= 0.0 {
+        k = 0.05;
+    }
+    Fit {
+        k,
+        ox: (canvas_w - bw * k) / 2.0 - min_x as f64 * k,
+        oy: (canvas_h - bh * k) / 2.0 - min_y as f64 * k,
+    }
+}
+
+fn nearest_snap(val: i64, candidates: &[i64], threshold: i64) -> i64 {
+    let mut best = val;
+    let mut best_dist = threshold;
+    for cand in candidates {
+        let dist = (val - cand).abs();
+        if dist < best_dist {
+            best_dist = dist;
+            best = *cand;
+        }
+    }
+    best
+}
+
 // --- night-light clock helpers (DisplaysPage.qml) --------------------------
 
 fn hour_label(mins: i64) -> String {
@@ -635,6 +682,106 @@ fn patch_settings(path: &str, value: &Value) -> Result<Value, String> {
 // Page
 // ---------------------------------------------------------------------------
 
+/// Drag payload for a canvas tile (GPUI drag image).
+#[derive(Clone)]
+struct MonitorDrag {
+    index: usize,
+    name: String,
+    position: gpui::Point<Pixels>,
+}
+
+impl MonitorDrag {
+    fn with_position(mut self, position: gpui::Point<Pixels>) -> Self {
+        self.position = position;
+        self
+    }
+}
+
+impl Render for MonitorDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .pl(self.position.x - px(45.))
+            .pt(self.position.y - px(16.))
+            .child(
+                div()
+                    .w(px(90.))
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgba(PANEL))
+                    .border_1()
+                    .border_color(rgba(ACCENT))
+                    .text_color(rgba(TEXT))
+                    .text_center()
+                    .text_size(px(12.))
+                    .child(self.name.clone()),
+            )
+    }
+}
+
+/// Records the canvas's painted bounds each frame (page_gpu pattern).
+struct BoundsRecorder {
+    inner: gpui::Stateful<gpui::Div>,
+    cell: std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+}
+
+impl gpui::Element for BoundsRecorder {
+    type RequestLayoutState = <gpui::Stateful<gpui::Div> as gpui::Element>::RequestLayoutState;
+    type PrepaintState = <gpui::Stateful<gpui::Div> as gpui::Element>::PrepaintState;
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> (gpui::LayoutId, Self::RequestLayoutState) {
+        self.inner.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Self::PrepaintState {
+        *self.cell.borrow_mut() = Some(bounds);
+        self.inner
+            .prepaint(id, inspector_id, bounds, request_layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) {
+        self.inner.paint(
+            id,
+            inspector_id,
+            bounds,
+            request_layout,
+            prepaint,
+            window,
+            cx,
+        );
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PickKind {
     Mode,
@@ -675,6 +822,10 @@ pub struct DisplaysPage {
     night_start: i64,
     night_stop: i64,
     tiling_status: String,
+    canvas_bounds: std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+    drag_live: Option<(usize, i64, i64)>,
+    drag_fit: Option<Fit>,
+    grab_offset: (f32, f32),
     revert_baseline: String,
     revert_deadline: Option<std::time::Instant>,
 }
@@ -716,6 +867,10 @@ impl DisplaysPage {
             night_start: 22 * 60,
             night_stop: 7 * 60,
             tiling_status: load_tiling_status(),
+            canvas_bounds: std::rc::Rc::new(std::cell::RefCell::new(None)),
+            drag_live: None,
+            drag_fit: None,
+            grab_offset: (0.0, 0.0),
             revert_baseline: String::new(),
             revert_deadline: None,
         };
@@ -1799,6 +1954,240 @@ impl DisplaysPage {
 
     // --- sections ------------------------------------------------------------
 
+    /// QML endDrag: fine-snap the near edges (0 or neighbour
+    /// edges, ~22 screen px), attach flush if stranded, then
+    /// rebase onto the main display.
+    fn end_drag(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.drag_live = None;
+        self.drag_fit = None;
+        let Some(mon) = self.draft.get(index).cloned() else {
+            return;
+        };
+        let k = self
+            .canvas_bounds
+            .borrow()
+            .map(|b| {
+                let view = mons_view(&self.draft);
+                compute_view(
+                    f32::from(b.size.width) as f64,
+                    f32::from(b.size.height) as f64,
+                    &view,
+                )
+                .k
+            })
+            .unwrap_or(0.05);
+        let threshold = (22.0 / k.max(0.0001)).max(8.0) as i64;
+        let (mut xs, mut ys) = (vec![0], vec![0]);
+        for (j, other) in self.draft.iter().enumerate() {
+            if j == index || other.disabled {
+                continue;
+            }
+            xs.push(other.x);
+            xs.push(other.x + foot_w(other));
+            xs.push(other.x - foot_w(&mon));
+            ys.push(other.y);
+            ys.push(other.y + foot_h(other));
+            ys.push(other.y - foot_h(&mon));
+        }
+        if let Some(m) = self.draft.get_mut(index) {
+            m.x = nearest_snap(m.x, &xs, threshold);
+            m.y = nearest_snap(m.y, &ys, threshold);
+        }
+        let mut view = mons_view(&self.draft);
+        if !touches_any(&view, index) {
+            attach_flush(&mut view, index);
+            apply_view(&mut self.draft, &view);
+        }
+        self.normalize_view();
+        self.sync_selection_fields(cx);
+        cx.notify();
+    }
+
+    fn current_fit(&self) -> Fit {
+        if let Some(fit) = self.drag_fit {
+            return fit;
+        }
+        let view = mons_view(&self.draft);
+        let (cw, ch) = self
+            .canvas_bounds
+            .borrow()
+            .map(|b| {
+                (
+                    f32::from(b.size.width) as f64,
+                    f32::from(b.size.height) as f64,
+                )
+            })
+            .unwrap_or((720.0, 240.0));
+        compute_view(cw, ch, &view)
+    }
+
+    /// The drag-arrange canvas (QML's): enabled monitors as tiles
+    /// fitted into the area; dragging reports logical positions
+    /// into the draft live, drop fine-snaps via `end_drag`.
+    fn render_canvas(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let fit = self.current_fit();
+        let mut canvas = div()
+            .id("disp-canvas")
+            .relative()
+            .w_full()
+            .h(px(240.))
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(BORDER))
+            .bg(rgba(BG))
+            .on_drag_move(
+                cx.listener(|this, event: &gpui::DragMoveEvent<MonitorDrag>, _w, cx| {
+                    let drag = event.drag(cx);
+                    let index = drag.index;
+                    let Some(bounds) = *this.canvas_bounds.borrow() else {
+                        return;
+                    };
+                    let fit = this.current_fit();
+                    let rel_x = f32::from(event.event.position.x);
+                    let rel_y = f32::from(event.event.position.y);
+                    let logical_x = ((rel_x - f32::from(bounds.origin.x) - this.grab_offset.0)
+                        / fit.k as f32
+                        - fit.ox as f32 / fit.k as f32) as i64;
+                    let logical_y = ((rel_y - f32::from(bounds.origin.y) - this.grab_offset.1)
+                        / fit.k as f32
+                        - fit.oy as f32 / fit.k as f32) as i64;
+                    this.drag_live = Some((index, logical_x, logical_y));
+                    cx.notify();
+                }),
+            )
+            .on_drop(cx.listener(move |this, drag: &MonitorDrag, _w, cx| {
+                if let Some((live_index, lx, ly)) = this.drag_live {
+                    if live_index == drag.index {
+                        if let Some(m) = this.draft.get_mut(drag.index) {
+                            m.x = lx;
+                            m.y = ly;
+                        }
+                    }
+                }
+                this.end_drag(drag.index, cx);
+            }))
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _ev, _w, cx| {
+                    if this.drag_live.is_some() {
+                        this.draft_position_revert(cx);
+                    }
+                }),
+            );
+
+        for (i, mon) in self.draft.iter().enumerate() {
+            let (lx, ly) = match self.drag_live {
+                Some((di, dx, dy)) if di == i => (dx, dy),
+                _ => (mon.x, mon.y),
+            };
+            let left = (lx as f64 * fit.k + fit.ox).max(0.0) as f32;
+            let top = (ly as f64 * fit.k + fit.oy).max(0.0) as f32;
+            let width = (foot_w(mon) as f64 * fit.k).max(36.0) as f32;
+            let height = (foot_h(mon) as f64 * fit.k).max(28.0) as f32;
+            let on = i == self.selected;
+            let is_main = mon.name == self.main_name && !mon.disabled;
+            let dims = if mon.disabled {
+                "OFF".to_string()
+            } else {
+                format!("{}×{}", mon.width, mon.height)
+            };
+            let bounds_cell = self.canvas_bounds.clone();
+            let mut tile = div()
+                .id(format!("disp-tile-{i}"))
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(width))
+                .h(px(height))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .px_1()
+                .rounded_md()
+                .cursor_move()
+                .border_1()
+                .border_color(rgba(if on { ACCENT } else { BORDER }))
+                .bg(rgba(if on { PANEL } else { BG }))
+                .opacity(if mon.disabled { 0.5 } else { 1.0 });
+            tile = tile
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, event: &gpui::MouseDownEvent, _w, cx| {
+                        this.select_monitor(i, cx);
+                        let fit = this.current_fit();
+                        this.drag_fit = Some(fit);
+                        if let Some(bounds) = *bounds_cell.borrow() {
+                            let tile_x = f32::from(bounds.origin.x) + left;
+                            let tile_y = f32::from(bounds.origin.y) + top;
+                            this.grab_offset = (
+                                f32::from(event.position.x) - tile_x,
+                                f32::from(event.position.y) - tile_y,
+                            );
+                        }
+                    }),
+                )
+                .on_drag(
+                    MonitorDrag {
+                        index: i,
+                        name: mon.name.clone(),
+                        position: gpui::Point::default(),
+                    },
+                    |drag, position, _w, cx| cx.new(|_| drag.clone().with_position(position)),
+                )
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(12.))
+                        .text_color(rgba(TEXT))
+                        .child(mon.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_family("monospace")
+                        .text_color(rgba(DIM))
+                        .child(dims),
+                );
+            if !mon.mirror.is_empty() {
+                tile = tile.child(
+                    div()
+                        .text_size(px(10.))
+                        .font_family("monospace")
+                        .text_color(rgba(FAINT))
+                        .child("MIRROR"),
+                );
+            }
+            if is_main {
+                tile = tile.child(
+                    div()
+                        .absolute()
+                        .left(px(4.))
+                        .top(px(2.))
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(ACCENT))
+                        .child("MAIN"),
+                );
+            }
+            canvas = canvas.child(tile);
+        }
+
+        BoundsRecorder {
+            inner: canvas,
+            cell: self.canvas_bounds.clone(),
+        }
+        .into_any()
+    }
+
+    /// A drag released off-target (or cancelled): drop the live
+    /// preview position without applying it.
+    fn draft_position_revert(&mut self, cx: &mut Context<Self>) {
+        self.drag_live = None;
+        self.drag_fit = None;
+        cx.notify();
+    }
     fn render_arrangement(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let mut rows: Vec<gpui::AnyElement> = Vec::new();
         if self.draft.is_empty() {
@@ -1897,6 +2286,7 @@ impl DisplaysPage {
                     ),
             );
         }
+        rows.push(self.render_canvas(cx));
         rows.push(chips.into_any());
         rows.push(
             div()
@@ -2947,6 +3337,36 @@ mod tests {
         };
         m.mode = pick_current_mode(&m);
         m
+    }
+
+    #[test]
+    fn compute_view_fits_and_centres() {
+        let mons = vec![
+            view("DP-1", 0, 0, 1920, 1080, false),
+            view("DP-2", 1920, 0, 1920, 1080, false),
+        ];
+        let fit = compute_view(840.0, 420.0, &mons);
+        // 84% of 840 across 3840 logical px.
+        assert!(
+            (fit.k - (840.0 * 0.84 / 3840.0)).abs() < 1e-9,
+            "k={}",
+            fit.k
+        );
+        assert!((fit.ox - (840.0 - 3840.0 * fit.k) / 2.0).abs() < 1e-9);
+        // Disabled monitors do not stretch the box.
+        let mut mons2 = mons.clone();
+        mons2.push(view("DP-3", 10000, 0, 500, 500, true));
+        let fit2 = compute_view(840.0, 420.0, &mons2);
+        assert!((fit2.k - fit.k).abs() < 1e-9);
+        // Empty canvas falls back to the default scale.
+        assert_eq!(compute_view(0.0, 0.0, &mons).k, 0.05);
+    }
+
+    #[test]
+    fn nearest_snap_within_threshold() {
+        assert_eq!(nearest_snap(100, &[0, 90, 200], 22), 90);
+        assert_eq!(nearest_snap(100, &[0, 200], 22), 100);
+        assert_eq!(nearest_snap(5, &[0], 22), 0);
     }
 
     fn view(name: &str, x: i64, y: i64, w: i64, h: i64, disabled: bool) -> ViewMon {
