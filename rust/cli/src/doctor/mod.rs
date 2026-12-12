@@ -23,6 +23,7 @@ pub(crate) mod bounded_probe;
 pub(crate) mod brand_logo;
 pub(crate) mod browser_theme;
 pub(crate) mod clickfinger;
+pub(crate) mod compositor_variants;
 pub(crate) mod conflicting_files;
 pub(crate) mod cursor_theme;
 pub(crate) mod desktop_store;
@@ -55,6 +56,7 @@ pub(crate) mod paths;
 pub(crate) mod portal_routing;
 pub(crate) mod portal_session;
 pub(crate) mod provision;
+pub(crate) mod quickshell;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod repo_pointer;
 pub(crate) mod report;
@@ -1528,6 +1530,16 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "follow-wallpaper default",
         Rc::new(theme_follow::reconcile_theme_follow_default),
+        &mut checks,
+    );
+    push(
+        "quickshell runtime",
+        Rc::new(quickshell::reconcile_quickshell),
+        &mut checks,
+    );
+    push(
+        "compositor desktop variants",
+        Rc::new(compositor_variants::reconcile_compositor_variants),
         &mut checks,
     );
     // keyring unlock policy lands with the internal/keyring port.
