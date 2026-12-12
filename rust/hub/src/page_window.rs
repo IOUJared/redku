@@ -15,8 +15,9 @@
 //! - The compositor switch confirms in a scrim sheet with the
 //!   keep/remove choice; deployed no-install switches run
 //!   in-process, installs open in a kitty terminal like QML.
-//! - Per-output tiling is a read-only status line (`redku-output-tiling
-//!   get`); link/layout writes stay in the QML Hub.
+//! - Per-output tiling mirrors QML: link toggle + output tabs when
+//!   the provider models per-workspace layouts; an unlinked
+//!   non-main output scopes the page to its live layout row.
 //! - The shell-motion card (`theme.motion` via the settings daemon) is out
 //!   of slice; the Animations page carries its own Preview/Save/Restore bar
 //!   because the GPUI shell has no shared action bar yet.
@@ -25,7 +26,6 @@
 //!   which is heavier than a slider and cannot click-to-jump).
 
 use std::cell::RefCell;
-use std::process::Command;
 use std::rc::Rc;
 
 use gpui::{
@@ -226,6 +226,46 @@ fn load_advanced() -> bool {
     backend::config_get("advanced")
         .map(|v| v.trim() == "1")
         .unwrap_or(false)
+}
+
+/// (linked, output names in order, live layout per output) from
+/// the tiling helper + the wm topic snapshot. Unavailable pieces
+/// fall back to linked/empty, like QML's defaults.
+fn load_tiling_state() -> (bool, Vec<String>, std::collections::HashMap<String, String>) {
+    let linked = std::process::Command::new("redku-output-tiling")
+        .arg("get")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()
+        .and_then(|out| {
+            serde_json::from_slice::<Value>(&out.stdout)
+                .ok()
+                .and_then(|doc| doc.get("linked").and_then(|v| v.as_bool()))
+        })
+        .unwrap_or(true);
+    let outputs = backend::run_json(&["outputs"])
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter(|o| o.get("disabled").and_then(|d| d.as_bool()) != Some(true))
+        .filter_map(|o| o.get("name").and_then(|n| n.as_str()).map(str::to_string))
+        .collect();
+    let mut layouts = std::collections::HashMap::new();
+    if let Ok(frame) = backend::daemon_subscribe_snapshot("wm") {
+        if let Some(workspaces) = frame.get("workspaces").and_then(|v| v.as_array()) {
+            for ws in workspaces {
+                let output = ws.get("output").and_then(|v| v.as_str()).unwrap_or("");
+                let layout = ws.get("layout").and_then(|v| v.as_str()).unwrap_or("");
+                if !output.is_empty() && !layout.is_empty() {
+                    layouts
+                        .entry(output.to_string())
+                        .or_insert_with(|| layout.to_string());
+                }
+            }
+        }
+    }
+    (linked, outputs, layouts)
 }
 
 fn load_store() -> (Value, Option<String>) {
@@ -739,7 +779,7 @@ fn seg_chip<T: 'static>(
     label: &str,
     id: &'static str,
     active: bool,
-    on_click: fn(&mut T, &mut Context<T>),
+    on_click: impl Fn(&mut T, &mut Context<T>) + 'static,
 ) -> gpui::AnyElement {
     div()
         .id(id)
@@ -1099,7 +1139,11 @@ pub struct WindowManagerPage {
     active_drag: Option<String>,
     schema_rows: Vec<Value>,
     providers: Vec<Value>,
-    tiling_status: String,
+    tiling_linked: bool,
+    tiling_error: String,
+    tiling_outputs: Vec<String>,
+    selected_output: String,
+    live_layouts: std::collections::HashMap<String, String>,
     active_border_field: Entity<TextField>,
     inactive_border_field: Entity<TextField>,
     provider_text_fields: Vec<(String, Entity<TextField>, bool)>,
@@ -1178,24 +1222,7 @@ impl WindowManagerPage {
             })
             .unwrap_or_default();
 
-        // Read-only slice of the per-output tiling link (see module doc).
-        let tiling_status = match Command::new("redku-output-tiling").arg("get").output() {
-            Ok(output) if output.status.success() => {
-                let text = String::from_utf8_lossy(&output.stdout);
-                match serde_json::from_str::<Value>(text.trim()) {
-                    Ok(doc) if doc.get("linked").and_then(|v| v.as_bool()) == Some(false) => {
-                        "Per-output tiling: unlinked (each output keeps its own layout). \
-                         Change it in the QML Hub."
-                            .to_string()
-                    }
-                    Ok(_) => "Per-output tiling: linked (outputs share one layout). \
-                              Change it in the QML Hub."
-                        .to_string(),
-                    Err(_) => "Per-output tiling status unavailable.".to_string(),
-                }
-            }
-            _ => "Per-output tiling status unavailable (helper not found).".to_string(),
-        };
+        let (tiling_linked, tiling_outputs, live_layouts) = load_tiling_state();
 
         let active_border_field = make_text_field(
             cx,
@@ -1244,7 +1271,11 @@ impl WindowManagerPage {
             active_drag: None,
             schema_rows,
             providers,
-            tiling_status,
+            tiling_linked,
+            tiling_error: String::new(),
+            tiling_outputs,
+            selected_output: String::new(),
+            live_layouts,
             active_border_field,
             inactive_border_field,
             provider_text_fields,
@@ -1271,12 +1302,258 @@ impl WindowManagerPage {
             this.dead_keys = dead_keys;
             cx.notify();
         });
+        crate::live::subscribe_topic(cx, "wm", |this, cx, frame| {
+            if let Some(outputs) = frame.get("outputs").and_then(|v| v.as_array()) {
+                let names: Vec<String> = outputs
+                    .iter()
+                    .filter(|o| o.get("disabled").and_then(|d| d.as_bool()) != Some(true))
+                    .filter_map(|o| o.get("name").and_then(|n| n.as_str()).map(str::to_string))
+                    .collect();
+                if !names.is_empty() {
+                    this.tiling_outputs = names;
+                }
+            }
+            if let Some(workspaces) = frame.get("workspaces").and_then(|v| v.as_array()) {
+                let mut layouts = std::collections::HashMap::new();
+                for ws in workspaces {
+                    let output = ws.get("output").and_then(|v| v.as_str()).unwrap_or("");
+                    let layout = ws.get("layout").and_then(|v| v.as_str()).unwrap_or("");
+                    if !output.is_empty() && !layout.is_empty() {
+                        layouts
+                            .entry(output.to_string())
+                            .or_insert_with(|| layout.to_string());
+                    }
+                }
+                this.live_layouts = layouts;
+            }
+            cx.notify();
+        });
         page
     }
 
     pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
         self.advanced = advanced;
         cx.notify();
+    }
+
+    fn per_output(&self) -> bool {
+        self.caps
+            .get("perWorkspaceLayout")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+    }
+
+    fn active_output(&self) -> String {
+        if self
+            .tiling_outputs
+            .iter()
+            .any(|name| name == &self.selected_output)
+        {
+            self.selected_output.clone()
+        } else {
+            self.tiling_outputs.first().cloned().unwrap_or_default()
+        }
+    }
+
+    /// Unlinked + a non-main output selected: the page scopes to
+    /// that output's live layout row (QML scopedView).
+    fn scoped_view(&self) -> bool {
+        let active = self.active_output();
+        self.per_output()
+            && !self.tiling_linked
+            && !active.is_empty()
+            && self.tiling_outputs.first().map(String::as_str) != Some(active.as_str())
+    }
+
+    fn refresh_tiling_async(&mut self, cx: &mut Context<Self>) {
+        backend::spawn_work(
+            cx,
+            load_tiling_state,
+            |this, cx, (linked, outputs, layouts)| {
+                this.tiling_linked = linked;
+                if !outputs.is_empty() {
+                    this.tiling_outputs = outputs;
+                }
+                this.live_layouts = layouts;
+                cx.notify();
+            },
+        );
+    }
+
+    fn set_tiling_layout(&mut self, cx: &mut Context<Self>, output: &str, layout: &str) {
+        let output = output.to_string();
+        let layout = layout.to_string();
+        backend::spawn_work(
+            cx,
+            move || {
+                let out = std::process::Command::new("redku-output-tiling")
+                    .args(["set", &output, &layout])
+                    .stdin(std::process::Stdio::null())
+                    .output();
+                match out {
+                    Ok(out) if out.status.success() => Ok::<(), String>(()),
+                    Ok(out) => {
+                        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                        Err(if err.is_empty() {
+                            "Couldn't set the layout.".to_string()
+                        } else {
+                            err
+                        })
+                    }
+                    Err(err) => Err(err.to_string()),
+                }
+            },
+            |this, cx, result| {
+                this.tiling_error = result.err().unwrap_or_default();
+                this.refresh_tiling_async(cx);
+                cx.notify();
+            },
+        );
+    }
+
+    fn set_tiling_link(&mut self, cx: &mut Context<Self>, on: bool) {
+        self.tiling_linked = on;
+        backend::spawn_work(
+            cx,
+            move || {
+                let arg = if on { "on" } else { "off" };
+                let out = std::process::Command::new("redku-output-tiling")
+                    .args(["link", arg])
+                    .stdin(std::process::Stdio::null())
+                    .output();
+                match out {
+                    Ok(out) if out.status.success() => Ok::<(), String>(()),
+                    Ok(out) => {
+                        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                        Err(if err.is_empty() {
+                            "Couldn't change the display link.".to_string()
+                        } else {
+                            err
+                        })
+                    }
+                    Err(err) => Err(err.to_string()),
+                }
+            },
+            |this, cx, result| {
+                this.tiling_error = result.err().unwrap_or_default();
+                this.refresh_tiling_async(cx);
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    /// OutputTabs row (QML headerExtra): link button + one tab per
+    /// output. Linked: only the first tab is live. Unlinked: every
+    /// tab is live and edits its own scope.
+    fn render_tiling_row(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if !self.per_output() || self.tiling_outputs.len() < 2 {
+            return div().into_any();
+        }
+        let active = self.active_output();
+        let mut row = div().flex().flex_row().items_center().gap_2();
+        let linked = self.tiling_linked;
+        row = row.child(
+            div()
+                .id("tiling-link")
+                .w(px(34.))
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .cursor_pointer()
+                .border_1()
+                .border_color(if linked { line_strong() } else { line_c() })
+                .on_click(cx.listener(|this, _ev, _w, cx| {
+                    let on = !this.tiling_linked;
+                    if !on && this.selected_output.is_empty() {
+                        this.selected_output =
+                            this.tiling_outputs.get(1).cloned().unwrap_or_default();
+                    }
+                    this.set_tiling_link(cx, on);
+                }))
+                .child(if linked { "link" } else { "link_off" }),
+        );
+        for (i, name) in self.tiling_outputs.iter().enumerate() {
+            let live = !linked || i == 0;
+            let on = if linked { i == 0 } else { active == *name };
+            let chip_name = name.clone();
+            row = row.child(
+                div()
+                    .id(("tiling-out", i as u64))
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(if on { line_strong() } else { line_c() })
+                    .bg(if on { accent() } else { rgba(0x00000000) })
+                    .opacity(if live { 1.0 } else { 0.4 })
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(if on { dark_on_accent() } else { text_c() })
+                    .on_click(cx.listener(move |this, _ev, _w, cx| {
+                        if !this.tiling_linked {
+                            this.selected_output = chip_name.clone();
+                            cx.notify();
+                        }
+                    }))
+                    .child(name.to_uppercase()),
+            );
+        }
+        let mut col = div().flex().flex_col().gap_2().child(row);
+        if !self.tiling_error.is_empty() {
+            col = col.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(error_c())
+                    .child(self.tiling_error.clone()),
+            );
+        }
+        col.into_any()
+    }
+
+    /// Scoped layout row: the unlinked non-main output's own live
+    /// layout, written through the tiling helper, not the draft.
+    fn scoped_layout_card(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let output = self.active_output();
+        let current = self
+            .live_layouts
+            .get(&output)
+            .cloned()
+            .unwrap_or_else(|| get_string(&self.store, "desktop.appearance.layout"));
+        let mut chips = div().flex().gap_1();
+        for (value, label) in [
+            ("dwindle", "Dwindle"),
+            ("master", "Master"),
+            ("scrolling", "Scrolling"),
+        ] {
+            let layout = value.to_string();
+            let out = output.clone();
+            chips = chips.child(seg_chip(
+                cx,
+                label,
+                // seg_chip ids are &'static str locals; leak-free ids per option:
+                match value {
+                    "dwindle" => "tiling-layout-dwindle",
+                    "master" => "tiling-layout-master",
+                    _ => "tiling-layout-scrolling",
+                },
+                current == value,
+                move |this, cx| {
+                    this.set_tiling_layout(cx, &out, &layout);
+                },
+            ));
+        }
+        section_card(
+            "TILING",
+            vec![labelled_row(
+                "Tiling layout",
+                &format!("{output}'s own layout, applied live"),
+                chips.into_any(),
+            )],
+        )
     }
 
     fn pull_fields(&mut self, cx: &mut Context<Self>) {
@@ -1957,188 +2234,186 @@ impl Render for WindowManagerPage {
             );
         }
 
-        content = content.child(section_card(
-            "TILING & SHAPE",
-            vec![
-                labelled_row(
-                    "Tiling layout",
-                    "Binary splits, master and stack, or a scrolling strip",
-                    segmented_control(
-                        cx,
-                        &self.store,
-                        "desktop.appearance.layout",
-                        &[
-                            ("dwindle".to_string(), "Dwindle".to_string()),
-                            ("master".to_string(), "Master".to_string()),
-                            ("scrolling".to_string(), "Scrolling".to_string()),
-                        ],
+        if self.scoped_view() {
+            content = content.child(self.scoped_layout_card(cx));
+        } else {
+            content = content.child(section_card(
+                "TILING & SHAPE",
+                vec![
+                    labelled_row(
+                        "Tiling layout",
+                        "Binary splits, master and stack, or a scrolling strip",
+                        segmented_control(
+                            cx,
+                            &self.store,
+                            "desktop.appearance.layout",
+                            &[
+                                ("dwindle".to_string(), "Dwindle".to_string()),
+                                ("master".to_string(), "Master".to_string()),
+                                ("scrolling".to_string(), "Scrolling".to_string()),
+                            ],
+                        ),
                     ),
-                ),
-                labelled_row(
-                    "Inner (between windows)",
-                    "Space between neighbouring tiled windows",
-                    stepper_control(
-                        cx,
-                        &self.store,
-                        "desktop.appearance.gapsIn",
-                        0.0,
-                        40.0,
-                        1.0,
-                        0,
-                        "px",
+                    labelled_row(
+                        "Inner (between windows)",
+                        "Space between neighbouring tiled windows",
+                        stepper_control(
+                            cx,
+                            &self.store,
+                            "desktop.appearance.gapsIn",
+                            0.0,
+                            40.0,
+                            1.0,
+                            0,
+                            "px",
+                        ),
                     ),
-                ),
-                labelled_row(
-                    "Outer (screen edge)",
-                    "Space between windows and the screen edge",
-                    stepper_control(
-                        cx,
-                        &self.store,
-                        "desktop.appearance.gapsOut",
-                        0.0,
-                        60.0,
-                        1.0,
-                        0,
-                        "px",
+                    labelled_row(
+                        "Outer (screen edge)",
+                        "Space between windows and the screen edge",
+                        stepper_control(
+                            cx,
+                            &self.store,
+                            "desktop.appearance.gapsOut",
+                            0.0,
+                            60.0,
+                            1.0,
+                            0,
+                            "px",
+                        ),
                     ),
-                ),
-                labelled_row(
-                    "Corner radius",
-                    "How rounded window corners are, 0 keeps them square",
-                    stepper_control(
-                        cx,
-                        &self.store,
-                        "desktop.appearance.rounding",
-                        0.0,
-                        30.0,
-                        1.0,
-                        0,
-                        "px",
+                    labelled_row(
+                        "Corner radius",
+                        "How rounded window corners are, 0 keeps them square",
+                        stepper_control(
+                            cx,
+                            &self.store,
+                            "desktop.appearance.rounding",
+                            0.0,
+                            30.0,
+                            1.0,
+                            0,
+                            "px",
+                        ),
                     ),
-                ),
-            ],
-        ));
+                ],
+            ));
 
-        content = content.child(section_card(
-            "OPACITY & BEHAVIOUR",
-            vec![
-                labelled_row(
-                    "Active opacity",
-                    "Solidity of the focused window; under 100% shows through",
-                    slider_control(
-                        cx,
-                        &self.store,
-                        "desktop.appearance.activeOpacity",
-                        0.4,
-                        1.0,
-                        true,
+            content = content.child(section_card(
+                "OPACITY & BEHAVIOUR",
+                vec![
+                    labelled_row(
+                        "Active opacity",
+                        "Solidity of the focused window; under 100% shows through",
+                        slider_control(
+                            cx,
+                            &self.store,
+                            "desktop.appearance.activeOpacity",
+                            0.4,
+                            1.0,
+                            true,
+                        ),
                     ),
-                ),
-                labelled_row(
-                    "Inactive opacity",
-                    "How solid unfocused windows are drawn",
-                    slider_control(
-                        cx,
-                        &self.store,
-                        "desktop.appearance.inactiveOpacity",
-                        0.4,
-                        1.0,
-                        true,
+                    labelled_row(
+                        "Inactive opacity",
+                        "How solid unfocused windows are drawn",
+                        slider_control(
+                            cx,
+                            &self.store,
+                            "desktop.appearance.inactiveOpacity",
+                            0.4,
+                            1.0,
+                            true,
+                        ),
                     ),
-                ),
-                labelled_row(
-                    "Dim inactive windows",
-                    "Darkens every window except the focused one",
-                    switch_control(cx, &self.store, "desktop.appearance.dimInactive"),
-                ),
-                labelled_row(
-                    "Drag to resize at window edges",
-                    "Grab a window's edge with the mouse to resize it",
-                    switch_control(cx, &self.store, "desktop.appearance.resizeOnBorder"),
-                ),
-                labelled_row(
-                    "Snap floating windows",
-                    "Floating windows stick to edges and other windows",
-                    switch_control(cx, &self.store, "desktop.appearance.snapEnabled"),
-                ),
-            ],
-        ));
-
-        content = content.child(section_card(
-            "LOOK",
-            vec![
-                labelled_row(
-                    "Blur",
-                    "Frosted-glass blur behind translucent windows and the shell",
-                    switch_control(cx, &self.store, "desktop.appearance.blurEnabled"),
-                ),
-                labelled_row(
-                    "Window shadows",
-                    "A soft drop shadow under every window",
-                    switch_control(cx, &self.store, "desktop.appearance.shadowEnabled"),
-                ),
-            ],
-        ));
-
-        content = content.child(section_card(
-            "BORDERS",
-            vec![
-                labelled_row(
-                    "Border thickness",
-                    "Width of the frame around every window, 0 removes it",
-                    stepper_control(
-                        cx,
-                        &self.store,
-                        "desktop.appearance.borderSize",
-                        0.0,
-                        12.0,
-                        1.0,
-                        0,
-                        "px",
+                    labelled_row(
+                        "Dim inactive windows",
+                        "Darkens every window except the focused one",
+                        switch_control(cx, &self.store, "desktop.appearance.dimInactive"),
                     ),
-                ),
-                self.hex_row(
-                    cx,
-                    "Active border",
-                    "Colour of the frame around the window you are using (#rrggbb)",
-                    "desktop.appearance.activeBorder",
-                    &self.active_border_field,
-                ),
-                self.hex_row(
-                    cx,
-                    "Inactive border",
-                    "Colour of the frame around windows you are not using (#rrggbb)",
-                    "desktop.appearance.inactiveBorder",
-                    &self.inactive_border_field,
-                ),
-            ],
-        ));
+                    labelled_row(
+                        "Drag to resize at window edges",
+                        "Grab a window's edge with the mouse to resize it",
+                        switch_control(cx, &self.store, "desktop.appearance.resizeOnBorder"),
+                    ),
+                    labelled_row(
+                        "Snap floating windows",
+                        "Floating windows stick to edges and other windows",
+                        switch_control(cx, &self.store, "desktop.appearance.snapEnabled"),
+                    ),
+                ],
+            ));
 
-        let provider_fields = self.provider_text_fields.clone();
-        for section in grouped_provider_sections(
-            cx,
-            &self.store,
-            &self.schema_rows.clone(),
-            &provider_fields,
-            &Gate {
-                caps: &self.caps,
-                dead_keys: &self.dead_keys,
-                host_caps: &self.host_caps,
-                advanced: self.advanced,
-            },
-        ) {
-            content = content.child(section);
+            content = content.child(section_card(
+                "LOOK",
+                vec![
+                    labelled_row(
+                        "Blur",
+                        "Frosted-glass blur behind translucent windows and the shell",
+                        switch_control(cx, &self.store, "desktop.appearance.blurEnabled"),
+                    ),
+                    labelled_row(
+                        "Window shadows",
+                        "A soft drop shadow under every window",
+                        switch_control(cx, &self.store, "desktop.appearance.shadowEnabled"),
+                    ),
+                ],
+            ));
+
+            content = content.child(section_card(
+                "BORDERS",
+                vec![
+                    labelled_row(
+                        "Border thickness",
+                        "Width of the frame around every window, 0 removes it",
+                        stepper_control(
+                            cx,
+                            &self.store,
+                            "desktop.appearance.borderSize",
+                            0.0,
+                            12.0,
+                            1.0,
+                            0,
+                            "px",
+                        ),
+                    ),
+                    self.hex_row(
+                        cx,
+                        "Active border",
+                        "Colour of the frame around the window you are using (#rrggbb)",
+                        "desktop.appearance.activeBorder",
+                        &self.active_border_field,
+                    ),
+                    self.hex_row(
+                        cx,
+                        "Inactive border",
+                        "Colour of the frame around windows you are not using (#rrggbb)",
+                        "desktop.appearance.inactiveBorder",
+                        &self.inactive_border_field,
+                    ),
+                ],
+            ));
+
+            let provider_fields = self.provider_text_fields.clone();
+            for section in grouped_provider_sections(
+                cx,
+                &self.store,
+                &self.schema_rows.clone(),
+                &provider_fields,
+                &Gate {
+                    caps: &self.caps,
+                    dead_keys: &self.dead_keys,
+                    host_caps: &self.host_caps,
+                    advanced: self.advanced,
+                },
+            ) {
+                content = content.child(section);
+            }
+
+            content = content.child(self.render_switch_section(cx));
         }
 
-        content = content.child(self.render_switch_section(cx));
-
-        content = content.child(
-            div()
-                .px_1()
-                .text_size(px(12.))
-                .text_color(faint_c())
-                .child(self.tiling_status.clone()),
-        );
+        content = content.child(self.render_tiling_row(cx));
 
         let mut root = div()
             .relative()
@@ -2539,6 +2814,7 @@ impl AnimationsPage {
             this.dead_keys = dead_keys;
             cx.notify();
         });
+
         page
     }
 
