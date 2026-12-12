@@ -18,26 +18,26 @@
 //!
 //! `redku-host users list` carries no per-user shell field (name,
 //! fullName, uid, role, permissions, home, loggedIn, storage).
-//! QML's Host.supports("users") gate has no GPUI equivalent; loads are
-//! attempted and failures surface as text.
+//! The Host.supports("users") gate reads `redku-host capabilities`;
+//! unsupported systems get QML's honest unavailable card.
 //!
-//! Slice deviations: the QML popups become inline panels/forms on the
-//! page (Add-person form, per-card password/limit/remove panels); the
-//! avatar picker (file dialog, ~/.face, AccountsService busctl) is not
-//! ported (no file picker in the slice); the shared TextField has no
-//! secret masking, so passwords are visible while typed (they still
-//! never reach argv).
+//! The QML popups are modals here too (add/password/limit/remove over
+//! a scrim, busy-disarmed while a mutation runs, Enter submits), and
+//! the self avatar picks through the platform file prompt into
+//! ~/.face + AccountsService exactly like UsersTab.setAvatar.
+//! Passwords are masked fields and travel on stdin only, never argv.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 use gpui::{
-    div, prelude::*, px, rgba, Context, Div, ElementId, Entity, FontWeight, Render, ScrollHandle,
-    Stateful, Window,
+    div, img, prelude::*, px, rgba, Context, Div, ElementId, Entity, FontWeight, KeyDownEvent,
+    ObjectFit, Render, ScrollHandle, Stateful, Subscription, Window,
 };
 use serde_json::Value;
 
-use crate::text_field::TextField;
+use crate::backend;
+use crate::text_field::{Submitted, TextField};
 
 // Palette matching main.rs.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -101,6 +101,21 @@ fn run_pkexec_users(args: &[String], password: Option<&str>) -> (i32, String, St
 }
 
 /// UsersTab.parseError: lift `{"error": …}` out of the output when present.
+fn run_capture_vec(program: &str, args: &[String]) -> (i32, String, String) {
+    match Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(out) => (
+            out.status.code().unwrap_or(1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ),
+        Err(err) => (1, String::new(), err.to_string()),
+    }
+}
+
 fn parse_error(stdout: &str, stderr: &str, fallback: &str) -> String {
     if let Ok(value) = serde_json::from_str::<Value>(stdout.trim()) {
         if let Some(message) = value.get("error").and_then(|v| v.as_str()) {
@@ -243,13 +258,62 @@ enum Panel {
     Password(String),
     Limit(String),
     Remove(String),
+    Add,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PanelKind {
-    Password,
-    Limit,
-    Remove,
+/// UsersTab.setAvatar's sh script, verbatim: thumbnail to ~/.face via
+/// magick when present, JPEG re-encode over 1 MB, then AccountsService.
+const AVATAR_SET_SCRIPT: &str = "src=$1; face=\"$HOME/.face\"; tmp=\"$face.new\"\nif command -v magick >/dev/null 2>&1; then\n  magick \"$src[0]\" -auto-orient -thumbnail 512x512^ -gravity center -extent 512x512 -strip \"PNG:$tmp\" || { echo \"Could not read that image.\"; exit 1; }\nelse cp -- \"$src\" \"$tmp\" || { echo \"Could not read that image.\"; exit 1; }; fi\n[ \"$(stat -c %s \"$tmp\")\" -gt 1000000 ] && magick \"$tmp\" -quality 90 \"JPEG:$tmp\"\nmv -f -- \"$tmp\" \"$face\" || exit 1\nbusctl --system call org.freedesktop.Accounts \"/org/freedesktop/Accounts/User$(id -u)\" org.freedesktop.Accounts.User SetIconFile s \"$face\" >/dev/null 2>&1 || true";
+
+const AVATAR_REMOVE_SCRIPT: &str = "rm -f -- \"$HOME/.face\" \"$HOME/.face.icon\"\nbusctl --system call org.freedesktop.Accounts \"/org/freedesktop/Accounts/User$(id -u)\" org.freedesktop.Accounts.User SetIconFile s \"\" >/dev/null 2>&1 || true";
+
+/// AvatarImage candidates, first hit wins: AccountsService icon, then
+/// ~/.face / ~/.face.icon in the user's home.
+fn avatar_candidate(user: &UserEntry) -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if !user.name.is_empty() {
+        candidates.push(std::path::PathBuf::from(format!(
+            "/var/lib/AccountsService/icons/{}",
+            user.name
+        )));
+    }
+    if !user.home.is_empty() {
+        candidates.push(std::path::PathBuf::from(&user.home).join(".face"));
+        candidates.push(std::path::PathBuf::from(&user.home).join(".face.icon"));
+    }
+    candidates.into_iter().find(|path| path.exists())
+}
+
+/// Host.supports("users") + reason from `redku-host capabilities`.
+fn load_users_gate() -> (bool, String) {
+    let (code, out, _err) = run_host(&["capabilities"]);
+    if code == 0 {
+        if let Ok(value) = serde_json::from_str::<Value>(&out) {
+            let supported = value
+                .get("users")
+                .and_then(|users| users.get("supported"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let reason = value
+                .get("users")
+                .and_then(|users| users.get("reason"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            return (
+                supported,
+                if !reason.is_empty() {
+                    reason
+                } else {
+                    "User accounts are not available on this system.".to_string()
+                },
+            );
+        }
+    }
+    (
+        false,
+        "User accounts are not available on this system.".to_string(),
+    )
 }
 
 fn parse_users(stdout: &str) -> Result<(String, Vec<UserEntry>), String> {
@@ -367,6 +431,10 @@ fn make_field<V: 'static>(
     field
 }
 
+fn make_password_field<V: 'static>(cx: &mut Context<V>, placeholder: &str) -> Entity<TextField> {
+    cx.new(|cx| TextField::new_password(cx, placeholder))
+}
+
 fn field_text<V: 'static>(field: &Entity<TextField>, cx: &mut Context<V>) -> String {
     field.read(cx).text.clone()
 }
@@ -417,34 +485,6 @@ fn chip(id: impl Into<ElementId>, label: &str, selected: bool) -> Stateful<Div> 
         .bg(rgba(if selected { ACCENT } else { PANEL }))
         .text_color(rgba(if selected { ON_ACCENT } else { DIM }))
         .child(label.to_string())
-}
-
-fn toggle_control(
-    id: String,
-    on: bool,
-    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
-) -> gpui::AnyElement {
-    let track = div()
-        .id(id)
-        .w(px(52.))
-        .h(px(28.))
-        .rounded_full()
-        .cursor_pointer()
-        .flex()
-        .items_center()
-        .px_1()
-        .bg(rgba(if on { ACCENT } else { TRACK }))
-        .border_1()
-        .border_color(rgba(FIELD_BORDER))
-        .on_click(on_click);
-    let track = if on {
-        track.justify_end()
-    } else {
-        track.justify_start()
-    };
-    track
-        .child(div().size(px(20.)).rounded_full().bg(rgba(0xffffffff)))
-        .into_any()
 }
 
 fn section_header(title: &str) -> gpui::AnyElement {
@@ -544,8 +584,15 @@ pub struct UsersPage {
     add_password: Entity<TextField>,
     add_confirm: Entity<TextField>,
     add_perms: Vec<String>,
-    add_limit_on: bool,
     add_limit_field: Entity<TextField>,
+    // modal dialogs (QML popups): busy + error ride the open dialog
+    dialog_busy: bool,
+    dialog_error: String,
+    users_supported: bool,
+    unsupported_reason: String,
+    avatar_revision: u64,
+    avatar_busy: bool,
+    _submit_subs: Vec<Subscription>,
 }
 
 impl UsersPage {
@@ -574,6 +621,37 @@ impl UsersPage {
         } else {
             Vec::new()
         };
+        let (users_supported, unsupported_reason) = load_users_gate();
+        let pw_field = make_password_field(cx, "Password");
+        let pw_confirm_field = make_password_field(cx, "Repeat password");
+        let limit_field = make_field(cx, "For example, 128", "");
+        let remove_confirm_field = make_field(cx, "type the user name to erase", "");
+        let add_name = make_field(cx, "sam", "");
+        let add_full_name = make_field(cx, "Sam Rivera", "");
+        let add_password = make_password_field(cx, "Password");
+        let add_confirm = make_password_field(cx, "Repeat password");
+        let add_limit_field = make_field(cx, "GiB \u{00b7} blank means no limit", "");
+        // Enter submits from the confirm/limit fields (QML onAccepted).
+        let _submit_subs = vec![
+            cx.subscribe(
+                &pw_confirm_field,
+                |this: &mut Self, _f, _ev: &Submitted, cx| {
+                    this.submit_password(cx);
+                },
+            ),
+            cx.subscribe(&limit_field, |this: &mut Self, _f, _ev: &Submitted, cx| {
+                this.submit_limit(cx);
+            }),
+            cx.subscribe(
+                &remove_confirm_field,
+                |this: &mut Self, _f, _ev: &Submitted, cx| {
+                    this.submit_remove(cx);
+                },
+            ),
+            cx.subscribe(&add_confirm, |this: &mut Self, _f, _ev: &Submitted, cx| {
+                this.submit_add(cx);
+            }),
+        ];
         UsersPage {
             scroll: ScrollHandle::new(),
             notice: String::new(),
@@ -584,20 +662,26 @@ impl UsersPage {
             permission_defs,
             storage_caps,
             panel: None,
-            pw_field: make_field(cx, "Password", ""),
-            pw_confirm_field: make_field(cx, "Repeat password", ""),
-            limit_field: make_field(cx, "For example, 128", ""),
+            pw_field,
+            pw_confirm_field,
+            limit_field,
             limit_custom: false,
-            remove_confirm_field: make_field(cx, "type the user name to erase", ""),
+            remove_confirm_field,
             remove_erase: false,
-            add_name: make_field(cx, "sam", ""),
-            add_full_name: make_field(cx, "Sam Rivera", ""),
+            add_name,
+            add_full_name,
             add_role: "standard".to_string(),
-            add_password: make_field(cx, "Password", ""),
-            add_confirm: make_field(cx, "Repeat password", ""),
+            add_password,
+            add_confirm,
             add_perms,
-            add_limit_on: false,
-            add_limit_field: make_field(cx, "GiB · blank means no limit", ""),
+            add_limit_field,
+            dialog_busy: false,
+            dialog_error: String::new(),
+            users_supported,
+            unsupported_reason,
+            avatar_revision: 0,
+            avatar_busy: false,
+            _submit_subs,
         }
     }
 
@@ -638,23 +722,54 @@ impl UsersPage {
 
     /// One mutation round trip; refreshes the account list afterwards
     /// either way, like UsersTab.finishMutation. Returns success.
+    /// Async mutation round trip (QML actionProc): busy while pkexec
+    /// runs; success closes dialogs, failure lands in the open dialog.
     fn mutate(
         &mut self,
         cx: &mut Context<Self>,
         args: Vec<String>,
         password: Option<&str>,
         ok_text: &str,
-    ) -> bool {
-        let (code, stdout, stderr) = run_pkexec_users(&args, password);
-        let ok = code == 0;
-        if ok {
-            self.set_notice(ok_text, false);
-        } else {
-            self.set_notice(&mutation_error(code, &stdout, &stderr), true);
+    ) {
+        if self.dialog_busy {
+            return;
         }
-        self.reload_users();
+        self.dialog_busy = true;
+        self.dialog_error.clear();
+        let password = password.map(str::to_string);
+        let ok_text = ok_text.to_string();
+        backend::spawn_work(
+            cx,
+            move || run_pkexec_users(&args, password.as_deref()),
+            move |this, cx, (code, stdout, stderr)| {
+                this.dialog_busy = false;
+                if code == 0 {
+                    this.set_notice(&ok_text, false);
+                    this.panel = None;
+                } else {
+                    let message = mutation_error(code, &stdout, &stderr);
+                    this.dialog_error = message.clone();
+                    this.set_notice(&message, true);
+                }
+                this.reload_users();
+                cx.notify();
+            },
+        );
         cx.notify();
-        ok
+    }
+
+    fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.dialog_busy {
+            return;
+        }
+        self.panel = None;
+        self.dialog_error.clear();
+        cx.notify();
+    }
+
+    fn dialog_fail(&mut self, cx: &mut Context<Self>, message: &str) {
+        self.dialog_error = message.to_string();
+        cx.notify();
     }
 
     fn set_role(&mut self, cx: &mut Context<Self>, name: String, role: String) {
@@ -745,27 +860,21 @@ impl UsersPage {
         let password = field_text(&self.pw_field, cx);
         let confirm = field_text(&self.pw_confirm_field, cx);
         if password.is_empty() {
-            self.set_notice("Enter a password.", true);
-            cx.notify();
+            self.dialog_fail(cx, "Enter a password.");
             return;
         }
         if password != confirm {
-            self.set_notice("Passwords do not match.", true);
-            cx.notify();
+            self.dialog_fail(cx, "Passwords do not match.");
             return;
         }
-        let ok = self.mutate(
+        self.mutate(
             cx,
             vec!["set-password".to_string(), name.clone()],
             Some(&password),
             &format!("Password updated for {name}."),
         );
-        if ok {
-            self.panel = None;
-            set_field_text(&self.pw_field, cx, "");
-            set_field_text(&self.pw_confirm_field, cx, "");
-            cx.notify();
-        }
+        set_field_text(&self.pw_field, cx, "");
+        set_field_text(&self.pw_confirm_field, cx, "");
     }
 
     fn submit_limit(&mut self, cx: &mut Context<Self>) {
@@ -777,24 +886,19 @@ impl UsersPage {
             match gib_to_bytes(&text) {
                 Some(bytes) => bytes,
                 None => {
-                    self.set_notice("Enter a storage limit greater than zero.", true);
-                    cx.notify();
+                    self.dialog_fail(cx, "Enter a storage limit greater than zero.");
                     return;
                 }
             }
         } else {
             0
         };
-        let ok = self.mutate(
+        self.mutate(
             cx,
             vec!["set-limit".to_string(), name.clone(), bytes.to_string()],
             None,
             &format!("Storage limit saved for {name}."),
         );
-        if ok {
-            self.panel = None;
-            cx.notify();
-        }
     }
 
     fn submit_remove(&mut self, cx: &mut Context<Self>) {
@@ -804,8 +908,7 @@ impl UsersPage {
         if self.remove_erase {
             let confirm = field_text(&self.remove_confirm_field, cx);
             if confirm.trim() != name {
-                self.set_notice(&format!("Type {name} to erase this person's files."), true);
-                cx.notify();
+                self.dialog_fail(cx, &format!("Type {name} to erase this person's files."));
                 return;
             }
         }
@@ -814,46 +917,38 @@ impl UsersPage {
         } else {
             "--keep-files"
         };
-        let ok = self.mutate(
+        self.mutate(
             cx,
             vec!["delete".to_string(), name.clone(), flag.to_string()],
             None,
             &format!("Removed {name}."),
         );
-        if ok {
-            self.panel = None;
-            cx.notify();
-        }
     }
 
     fn submit_add(&mut self, cx: &mut Context<Self>) {
         let name = field_text(&self.add_name, cx);
         let name = name.trim().to_string();
         if name.is_empty() {
-            self.set_notice("Enter a user name.", true);
-            cx.notify();
+            self.dialog_fail(cx, "Enter a user name.");
             return;
         }
         let password = field_text(&self.add_password, cx);
         let confirm = field_text(&self.add_confirm, cx);
         if password.is_empty() {
-            self.set_notice("Enter a password.", true);
-            cx.notify();
+            self.dialog_fail(cx, "Enter a password.");
             return;
         }
         if password != confirm {
-            self.set_notice("Passwords do not match.", true);
-            cx.notify();
+            self.dialog_fail(cx, "Passwords do not match.");
             return;
         }
         let mut limit_bytes: u64 = 0;
-        if self.add_limit_on {
-            let text = field_text(&self.add_limit_field, cx);
-            match gib_to_bytes(&text) {
+        let limit_text = field_text(&self.add_limit_field, cx);
+        if !limit_text.trim().is_empty() {
+            match gib_to_bytes(&limit_text) {
                 Some(bytes) => limit_bytes = bytes,
                 None => {
-                    self.set_notice("Enter a storage limit greater than zero.", true);
-                    cx.notify();
+                    self.dialog_fail(cx, "Enter a storage limit greater than zero.");
                     return;
                 }
             }
@@ -875,23 +970,53 @@ impl UsersPage {
             args.push("--limit".to_string());
             args.push(limit_bytes.to_string());
         }
+        // QML clears the secret fields at submit time; the rest of the
+        // form resets on open (openForCreate).
+        set_field_text(&self.add_password, cx, "");
+        set_field_text(&self.add_confirm, cx, "");
         let ok_text = format!("Added {name}.");
-        let ok = self.mutate(cx, args, Some(&password), &ok_text);
-        if ok {
-            set_field_text(&self.add_name, cx, "");
-            set_field_text(&self.add_full_name, cx, "");
-            set_field_text(&self.add_password, cx, "");
-            set_field_text(&self.add_confirm, cx, "");
-            set_field_text(&self.add_limit_field, cx, "");
-            self.add_limit_on = false;
-            self.add_role = "standard".to_string();
-            self.add_perms = if self.permission_defs.iter().any(|def| def.id == "devices") {
-                vec!["devices".to_string()]
-            } else {
-                Vec::new()
-            };
-            cx.notify();
+        self.mutate(cx, args, Some(&password), &ok_text);
+    }
+
+    /// UsersTab.setAvatar / removeAvatar (async sh round trip).
+    fn run_avatar_script(&mut self, cx: &mut Context<Self>, args: Vec<String>) {
+        if self.avatar_busy {
+            return;
         }
+        self.avatar_busy = true;
+        cx.notify();
+        backend::spawn_work(
+            cx,
+            move || run_capture_vec("sh", &args),
+            |this, cx, (code, out, _err)| {
+                this.avatar_busy = false;
+                if code == 0 {
+                    this.avatar_revision += 1;
+                } else {
+                    this.set_notice(
+                        &parse_error(&out, "", "The profile picture could not be changed."),
+                        true,
+                    );
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn set_avatar(&mut self, cx: &mut Context<Self>, path: &std::path::Path) {
+        self.run_avatar_script(
+            cx,
+            vec![
+                "-c".to_string(),
+                AVATAR_SET_SCRIPT.to_string(),
+                "sh".to_string(),
+                path.to_string_lossy().into_owned(),
+            ],
+        );
+    }
+
+    fn remove_avatar(&mut self, cx: &mut Context<Self>) {
+        self.run_avatar_script(cx, vec!["-c".to_string(), AVATAR_REMOVE_SCRIPT.to_string()]);
     }
 
     fn open_panel(&mut self, cx: &mut Context<Self>, panel: Panel) {
@@ -920,7 +1045,22 @@ impl UsersPage {
                 self.remove_erase = false;
                 set_field_text(&self.remove_confirm_field, cx, "");
             }
+            Panel::Add => {
+                // AddPersonDialog.reset()
+                set_field_text(&self.add_name, cx, "");
+                set_field_text(&self.add_full_name, cx, "");
+                set_field_text(&self.add_password, cx, "");
+                set_field_text(&self.add_confirm, cx, "");
+                set_field_text(&self.add_limit_field, cx, "");
+                self.add_role = "standard".to_string();
+                self.add_perms = if self.permission_defs.iter().any(|def| def.id == "devices") {
+                    vec!["devices".to_string()]
+                } else {
+                    Vec::new()
+                };
+            }
         }
+        self.dialog_error.clear();
         self.panel = Some(panel);
         cx.notify();
     }
@@ -1006,126 +1146,6 @@ impl UsersPage {
         row.into_any()
     }
 
-    fn panel_kind_for(&self, name: &str) -> Option<PanelKind> {
-        match &self.panel {
-            Some(Panel::Password(who)) if who == name => Some(PanelKind::Password),
-            Some(Panel::Limit(who)) if who == name => Some(PanelKind::Limit),
-            Some(Panel::Remove(who)) if who == name => Some(PanelKind::Remove),
-            _ => None,
-        }
-    }
-
-    fn user_panel(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let user = &self.users[index];
-        let name = user.name.clone();
-        let mut body = div().flex().flex_col().gap_2();
-        match self.panel_kind_for(&name) {
-            Some(PanelKind::Password) => {
-                body =
-                    body.child(field_row("NEW PASSWORD", &self.pw_field))
-                        .child(field_row("CONFIRM", &self.pw_confirm_field))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .gap_2()
-                                .child(
-                                    ghost_button(("user-pw-cancel", index as u64), "Cancel")
-                                        .on_click(cx.listener(|this, _event, _window, cx| {
-                                            this.panel = None;
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(
-                                    solid_button(("user-pw-save", index as u64), "Save password")
-                                        .on_click(cx.listener(|this, _event, _window, cx| {
-                                            this.submit_password(cx)
-                                        })),
-                                ),
-                        );
-            }
-            Some(PanelKind::Limit) => {
-                let current = if self.limit_custom { "custom" } else { "none" };
-                body = body.child(self.segmented_plain(
-                    cx,
-                    "user-limit-mode",
-                    &[("none", "No limit"), ("custom", "Custom")],
-                    current,
-                    UsersPage::set_limit_mode,
-                ));
-                if self.limit_custom {
-                    body = body.child(field_row("LIMIT IN GiB", &self.limit_field));
-                }
-                body = body.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            ghost_button(("user-limit-cancel", index as u64), "Cancel").on_click(
-                                cx.listener(|this, _event, _window, cx| {
-                                    this.panel = None;
-                                    cx.notify();
-                                }),
-                            ),
-                        )
-                        .child(
-                            solid_button(("user-limit-save", index as u64), "Save limit").on_click(
-                                cx.listener(|this, _event, _window, cx| this.submit_limit(cx)),
-                            ),
-                        ),
-                );
-            }
-            Some(PanelKind::Remove) => {
-                let current = if self.remove_erase { "erase" } else { "keep" };
-                body = body.child(self.segmented_plain(
-                    cx,
-                    "user-remove-choice",
-                    &[("keep", "Keep files"), ("erase", "Erase files")],
-                    current,
-                    UsersPage::set_remove_choice,
-                ));
-                body = body.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgba(if self.remove_erase { ERR } else { DIM }))
-                        .child(if self.remove_erase {
-                            "The home subvolume or folder is deleted. Snapshots may still retain old data."
-                        } else {
-                            "The home folder is moved to the removed-accounts archive."
-                        }),
-                );
-                if self.remove_erase {
-                    body = body.child(field_row(
-                        &format!("TYPE {name} TO ERASE"),
-                        &self.remove_confirm_field,
-                    ));
-                }
-                body = body.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            ghost_button(("user-remove-cancel", index as u64), "Cancel").on_click(
-                                cx.listener(|this, _event, _window, cx| {
-                                    this.panel = None;
-                                    cx.notify();
-                                }),
-                            ),
-                        )
-                        .child(
-                            solid_button(("user-remove-save", index as u64), "Remove").on_click(
-                                cx.listener(|this, _event, _window, cx| this.submit_remove(cx)),
-                            ),
-                        ),
-                );
-            }
-            None => {}
-        }
-        body.into_any()
-    }
-
     fn user_card(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
         let user = &self.users[index];
         let name = user.name.clone();
@@ -1134,25 +1154,43 @@ impl UsersPage {
         let can_manage = self.can_manage();
         let initial = initial_for(&user.full_name, &user.name);
 
+        let avatar_path = avatar_candidate(user);
+        let has_avatar = avatar_path.is_some();
+        let avatar_view: gpui::AnyElement = match &avatar_path {
+            Some(path) => div()
+                .size(px(40.))
+                .rounded_full()
+                .overflow_hidden()
+                .border_1()
+                .border_color(rgba(ACCENT))
+                .child(
+                    img(path.clone())
+                        .id(format!("user-avatar-{index}-{}", self.avatar_revision))
+                        .w_full()
+                        .h_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+                .into_any(),
+            None => div()
+                .size(px(40.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(PANEL))
+                .border_1()
+                .border_color(rgba(ACCENT))
+                .text_color(rgba(TEXT))
+                .child(initial.clone())
+                .into_any(),
+        };
         let mut header =
             div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap_3()
-                .child(
-                    div()
-                        .size(px(40.))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(rgba(PANEL))
-                        .border_1()
-                        .border_color(rgba(ACCENT))
-                        .text_color(rgba(TEXT))
-                        .child(initial),
-                )
+                .child(avatar_view)
                 .child(
                     div()
                         .flex_1()
@@ -1277,6 +1315,60 @@ impl UsersPage {
             .border_color(rgba(LINE))
             .child(header);
 
+        // Profile picture row (self only, UserCard.qml).
+        if is_self {
+            let mut photo_buttons = div().flex().flex_row().gap_2().child(
+                ghost_button(
+                    format!("user-avatar-choose-{index}"),
+                    if has_avatar { "CHANGE" } else { "CHOOSE" },
+                )
+                .opacity(if self.avatar_busy { 0.5 } else { 1.0 })
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    if this.avatar_busy {
+                        return;
+                    }
+                    crate::live::prompt_for_files(
+                        cx,
+                        gpui::PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: Some("Choose a profile picture".into()),
+                        },
+                        |this, cx, paths| {
+                            if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                                this.set_avatar(cx, &path);
+                            }
+                        },
+                    );
+                })),
+            );
+            if has_avatar {
+                photo_buttons = photo_buttons.child(
+                    ghost_button(format!("user-avatar-remove-{index}"), "REMOVE")
+                        .opacity(if self.avatar_busy { 0.5 } else { 1.0 })
+                        .on_click(cx.listener(|this, _event, _window, cx| {
+                            this.remove_avatar(cx);
+                        })),
+                );
+            }
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(12.))
+                            .text_color(rgba(DIM))
+                            .child("PROFILE PICTURE"),
+                    )
+                    .child(photo_buttons),
+            );
+        }
+
         // Permissions (UserCard PERMISSIONS chips + Save).
         let mut perm_row = div().flex().flex_row().items_center().gap_2().child(
             div()
@@ -1400,136 +1492,358 @@ impl UsersPage {
                         },
                     ))
                 };
-            card = card.child(actions).child(self.user_panel(index, cx));
+            card = card.child(actions);
         }
 
         card.into_any()
     }
 
-    fn add_form(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let mut form =
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_4()
-                .rounded_md()
-                .bg(rgba(PANEL))
-                .border_1()
-                .border_color(rgba(LINE))
-                .child(
-                    div()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgba(TEXT))
-                        .child("Add person"),
+    fn dialog_buttons(
+        &self,
+        cx: &mut Context<Self>,
+        submit_label: &str,
+        busy_label: &str,
+        submit: fn(&mut Self, &mut Context<Self>),
+    ) -> gpui::AnyElement {
+        div()
+            .flex()
+            .flex_row()
+            .gap_2()
+            .justify_end()
+            .child(
+                ghost_button("user-dialog-cancel", "CANCEL")
+                    .opacity(if self.dialog_busy { 0.5 } else { 1.0 })
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.close_dialog(cx);
+                    })),
+            )
+            .child(
+                solid_button(
+                    "user-dialog-submit",
+                    if self.dialog_busy {
+                        busy_label
+                    } else {
+                        submit_label
+                    },
                 )
-                .child(div().text_size(px(12.)).text_color(rgba(DIM)).child(
-                    "They get a private home and their own desktop settings on first sign-in.",
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .child(div().flex_1().child(field_row("USER NAME", &self.add_name)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .child(field_row("FULL NAME", &self.add_full_name)),
-                        ),
-                )
-                .child(row_shell(
-                    "Role",
-                    "",
-                    self.segmented_plain(
-                        cx,
-                        "add-role",
-                        &[("admin", "Administrator"), ("standard", "Standard")],
-                        &self.add_role,
-                        UsersPage::set_add_role,
-                    ),
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .child(field_row("PASSWORD", &self.add_password)),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .child(field_row("CONFIRM", &self.add_confirm)),
-                        ),
-                );
+                .opacity(if self.dialog_busy { 0.6 } else { 1.0 })
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    if !this.dialog_busy {
+                        submit(this, cx);
+                    }
+                })),
+            )
+            .into_any()
+    }
 
-        if !self.permission_defs.is_empty() {
-            let mut chips = div().flex().flex_row().flex_wrap().gap_1();
-            for (perm_index, def) in self.permission_defs.iter().enumerate() {
-                let selected = self.add_perms.iter().any(|perm| perm == &def.id);
-                let label = if def.label.is_empty() {
-                    def.id.clone()
-                } else {
-                    def.label.clone()
-                };
-                let toggle_id = def.id.clone();
-                chips = chips.child(
-                    chip(("add-perm", perm_index as u64), &label, selected).on_click(cx.listener(
-                        move |this, _event, _window, cx| {
-                            if let Some(pos) =
-                                this.add_perms.iter().position(|perm| perm == &toggle_id)
-                            {
-                                this.add_perms.remove(pos);
-                            } else {
-                                this.add_perms.push(toggle_id.clone());
-                            }
-                            cx.notify();
-                        },
-                    )),
-                );
-            }
-            form = form.child(
+    fn dialog_error_line(&self) -> gpui::AnyElement {
+        if self.dialog_error.is_empty() {
+            div().into_any()
+        } else {
+            div()
+                .text_size(px(12.))
+                .text_color(rgba(ERR))
+                .child(self.dialog_error.clone())
+                .into_any()
+        }
+    }
+
+    /// The modal shell (QML Popup): dim scrim, centred card, outside
+    /// click dismisses only when nothing is running.
+    fn dialog_shell(
+        &self,
+        cx: &mut Context<Self>,
+        width: f32,
+        content: gpui::AnyElement,
+    ) -> gpui::AnyElement {
+        div()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x000000a6))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| this.close_dialog(cx)),
+            )
+            .child(
                 div()
+                    .id("user-dialog")
+                    .w(px(width))
+                    .max_h(px(640.))
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap_3()
+                    .p_5()
+                    .rounded_md()
+                    .bg(rgba(PANEL))
+                    .border_1()
+                    .border_color(rgba(FIELD_BORDER))
+                    .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(content),
+            )
+            .into_any()
+    }
+
+    fn dialog_head(
+        &self,
+        eyebrow: &str,
+        eyebrow_err: bool,
+        title: &str,
+        desc: &str,
+    ) -> gpui::AnyElement {
+        let mut head = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(if eyebrow_err { ERR } else { FAINT }))
+                    .child(eyebrow.to_string()),
+            )
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .text_color(rgba(TEXT))
+                    .child(title.to_string()),
+            );
+        if !desc.is_empty() {
+            head = head.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(DIM))
+                    .child(desc.to_string()),
+            );
+        }
+        head.into_any()
+    }
+
+    fn render_dialog(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        match &self.panel {
+            Some(Panel::Password(name)) => {
+                let content = div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(self.dialog_head(
+                        "RESET PASSWORD",
+                        false,
+                        &format!("New password for {name}"),
+                        "",
+                    ))
+                    .child(field_row("NEW PASSWORD", &self.pw_field))
+                    .child(field_row("CONFIRM", &self.pw_confirm_field))
+                    .child(self.dialog_error_line())
+                    .child(self.dialog_buttons(
+                        cx,
+                        "SAVE PASSWORD",
+                        "SAVING\u{2026}",
+                        UsersPage::submit_password,
+                    ))
+                    .into_any();
+                self.dialog_shell(cx, 440.0, content)
+            }
+            Some(Panel::Limit(name)) => {
+                let current = if self.limit_custom { "custom" } else { "none" };
+                let mut body = div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(self.dialog_head(
+                        "HOME STORAGE",
+                        false,
+                        &format!("Storage limit for {name}"),
+                        "A limit is enforced only when this home supports filesystem quotas.",
+                    ))
+                    .child(self.segmented_plain(
+                        cx,
+                        "user-limit-mode",
+                        &[("none", "No limit"), ("custom", "Custom")],
+                        current,
+                        UsersPage::set_limit_mode,
+                    ));
+                if self.limit_custom {
+                    body = body.child(field_row("LIMIT IN GiB", &self.limit_field));
+                }
+                let content = body
+                    .child(self.dialog_error_line())
+                    .child(self.dialog_buttons(
+                        cx,
+                        "SAVE LIMIT",
+                        "SAVING\u{2026}",
+                        UsersPage::submit_limit,
+                    ))
+                    .into_any();
+                self.dialog_shell(cx, 440.0, content)
+            }
+            Some(Panel::Remove(name)) => {
+                let current = if self.remove_erase { "erase" } else { "keep" };
+                let mut body = div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(self.dialog_head(
+                        "REMOVE PERSON",
+                        true,
+                        &format!("Remove {name}?"),
+                        "Signed-in people cannot be removed. The last administrator and your own account are protected.",
+                    ))
+                    .child(self.segmented_plain(
+                        cx,
+                        "user-remove-choice",
+                        &[("keep", "Keep files"), ("erase", "Erase files")],
+                        current,
+                        UsersPage::set_remove_choice,
+                    ))
                     .child(
                         div()
                             .text_size(px(12.))
-                            .text_color(rgba(DIM))
-                            .child("PERMISSIONS"),
+                            .text_color(rgba(if self.remove_erase { ERR } else { DIM }))
+                            .child(if self.remove_erase {
+                                "The home subvolume or folder is deleted. Snapshots may still retain old data."
+                            } else {
+                                "The home folder is moved to the removed-accounts archive."
+                            }),
+                    );
+                if self.remove_erase {
+                    body = body.child(field_row(
+                        &format!("TYPE {name} TO ERASE"),
+                        &self.remove_confirm_field,
+                    ));
+                }
+                let content = body
+                    .child(self.dialog_error_line())
+                    .child(self.dialog_buttons(
+                        cx,
+                        "REMOVE",
+                        "REMOVING\u{2026}",
+                        UsersPage::submit_remove,
+                    ))
+                    .into_any();
+                self.dialog_shell(cx, 480.0, content)
+            }
+            Some(Panel::Add) => {
+                let mut body = div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(self.dialog_head(
+                        "ADD PERSON",
+                        false,
+                        "A separate Redku account",
+                        "They get a private home and their own desktop settings on first sign-in.",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .child(div().flex_1().child(field_row("USER NAME", &self.add_name)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(field_row("FULL NAME", &self.add_full_name)),
+                            ),
                     )
-                    .child(chips),
-            );
+                    .child(row_shell(
+                        "ROLE",
+                        "",
+                        self.segmented_plain(
+                            cx,
+                            "add-role",
+                            &[("admin", "Administrator"), ("standard", "Standard")],
+                            &self.add_role,
+                            UsersPage::set_add_role,
+                        ),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(field_row("PASSWORD", &self.add_password)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(field_row("CONFIRM", &self.add_confirm)),
+                            ),
+                    );
+                if !self.permission_defs.is_empty() {
+                    let mut chips = div().flex().flex_row().flex_wrap().gap_1();
+                    for (perm_index, def) in self.permission_defs.iter().enumerate() {
+                        if def.id == "admin" {
+                            continue;
+                        }
+                        let selected = self.add_perms.iter().any(|perm| perm == &def.id);
+                        let label = if def.label.is_empty() {
+                            def.id.clone()
+                        } else {
+                            def.label.clone()
+                        };
+                        let toggle_id = def.id.clone();
+                        chips = chips.child(
+                            chip(
+                                ("add-perm", perm_index as u64),
+                                &format!("{} {}", if selected { "\u{2713}" } else { "+" }, label),
+                                selected,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _event, _window, cx| {
+                                    if let Some(pos) =
+                                        this.add_perms.iter().position(|perm| perm == &toggle_id)
+                                    {
+                                        this.add_perms.remove(pos);
+                                    } else {
+                                        this.add_perms.push(toggle_id.clone());
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        );
+                    }
+                    body = body.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgba(DIM))
+                                    .child("PERMISSIONS"),
+                            )
+                            .child(chips),
+                    );
+                }
+                if self.storage_caps.quota {
+                    body = body.child(field_row(
+                        "STORAGE LIMIT \u{00b7} OPTIONAL",
+                        &self.add_limit_field,
+                    ));
+                }
+                let content = body
+                    .child(self.dialog_error_line())
+                    .child(self.dialog_buttons(
+                        cx,
+                        "ADD PERSON",
+                        "ADDING\u{2026}",
+                        UsersPage::submit_add,
+                    ))
+                    .into_any();
+                self.dialog_shell(cx, 540.0, content)
+            }
+            None => div().into_any(),
         }
-
-        if self.storage_caps.quota {
-            form = form
-                .child(row_shell(
-                    "Storage limit",
-                    "Optional. Blank off means no limit.",
-                    toggle_control(
-                        "add-limit-toggle".to_string(),
-                        self.add_limit_on,
-                        cx.listener(|this, _event, _window, cx| {
-                            this.add_limit_on = !this.add_limit_on;
-                            cx.notify();
-                        }),
-                    ),
-                ))
-                .child(field_row("LIMIT IN GiB", &self.add_limit_field));
-        }
-
-        form.child(
-            div().flex().flex_row().gap_2().child(
-                solid_button("add-person-submit", "Add person")
-                    .on_click(cx.listener(|this, _event, _window, cx| this.submit_add(cx))),
-            ),
-        )
-        .into_any()
     }
 }
 
@@ -1538,44 +1852,81 @@ impl Render for UsersPage {
         let can_manage = self.can_manage();
         let mut sections: Vec<gpui::AnyElement> = Vec::new();
 
-        sections.push(section_header("PEOPLE"));
-        sections.push(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(div().text_color(rgba(TEXT)).child(if can_manage {
-                    "Accounts on this computer"
-                } else {
-                    "Ask an administrator"
-                }))
-                .child(div().text_size(px(12.)).text_color(rgba(DIM)).child(if can_manage {
-                    "Administrators can add people and manage roles, permissions, passwords and storage."
-                } else {
-                    "You can view accounts here. An administrator must make account changes."
-                }))
-                .into_any(),
-        );
-
-        if !self.load_error.is_empty() {
-            sections.push(notice_line(&self.load_error.clone(), true));
-        }
-        if can_manage {
-            sections.push(self.add_form(cx));
-        }
-        if self.users.is_empty() && self.load_error.is_empty() {
+        if !self.users_supported {
+            sections.push(section_header("USERS"));
             sections.push(
                 div()
-                    .text_color(rgba(FAINT))
-                    .child("No user accounts were found.")
+                    .text_color(rgba(DIM))
+                    .child(self.unsupported_reason.clone())
                     .into_any(),
             );
-        }
-        for index in 0..self.users.len() {
-            sections.push(self.user_card(index, cx));
+        } else {
+            sections.push(section_header("PEOPLE"));
+            sections.push(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_color(rgba(TEXT)).child(if can_manage {
+                                "Accounts on this computer"
+                            } else {
+                                "Ask an administrator"
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgba(DIM))
+                                    .child(if can_manage {
+                                        "Administrators can add people and manage roles, permissions, passwords and storage."
+                                    } else {
+                                        "You can view accounts here. An administrator must make account changes."
+                                    }),
+                            ),
+                    )
+                    .child(if can_manage {
+                        solid_button("user-add-open", "ADD PERSON")
+                            .on_click(cx.listener(|this, _event, _window, cx| {
+                                this.open_panel(cx, Panel::Add);
+                            }))
+                            .into_any()
+                    } else {
+                        div().into_any()
+                    })
+                    .into_any(),
+            );
+
+            if !self.load_error.is_empty() {
+                sections.push(notice_line(&self.load_error.clone(), true));
+            }
+            if self.users.is_empty() && self.load_error.is_empty() {
+                sections.push(
+                    div()
+                        .text_color(rgba(FAINT))
+                        .child("No user accounts were found.")
+                        .into_any(),
+                );
+            }
+            for index in 0..self.users.len() {
+                sections.push(self.user_card(index, cx));
+            }
         }
 
-        div()
+        let mut root = div()
+            .id("users-root")
+            .relative()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                if this.panel.is_some() && event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.close_dialog(cx);
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -1594,6 +1945,10 @@ impl Render for UsersPage {
                     .flex_col()
                     .gap_4()
                     .children(sections),
-            )
+            );
+        if self.panel.is_some() {
+            root = root.child(self.render_dialog(cx));
+        }
+        root
     }
 }
