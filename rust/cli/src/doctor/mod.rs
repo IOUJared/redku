@@ -13,15 +13,22 @@
 //! migration ledger.
 
 pub(crate) mod bounded_probe;
+pub(crate) mod conflicting_files;
 pub(crate) mod dismissals;
 pub(crate) mod explain;
 pub(crate) mod memory;
+pub(crate) mod multilib;
+pub(crate) mod package_channel;
+pub(crate) mod pacman_candy;
+pub(crate) mod pacman_lock;
 pub(crate) mod provision;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod report;
 pub(crate) mod snapper;
 pub(crate) mod snapper_access;
 pub(crate) mod snapshots_toplevel;
+pub(crate) mod stale_crypt;
+pub(crate) mod stale_update_run;
 pub(crate) mod swap_subvolume;
 pub(crate) mod user_context;
 
@@ -89,6 +96,12 @@ pub(crate) type LookupUserFn = Rc<dyn Fn(&str) -> Result<user_context::DoctorUse
 pub(crate) type CurrentUserFn = Rc<dyn Fn() -> Result<user_context::DoctorUser, String>>;
 /// `accountExists`: whether an account name still resolves.
 pub(crate) type AccountExistsFn = Rc<dyn Fn(&str) -> bool>;
+/// `runOwnerLive`.
+pub(crate) type RunOwnerLiveFn = Rc<dyn Fn(i32) -> bool>;
+/// `pkgOwnsFile`.
+pub(crate) type PkgOwnsFileFn = Rc<dyn Fn(&str) -> bool>;
+/// `sys.PacmanConf` (a var in Go so tests point it at a temp file).
+pub(crate) type PacmanConfFn = Rc<dyn Fn() -> String>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -113,6 +126,9 @@ pub(crate) struct Hooks {
     pub find_pending_config: FindPendingConfigFn,
     pub material_symbols_visible: MaterialSymbolsVisibleFn,
     pub account_exists: AccountExistsFn,
+    pub run_owner_live: RunOwnerLiveFn,
+    pub pkg_owns_file: PkgOwnsFileFn,
+    pub pacman_conf: PacmanConfFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -181,6 +197,18 @@ impl Default for Hooks {
                     Err(_) => true,
                 }
             }),
+            run_owner_live: Rc::new(crate::updater::watch::is_update_process),
+            pkg_owns_file: Rc::new(|path: &str| {
+                std::process::Command::new("pacman")
+                    .args(["-Qo", path])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .map(|status| status.success())
+                    .unwrap_or(false)
+            }),
+            pacman_conf: Rc::new(|| "/etc/pacman.conf".to_string()),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
                     .ok()
@@ -421,7 +449,18 @@ pub(crate) fn doctor_user() -> String {
     std::env::var("LOGNAME").unwrap_or_default()
 }
 
-#[allow(dead_code)] // used by reconciler batches as they land
+/// Whether a process with this exact name is running (`pgrep -x`).
+pub(crate) fn process_running(name: &str) -> bool {
+    std::process::Command::new("pgrep")
+        .args(["-x", name])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
 pub(crate) fn has_pacman(hooks: &Hooks) -> bool {
     matches!((hooks.package_manager)(), Ok(manager) if manager == "pacman")
 }
@@ -436,7 +475,6 @@ pub(crate) fn dnf_host(hooks: &Hooks) -> bool {
 }
 
 /// `(note, false)` when pacman does not apply here, mirroring `pacmanHost`.
-#[allow(dead_code)] // used by reconciler batches as they land
 pub(crate) fn pacman_host(subject: &str, hooks: &Hooks) -> (Option<RecResult>, bool) {
     if !has_pacman(hooks) {
         return (
@@ -663,7 +701,43 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
             Rc::new(reconcile_snapshots::reconcile_updatedb_prune),
             &mut checks,
         );
+        push(
+            "pacman database lock",
+            Rc::new(pacman_lock::reconcile_pacman_lock),
+            &mut checks,
+        );
+        push(
+            "pacman progress bar",
+            Rc::new(pacman_candy::reconcile_pacman_candy),
+            &mut checks,
+        );
+        push(
+            "multilib repository",
+            Rc::new(multilib::reconcile_multilib_repo),
+            &mut checks,
+        );
+        push(
+            "conflicting Redku files",
+            Rc::new(conflicting_files::reconcile_conflicting_ryoku_files),
+            &mut checks,
+        );
     }
+    push(
+        "stale update run-state",
+        Rc::new(stale_update_run::reconcile_stale_update_run),
+        &mut checks,
+    );
+    // leaked update sleep guard lands with the update-watch batch.
+    push(
+        "stale install crypt mapper",
+        Rc::new(stale_crypt::reconcile_stale_crypt_mapper),
+        &mut checks,
+    );
+    push(
+        "redku package channel",
+        Rc::new(package_channel::reconcile_ryoku_channel),
+        &mut checks,
+    );
     push(
         "memory pressure",
         Rc::new(memory::reconcile_memory_health),
