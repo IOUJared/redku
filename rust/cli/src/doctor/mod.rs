@@ -16,6 +16,8 @@ pub(crate) mod bar_style;
 pub(crate) mod boot_guard;
 pub(crate) mod bounded_probe;
 pub(crate) mod conflicting_files;
+pub(crate) mod desktop_store;
+pub(crate) mod dev_residue;
 pub(crate) mod dismissals;
 pub(crate) mod explain;
 pub(crate) mod frame_bars_style;
@@ -108,6 +110,8 @@ pub(crate) type AccountExistsFn = Rc<dyn Fn(&str) -> bool>;
 pub(crate) type RunOwnerLiveFn = Rc<dyn Fn(i32) -> bool>;
 /// `pkgOwnsFile`.
 pub(crate) type PkgOwnsFileFn = Rc<dyn Fn(&str) -> bool>;
+/// `devPackageOwner`.
+pub(crate) type PackageOwnerFn = Rc<dyn Fn(&str) -> String>;
 /// `sys.PacmanConf` (a var in Go so tests point it at a temp file).
 pub(crate) type PacmanConfFn = Rc<dyn Fn() -> String>;
 /// `bootGuardCheckout`.
@@ -150,6 +154,7 @@ pub(crate) struct Hooks {
     pub account_exists: AccountExistsFn,
     pub run_owner_live: RunOwnerLiveFn,
     pub pkg_owns_file: PkgOwnsFileFn,
+    pub package_owner: PackageOwnerFn,
     pub pacman_conf: PacmanConfFn,
     pub boot_guard_checkout: BootGuardCheckoutFn,
     pub boot_guard_shipped: BootGuardShippedFn,
@@ -237,6 +242,7 @@ impl Default for Hooks {
                     .map(|status| status.success())
                     .unwrap_or(false)
             }),
+            package_owner: Rc::new(crate::updater::package_owner),
             pacman_conf: Rc::new(|| "/etc/pacman.conf".to_string()),
             boot_guard_checkout: Rc::new(|| crate::sys::resolve_repo().is_some()),
             boot_guard_shipped: Rc::new(|manager: &str| {
@@ -806,6 +812,16 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "update checkout pointer",
         Rc::new(repo_pointer::reconcile_repo_pointer),
+        &mut checks,
+    );
+    push(
+        "stale dev residue",
+        Rc::new(dev_residue::reconcile_dev_residue),
+        &mut checks,
+    );
+    push(
+        "desktop settings store",
+        Rc::new(desktop_store::reconcile_desktop_store),
         &mut checks,
     );
     // dev residue, desktop store, app aliases, clickfinger, cursor
