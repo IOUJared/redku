@@ -7,6 +7,7 @@
 //! clear "not yet ported" message; the shipped Go `redku` still provides
 //! them until each lands its parity gate and the packaging cutover flips.
 
+pub mod limine_efi;
 pub mod sys;
 pub mod updater;
 pub mod version;
@@ -65,14 +66,22 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "boot-guard" => match updater::bootguard::boot_guard(
+            rest,
+            &updater::Hooks::default(),
+            &updater::bootguard::BootGuardPaths::production(),
+        ) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         "-h" | "--help" | "help" | "" => {
             print!("{USAGE}");
             0
         }
         // Commands the Go binary wires but this slice does not port yet.
-        "update" | "rollback" | "boot-guard" | "boot-menu" | "snapshots" | "status" | "deploy"
-        | "recovery" | "plugin" | "doctor" | "verify" | "debug" | "keyring" | "security-key"
-        | "keyboard" | "import" => die(&format!(
+        "update" | "rollback" | "boot-menu" | "snapshots" | "status" | "deploy" | "recovery"
+        | "plugin" | "doctor" | "verify" | "debug" | "keyring" | "security-key" | "keyboard"
+        | "import" => die(&format!(
             "the {command} command is not yet ported to the Rust CLI"
         )),
         other => die(&format!("unknown command: {other}")),

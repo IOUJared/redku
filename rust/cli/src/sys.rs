@@ -42,6 +42,30 @@ pub fn run_out(name: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// The current UTC time as RFC 3339 (`2006-01-02T15:04:05Z`), mirroring
+/// Go's `time.Now().UTC().Format(time.RFC3339)`.
+pub fn now_rfc3339_utc() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86_400);
+    let tod = secs.rem_euclid(86_400);
+    // Civil-from-days (Hinnant): shift epoch to 0000-03-01.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    let (hour, minute, second) = (tod / 3600, (tod % 3600) / 60, tod % 60);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 /// The installed `redku-desktop` package version, or "".
 pub fn installed_version() -> String {
     match run_out("pacman", &["-Q", "redku-desktop"]) {

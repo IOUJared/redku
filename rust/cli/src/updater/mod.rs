@@ -10,6 +10,8 @@
 //! recording stubs.
 
 pub mod account_seed;
+pub mod bootguard;
+pub mod bootmenu;
 pub mod materialize;
 pub mod owner;
 pub mod reset;
@@ -33,6 +35,8 @@ pub(crate) type ServiceFn = Rc<dyn Fn(&[&str]) -> i32>;
 pub(crate) type ReapplyIconThemeFn = Rc<dyn Fn(&str) -> Result<(), String>>;
 /// `apply_provider`: renders one provider's generated config from a store.
 pub(crate) type ApplyProviderFn = Rc<dyn Fn(&str, &str) -> Result<(), String>>;
+/// `remove_pending_file`: deletes the pending-update marker.
+pub(crate) type RemovePendingFn = Rc<dyn Fn(&str) -> Result<(), std::io::Error>>;
 
 /// The process seams materialize drives, mirroring Go's stubbable package
 /// variables of the same names.
@@ -51,6 +55,17 @@ pub struct Hooks {
     /// The checkout to seed account art from, "" on a packaged install
     /// (Go's `accountRepo`).
     pub account_repo: Rc<dyn Fn() -> String>,
+    /// The effective UID (Go's `effectiveUID`).
+    pub euid: Rc<dyn Fn() -> u32>,
+    /// The current boot ID (Go's `readBootID`).
+    pub read_boot_id: Rc<dyn Fn() -> String>,
+    /// Removes the pending-update marker (Go's `removePendingFile`).
+    pub remove_pending_file: RemovePendingFn,
+    /// The package manager name, "pacman" on any error (Go's
+    /// `updatePackageManager`).
+    pub package_manager: Rc<dyn Fn() -> String>,
+    /// A line of update narrative (Go's `progress.logf`).
+    pub progress_log: Rc<dyn Fn(String)>,
 }
 
 impl Default for Hooks {
@@ -84,6 +99,21 @@ impl Default for Hooks {
                 redku_wm::Client::open_named(name).available()
             }),
             account_repo: Rc::new(|| sys::resolve_repo().unwrap_or_default()),
+            euid: Rc::new(|| unsafe { libc::geteuid() }),
+            read_boot_id: Rc::new(crate::updater::bootguard::boot_id),
+            remove_pending_file: Rc::new(|path: &str| std::fs::remove_file(path)),
+            package_manager: Rc::new(|| match sys::run_out("redku-host", &["pkgmgr"]) {
+                Ok(out) => {
+                    let name = out.trim().to_string();
+                    if name.is_empty() {
+                        "pacman".to_string()
+                    } else {
+                        name
+                    }
+                }
+                Err(_) => "pacman".to_string(),
+            }),
+            progress_log: Rc::new(|message: String| eprintln!("{message}")),
         }
     }
 }
