@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Removed
+- **The QML Hub (`quickshell/`) is retired and deleted.** The GPUI Hub
+  (`redku-hub-ui`, `rust/hub`) is the only frontend now: the daemon's
+  `hub open/close` spawns and focuses it directly, packaging no longer
+  installs a quickshell hub config, and the marble hero art moved to
+  `ryoku/assets/profile/`.
+
 ### Added
 - **A WireGuard tunnel's or VPN profile's settings open under its row in
   Connections > VPN.** Both get auto-connect and what they connect to; a

@@ -638,8 +638,7 @@ done
 # packaged boxes).
 rm -f "$bindir"/redku-{depth,parallax-engine}
 
-# Build the Redku Hub backend and the GPUI Hub window (the Rust ports; the
-# QS Hub config stays as the daemon's fallback when redku-hub-ui is absent).
+# Build the Redku Hub backend and the GPUI Hub window (the Rust ports).
 piece hub "redku-hub, the settings backend"
 build_rust redku-hub-backend
 build_rust redku-hub-ui
@@ -938,9 +937,6 @@ cp -a "$here/quickshell/." "$cfg/quickshell/"
 # $cfg/quickshell/shell via the copy above; the redku-shell daemon launches it as
 # `qs -c shell`, the live desktop.
 
-# Redku Hub's quickshell config (qs -c hub), kept beside the shell's components.
-mkdir -p "$cfg/quickshell/hub"
-cp -a "$here/../hub/quickshell/." "$cfg/quickshell/hub/"
 piece_end
 
 # First-party GUI apps: each ryoku/apps/<name>/ ships as a Quickshell app (a
@@ -965,9 +961,10 @@ for appdir in "$here"/../apps/*/; do
   install -Dm644 "$icon" "$appshare/icons/hicolor/scalable/apps/$appname.svg"
   say "installed app $appname"
 done
-# Redku Hub (hub/): the surface is deployed above; ship a launcher entry so it
-# shows in the app launcher search too, next to the Super+comma keybind.
+# Redku Hub: ship a launcher entry so it shows in the app launcher search
+# too, next to the Super+comma keybind.
 install -Dm644 "$here/../hub/redku-hub.desktop" "$appshare/applications/redku-hub.desktop"
+install -Dm644 "$here/../assets/profile/profile-hero.png" "$appshare/redku/profile-hero.png"
 install -Dm644 "$here/../assets/brand/logo.svg" "$appshare/icons/hicolor/scalable/apps/redku-hub.svg"
 say "installed redku-hub launcher entry"
 

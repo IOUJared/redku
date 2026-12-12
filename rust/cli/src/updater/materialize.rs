@@ -1088,10 +1088,7 @@ mod tests {
     #[test]
     fn skips_directory_symlinks() {
         let fx = fixture();
-        write_file(
-            &fx.base.join("quickshell/hub/SettingsSheet.qml"),
-            "Item {}\n",
-        );
+        write_file(&fx.base.join("quickshell/shell/shell.qml"), "Item {}\n");
         let target = fx
             .base
             .join("quickshell/lockscreen/imports/QtGraphicalEffects/private-target");

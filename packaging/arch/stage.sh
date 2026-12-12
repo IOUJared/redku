@@ -154,7 +154,6 @@ install -Dm644 "$repo/ryoku/apps/hyprland-preview-share-picker/config.yaml" \
   "$cfg/hyprland-preview-share-picker/config.yaml"
 
 install_tree "$repo/ryoku/shell/quickshell" "$cfg/quickshell"
-install_tree "$repo/ryoku/hub/quickshell" "$cfg/quickshell/hub"
 
 install_tree "$repo/ryoku/shell/matugen" "$cfg/matugen"
 install_tree "$repo/ryoku/apps/fish/conf.d" "$cfg/fish/conf.d"
@@ -208,6 +207,7 @@ say "installed the config base -> /usr/share/redku/config"
 
 install_tree "$repo/ryoku/assets/brand" "$share/brand"
 install_tree "$repo/ryoku/assets/ryodecors" "$share/ryodecors"
+install -Dm644 "$repo/ryoku/assets/profile/profile-hero.png" "$share/profile-hero.png"
 install_tree "$repo/ryoku/assets/rices" "$share/rices"
 install -Dm644 "$repo/ryoku/apps/npm/npmrc" "$share/npmrc"
 install -Dm644 "$repo/ryoku/hub/backend/zshrc" "$share/zsh/zshrc"

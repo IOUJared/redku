@@ -146,12 +146,23 @@ fn profile_dir() -> PathBuf {
 
 /// The baked marble hero, installed beside the QML hub art.
 fn marble_path() -> PathBuf {
-    let rel = "quickshell/hub/art/profile-hero.png";
-    let in_config = config_home().join(rel);
-    if in_config.exists() {
-        return in_config;
+    // Shipped at /usr/share/redku/profile-hero.png (dev: XDG data dir);
+    // the legacy quickshell hub config path covers pre-retirement installs.
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/share")
+        });
+    let in_data = data_home.join("redku/profile-hero.png");
+    if in_data.exists() {
+        return in_data;
     }
-    PathBuf::from("/usr/share/redku/config").join(rel)
+    let shipped = PathBuf::from("/usr/share/redku/profile-hero.png");
+    if shipped.exists() {
+        return shipped;
+    }
+    config_home().join("quickshell/hub/art/profile-hero.png")
 }
 
 /// The hero preview frame size; focal math divides by these.
@@ -3159,7 +3170,7 @@ mod plate_tests {
 
     #[test]
     fn sysinfo_parses_like_qml_mapping() {
-        let out = "jared\nhost1\nArch Linux\nx86_64\n6.9\nzsh\nRyzen\n16\nGPU X\nGPU Y\n4 / 16\n25\n40 / 200\n20\n3 days\n1500\n2560x1440\n165\nRYOKU\npacman\n";
+        let out = "jared\nhost1\nArch Linux\nx86_64\n6.9\nzsh\nRyzen\n16\nGPU X\nGPU Y\n4 / 16\n25\n40 / 200\n20\n3 days\n1500\n2560x1440\n165\nREDKU\npacman\n";
         let sys = parse_sysinfo(out);
         assert_eq!(sys.user, "jared");
         assert_eq!(sys.host, "host1");
@@ -3167,7 +3178,7 @@ mod plate_tests {
         assert_eq!(sys.ram, "4 / 16");
         assert_eq!(sys.ram_pct, 25);
         assert_eq!(sys.refresh, "165");
-        assert_eq!(sys.codename, "RYOKU");
+        assert_eq!(sys.codename, "REDKU");
         assert_eq!(sys.package_manager, "pacman");
         assert!(parse_sysinfo("short\n").user.is_empty());
         let mut sys2 = SysInfoData::default();

@@ -80,7 +80,7 @@ the surface rename leaves it alone.
 | --- | --- |
 | `ryoku/hyprland` | the compositor config, in Lua modules |
 | `ryoku/shell` | the Quickshell surfaces, the shell bus, matugen |
-| `ryoku/hub` | the settings backend and its QML pages |
+| `ryoku/hub` | the settings backend (its QML pages are retired; the GPUI Hub lives in `rust/hub`) |
 | `ryoku/cli` | the `redku` command, the doctor, updates |
 | `ryoku/wm` | the compositor seam and its providers |
 | `rust/` | the Rust rewrite of the Go programs (see AGENTS.md, "Rust rewrite") |

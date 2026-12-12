@@ -222,119 +222,32 @@ fn gpui_hub_pids() -> Vec<u32> {
 
 /// qs selector for the Hub: by repo path in a checkout, by config name
 /// when deployed.
-pub fn hub_select() -> Vec<String> {
-    hub_select_with(&actions::shell_dir())
-}
-
-pub fn hub_select_with(shell_dir: &str) -> Vec<String> {
-    if !shell_dir.is_empty() {
-        let path = PathBuf::from(shell_dir)
-            .join("..")
-            .join("hub")
-            .join("quickshell");
-        vec!["-p".to_string(), path.to_string_lossy().into_owned()]
-    } else {
-        vec!["-c".to_string(), "hub".to_string()]
-    }
-}
-
-fn qs_run(argv: &[String]) -> bool {
-    std::process::Command::new("qs")
-        .args(argv)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-/// Points a running Hub at a section; true when an instance answered.
-pub fn hub_nav(section: &str) -> bool {
-    let mut argv = hub_select();
-    argv.extend(
-        ["ipc", "call", "nav", "open", section]
-            .iter()
-            .map(|s| s.to_string()),
-    );
-    qs_run(&argv)
-}
-
-/// A running Hub answers its nav ipc.
-pub fn hub_alive() -> bool {
-    let mut argv = hub_select();
-    argv.extend(
-        ["ipc", "call", "nav", "section"]
-            .iter()
-            .map(|s| s.to_string()),
-    );
-    qs_run(&argv)
-}
-
-/// Brings the Hub window to the focused workspace (app-id targeting is
-/// unambiguous: the Hub is the only floating org.quickshell client).
-#[allow(dead_code)]
-pub fn hub_raise(daemon: &Daemon) {
-    let _ = daemon
-        .wmc
-        .act(redku_wm_protocol::ACTION_APP_FOCUS, &["org.quickshell"]);
-}
-
-/// Hub open/close. When the GPUI Hub (`redku-hub-ui`) is installed it is
-/// the frontend: open focuses the running instance (app-id) or spawns
-/// it detached; close SIGTERMs it. The section argument has no GPUI nav
-/// ipc yet and is ignored on that path. Without the binary, the QS Hub
-/// keeps the reference behavior: open on a running Hub navigates and
-/// raises; on a cold Hub it spawns the single flock-guarded instance
-/// (-o keeps the lock fd out of the Hub's children) and then navigates.
-/// Fire-and-forget.
+/// Hub open/close. The GPUI Hub (`redku-hub-ui`) is the only frontend:
+/// open focuses the running instance (app-id) or spawns it detached;
+/// close SIGTERMs it. The section argument has no GPUI nav ipc yet and
+/// is ignored. Fire-and-forget.
 pub fn hub(daemon: &Daemon, sub: &str, section: &str) -> String {
+    let _ = section;
     match sub {
         "open" => {
+            let Some(path) = gpui_hub_path() else {
+                return "err hub: redku-hub-ui is not installed".to_string();
+            };
             let wmc = std::sync::Arc::clone(&daemon.wmc);
-            let section = section.to_string();
             std::thread::spawn(move || {
-                if let Some(path) = gpui_hub_path() {
-                    if !gpui_hub_pids().is_empty() {
-                        let _ = wmc.act(redku_wm_protocol::ACTION_APP_FOCUS, &[GPUI_HUB_BIN]);
-                        return;
-                    }
-                    let mut child = match std::process::Command::new(path)
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn()
-                    {
-                        Ok(child) => child,
-                        Err(_) => return,
-                    };
-                    let _ = child.wait();
+                if !gpui_hub_pids().is_empty() {
+                    let _ = wmc.act(redku_wm_protocol::ACTION_APP_FOCUS, &[GPUI_HUB_BIN]);
                     return;
                 }
-                if hub_alive() {
-                    if !section.is_empty() {
-                        hub_nav(&section);
-                    }
-                    let _ = wmc.act(redku_wm_protocol::ACTION_APP_FOCUS, &["org.quickshell"]);
-                    return;
-                }
-                let mut argv: Vec<String> = ["-n", "-o", "/tmp/redku-hub.lock", "qs"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect();
-                argv.extend(hub_select());
-                let mut child = match std::process::Command::new("flock").args(&argv).spawn() {
+                let mut child = match std::process::Command::new(path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                {
                     Ok(child) => child,
                     Err(_) => return,
                 };
-                if !section.is_empty() {
-                    for _ in 0..40 {
-                        std::thread::sleep(std::time::Duration::from_millis(250));
-                        if hub_nav(&section) {
-                            break;
-                        }
-                    }
-                }
                 let _ = child.wait();
             });
             "ok".to_string()
@@ -350,15 +263,7 @@ pub fn hub(daemon: &Daemon, sub: &str, section: &str) -> String {
                             .stderr(std::process::Stdio::null())
                             .status();
                     }
-                    return;
                 }
-                let mut argv = hub_select();
-                argv.extend(
-                    ["ipc", "call", "hub", "close"]
-                        .iter()
-                        .map(|s| s.to_string()),
-                );
-                qs_run(&argv);
             });
             "ok".to_string()
         }
@@ -463,17 +368,6 @@ mod tests {
         std::fs::write(&marker, b"token\n").unwrap();
         assert!(is_locked_at(&marker, &|| true));
         std::fs::remove_file(&marker).ok();
-    }
-
-    #[test]
-    fn hub_select_by_checkout_and_deployed() {
-        let dev = hub_select_with("/repo/ryoku/shell");
-        assert_eq!(dev[0], "-p");
-        assert!(dev[1].ends_with("hub/quickshell"), "{dev:?}");
-        assert_eq!(
-            hub_select_with(""),
-            vec!["-c".to_string(), "hub".to_string()]
-        );
     }
 
     #[test]

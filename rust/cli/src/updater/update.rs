@@ -2492,10 +2492,6 @@ fn stop_shell() -> Result<(), String> {
     ] {
         let _ = sys::run_quiet("pkill", &["-f", &format!("qs -c {component}($| )")]);
     }
-    // The Hub (Redku Settings) is a separate, session-resident quickshell
-    // instance; reap it so the next open loads the new pages.
-    let _ = sys::run_quiet("pkill", &["-f", "hub/quickshell"]);
-    let _ = sys::run_quiet("pkill", &["-f", "qs -c hub($| )"]);
     std::thread::sleep(Duration::from_millis(200));
     Ok(())
 }

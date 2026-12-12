@@ -250,11 +250,12 @@ whole-store save, or its own JSON file: `launcher.json`,
 `performance.json`, `profile.json`). Live-verified on a real session:
 the Keybinds editor renders 105 binds from the Rust backend; General
 and Connections render their daemon states honestly when no daemon
-answers. Slice deviations, documented per file: synchronous
-load-on-open instead of live subscriptions, drag reorder via
-buttons, path text fields instead of file pickers, no spinners or
-modals, no i18n. The QML Hub remains the shipped frontend until the
-packaging cutover.
+answers. Slice deviations were closed page by page (live subscriptions,
+drag reorder, file pickers, modals, i18n) and documented per file
+until done. The QML Hub is retired: `ryoku/hub/quickshell` is deleted,
+the daemon's `hub open/close` speaks only to `redku-hub-ui`, and the
+GPUI Hub is the shipped frontend (the Go hub backend under
+`ryoku/hub/backend` stays as the frozen parity spec).
 
 Packaging cutover (2026-12-11, `rewrite/rust-gpui`): `packaging/arch/PKGBUILD`
 now builds six of the seven shipped programs from `rust/` (`redku-hub`,

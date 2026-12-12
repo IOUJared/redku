@@ -89,8 +89,8 @@ Item {
         }
 
         function test_animated_image_becomes_custom_media() {
-            const source = Qt.resolvedUrl("../../ryoku/hub/quickshell/art/tiling-dwindle.gif")
-            const item = makeMedia({ path: String(source), name: "tiling-dwindle.gif", kind: "animated", bytes: 1 })
+            const source = Qt.resolvedUrl("../../ryoku/assets/ryodecors/wave.gif")
+            const item = makeMedia({ path: String(source), name: "wave.gif", kind: "animated", bytes: 1 })
             tryCompare(item, "customReady", true, 3000)
             compare(item.showingDefault, false)
         }
