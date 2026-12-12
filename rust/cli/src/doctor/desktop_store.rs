@@ -203,7 +203,6 @@ fn write_store(path: &str, data: &[u8]) -> Result<(), String> {
 /// Drops desktop.cursor.material from the store. The Material Bibata
 /// toggle was retired: "Follow the wallpaper" in the theme pick is
 /// the same feature, and the toggle's key had no reader left.
-#[allow(dead_code)] // registered at its Go position with the clickfinger batch
 pub(crate) fn reconcile_retired_cursor_leaf(
     check_only: bool,
     _hooks: &super::Hooks,

@@ -12,9 +12,11 @@
 //! install has run it, so the set stays small instead of piling up like a
 //! migration ledger.
 
+pub(crate) mod app_roles;
 pub(crate) mod bar_style;
 pub(crate) mod boot_guard;
 pub(crate) mod bounded_probe;
+pub(crate) mod clickfinger;
 pub(crate) mod conflicting_files;
 pub(crate) mod desktop_store;
 pub(crate) mod dev_residue;
@@ -32,6 +34,8 @@ pub(crate) mod provision;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod repo_pointer;
 pub(crate) mod report;
+pub(crate) mod service_manifest;
+pub(crate) mod session_target;
 pub(crate) mod shell_config;
 pub(crate) mod sleep_guard;
 pub(crate) mod snapper;
@@ -40,6 +44,7 @@ pub(crate) mod snapshots_toplevel;
 pub(crate) mod stale_crypt;
 pub(crate) mod stale_update_run;
 pub(crate) mod swap_subvolume;
+pub(crate) mod turnstile;
 pub(crate) mod user_context;
 
 use std::rc::Rc;
@@ -128,6 +133,25 @@ pub(crate) type CutoverLockFreeFn = Rc<dyn Fn() -> bool>;
 pub(crate) type UserUnitActiveFn = Rc<dyn Fn(&str) -> bool>;
 /// `stopLeakedSleepGuard`.
 pub(crate) type StopLeakedSleepGuardFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `readDefaultAppCatalog`.
+pub(crate) type ReadDefaultAppCatalogFn =
+    Rc<dyn Fn() -> Result<Vec<app_roles::AppRoleCatalog>, String>>;
+/// `saveDefaultAppStore`.
+pub(crate) type SaveDefaultAppStoreFn = Rc<dyn Fn(&[u8]) -> Result<(), String>>;
+/// `turnstileCheck`.
+pub(crate) type TurnstileCheckFn = Rc<dyn Fn() -> (i32, String)>;
+/// `turnstileEnsureUser`.
+pub(crate) type TurnstileEnsureUserFn = Rc<dyn Fn() -> i32>;
+/// `turnstileEnsureSystem`.
+pub(crate) type TurnstileEnsureSystemFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `turnstileFixWrappers`.
+pub(crate) type TurnstileFixWrappersFn = Rc<dyn Fn() -> i32>;
+/// `serviceManifestReconcile`.
+pub(crate) type ServiceManifestReconcileFn = Rc<dyn Fn(bool) -> i32>;
+/// `serviceManifestSystemCheck`.
+pub(crate) type ServiceManifestSystemCheckFn = Rc<dyn Fn() -> i32>;
+/// `serviceManifestSystemReconcile`.
+pub(crate) type ServiceManifestSystemReconcileFn = Rc<dyn Fn() -> Result<(), String>>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -163,6 +187,15 @@ pub(crate) struct Hooks {
     pub cutover_lock_free: CutoverLockFreeFn,
     pub user_unit_active: UserUnitActiveFn,
     pub stop_leaked_sleep_guard: StopLeakedSleepGuardFn,
+    pub read_default_app_catalog: ReadDefaultAppCatalogFn,
+    pub save_default_app_store: SaveDefaultAppStoreFn,
+    pub turnstile_check: TurnstileCheckFn,
+    pub turnstile_ensure_user: TurnstileEnsureUserFn,
+    pub turnstile_ensure_system: TurnstileEnsureSystemFn,
+    pub turnstile_fix_wrappers: TurnstileFixWrappersFn,
+    pub service_manifest_reconcile: ServiceManifestReconcileFn,
+    pub service_manifest_system_check: ServiceManifestSystemCheckFn,
+    pub service_manifest_system_reconcile: ServiceManifestSystemReconcileFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -271,6 +304,81 @@ impl Default for Hooks {
                     Ok(())
                 }
             }),
+            read_default_app_catalog: Rc::new(|| {
+                let output = std::process::Command::new("redku-hub")
+                    .args(["apps"])
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .map_err(|err| err.to_string())?;
+                let combined = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                if !output.status.success() {
+                    // Go wraps CombinedOutput's error with the output text.
+                    return Err(format!(
+                        "redku-hub apps: {}: {}",
+                        crate::sys::exit_status_string(&output.status),
+                        combined.trim()
+                    ));
+                }
+                serde_json::from_slice(&output.stdout).map_err(|err| err.to_string())
+            }),
+            save_default_app_store: Rc::new(|data: &[u8]| {
+                let text = String::from_utf8_lossy(data).into_owned();
+                let output = std::process::Command::new("redku-hub")
+                    .args(["desktop", "save", &text])
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .map_err(|err| err.to_string())?;
+                if output.status.success() {
+                    Ok(())
+                } else {
+                    let combined = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&output.stdout),
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                    Err(format!(
+                        "redku-hub desktop save: {}: {}",
+                        crate::sys::exit_status_string(&output.status),
+                        combined.trim()
+                    ))
+                }
+            }),
+            turnstile_check: Rc::new(|| {
+                match std::process::Command::new("redku-host")
+                    .args(["session", "check"])
+                    .stdin(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .output()
+                {
+                    Ok(output) => (
+                        output.status.code().unwrap_or(-1),
+                        String::from_utf8_lossy(&output.stdout).trim().to_string(),
+                    ),
+                    Err(_) => (-1, String::new()),
+                }
+            }),
+            turnstile_ensure_user: Rc::new(|| host_session_code(&["session", "ensure", "--user"])),
+            turnstile_ensure_system: Rc::new(|| {
+                crate::sys::sudo(&["redku-host", "session", "ensure", "--system"])
+            }),
+            turnstile_fix_wrappers: Rc::new(|| host_session_code(&["session", "fix-wrappers"])),
+            service_manifest_reconcile: Rc::new(|check_only: bool| {
+                if check_only {
+                    host_service_code(&["reconcile", "--user", "--check"])
+                } else {
+                    host_service_code(&["reconcile", "--user"])
+                }
+            }),
+            service_manifest_system_check: Rc::new(|| {
+                host_service_code(&["reconcile", "--system", "--check"])
+            }),
+            service_manifest_system_reconcile: Rc::new(|| {
+                crate::sys::sudo(&["redku-host", "svc", "reconcile", "--system"])
+            }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
                     .ok()
@@ -299,6 +407,10 @@ fn host_service_code(args: &[&str]) -> i32 {
     let mut argv: Vec<&str> = vec!["svc"];
     argv.extend_from_slice(args);
     host_code(&argv)
+}
+
+fn host_session_code(args: &[&str]) -> i32 {
+    host_code(args)
 }
 
 fn host_code(argv: &[&str]) -> i32 {
@@ -822,6 +934,36 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "desktop settings store",
         Rc::new(desktop_store::reconcile_desktop_store),
+        &mut checks,
+    );
+    push(
+        "default app aliases",
+        Rc::new(app_roles::reconcile_default_app_aliases),
+        &mut checks,
+    );
+    push(
+        "clickfinger default",
+        Rc::new(clickfinger::reconcile_clickfinger_default),
+        &mut checks,
+    );
+    push(
+        "retired cursor keys",
+        Rc::new(desktop_store::reconcile_retired_cursor_leaf),
+        &mut checks,
+    );
+    push(
+        "session target units",
+        Rc::new(session_target::reconcile_session_target),
+        &mut checks,
+    );
+    push(
+        "Turnstile session bus",
+        Rc::new(turnstile::reconcile_turnstile),
+        &mut checks,
+    );
+    push(
+        "user service activation",
+        Rc::new(service_manifest::reconcile_service_manifest),
         &mut checks,
     );
     // dev residue, desktop store, app aliases, clickfinger, cursor
