@@ -25,9 +25,6 @@
 //! page; the daemon stays the single owner of the pick.
 //!
 //! Slice deviations from the QML page:
-//! - Live telemetry is a one-shot probe on open/reload (same bash
-//!   as the QML `liveProc`), not the 2 s poll; there is no timer
-//!   handle in this slice pattern. Reload re-probes.
 //! - Sliders track locally while dragging and write once on
 //!   release (rounded, like the QML `Slid` seat). The QML `Slid`
 //!   fires per seat, which would escalate through pkexec on every
@@ -37,9 +34,11 @@
 //!   its repeaters do not render (its schema lists BATTERY and
 //!   ON BATTERY groups). They are rendered here, capability-gated
 //!   and scoped `battery` / `idle` exactly as `cpu set` expects.
-//! - Preset naming uses the Save button only; `TextField` has no
-//!   Enter-to-accept action wired (the QML entry also accepts on
-//!   Enter). Everything else follows the QML sections and order.
+//!
+//! Everything else follows the QML sections and order.
+//!
+//! Live telemetry polls on the same 2 s cadence as QML's timer, and
+//! preset naming accepts on Enter like the QML entry.
 
 use std::cell::RefCell;
 use std::process::Command;
@@ -52,7 +51,7 @@ use gpui::{
 use serde_json::{json, Value};
 
 use crate::backend;
-use crate::text_field::TextField;
+use crate::text_field::{Submitted, TextField};
 
 // --- palette (mirrors main.rs / page_window.rs) ----------------------------
 
@@ -271,11 +270,13 @@ pub struct GpuPage {
     planning: bool,
     enabling: bool,
     show_checks: bool,
-    // live telemetry snapshot (one-shot probe; see module doc)
+    // live telemetry snapshot (2 s poll, like QML's timer)
     live_temp: i64,
     live_util: i64,
     live_ok: bool,
     live_asleep: bool,
+    live_probing: bool,
+    _subs: Vec<gpui::Subscription>,
     // slider drag in flight: "scope|gpu|id"
     active_drag: Option<String>,
 }
@@ -318,9 +319,25 @@ impl GpuPage {
             live_util: 0,
             live_ok: false,
             live_asleep: false,
+            live_probing: false,
+            _subs: Vec::new(),
             active_drag: None,
         };
         page.reload();
+        // Enter in the preset name field accepts, like QML.
+        let subscription = cx.subscribe(
+            &page.preset_field.clone(),
+            |this: &mut Self, _field, _event: &Submitted, cx| {
+                if this.naming_preset {
+                    this.save_preset(cx);
+                }
+            },
+        );
+        page._subs.push(subscription);
+        // Live telemetry: the QML page polls every 2 s.
+        crate::live::poll_ticks(cx, std::time::Duration::from_secs(2), |this, cx| {
+            this.refresh_live_async(cx);
+        });
         page
     }
 
@@ -449,12 +466,41 @@ impl GpuPage {
     }
 
     fn load_live(&mut self) {
-        self.live_ok = false;
-        self.live_asleep = false;
         let Ok(output) = Command::new("bash").args(["-c", LIVE_PROBE]).output() else {
+            self.live_ok = false;
+            self.live_asleep = false;
             return;
         };
-        let raw = String::from_utf8_lossy(&output.stdout);
+        let raw = String::from_utf8_lossy(&output.stdout).into_owned();
+        self.apply_live_output(&raw);
+    }
+
+    /// One telemetry poll round, async so the 2 s tick never
+    /// stalls the UI on the probe subprocess.
+    fn refresh_live_async(&mut self, cx: &mut Context<Self>) {
+        if self.live_probing {
+            return;
+        }
+        self.live_probing = true;
+        backend::spawn_work(
+            cx,
+            || {
+                Command::new("bash")
+                    .args(["-c", LIVE_PROBE])
+                    .output()
+                    .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+                    .unwrap_or_default()
+            },
+            |this, _cx, raw| {
+                this.live_probing = false;
+                this.apply_live_output(&raw);
+            },
+        );
+    }
+
+    fn apply_live_output(&mut self, raw: &str) {
+        self.live_ok = false;
+        self.live_asleep = false;
         let raw = raw.trim();
         if raw == "asleep" {
             self.live_asleep = true;
