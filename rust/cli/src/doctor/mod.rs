@@ -30,11 +30,14 @@ pub(crate) mod multilib;
 pub(crate) mod package_channel;
 pub(crate) mod pacman_candy;
 pub(crate) mod pacman_lock;
+pub(crate) mod portal_routing;
+pub(crate) mod portal_session;
 pub(crate) mod provision;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod repo_pointer;
 pub(crate) mod report;
 pub(crate) mod service_manifest;
+pub(crate) mod session_components;
 pub(crate) mod session_target;
 pub(crate) mod shell_config;
 pub(crate) mod sleep_guard;
@@ -152,6 +155,16 @@ pub(crate) type ServiceManifestReconcileFn = Rc<dyn Fn(bool) -> i32>;
 pub(crate) type ServiceManifestSystemCheckFn = Rc<dyn Fn() -> i32>;
 /// `serviceManifestSystemReconcile`.
 pub(crate) type ServiceManifestSystemReconcileFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `wm.Detect` (name, live).
+pub(crate) type WmDetectFn = Rc<dyn Fn() -> (String, bool)>;
+/// `wm.Open().Caps()` as (provider name, portal backend).
+pub(crate) type PortalCapsFn = Rc<dyn Fn() -> Option<(String, String)>>;
+/// `userUnitMainPID`.
+pub(crate) type PortalMainPidFn = Rc<dyn Fn(&str) -> i32>;
+/// `sessionStartTicks`.
+pub(crate) type SessionStartTicksFn = Rc<dyn Fn() -> Option<u64>>;
+/// `portalInterfaceExposed`.
+pub(crate) type PortalInterfaceExposedFn = Rc<dyn Fn(&str) -> (bool, bool)>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -196,6 +209,11 @@ pub(crate) struct Hooks {
     pub service_manifest_reconcile: ServiceManifestReconcileFn,
     pub service_manifest_system_check: ServiceManifestSystemCheckFn,
     pub service_manifest_system_reconcile: ServiceManifestSystemReconcileFn,
+    pub wm_detect: WmDetectFn,
+    pub portal_caps: PortalCapsFn,
+    pub portal_main_pid: PortalMainPidFn,
+    pub session_start_ticks: SessionStartTicksFn,
+    pub portal_interface_exposed: PortalInterfaceExposedFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -378,6 +396,52 @@ impl Default for Hooks {
             }),
             service_manifest_system_reconcile: Rc::new(|| {
                 crate::sys::sudo(&["redku-host", "svc", "reconcile", "--system"])
+            }),
+            wm_detect: Rc::new(|| {
+                let detected = redku_wm::detect::detect();
+                (detected.name, detected.live)
+            }),
+            portal_caps: Rc::new(|| {
+                redku_wm::Client::open()
+                    .caps()
+                    .ok()
+                    .map(|caps| (caps.name, caps.portal_backend))
+            }),
+            portal_main_pid: Rc::new(|unit: &str| {
+                if default_init_system()
+                    .map(|init| init != "systemd")
+                    .unwrap_or(true)
+                {
+                    return 0;
+                }
+                crate::sys::run_out(
+                    "systemctl",
+                    &["--user", "show", unit, "--property=MainPID", "--value"],
+                )
+                .ok()
+                .and_then(|out| out.trim().parse::<i32>().ok())
+                .unwrap_or(0)
+            }),
+            session_start_ticks: Rc::new(portal_session::session_start_ticks),
+            portal_interface_exposed: Rc::new(|iface: &str| {
+                let (out, _code, err) = crate::sys::run_out_timeout(
+                    "busctl",
+                    &[
+                        "--user",
+                        "introspect",
+                        "org.freedesktop.portal.Desktop",
+                        "/org/freedesktop/portal/desktop",
+                    ],
+                    2,
+                );
+                if err.is_some() {
+                    // No bus to interrogate: not probeable.
+                    if out.trim().is_empty() {
+                        return (false, false);
+                    }
+                }
+                let exposed = out.split_whitespace().any(|field| field == iface);
+                (exposed, true)
             }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
@@ -964,6 +1028,21 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "user service activation",
         Rc::new(service_manifest::reconcile_service_manifest),
+        &mut checks,
+    );
+    push(
+        "desktop session components",
+        Rc::new(session_components::reconcile_session_components),
+        &mut checks,
+    );
+    push(
+        "desktop portal routing",
+        Rc::new(portal_routing::reconcile_portal_routing),
+        &mut checks,
+    );
+    push(
+        "desktop portal session",
+        Rc::new(portal_session::reconcile_portal_session),
         &mut checks,
     );
     // dev residue, desktop store, app aliases, clickfinger, cursor
