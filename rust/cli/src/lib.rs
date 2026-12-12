@@ -8,9 +8,11 @@
 //! them until each lands its parity gate and the packaging cutover flips.
 
 pub mod doctor;
+pub mod importer;
 pub mod keyboard;
 pub mod keyring;
 pub mod limine_efi;
+pub mod recovery;
 pub mod ryokumanifest;
 pub mod sys;
 pub mod updater;
@@ -127,8 +129,16 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "recovery" => match recovery::run(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
+        "import" => match importer::run(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         // Commands the Go binary wires but this slice does not port yet.
-        "recovery" | "plugin" | "verify" | "security-key" | "import" => die(&format!(
+        "plugin" | "verify" | "security-key" => die(&format!(
             "the {command} command is not yet ported to the Rust CLI"
         )),
         other => die(&format!("unknown command: {other}")),
@@ -197,7 +207,7 @@ mod tests {
 
     #[test]
     fn unported_commands_exit_1_with_a_clear_message() {
-        for command in ["plugin", "keyring", "recovery"] {
+        for command in ["plugin", "verify", "security-key"] {
             assert_eq!(dispatch(command, &[]), 1, "command {command:?}");
         }
     }
