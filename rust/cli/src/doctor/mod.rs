@@ -65,6 +65,7 @@ pub(crate) mod obsidian;
 pub(crate) mod package_channel;
 pub(crate) mod pacman_candy;
 pub(crate) mod pacman_lock;
+pub(crate) mod pacnew;
 pub(crate) mod paths;
 pub(crate) mod phantom_output;
 pub(crate) mod portal_routing;
@@ -349,6 +350,8 @@ pub(crate) type NvidiaModuleDirFn = Rc<dyn Fn() -> String>;
 pub(crate) type NvidiaRestartStatusFn = Rc<dyn Fn() -> crate::updater::update::NvidiaRestartStatus>;
 /// `nvidiaPackageInstalled`.
 pub(crate) type NvidiaPackageInstalledFn = Rc<dyn Fn(&str) -> bool>;
+/// `boxInstalledAt`.
+pub(crate) type BoxInstalledAtFn = Rc<dyn Fn() -> Option<std::time::SystemTime>>;
 /// `readAsusAuraStatus`.
 pub(crate) type AsusAuraStatusFn = Rc<dyn Fn() -> asus_aura::AsusAuraStatus>;
 /// `asusProviderAvailable`.
@@ -473,6 +476,7 @@ pub(crate) struct Hooks {
     pub nvidia_module_dir: NvidiaModuleDirFn,
     pub nvidia_restart_status: NvidiaRestartStatusFn,
     pub nvidia_package_installed: NvidiaPackageInstalledFn,
+    pub box_installed_at: BoxInstalledAtFn,
     pub asus_aura_status: AsusAuraStatusFn,
     pub asus_provider_available: AsusProviderAvailableFn,
     pub install_asus_aura: InstallAsusAuraFn,
@@ -974,6 +978,12 @@ impl Default for Hooks {
                 } else {
                     crate::sys::pkg_installed(name)
                 }
+            }),
+            box_installed_at: Rc::new(|| {
+                let first = std::fs::read_to_string("/var/log/pacman.log")
+                    .ok()
+                    .and_then(|body| body.lines().next().map(str::to_string));
+                first.and_then(|line| pacnew::parse_pacman_log_stamp(&line))
             }),
             nvidia_restart_status: Rc::new(|| {
                 crate::updater::update::detect_nvidia_restart(
@@ -1983,6 +1993,16 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "NVIDIA sleep units",
         Rc::new(nvidia_modeset::reconcile_nvidia_sleep_units),
+        &mut checks,
+    );
+    push(
+        pacnew::pending_config_check_name(hooks),
+        Rc::new(pacnew::reconcile_pacnew),
+        &mut checks,
+    );
+    push(
+        "orphaned packages",
+        Rc::new(pacnew::reconcile_orphans),
         &mut checks,
     );
     if let Some(restart) = nvidia_restart::nvidia_restart_check(hooks) {
