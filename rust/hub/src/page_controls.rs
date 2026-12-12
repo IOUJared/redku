@@ -17,8 +17,7 @@
 //! drag-to-reorder of the preview blocks (`controls.sections`), and
 //! Restore panel (`defaults()`).
 //!
-//! Deviations from the QML page: drag-to-reorder becomes Up/Down
-//! buttons (the GPUI slice has no drag payload for blocks);
+//! Deviations from the QML page:
 //! `position` and `edgeGap` ride through `normalize()` in QML without
 //! an editor, so here they get rows of their own (Segmented position,
 //! slider/stepper/text edge gap) editing the same fields inside the
@@ -590,6 +589,54 @@ fn stepper_control(
 }
 
 // ---------------------------------------------------------------------------
+// Section drag payload (GPUI drag: the row follows the cursor as a
+// chip, drops reorder — QML drags the block itself).
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct SectionDrag {
+    id: String,
+    label: String,
+    position: gpui::Point<gpui::Pixels>,
+}
+
+impl SectionDrag {
+    fn new(id: &str, label: &str) -> Self {
+        SectionDrag {
+            id: id.to_string(),
+            label: label.to_string(),
+            position: gpui::Point::default(),
+        }
+    }
+
+    fn with_position(mut self, position: gpui::Point<gpui::Pixels>) -> Self {
+        self.position = position;
+        self
+    }
+}
+
+impl Render for SectionDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .pl(self.position.x - px(60.))
+            .pt(self.position.y - px(14.))
+            .child(
+                div()
+                    .w(px(120.))
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgba(PANEL))
+                    .border_1()
+                    .border_color(rgba(ACCENT))
+                    .text_color(rgba(TEXT))
+                    .text_center()
+                    .text_size(px(12.))
+                    .child(self.label.clone()),
+            )
+    }
+}
+
+// ---------------------------------------------------------------------------
 // ControlsPage
 // ---------------------------------------------------------------------------
 
@@ -704,14 +751,13 @@ impl ControlsPage {
         self.patch(cx, next);
     }
 
-    fn move_section_by(&mut self, cx: &mut Context<Self>, id: &str, delta: i64) {
+    fn move_section_to(&mut self, cx: &mut Context<Self>, id: &str, target: usize) {
         let sections = control_sections(&self.config);
-        let Some(from) = sections.iter().position(|(section_id, _)| section_id == id) else {
+        let Some(from_idx) = sections.iter().position(|(section_id, _)| section_id == id) else {
             return;
         };
-        let target =
-            (from as i64 + delta).clamp(0, sections.len().saturating_sub(1) as i64) as usize;
-        if from == target {
+        let target = target.min(sections.len().saturating_sub(1));
+        if from_idx == target {
             return;
         }
         let next = with_section_moved(&self.config, id, target);
@@ -890,9 +936,8 @@ impl ControlsPage {
         let selected = self.selected_section == id;
         let picked = id.to_string();
         let toggle_id = id.to_string();
-        let up_id = id.to_string();
-        let down_id = id.to_string();
-        let count = control_sections(&self.config).len();
+        let drag_payload = SectionDrag::new(id, &label);
+        let drag_id = id.to_string();
 
         div()
             .flex()
@@ -906,6 +951,10 @@ impl ControlsPage {
             .border_color(rgba(if selected { ACCENT } else { BORDER }))
             .bg(rgba(if selected { PANEL } else { BG }))
             .opacity(if visible { 1.0 } else { 0.6 })
+            .on_drop(cx.listener(move |this, drag: &SectionDrag, _ev, cx| {
+                this.selected_section = drag.id.clone();
+                this.move_section_to(cx, &drag.id, index);
+            }))
             .child(
                 div()
                     .id(format!("controls-select-{id}"))
@@ -914,7 +963,17 @@ impl ControlsPage {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .cursor_pointer()
+                    .cursor_move()
+                    .on_drag(drag_payload, |drag, position, _window, cx| {
+                        cx.new(|_| drag.clone().with_position(position))
+                    })
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _ev, _w, cx| {
+                            this.selected_section = drag_id.clone();
+                            cx.notify();
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _ev, _w, cx| {
                         this.selected_section = picked.clone();
                         cx.notify();
@@ -944,29 +1003,6 @@ impl ControlsPage {
                         .map(|(_, shown)| *shown)
                         .unwrap_or(false);
                     this.set_section_visible(cx, &toggle_id, !current);
-                }),
-            ))
-            .child(small_button(
-                format!("controls-up-{up_id}"),
-                "↑",
-                false,
-                index > 0,
-                cx.listener(move |this, _ev, _w, cx| {
-                    if index_of_section(&this.config, &up_id).is_some_and(|at| at > 0) {
-                        this.move_section_by(cx, &up_id, -1);
-                    }
-                }),
-            ))
-            .child(small_button(
-                format!("controls-down-{down_id}"),
-                "↓",
-                false,
-                index + 1 < count,
-                cx.listener(move |this, _ev, _w, cx| {
-                    let len = control_sections(&this.config).len();
-                    if index_of_section(&this.config, &down_id).is_some_and(|at| at + 1 < len) {
-                        this.move_section_by(cx, &down_id, 1);
-                    }
                 }),
             ))
             .into_any()
@@ -1074,12 +1110,6 @@ impl ControlsPage {
         }
         card.into_any()
     }
-}
-
-fn index_of_section(config: &Value, id: &str) -> Option<usize> {
-    control_sections(config)
-        .iter()
-        .position(|(section_id, _)| section_id == id)
 }
 
 impl Render for ControlsPage {
