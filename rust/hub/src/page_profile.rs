@@ -45,6 +45,7 @@ use serde_json::{json, Value};
 
 use crate::backend;
 use crate::text_field::TextField;
+use redku_i18n::t;
 
 // Palette matching main.rs.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -1028,14 +1029,18 @@ impl ProfilePage {
             rices,
             rice_error,
             preflight: preflight_summary(),
-            capture_name: make_field(cx, "Name for the captured rice (e.g. My Setup)", ""),
+            capture_name: make_field(cx, t("Name for the captured rice (e.g. My Setup)"), ""),
             capture_force: false,
-            rice_export_dir: make_field(cx, "Export directory for rice export (e.g. ~/rices)", ""),
-            rice_import_dir: make_field(cx, "Folder holding a rice.json to import", ""),
+            rice_export_dir: make_field(
+                cx,
+                t("Export directory for rice export (e.g. ~/rices)"),
+                "",
+            ),
+            rice_import_dir: make_field(cx, t("Folder holding a rice.json to import"), ""),
             armed_delete: None,
             profile,
             profile_path,
-            name_field: make_field(cx, "display name on the plate", &name_initial),
+            name_field: make_field(cx, t("display name on the plate"), &name_initial),
             tagline_field: make_field(
                 cx,
                 "A live specimen - cracked, shot on black.",
@@ -1917,7 +1922,7 @@ impl ProfilePage {
                         .justify_center()
                         .text_size(px(24.))
                         .text_color(rgba(DIM))
-                        .child("+"),
+                        .child(t("+")),
                 );
             }
         }
@@ -1972,7 +1977,7 @@ impl ProfilePage {
                         .justify_center()
                         .text_size(px(12.))
                         .text_color(rgba(FAINT))
-                        .child("no hero image"),
+                        .child(t("no hero image")),
                 );
             }
         }
@@ -2026,7 +2031,7 @@ impl ProfilePage {
                     .bottom(px(6.))
                     .text_size(px(10.))
                     .text_color(rgba(FAINT))
-                    .child("drag to frame"),
+                    .child(t("drag to frame")),
             );
 
         let mut tiles = div().flex().flex_row().flex_wrap().gap_2();
@@ -2086,7 +2091,7 @@ impl ProfilePage {
             .flex()
             .flex_col()
             .gap_2()
-            .child(section_header("HERO"))
+            .child(section_header(t("HERO")))
             .child(tiles)
             .child(self.hero_slider(cx, 0, "Zoom", 1.0, 3.0, zoom, &self.zoom_cell.clone()));
         if kind == "custom" {
@@ -2462,13 +2467,13 @@ impl ProfilePage {
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("\u{529b}"),
+                            .child(t("\u{529b}")),
                     )
                     .child(
                         div()
                             .text_size(px(10.))
                             .text_color(rgba(DIM))
-                            .child("\u{00b7}  SYSTEM DOSSIER"),
+                            .child(t("\u{00b7}  SYSTEM DOSSIER")),
                     ),
             )
             .child(
@@ -2512,7 +2517,7 @@ impl ProfilePage {
                                 .text_size(px(10.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgba(FAINT))
-                                .child("LIVE TELEMETRY"),
+                                .child(t("LIVE TELEMETRY")),
                         ),
                 )
                 .child(callouts);
@@ -2639,7 +2644,7 @@ impl ProfilePage {
                             .text_size(px(10.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(FAINT))
-                            .child("SIGNAL"),
+                            .child(t("SIGNAL")),
                     )
                     .child(
                         img(signal_path)
@@ -2677,7 +2682,7 @@ impl ProfilePage {
                         .bg(rgba(ACCENT))
                         .text_color(rgba(ON_ACCENT))
                         .text_size(px(11.))
-                        .child("CURRENT")
+                        .child(t("CURRENT"))
                         .into_any()
                 } else if rice.live {
                     div()
@@ -2688,7 +2693,7 @@ impl ProfilePage {
                         .border_color(rgba(FIELD_BORDER))
                         .text_color(rgba(DIM))
                         .text_size(px(11.))
-                        .child("LIVE WALL")
+                        .child(t("LIVE WALL"))
                         .into_any()
                 } else {
                     div().into_any()
@@ -2780,7 +2785,7 @@ impl ProfilePage {
 
     fn rice_section(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let mut sections: Vec<gpui::AnyElement> = Vec::new();
-        sections.push(section_header("RICES — WHOLE-DESKTOP LOOKS"));
+        sections.push(section_header(t("RICES — WHOLE-DESKTOP LOOKS")));
         if let Some(err) = &self.rice_error {
             sections.push(
                 div()
@@ -2794,7 +2799,7 @@ impl ProfilePage {
             sections.push(
                 div()
                     .text_color(rgba(FAINT))
-                    .child("No rices yet. Capture the current desktop below.")
+                    .child(t("No rices yet. Capture the current desktop below."))
                     .into_any(),
             );
         }
@@ -2837,12 +2842,12 @@ impl ProfilePage {
                         .flex_row()
                         .gap_2()
                         .child(
-                            ghost_button("rice-restore-prev", "Restore previous").on_click(
+                            ghost_button("rice-restore-prev", t("Restore previous")).on_click(
                                 cx.listener(|this, _event, _window, cx| this.restore_rice(cx, true)),
                             ),
                         )
                         .child(
-                            ghost_button("rice-restore", "Restore baseline").on_click(
+                            ghost_button("rice-restore", t("Restore baseline")).on_click(
                                 cx.listener(|this, _event, _window, cx| this.restore_rice(cx, false)),
                             ),
                         )
@@ -2858,7 +2863,7 @@ impl ProfilePage {
                         .gap_2()
                         .child(div().w(px(280.)).child(self.rice_export_dir.clone()))
                         .child(
-                            ghost_button("rice-refresh", "Refresh list").on_click(cx.listener(
+                            ghost_button("rice-refresh", t("Refresh list")).on_click(cx.listener(
                                 |this, _event, _window, cx| this.refresh_from_button(cx),
                             )),
                         )
@@ -2874,7 +2879,7 @@ impl ProfilePage {
                         .gap_2()
                         .child(div().w(px(280.)).child(self.rice_import_dir.clone()))
                         .child(
-                            ghost_button("rice-import", "Import").on_click(
+                            ghost_button("rice-import", t("Import")).on_click(
                                 cx.listener(|this, _event, _window, cx| this.import_rice(cx)),
                             ),
                         )
@@ -2884,7 +2889,7 @@ impl ProfilePage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(FAINT))
-                        .child("No rename verb exists: Fork makes “<slug>-copy”; capture --force replaces a name.")
+                        .child(t("No rename verb exists: Fork makes “<slug>-copy”; capture --force replaces a name."))
                         .into_any(),
                 )
                 .into_any(),
@@ -2904,7 +2909,7 @@ impl ProfilePage {
 
     fn plate_section(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let mut sections: Vec<gpui::AnyElement> = Vec::new();
-        sections.push(section_header("PROFILE PLATE — PROFILE.JSON"));
+        sections.push(section_header(t("PROFILE PLATE — PROFILE.JSON")));
 
         let preset = get_string(&self.profile, "preset", "full");
         sections.push(row_shell(
@@ -2993,7 +2998,7 @@ impl ProfilePage {
                     .flex_row()
                     .gap_2()
                     .child(
-                        ghost_button("profile-reset-cancel", "Cancel").on_click(cx.listener(
+                        ghost_button("profile-reset-cancel", t("Cancel")).on_click(cx.listener(
                             |this, _event, _window, cx| {
                                 this.confirming_reset = false;
                                 cx.notify();
@@ -3001,7 +3006,7 @@ impl ProfilePage {
                         )),
                     )
                     .child(
-                        solid_button("profile-reset-confirm", "Reset").on_click(
+                        solid_button("profile-reset-confirm", t("Reset")).on_click(
                             cx.listener(|this, _event, _window, cx| this.reset_profile(cx)),
                         ),
                     )
@@ -3011,7 +3016,7 @@ impl ProfilePage {
             sections.push(row_shell(
                 "Reset",
                 "Clear every customization back to the stock plate.",
-                ghost_button("profile-reset", "Reset")
+                ghost_button("profile-reset", t("Reset"))
                     .on_click(cx.listener(|this, _event, _window, cx| {
                         this.confirming_reset = true;
                         cx.notify();
@@ -3020,11 +3025,11 @@ impl ProfilePage {
             ));
         }
 
-        sections.push(section_header("SHARE PROFILE (.RYOPROFILE)"));
+        sections.push(section_header(t("SHARE PROFILE (.RYOPROFILE)")));
         sections.push(row_shell(
             "Export profile",
             "Packs profile.json (+ custom hero) into redku-<user>.ryoprofile in the folder you pick.",
-            ghost_button("profile-export-pick", "Choose folder\u{2026}").on_click(
+            ghost_button("profile-export-pick", t("Choose folder\u{2026}")).on_click(
                 cx.listener(|_this, _event, _window, cx| {
                     crate::live::prompt_for_files(
                         cx,
@@ -3051,7 +3056,7 @@ impl ProfilePage {
         sections.push(row_shell(
             "Import profile",
             "Unpacks a .ryoprofile, replacing profile.json.",
-            ghost_button("profile-import-pick", "Choose file\u{2026}")
+            ghost_button("profile-import-pick", t("Choose file\u{2026}"))
                 .on_click(cx.listener(|_this, _event, _window, cx| {
                     crate::live::prompt_for_files(
                         cx,
@@ -3100,12 +3105,12 @@ impl Render for ProfilePage {
                             .text_size(px(20.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(TEXT))
-                            .child("Profile"),
+                            .child(t("Profile")),
                     )
                     .child(
                         div()
                             .text_color(rgba(DIM))
-                            .child("Your dossier plate, and the whole-desktop looks (rices) you can save and share."),
+                            .child(t("Your dossier plate, and the whole-desktop looks (rices) you can save and share.")),
                     ),
             )
             .child(notice_line(&self.notice.clone(), self.notice_error))

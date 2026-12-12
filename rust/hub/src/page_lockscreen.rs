@@ -42,6 +42,7 @@ use serde_json::{json, Map, Value};
 
 use crate::backend;
 use crate::text_field::TextField;
+use redku_i18n::t;
 
 // Palette shared with main.rs.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -1055,7 +1056,7 @@ impl LockscreenPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let (fp_tx, fp_rx) = mpsc::channel::<FpMsg>();
         let (skin_tx, skin_rx) = mpsc::channel::<SkinMsg>();
-        let skin_query = make_field(cx, "Filter\u{2026}", "");
+        let skin_query = make_field(cx, t("Filter\u{2026}"), "");
         let skin_query_sub = cx.observe(&skin_query, |_this, _entity, cx| {
             cx.notify();
         });
@@ -1072,7 +1073,7 @@ impl LockscreenPage {
             keyring_pending: String::new(),
             keyring_convert_for: String::new(),
             keyring_confirm_reset: false,
-            keyring_pw_field: make_password_field(cx, "Current keyring password", ""),
+            keyring_pw_field: make_password_field(cx, t("Current keyring password"), ""),
             fp_enabled: true,
             fp_device: String::new(),
             fp_device_name: String::new(),
@@ -1085,7 +1086,7 @@ impl LockscreenPage {
             fp_user: user_name(),
             fp_new_finger: String::new(),
             fp_naming: false,
-            name_field: make_field(cx, "e.g. right index", ""),
+            name_field: make_field(cx, t("e.g. right index"), ""),
             fp_remove_all_armed: false,
             fp_delete_armed_for: String::new(),
             fp_armed_at: None,
@@ -2168,7 +2169,7 @@ impl LockscreenPage {
             .flex()
             .flex_col()
             .gap_2()
-            .child(section_header("KEYRING"));
+            .child(section_header(t("KEYRING")));
         let modes: [(&str, &str); 3] = [
             ("unlock-on-login", "Unlock at sign-in"),
             ("never-ask", "Never ask"),
@@ -2249,7 +2250,7 @@ impl LockscreenPage {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(section_header("FINGERPRINT"))
+                .child(section_header(t("FINGERPRINT")))
                 .child(
                     div()
                         .flex_1()
@@ -2381,7 +2382,7 @@ impl LockscreenPage {
             "Off: the lock keeps the prompt exactly as the sign-in stack opened it"
         };
         card = card
-            .child(section_header("PASSWORD PROMPT"))
+            .child(section_header(t("PASSWORD PROMPT")))
             .child(toggle_row(
                 "Retry a waiting password prompt",
                 retry_desc,
@@ -2395,7 +2396,7 @@ impl LockscreenPage {
             ));
 
         // enrolled prints
-        card = card.child(section_header("PRINTS"));
+        card = card.child(section_header(t("PRINTS")));
         if self.fp_fingers.is_empty() {
             card = card
                 .child(self.dim_text("No prints yet. Enroll one below and it will show up here."));
@@ -2564,7 +2565,7 @@ impl LockscreenPage {
             div()
                 .text_size(px(40.))
                 .text_color(rgba(TEXT))
-                .child("\u{2713}")
+                .child(t("\u{2713}"))
                 .into_any()
         } else if mode == "enroll" && self.fp_stages_total > 0 {
             div()
@@ -2602,7 +2603,7 @@ impl LockscreenPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("Enrolled. Name it so the list stays readable."),
+                        .child(t("Enrolled. Name it so the list stays readable.")),
                 )
                 .child(div().w_full().child(self.name_field.clone()));
         } else {
@@ -2793,7 +2794,7 @@ impl LockscreenPage {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(section_header("SECURITY KEY / PASSKEY"))
+                    .child(section_header(t("SECURITY KEY / PASSKEY")))
                     .child(
                         div()
                             .flex_1()
@@ -2845,7 +2846,7 @@ impl LockscreenPage {
                 div()
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgba(TEXT))
-                    .child("Use passkey for"),
+                    .child(t("Use passkey for")),
             );
             for (target, label, desc, on, dimmed_extra) in targets {
                 let target_owned = target.to_string();
@@ -2868,7 +2869,7 @@ impl LockscreenPage {
                 div()
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgba(TEXT))
-                    .child("Security key behavior"),
+                    .child(t("Security key behavior")),
             );
             let either_selected = self.sk_auth_mode != "mfa";
             let mfa_selected = self.sk_auth_mode == "mfa";
@@ -2976,7 +2977,7 @@ impl LockscreenPage {
             ));
         }
 
-        card = card.child(section_header("PASSKEYS"));
+        card = card.child(section_header(t("PASSKEYS")));
         for (i, entry) in self.sk_credential_ids.iter().enumerate() {
             let id = credential_id(entry);
             let remove_id = id.clone();
@@ -3067,7 +3068,7 @@ impl LockscreenPage {
                         .text_size(px(13.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(TEXT))
-                        .child("Sign-in, Fingerprint & Security key"),
+                        .child(t("Sign-in, Fingerprint & Security key")),
                 )
                 .child(div().text_color(rgba(DIM)).child(chevron.to_string()))
                 .child(
@@ -3159,7 +3160,7 @@ impl LockscreenPage {
                         .justify_center()
                         .text_size(px(11.))
                         .text_color(rgba(FAINT))
-                        .child("no preview"),
+                        .child(t("no preview")),
                 );
             }
         }
@@ -3175,7 +3176,7 @@ impl LockscreenPage {
                     .text_size(px(12.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgba(TEXT))
-                    .child("Applying\u{2026}"),
+                    .child(t("Applying\u{2026}")),
             );
         }
         hero = hero.child(
@@ -3197,7 +3198,7 @@ impl LockscreenPage {
                     cx.stop_propagation();
                     this.preview_skin(cx, slug_preview.clone());
                 }))
-                .child("\u{25b6} Preview"),
+                .child(t("\u{25b6} Preview")),
         );
 
         let mut body = div()
@@ -3288,7 +3289,7 @@ impl LockscreenPage {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(section_header("LOCK SKINS"))
+                .child(section_header(t("LOCK SKINS")))
                 .child(div().flex_1())
                 .child(div().w(px(220.)).child(self.skin_query.clone())),
         );
@@ -3370,7 +3371,7 @@ impl Render for LockscreenPage {
                         .text_size(px(20.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(TEXT))
-                        .child("Lockscreen"),
+                        .child(t("Lockscreen")),
                 )
                 .child(small_button(
                     "lock-rescan".to_string(),

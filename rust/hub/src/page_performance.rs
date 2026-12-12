@@ -36,6 +36,7 @@ use gpui::{
 use serde_json::{json, Map, Value};
 
 use crate::backend;
+use redku_i18n::t;
 
 // Palette shared with main.rs / page_global.rs.
 const BG: u32 = 0x1a1d24ff;
@@ -824,14 +825,14 @@ impl Render for PerformancePage {
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(DIM))
-                            .child("SYSTEM"),
+                            .child(t("SYSTEM")),
                     )
                     .child(
                         div()
                             .text_size(px(22.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(TEXT))
-                            .child("Performance"),
+                            .child(t("Performance")),
                     )
                     .child(
                         div().text_size(px(13.)).text_color(rgba(DIM)).child(

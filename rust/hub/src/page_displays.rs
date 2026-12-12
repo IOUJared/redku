@@ -43,6 +43,7 @@ use serde_json::{json, Value};
 
 use crate::backend;
 use crate::text_field::TextField;
+use redku_i18n::t;
 
 // Palette shared with main.rs.
 const BG: u32 = 0x1a1d24ff;
@@ -851,15 +852,15 @@ impl DisplaysPage {
             settings_frame: json!({}),
             ui_scale_live: HashMap::new(),
             bar_live: HashMap::new(),
-            x_field: make_field(cx, "0", "0"),
-            y_field: make_field(cx, "0", "0"),
-            custom_w_field: make_field(cx, "", "Width"),
-            custom_h_field: make_field(cx, "", "Height"),
-            custom_hz_field: make_field(cx, "", "Hz"),
-            profile_field: make_field(cx, "", "Profile name…"),
-            preset_field: make_field(cx, "", "Preset name…"),
-            night_start_field: make_field(cx, "", "e.g. 22:00"),
-            night_stop_field: make_field(cx, "", "e.g. 7:00"),
+            x_field: make_field(cx, t("0"), "0"),
+            y_field: make_field(cx, t("0"), "0"),
+            custom_w_field: make_field(cx, t(""), "Width"),
+            custom_h_field: make_field(cx, t(""), "Height"),
+            custom_hz_field: make_field(cx, t(""), "Hz"),
+            profile_field: make_field(cx, t(""), "Profile name…"),
+            preset_field: make_field(cx, t(""), "Preset name…"),
+            night_start_field: make_field(cx, t(""), "e.g. 22:00"),
+            night_stop_field: make_field(cx, t(""), "e.g. 7:00"),
             night_on: false,
             night_temp: 4000,
             night_schedule: "off".to_string(),
@@ -1728,7 +1729,7 @@ impl DisplaysPage {
                 cx.notify();
             }))
             .child(shown)
-            .child(div().text_color(rgba(DIM)).child("▾"))
+            .child(div().text_color(rgba(DIM)).child(t("▾")))
             .into_any()
     }
 
@@ -1745,7 +1746,7 @@ impl DisplaysPage {
                 this.expanded_pick = Some(PickKind::Custom);
                 cx.notify();
             }))
-            .child("Custom…")
+            .child(t("Custom…"))
             .into_any()
     }
 
@@ -1830,7 +1831,7 @@ impl DisplaysPage {
                     list = list.child(
                         div()
                             .text_color(rgba(DIM))
-                            .child("No advertised modes; use Custom below."),
+                            .child(t("No advertised modes; use Custom below.")),
                     );
                 }
             }
@@ -1878,10 +1879,10 @@ impl DisplaysPage {
                     .items_center()
                     .gap_2()
                     .child(div().w(px(92.)).child(self.custom_w_field.clone()))
-                    .child(div().text_color(rgba(DIM)).child("×"))
+                    .child(div().text_color(rgba(DIM)).child(t("×")))
                     .child(div().w(px(92.)).child(self.custom_h_field.clone()))
                     .child(div().w(px(72.)).child(self.custom_hz_field.clone()))
-                    .child(div().text_color(rgba(DIM)).child("Hz"));
+                    .child(div().text_color(rgba(DIM)).child(t("Hz")));
                 let body = div().flex().flex_col().gap_3().child(form).child(
                     div()
                         .flex()
@@ -2156,7 +2157,7 @@ impl DisplaysPage {
                         .text_size(px(10.))
                         .font_family("monospace")
                         .text_color(rgba(FAINT))
-                        .child("MIRROR"),
+                        .child(t("MIRROR")),
                 );
             }
             if is_main {
@@ -2168,7 +2169,7 @@ impl DisplaysPage {
                         .text_size(px(10.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(ACCENT))
-                        .child("MAIN"),
+                        .child(t("MAIN")),
                 );
             }
             canvas = canvas.child(tile);
@@ -2329,7 +2330,7 @@ impl DisplaysPage {
         let Some(mon) = self.sel().cloned() else {
             return div()
                 .text_color(rgba(DIM))
-                .child("Select a display to configure it.")
+                .child(t("Select a display to configure it."))
                 .into_any();
         };
         let idx = self.selected;
@@ -2343,10 +2344,10 @@ impl DisplaysPage {
                 .text_size(px(11.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(rgba(ACCENT))
-                .child("MAIN")
+                .child(t("MAIN"))
                 .into_any()
         } else if mon.disabled {
-            div().text_color(rgba(FAINT)).child("—").into_any()
+            div().text_color(rgba(FAINT)).child(t("—")).into_any()
         } else {
             Self::action_button(
                 cx,
@@ -2356,7 +2357,7 @@ impl DisplaysPage {
                 move |this, cx| this.set_main(idx, cx),
             )
         };
-        rows.push(Self::row_shell("MAIN DISPLAY", "", None, main_control));
+        rows.push(Self::row_shell(t("MAIN DISPLAY"), "", None, main_control));
 
         // ENABLED
         {
@@ -2591,7 +2592,7 @@ impl DisplaysPage {
             .items_center()
             .gap_2()
             .child(div().w(px(110.)).child(self.x_field.clone()))
-            .child(div().text_color(rgba(DIM)).child("px"))
+            .child(div().text_color(rgba(DIM)).child(t("px")))
             .child(Self::action_button(
                 cx,
                 format!("disp-x-dec-{idx}"),
@@ -2611,7 +2612,7 @@ impl DisplaysPage {
             .items_center()
             .gap_2()
             .child(div().w(px(110.)).child(self.y_field.clone()))
-            .child(div().text_color(rgba(DIM)).child("px"))
+            .child(div().text_color(rgba(DIM)).child(t("px")))
             .child(Self::action_button(
                 cx,
                 format!("disp-y-dec-{idx}"),
@@ -2649,7 +2650,7 @@ impl DisplaysPage {
                         ))
                         .into_any(),
                 ),
-                Self::row_shell("Y", "", None, y_row.into_any()),
+                Self::row_shell(t("Y"), "", None, y_row.into_any()),
             ],
         )
     }
@@ -2692,7 +2693,7 @@ impl DisplaysPage {
                     .px_4()
                     .pb_3()
                     .text_color(rgba(FAINT))
-                    .child("(no saved profiles)")
+                    .child(t("(no saved profiles)"))
                     .into_any(),
             );
         }
@@ -2796,7 +2797,7 @@ impl DisplaysPage {
                     .px_4()
                     .pb_3()
                     .text_color(rgba(FAINT))
-                    .child("(no resolution presets)")
+                    .child(t("(no resolution presets)"))
                     .into_any(),
             );
         }
@@ -3202,14 +3203,14 @@ impl Render for DisplaysPage {
                                             .text_size(px(11.))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(rgba(DIM))
-                                            .child("— DEVICES"),
+                                            .child(t("— DEVICES")),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(22.))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(rgba(TEXT))
-                                            .child("Displays"),
+                                            .child(t("Displays")),
                                     ),
                             )
                             .child(

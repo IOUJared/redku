@@ -38,6 +38,7 @@ use serde_json::Value;
 
 use crate::backend;
 use crate::text_field::{Submitted, TextField};
+use redku_i18n::t;
 
 // Palette matching main.rs.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -622,15 +623,15 @@ impl UsersPage {
             Vec::new()
         };
         let (users_supported, unsupported_reason) = load_users_gate();
-        let pw_field = make_password_field(cx, "Password");
-        let pw_confirm_field = make_password_field(cx, "Repeat password");
-        let limit_field = make_field(cx, "For example, 128", "");
-        let remove_confirm_field = make_field(cx, "type the user name to erase", "");
-        let add_name = make_field(cx, "sam", "");
-        let add_full_name = make_field(cx, "Sam Rivera", "");
-        let add_password = make_password_field(cx, "Password");
-        let add_confirm = make_password_field(cx, "Repeat password");
-        let add_limit_field = make_field(cx, "GiB \u{00b7} blank means no limit", "");
+        let pw_field = make_password_field(cx, t("Password"));
+        let pw_confirm_field = make_password_field(cx, t("Repeat password"));
+        let limit_field = make_field(cx, t("For example, 128"), "");
+        let remove_confirm_field = make_field(cx, t("type the user name to erase"), "");
+        let add_name = make_field(cx, t("sam"), "");
+        let add_full_name = make_field(cx, t("Sam Rivera"), "");
+        let add_password = make_password_field(cx, t("Password"));
+        let add_confirm = make_password_field(cx, t("Repeat password"));
+        let add_limit_field = make_field(cx, t("GiB \u{00b7} blank means no limit"), "");
         // Enter submits from the confirm/limit fields (QML onAccepted).
         let _submit_subs = vec![
             cx.subscribe(
@@ -1235,7 +1236,7 @@ impl UsersPage {
                                         .bg(rgba(ACCENT))
                                         .text_color(rgba(ON_ACCENT))
                                         .text_size(px(11.))
-                                        .child("You")
+                                        .child(t("You"))
                                         .into_any()
                                 } else {
                                     div().into_any()
@@ -1363,7 +1364,7 @@ impl UsersPage {
                             .flex_1()
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("PROFILE PICTURE"),
+                            .child(t("PROFILE PICTURE")),
                     )
                     .child(photo_buttons),
             );
@@ -1374,7 +1375,7 @@ impl UsersPage {
             div()
                 .text_size(px(12.))
                 .text_color(rgba(DIM))
-                .child("PERMISSIONS"),
+                .child(t("PERMISSIONS")),
         );
         if can_manage {
             let save_name = name.clone();
@@ -1398,7 +1399,7 @@ impl UsersPage {
                 div()
                     .text_size(px(12.))
                     .text_color(rgba(FAINT))
-                    .child("No optional permissions are available on this system."),
+                    .child(t("No optional permissions are available on this system.")),
             );
         } else {
             let mut chips = div().flex().flex_row().flex_wrap().gap_1();
@@ -1432,7 +1433,7 @@ impl UsersPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("ROLE · Administrator (add another administrator first)"),
+                        .child(t("ROLE · Administrator (add another administrator first)")),
                 );
             } else {
                 card = card.child(
@@ -1441,7 +1442,12 @@ impl UsersPage {
                         .flex_row()
                         .items_center()
                         .gap_3()
-                        .child(div().text_size(px(12.)).text_color(rgba(DIM)).child("ROLE"))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgba(DIM))
+                                .child(t("ROLE")),
+                        )
                         .child(self.segmented_for_user(
                             cx,
                             format!("user-role-{index}"),
@@ -1511,7 +1517,7 @@ impl UsersPage {
             .gap_2()
             .justify_end()
             .child(
-                ghost_button("user-dialog-cancel", "CANCEL")
+                ghost_button("user-dialog-cancel", t("CANCEL"))
                     .opacity(if self.dialog_busy { 0.5 } else { 1.0 })
                     .on_click(cx.listener(|this, _event, _window, cx| {
                         this.close_dialog(cx);
@@ -1637,8 +1643,8 @@ impl UsersPage {
                         &format!("New password for {name}"),
                         "",
                     ))
-                    .child(field_row("NEW PASSWORD", &self.pw_field))
-                    .child(field_row("CONFIRM", &self.pw_confirm_field))
+                    .child(field_row(t("NEW PASSWORD"), &self.pw_field))
+                    .child(field_row(t("CONFIRM"), &self.pw_confirm_field))
                     .child(self.dialog_error_line())
                     .child(self.dialog_buttons(
                         cx,
@@ -1669,7 +1675,7 @@ impl UsersPage {
                         UsersPage::set_limit_mode,
                     ));
                 if self.limit_custom {
-                    body = body.child(field_row("LIMIT IN GiB", &self.limit_field));
+                    body = body.child(field_row(t("LIMIT IN GiB"), &self.limit_field));
                 }
                 let content = body
                     .child(self.dialog_error_line())
@@ -1744,11 +1750,15 @@ impl UsersPage {
                             .flex()
                             .flex_row()
                             .gap_2()
-                            .child(div().flex_1().child(field_row("USER NAME", &self.add_name)))
                             .child(
                                 div()
                                     .flex_1()
-                                    .child(field_row("FULL NAME", &self.add_full_name)),
+                                    .child(field_row(t("USER NAME"), &self.add_name)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(field_row(t("FULL NAME"), &self.add_full_name)),
                             ),
                     )
                     .child(row_shell(
@@ -1770,12 +1780,12 @@ impl UsersPage {
                             .child(
                                 div()
                                     .flex_1()
-                                    .child(field_row("PASSWORD", &self.add_password)),
+                                    .child(field_row(t("PASSWORD"), &self.add_password)),
                             )
                             .child(
                                 div()
                                     .flex_1()
-                                    .child(field_row("CONFIRM", &self.add_confirm)),
+                                    .child(field_row(t("CONFIRM"), &self.add_confirm)),
                             ),
                     );
                 if !self.permission_defs.is_empty() {
@@ -1820,7 +1830,7 @@ impl UsersPage {
                                 div()
                                     .text_size(px(12.))
                                     .text_color(rgba(DIM))
-                                    .child("PERMISSIONS"),
+                                    .child(t("PERMISSIONS")),
                             )
                             .child(chips),
                     );
@@ -1853,7 +1863,7 @@ impl Render for UsersPage {
         let mut sections: Vec<gpui::AnyElement> = Vec::new();
 
         if !self.users_supported {
-            sections.push(section_header("USERS"));
+            sections.push(section_header(t("USERS")));
             sections.push(
                 div()
                     .text_color(rgba(DIM))
@@ -1861,7 +1871,7 @@ impl Render for UsersPage {
                     .into_any(),
             );
         } else {
-            sections.push(section_header("PEOPLE"));
+            sections.push(section_header(t("PEOPLE")));
             sections.push(
                 div()
                     .flex()
@@ -1891,7 +1901,7 @@ impl Render for UsersPage {
                             ),
                     )
                     .child(if can_manage {
-                        solid_button("user-add-open", "ADD PERSON")
+                        solid_button("user-add-open", t("ADD PERSON"))
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.open_panel(cx, Panel::Add);
                             }))
@@ -1909,7 +1919,7 @@ impl Render for UsersPage {
                 sections.push(
                     div()
                         .text_color(rgba(FAINT))
-                        .child("No user accounts were found.")
+                        .child(t("No user accounts were found."))
                         .into_any(),
                 );
             }

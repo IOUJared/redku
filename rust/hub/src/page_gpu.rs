@@ -52,6 +52,7 @@ use serde_json::{json, Value};
 
 use crate::backend;
 use crate::text_field::{Submitted, TextField};
+use redku_i18n::t;
 
 // --- palette (mirrors main.rs / page_window.rs) ----------------------------
 
@@ -1219,7 +1220,7 @@ impl GpuPage {
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.apply_stepper(cx, &dec_scope, &dec_gpu, &dec_id, -1.0, lo, hi, step_by);
             }))
-            .child("−");
+            .child(t("−"));
         let inc_scope = scope.to_string();
         let inc_gpu = gpu.to_string();
         let inc_id = id.to_string();
@@ -1238,7 +1239,7 @@ impl GpuPage {
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.apply_stepper(cx, &inc_scope, &inc_gpu, &inc_id, 1.0, lo, hi, step_by);
             }))
-            .child("+");
+            .child(t("+"));
 
         div()
             .flex()
@@ -1733,7 +1734,7 @@ impl GpuPage {
                     .text_size(px(11.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(dim_c())
-                    .child("PRESETS")
+                    .child(t("PRESETS"))
                     .into_any(),
             );
             let mut flow = div().flex().flex_wrap().gap_2().items_center();
@@ -2155,7 +2156,7 @@ impl Render for GpuPage {
                                 .text_size(px(9.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(dim_c())
-                                .child("DEVICES"),
+                                .child(t("DEVICES")),
                         ),
                 )
                 .child(
@@ -2163,7 +2164,7 @@ impl Render for GpuPage {
                         .text_size(px(22.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(text_c())
-                        .child("Machine"),
+                        .child(t("Machine")),
                 )
                 .child(
                     div()
@@ -2195,7 +2196,7 @@ impl Render for GpuPage {
                             .text_size(px(14.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(text_c())
-                            .child("Couldn't read your graphics hardware."),
+                            .child(t("Couldn't read your graphics hardware.")),
                     )
                     .child(
                         div()
@@ -2267,7 +2268,7 @@ impl Render for GpuPage {
                             .bg(faint_c())
                             .text_size(px(11.))
                             .text_color(text_c())
-                            .child("ERROR"),
+                            .child(t("ERROR")),
                     )
                     .child(
                         div()

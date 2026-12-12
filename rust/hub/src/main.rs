@@ -33,6 +33,7 @@ use gpui::{
     KeyBinding, Render, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
+use redku_i18n::t;
 use text_field::TextField;
 
 actions!(hub, [Quit]);
@@ -91,27 +92,27 @@ impl Section {
 
     fn label(self) -> &'static str {
         match self {
-            Section::Profile => "Profile",
-            Section::Global => "General",
-            Section::Displays => "Displays",
-            Section::Connections => "Connections",
-            Section::Input => "Input",
-            Section::Gpu => "Graphics & Power",
-            Section::Animations => "Animations",
-            Section::Lockscreen => "Lockscreen",
-            Section::WindowManager => "Window Manager",
-            Section::LayerRules => "Layer Rules",
-            Section::BarStudio => "Bar Studio",
-            Section::Desktop => "Desktop",
-            Section::Controls => "Controls",
-            Section::Launcher => "App Launcher",
-            Section::Keybinds => "Keybinds",
-            Section::AppOverrides => "App Overrides",
-            Section::WindowRules => "Window Rules",
-            Section::Performance => "Performance",
-            Section::Session => "Session",
-            Section::Config => "Config",
-            Section::Status => "Status",
+            Section::Profile => t("Profile"),
+            Section::Global => t("General"),
+            Section::Displays => t("Displays"),
+            Section::Connections => t("Connections"),
+            Section::Input => t("Input"),
+            Section::Gpu => t("Graphics & Power"),
+            Section::Animations => t("Animations"),
+            Section::Lockscreen => t("Lockscreen"),
+            Section::WindowManager => t("Window Manager"),
+            Section::LayerRules => t("Layer Rules"),
+            Section::BarStudio => t("Bar Studio"),
+            Section::Desktop => t("Desktop"),
+            Section::Controls => t("Controls"),
+            Section::Launcher => t("App Launcher"),
+            Section::Keybinds => t("Keybinds"),
+            Section::AppOverrides => t("App Overrides"),
+            Section::WindowRules => t("Window Rules"),
+            Section::Performance => t("Performance"),
+            Section::Session => t("Session"),
+            Section::Config => t("Config"),
+            Section::Status => t("Status"),
         }
     }
 }
@@ -312,7 +313,7 @@ impl Hub {
                 .flex_1()
                 .p_6()
                 .text_color(rgba(0x9aa5ceff))
-                .child("Loading…")
+                .child(t("Loading…"))
                 .into_any(),
         }
     }
@@ -353,7 +354,7 @@ impl Hub {
                     .font_weight(FontWeight::BOLD)
                     .text_color(white())
                     .pb_3()
-                    .child("Redku Hub"),
+                    .child(t("Redku Hub")),
             );
         for section in Section::all().iter().copied() {
             let active = section == self.section;
@@ -397,7 +398,7 @@ impl Hub {
                         .text_size(px(12.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(if advanced { 0xe6e9f0ff } else { 0x9aa5ceff }))
-                        .child("Advanced"),
+                        .child(t("Advanced")),
                 )
                 .child(
                     div()
@@ -442,7 +443,7 @@ impl Hub {
     fn render_bar_studio(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let content = match &self.bar {
             None => div()
-                .child("Select Bar Studio to load.")
+                .child(t("Select Bar Studio to load."))
                 .text_color(rgba(0x9aa5ceff))
                 .into_any(),
             Some(Err(err)) => div()
@@ -458,7 +459,7 @@ impl Hub {
                             .child(title.to_string()),
                     );
                     if items.is_empty() {
-                        block = block.child(div().text_color(rgba(0x565f89ff)).child("(empty)"));
+                        block = block.child(div().text_color(rgba(0x565f89ff)).child(t("(empty)")));
                     }
                     for item in items {
                         block = block.child(div().text_color(rgba(0xe6e9f0ff)).child(item.clone()));
@@ -486,7 +487,7 @@ impl Hub {
                     .text_size(px(20.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(white())
-                    .child("Bar Studio"),
+                    .child(t("Bar Studio")),
             )
             .child(content)
             .child(
@@ -502,7 +503,7 @@ impl Hub {
                     .on_click(cx.listener(|_this, _event, _window, _cx| {
                         backend::open_bar_settings();
                     }))
-                    .child("Open QS Bar Settings"),
+                    .child(t("Open QS Bar Settings")),
             )
             .into_any()
     }
@@ -534,11 +535,11 @@ impl Hub {
                     .text_size(px(20.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(white())
-                    .child("Config (hub.toml)"),
+                    .child(t("Config (hub.toml)")),
             )
-            .child(div().text_color(rgba(0x9aa5ceff)).child("Key"))
+            .child(div().text_color(rgba(0x9aa5ceff)).child(t("Key")))
             .child(self.key_field.clone())
-            .child(div().text_color(rgba(0x9aa5ceff)).child("Value"))
+            .child(div().text_color(rgba(0x9aa5ceff)).child(t("Value")))
             .child(self.value_field.clone())
             .child(
                 div()
@@ -568,7 +569,7 @@ impl Hub {
                     .text_size(px(20.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(white())
-                    .child("Status"),
+                    .child(t("Status")),
             )
             .child(
                 div()
@@ -583,7 +584,7 @@ impl Hub {
             .child(
                 div()
                     .text_color(rgba(0x9aa5ceff))
-                    .child("ui: redku-hub-ui (GPUI 0.3.0)"),
+                    .child(t("ui: redku-hub-ui (GPUI 0.3.0)")),
             )
             .child(
                 div()

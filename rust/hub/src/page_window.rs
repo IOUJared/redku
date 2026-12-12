@@ -36,6 +36,7 @@ use serde_json::{json, Value};
 
 use crate::backend;
 use crate::text_field::TextField;
+use redku_i18n::t;
 
 // --- palette (mirrors main.rs) -------------------------------------------
 
@@ -607,7 +608,7 @@ fn stepper_control<T: PageStore + 'static>(
             let next = (next * 1000.0).round() / 1000.0;
             this.set_number(cx, &dec_key, next);
         }))
-        .child("−");
+        .child(t("−"));
     let inc_btn = div()
         .id(("step-inc", hash_key(key)))
         .w(px(28.))
@@ -626,7 +627,7 @@ fn stepper_control<T: PageStore + 'static>(
             let next = (next * 1000.0).round() / 1000.0;
             this.set_number(cx, &inc_key, next);
         }))
-        .child("+");
+        .child(t("+"));
 
     div()
         .flex()
@@ -1841,7 +1842,7 @@ impl WindowManagerPage {
                         .text_color(dark_on_accent())
                         .text_size(px(11.))
                         .font_weight(FontWeight::BOLD)
-                        .child("CURRENT"),
+                        .child(t("CURRENT")),
                 );
             } else if selectable {
                 let click_name = name.clone();
@@ -1853,7 +1854,7 @@ impl WindowManagerPage {
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         this.select_switch(&click_name, cx);
                     }))
-                    .child("REVIEW SWITCH →");
+                    .child(t("REVIEW SWITCH →"));
             }
             rows.push(row_div.into_any());
         }
@@ -1863,7 +1864,7 @@ impl WindowManagerPage {
                 div()
                     .text_color(dim_c())
                     .text_size(px(13.))
-                    .child("No compositors reported by the backend.")
+                    .child(t("No compositors reported by the backend."))
                     .into_any(),
             );
         }
@@ -1877,7 +1878,7 @@ impl WindowManagerPage {
                     .text_size(px(11.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(dim_c())
-                    .child("COMPOSITOR"),
+                    .child(t("COMPOSITOR")),
             )
             .children(rows);
 
@@ -2022,7 +2023,7 @@ impl WindowManagerPage {
                     div()
                         .flex()
                         .gap_2()
-                        .child(div().text_color(faint_c()).child("–"))
+                        .child(div().text_color(faint_c()).child(t("–")))
                         .child(
                             div()
                                 .flex()
@@ -2211,7 +2212,7 @@ impl WindowManagerPage {
                     div()
                         .text_size(px(12.))
                         .text_color(accent())
-                        .child("● unsaved"),
+                        .child(t("● unsaved")),
                 )
             })
             .into_any()
@@ -2434,7 +2435,7 @@ impl Render for WindowManagerPage {
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(dim_c())
-                            .child("DESKTOP · COMPOSITOR"),
+                            .child(t("DESKTOP · COMPOSITOR")),
                     )
                     .child(
                         div()
@@ -2443,12 +2444,9 @@ impl Render for WindowManagerPage {
                             .text_color(text_c())
                             .child(title),
                     )
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(dim_c())
-                            .child("How windows look and behave here. Save applies changes now."),
-                    ),
+                    .child(div().text_size(px(13.)).text_color(dim_c()).child(t(
+                        "How windows look and behave here. Save applies changes now.",
+                    ))),
             )
             .child(
                 div()
@@ -3052,7 +3050,7 @@ impl AnimationsPage {
                 div()
                     .text_size(px(12.))
                     .text_color(faint_c())
-                    .child("no curves reported"),
+                    .child(t("no curves reported")),
             );
         }
 
@@ -3068,7 +3066,7 @@ impl AnimationsPage {
                     .text_size(px(11.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(faint_c())
-                    .child("FEEL"),
+                    .child(t("FEEL")),
             );
         for (label, feel_coords) in FEELS {
             let active = (coords[0] - feel_coords[0]).abs() < 0.03
@@ -3311,7 +3309,7 @@ impl AnimationsPage {
                         let next = ((speed - 0.1) * 10.0).round() / 10.0;
                         this.edit_item(&leaf_dec, "speed", num_value(next.clamp(0.1, 10.0)), cx);
                     }))
-                    .child("−"),
+                    .child(t("−")),
             )
             .child(
                 div()
@@ -3346,7 +3344,7 @@ impl AnimationsPage {
                         let next = ((speed + 0.1) * 10.0).round() / 10.0;
                         this.edit_item(&leaf_inc, "speed", num_value(next.clamp(0.1, 10.0)), cx);
                     }))
-                    .child("+"),
+                    .child(t("+")),
             )
             .into_any();
 
@@ -3423,7 +3421,7 @@ impl AnimationsPage {
                     div()
                         .text_size(px(12.))
                         .text_color(accent())
-                        .child("● unsaved"),
+                        .child(t("● unsaved")),
                 )
             })
             .into_any()
@@ -3484,7 +3482,7 @@ impl Render for AnimationsPage {
                         .py_2()
                         .text_size(px(12.))
                         .text_color(faint_c())
-                        .child("No tunable animations reported by this provider.")
+                        .child(t("No tunable animations reported by this provider."))
                         .into_any(),
                 );
             }
@@ -3590,7 +3588,7 @@ impl Render for AnimationsPage {
                                 div()
                                     .text_size(px(14.))
                                     .text_color(text_c())
-                                    .child("Preset"),
+                                    .child(t("Preset")),
                             )
                             .child(
                                 div()
@@ -3663,14 +3661,14 @@ impl Render for AnimationsPage {
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(dim_c())
-                            .child("DESKTOP"),
+                            .child(t("DESKTOP")),
                     )
                     .child(
                         div()
                             .text_size(px(22.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(text_c())
-                            .child("Animations"),
+                            .child(t("Animations")),
                     )
                     .child(div().text_size(px(13.)).text_color(dim_c()).child(
                         "Pick a feel and watch it live; fine-tune any one \

@@ -41,6 +41,7 @@ use crate::page_window::{
     pull_provider_fields, seg_options, sync_provider_fields, Gate, PageStore,
 };
 use crate::text_field::{Submitted, TextField};
+use redku_i18n::t;
 
 // Palette matching main.rs sidebar/page styling.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -193,7 +194,7 @@ fn remove_button(id: impl Into<ElementId>) -> Stateful<Div> {
         .border_1()
         .border_color(rgba(FIELD_BORDER))
         .text_color(rgba(DIM))
-        .child("\u{2212}")
+        .child(t("\u{2212}"))
 }
 
 /// A selectable chip / segmented member: accent when selected.
@@ -244,11 +245,11 @@ fn save_revert_row<V: 'static>(
         .flex()
         .gap_2()
         .child(
-            ghost_button("revert", "Revert")
+            ghost_button("revert", t("Revert"))
                 .on_click(cx.listener(move |this, _event, _window, cx| on_revert(this, cx))),
         )
         .child(
-            solid_button("save", "Save")
+            solid_button("save", t("Save"))
                 .on_click(cx.listener(move |this, _event, _window, cx| on_save(this, cx))),
         )
 }
@@ -342,7 +343,7 @@ fn pick_bar(id: impl Into<ElementId>, label: &str) -> Stateful<Div> {
         .border_color(rgba(FIELD_BORDER))
         .text_color(rgba(TEXT))
         .child(div().truncate().child(label.to_string()))
-        .child(div().text_color(rgba(FAINT)).child("\u{25be}"))
+        .child(div().text_color(rgba(FAINT)).child(t("\u{25be}")))
 }
 
 /// The shared catalogue overlay (Picker.qml): a 330px card with the
@@ -406,7 +407,7 @@ where
                     div()
                         .text_size(px(9.))
                         .text_color(rgba(ON_ACCENT))
-                        .child("\u{25cf}")
+                        .child(t("\u{25cf}"))
                 } else {
                     div()
                 }),
@@ -567,7 +568,7 @@ impl SessionPage {
                 let initial = str_field(&raw, "command");
                 CmdRow {
                     raw,
-                    field: make_field(cx, "command to run (e.g. nm-applet)", &initial),
+                    field: make_field(cx, t("command to run (e.g. nm-applet)"), &initial),
                 }
             })
             .collect();
@@ -579,7 +580,7 @@ impl SessionPage {
                     "NAME (e.g. MOZ_ENABLE_WAYLAND)",
                     &str_field(&raw, "key"),
                 ),
-                value_field: make_field(cx, "value (e.g. 1)", &str_field(&raw, "value")),
+                value_field: make_field(cx, t("value (e.g. 1)"), &str_field(&raw, "value")),
                 raw,
             })
             .collect();
@@ -643,7 +644,7 @@ impl SessionPage {
         raw.insert("command".to_string(), json!(""));
         self.cmds.push(CmdRow {
             raw,
-            field: make_field(cx, "command to run (e.g. nm-applet)", ""),
+            field: make_field(cx, t("command to run (e.g. nm-applet)"), ""),
         });
         cx.notify();
     }
@@ -667,8 +668,8 @@ impl SessionPage {
         raw.insert("key".to_string(), json!(""));
         raw.insert("value".to_string(), json!(""));
         self.envs.push(EnvRow {
-            key_field: make_field(cx, "NAME (e.g. MOZ_ENABLE_WAYLAND)", ""),
-            value_field: make_field(cx, "value (e.g. 1)", ""),
+            key_field: make_field(cx, t("NAME (e.g. MOZ_ENABLE_WAYLAND)"), ""),
+            value_field: make_field(cx, t("value (e.g. 1)"), ""),
             raw,
         });
         cx.notify();
@@ -737,13 +738,13 @@ impl Render for SessionPage {
                         div()
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(TEXT))
-                            .child("AT LOGIN"),
+                            .child(t("AT LOGIN")),
                     )
                     .child(
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(FAINT))
-                            .child("NOT AVAILABLE"),
+                            .child(t("NOT AVAILABLE")),
                     )
                     .into_any()
             })
@@ -757,16 +758,16 @@ impl Render for SessionPage {
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(FAINT))
-                            .child("commands run at login"),
+                            .child(t("commands run at login")),
                     )
                     .child(
                         div()
                             .flex()
                             .gap_2()
-                            .child(ghost_button("clear-cmds", "CLEAR ALL").on_click(
+                            .child(ghost_button("clear-cmds", t("CLEAR ALL")).on_click(
                                 cx.listener(|this, _event, _window, cx| this.clear_cmds(cx)),
                             ))
-                            .child(ghost_button("add-cmd", "+ Add").on_click(
+                            .child(ghost_button("add-cmd", t("+ Add")).on_click(
                                 cx.listener(|this, _event, _window, cx| this.add_cmd(cx)),
                             )),
                     )
@@ -813,13 +814,13 @@ impl Render for SessionPage {
                         div()
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(TEXT))
-                            .child("ENVIRONMENT"),
+                            .child(t("ENVIRONMENT")),
                     )
                     .child(
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(FAINT))
-                            .child("NOT AVAILABLE"),
+                            .child(t("NOT AVAILABLE")),
                     )
                     .into_any()
             })
@@ -833,16 +834,16 @@ impl Render for SessionPage {
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(FAINT))
-                            .child("variables exported to the session"),
+                            .child(t("variables exported to the session")),
                     )
                     .child(
                         div()
                             .flex()
                             .gap_2()
-                            .child(ghost_button("clear-envs", "CLEAR ALL").on_click(
+                            .child(ghost_button("clear-envs", t("CLEAR ALL")).on_click(
                                 cx.listener(|this, _event, _window, cx| this.clear_envs(cx)),
                             ))
-                            .child(ghost_button("add-env", "+ Add").on_click(
+                            .child(ghost_button("add-env", t("+ Add")).on_click(
                                 cx.listener(|this, _event, _window, cx| this.add_env(cx)),
                             )),
                     )
@@ -1254,8 +1255,8 @@ impl WindowRulesPage {
         raw.insert("action".to_string(), json!("float"));
         raw.insert("value".to_string(), json!(""));
         self.rows.push(RuleRow {
-            class_field: make_field(cx, "Match class (e.g. firefox)", ""),
-            title_field: make_field(cx, "Match title (e.g. Picture-in-Picture)", ""),
+            class_field: make_field(cx, t("Match class (e.g. firefox)"), ""),
+            title_field: make_field(cx, t("Match title (e.g. Picture-in-Picture)"), ""),
             value_field: None,
             raw,
         });
@@ -1456,11 +1457,11 @@ impl Render for WindowRulesPage {
                             )),
                     )
                     .child(
-                        ghost_button("wr-clear", "CLEAR ALL")
+                        ghost_button("wr-clear", t("CLEAR ALL"))
                             .on_click(cx.listener(|this, _event, _window, cx| this.clear_all(cx))),
                     )
                     .child(
-                        ghost_button("wr-add", "+ Rule")
+                        ghost_button("wr-add", t("+ Rule"))
                             .on_click(cx.listener(|this, _event, _window, cx| this.add_rule(cx))),
                     ),
             )
@@ -1689,8 +1690,8 @@ impl AppOverridesPage {
 
     fn new_row(cx: &mut Context<Self>, raw: Map<String, Value>) -> OvRow {
         OvRow {
-            class_field: make_field(cx, "Match class (e.g. kitty)", &str_field(&raw, "class")),
-            title_field: make_field(cx, "Match title (optional)", &str_field(&raw, "title")),
+            class_field: make_field(cx, t("Match class (e.g. kitty)"), &str_field(&raw, "class")),
+            title_field: make_field(cx, t("Match title (optional)"), &str_field(&raw, "title")),
             slider_cells: std::array::from_fn(|_| std::rc::Rc::new(std::cell::RefCell::new(None))),
             raw,
         }
@@ -1922,12 +1923,12 @@ impl AppOverridesPage {
                     .child(label.to_string()),
             )
             .child(
-                chip(("ov-inherit", row_index), "Inherit", !custom).on_click(cx.listener(
+                chip(("ov-inherit", row_index), t("Inherit"), !custom).on_click(cx.listener(
                     move |this, _event, _window, cx| this.set_num_mode(cx, index, key, false),
                 )),
             )
             .child(
-                chip(("ov-custom", row_index), "Custom", custom).on_click(cx.listener(
+                chip(("ov-custom", row_index), t("Custom"), custom).on_click(cx.listener(
                     move |this, _event, _window, cx| this.set_num_mode(cx, index, key, true),
                 )),
             );
@@ -2134,7 +2135,7 @@ impl AppOverridesPage {
                 div()
                     .text_size(px(12.))
                     .text_color(rgba(TEXT))
-                    .child("LOOK — Inherit follows the global Appearance."),
+                    .child(t("LOOK — Inherit follows the global Appearance.")),
             )
             .child(self.num_row_view(index, base, "Opacity", "opacity", cx))
             .child(self.num_row_view(index, base + 1, "Corners", "rounding", cx))
@@ -2196,18 +2197,18 @@ impl Render for AppOverridesPage {
                     .child(if self.open_classes.is_empty() {
                         div().into_any()
                     } else {
-                        ghost_button("ov-from-window", "FROM WINDOW")
+                        ghost_button("ov-from-window", t("FROM WINDOW"))
                             .on_click(cx.listener(|this, _event, window, cx| {
                                 this.open_window_picker(window, cx);
                             }))
                             .into_any()
                     })
                     .child(
-                        ghost_button("ov-clear", "CLEAR ALL")
+                        ghost_button("ov-clear", t("CLEAR ALL"))
                             .on_click(cx.listener(|this, _event, _window, cx| this.clear_all(cx))),
                     )
                     .child(
-                        ghost_button("ov-add", "+ App")
+                        ghost_button("ov-add", t("+ App"))
                             .on_click(cx.listener(|this, _event, _window, cx| this.add_app(cx))),
                     ),
             )
@@ -2468,7 +2469,7 @@ impl LayerRulesPage {
                 "namespace  (e.g. launcher, overview, bar)",
                 &str_field(&raw, "namespace"),
             ),
-            value_field: make_field(cx, "0.0 - 1.0", &str_field(&raw, "value")),
+            value_field: make_field(cx, t("0.0 - 1.0"), &str_field(&raw, "value")),
             raw,
         }
     }
@@ -2632,7 +2633,7 @@ impl LayerRulesPage {
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("ALPHA"),
+                            .child(t("ALPHA")),
                     )
                     .child(div().w(px(150.)).child(row.value_field.clone())),
             );
@@ -2744,11 +2745,11 @@ impl Render for LayerRulesPage {
                             )),
                     )
                     .child(
-                        ghost_button("lr-clear", "CLEAR ALL")
+                        ghost_button("lr-clear", t("CLEAR ALL"))
                             .on_click(cx.listener(|this, _event, _window, cx| this.clear_all(cx))),
                     )
                     .child(
-                        ghost_button("lr-add", "+ Rule")
+                        ghost_button("lr-add", t("+ Rule"))
                             .on_click(cx.listener(|this, _event, _window, cx| this.add_rule(cx))),
                     ),
             )

@@ -35,6 +35,7 @@ use serde_json::{json, Value};
 
 use crate::backend;
 use crate::text_field::TextField;
+use redku_i18n::t;
 
 // Palette shared with main.rs / page_global.rs.
 const BG: u32 = 0x1a1d24ff;
@@ -1050,9 +1051,14 @@ impl ControlsPage {
                             .text_size(px(12.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(ACCENT))
-                            .child("PANEL PREVIEW"),
+                            .child(t("PANEL PREVIEW")),
                     )
-                    .child(div().text_size(px(12.)).text_color(rgba(DIM)).child("表示")),
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(DIM))
+                            .child(t("表示")),
+                    ),
             );
         for (index, (id, visible)) in control_sections(&self.config).iter().enumerate() {
             card = card.child(self.section_row(cx, index, id, *visible));
@@ -1061,7 +1067,7 @@ impl ControlsPage {
             div()
                 .text_size(px(12.))
                 .text_color(rgba(DIM))
-                .child("Hidden blocks are not created by the shell, so their probes and animation stay stopped."),
+                .child(t("Hidden blocks are not created by the shell, so their probes and animation stay stopped.")),
         )
         .into_any()
     }
@@ -1103,7 +1109,7 @@ impl ControlsPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("Tap a chip to include or remove that part."),
+                        .child(t("Tap a chip to include or remove that part.")),
                 );
                 let mut chips = div().flex().flex_row().flex_wrap().gap_2();
                 for element in def.elements {
@@ -1126,7 +1132,7 @@ impl ControlsPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("This block has no smaller parts."),
+                        .child(t("This block has no smaller parts.")),
                 );
             }
         }
@@ -1196,7 +1202,7 @@ impl Render for ControlsPage {
                         .text_size(px(12.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(ACCENT))
-                        .child("PLACEMENT"),
+                        .child(t("PLACEMENT")),
                 )
                 .child(self.segmented_row(cx))
                 .child(self.slider_row(cx))
@@ -1241,13 +1247,13 @@ impl Render for ControlsPage {
                                     .text_size(px(11.))
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(rgba(DIM))
-                                    .child("DESKTOP"),
+                                    .child(t("DESKTOP")),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.))
                                     .text_color(rgba(DIM))
-                                    .child("CONTROL / LAYOUT"),
+                                    .child(t("CONTROL / LAYOUT")),
                             ),
                     )
                     .child(
@@ -1255,13 +1261,13 @@ impl Render for ControlsPage {
                             .text_size(px(22.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(TEXT))
-                            .child("Controls"),
+                            .child(t("Controls")),
                     )
                     .child(
                         div()
                             .text_size(px(13.))
                             .text_color(rgba(DIM))
-                            .child("Choose what Super+Escape shows. Drag the miniature blocks into order, then refine the selected block."),
+                            .child(t("Choose what Super+Escape shows. Drag the miniature blocks into order, then refine the selected block.")),
                     )
                     .child(
                         div()

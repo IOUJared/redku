@@ -46,6 +46,7 @@ use serde_json::{json, Map, Value};
 
 use crate::backend;
 use crate::text_field::TextField;
+use redku_i18n::t;
 
 // Palette matching main.rs sidebar/page styling.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -178,7 +179,7 @@ fn remove_button(id: impl Into<ElementId>) -> Stateful<Div> {
         .border_1()
         .border_color(rgba(FIELD_BORDER))
         .text_color(rgba(DIM))
-        .child("\u{2212}")
+        .child(t("\u{2212}"))
 }
 
 fn chip(id: impl Into<ElementId>, label: &str, selected: bool) -> Stateful<Div> {
@@ -786,8 +787,8 @@ impl KeybindsPage {
                 let keys = str_field(&raw, "keys");
                 let value = str_field(&raw, "value");
                 CustomRow {
-                    keys_field: make_field(cx, "SUPER + J", &keys),
-                    value_field: make_field(cx, "command to run", &value),
+                    keys_field: make_field(cx, t("SUPER + J"), &keys),
+                    value_field: make_field(cx, t("command to run"), &value),
                     raw,
                 }
             })
@@ -1072,8 +1073,8 @@ impl KeybindsPage {
         raw.insert("value".to_string(), json!(""));
         raw.insert("release".to_string(), json!(false));
         self.custom.push(CustomRow {
-            keys_field: make_field(cx, "SUPER + J", ""),
-            value_field: make_field(cx, "command to run", ""),
+            keys_field: make_field(cx, t("SUPER + J"), ""),
+            value_field: make_field(cx, t("command to run"), ""),
             raw,
         });
         let index = self.custom.len() - 1;
@@ -1510,7 +1511,11 @@ impl KeybindsPage {
             );
         }
         if shown == 0 {
-            list = list.child(div().text_color(rgba(DIM)).child("No applications match."));
+            list = list.child(
+                div()
+                    .text_color(rgba(DIM))
+                    .child(t("No applications match.")),
+            );
         }
         div()
             .absolute()
@@ -1606,8 +1611,12 @@ impl KeybindsPage {
             let mut cluster = div().flex().items_center().gap_1();
             for (i, token) in eff_keys.iter().enumerate() {
                 if i > 0 {
-                    cluster =
-                        cluster.child(div().text_size(px(12.)).text_color(rgba(FAINT)).child("+"));
+                    cluster = cluster.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child(t("+")),
+                    );
                 }
                 cluster = cluster.child(
                     div()
@@ -1630,15 +1639,15 @@ impl KeybindsPage {
             }
             if rebound {
                 let reset_combo = combo.clone();
-                cluster = cluster.child(ghost_button("kb-role-reset", "↺").on_click(cx.listener(
-                    move |this, _ev, _window, cx| {
+                cluster = cluster.child(ghost_button("kb-role-reset", t("↺")).on_click(
+                    cx.listener(move |this, _ev, _window, cx| {
                         this.set_rebind(&reset_combo, &reset_combo.clone());
                         cx.notify();
-                    },
-                )));
+                    }),
+                ));
             }
             let record_combo = combo.clone();
-            cluster = cluster.child(ghost_button("kb-role-record", "●").on_click(cx.listener(
+            cluster = cluster.child(ghost_button("kb-role-record", t("●")).on_click(cx.listener(
                 move |this, _event, window, cx| {
                     let combo = record_combo.clone();
                     this.start_record(RecordTarget::Shipped(combo), window, cx);
@@ -1683,7 +1692,7 @@ impl KeybindsPage {
         }
         let browse_role = role.clone();
         flow = flow.child(
-            ghost_button("kb-role-browse", "Browse…").on_click(cx.listener(
+            ghost_button("kb-role-browse", t("Browse…")).on_click(cx.listener(
                 move |this, _ev, _w, cx| this.open_app_picker_role(cx, browse_role.clone()),
             )),
         );
@@ -1746,7 +1755,7 @@ impl KeybindsPage {
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(DIM))
-                            .child("SHELL"),
+                            .child(t("SHELL")),
                     )
                     .child(div().text_size(px(11.)).text_color(rgba(FAINT)).child(
                         "Account-wide; new terminals, TTYs and SSH sessions use this shell.",
@@ -1783,13 +1792,13 @@ impl KeybindsPage {
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(DIM))
-                            .child("ZSH PROMPT"),
+                            .child(t("ZSH PROMPT")),
                     )
                     .child(
                         div()
                             .text_size(px(11.))
                             .text_color(rgba(FAINT))
-                            .child("Used when Zsh is selected."),
+                            .child(t("Used when Zsh is selected.")),
                     ),
             )
             .child(prompt_chips);
@@ -1804,13 +1813,13 @@ impl KeybindsPage {
                         .text_size(px(11.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(DIM))
-                        .child("STARSHIP LAYOUT"),
+                        .child(t("STARSHIP LAYOUT")),
                 )
                 .child(
                     div()
                         .text_size(px(11.))
                         .text_color(rgba(FAINT))
-                        .child("Shared by Fish, Bash and Starship-powered Zsh."),
+                        .child(t("Shared by Fish, Bash and Starship-powered Zsh.")),
                 ),
         );
         let mut layouts = div().flex().flex_wrap().gap_1();
@@ -1884,7 +1893,7 @@ impl KeybindsPage {
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgba(DIM))
-                            .child("PROMPT PALETTE"),
+                            .child(t("PROMPT PALETTE")),
                     )
                     .child(palette_chips),
             )
@@ -1894,7 +1903,7 @@ impl KeybindsPage {
                     .font_family("monospace")
                     .text_color(rgba(FAINT))
                     .whitespace_normal()
-                    .child("Custom: ~/.config/fish/user.fish · ~/.config/bash/user.bash · ~/.config/zsh/user.zsh · ~/.config/zsh/oh-my-zsh/"),
+                    .child(t("Custom: ~/.config/fish/user.fish · ~/.config/bash/user.bash · ~/.config/zsh/user.zsh · ~/.config/zsh/oh-my-zsh/")),
             );
         if !self.starship_error.is_empty() {
             col = col.child(
@@ -1923,14 +1932,14 @@ impl KeybindsPage {
                     div()
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(TEXT))
-                        .child("SHORTCUTS, NOT DEFAULT APPS"),
+                        .child(t("SHORTCUTS, NOT DEFAULT APPS")),
                 )
                 .child(
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
                         .whitespace_normal()
-                        .child("These are the apps the launcher keys open (Super + Return, Super + B and the rest). They are not the system's default applications for opening files and links."),
+                        .child(t("These are the apps the launcher keys open (Super + Return, Super + B and the rest). They are not the system's default applications for opening files and links.")),
                 ),
         );
         col = col.child(
@@ -1938,7 +1947,7 @@ impl KeybindsPage {
                 .text_size(px(12.))
                 .text_color(rgba(DIM))
                 .whitespace_normal()
-                .child("Pick what each launcher key opens, and rebind the key itself. The key runs the app through redku-app, so a swap takes effect on the next press, with no reload."),
+                .child(t("Pick what each launcher key opens, and rebind the key itself. The key runs the app through redku-app, so a swap takes effect on the next press, with no reload.")),
         );
         col = col.child(
             div()
@@ -2005,7 +2014,12 @@ impl KeybindsPage {
         let mut row = div().flex().gap_1().items_center();
         for (i, token) in tokens.iter().enumerate() {
             if i > 0 {
-                row = row.child(div().text_size(px(12.)).text_color(rgba(FAINT)).child("+"));
+                row = row.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(FAINT))
+                        .child(t("+")),
+                );
             }
             row = row.child(
                 div()
@@ -2147,7 +2161,7 @@ impl KeybindsPage {
                     .w(px(150.))
                     .text_size(px(12.))
                     .text_color(rgba(FAINT))
-                    .child("no shortcut")
+                    .child(t("no shortcut"))
             } else {
                 div()
                     .w(px(150.))
@@ -2194,11 +2208,13 @@ impl KeybindsPage {
             let browse_index = index;
             line = line
                 .child(div().flex_1().min_w_0().child(row.value_field.clone()))
-                .child(ghost_button("kb-cbrowse", "Browse…").on_click(cx.listener(
-                    move |this, _event, _window, cx| {
-                        this.open_app_picker_custom(cx, browse_index);
-                    },
-                )));
+                .child(
+                    ghost_button("kb-cbrowse", t("Browse…")).on_click(cx.listener(
+                        move |this, _event, _window, cx| {
+                            this.open_app_picker_custom(cx, browse_index);
+                        },
+                    )),
+                );
         }
         line = line
             .child(
@@ -2439,7 +2455,7 @@ impl KeybindsPage {
             .child(
                 div()
                     .text_color(rgba(DIM))
-                    .child("Custom shortcuts layered over the shipped ones, kept in the Hub and conflict-checked. Click Record and press the combo, or type it, e.g. SUPER + J. Binds hand-written in the compositor's own config never appear here."),
+                    .child(t("Custom shortcuts layered over the shipped ones, kept in the Hub and conflict-checked. Click Record and press the combo, or type it, e.g. SUPER + J. Binds hand-written in the compositor's own config never appear here.")),
             )
             .child(
                 div()
@@ -2456,11 +2472,11 @@ impl KeybindsPage {
                                 if self.custom.len() == 1 { "" } else { "S" }
                             )),
                     )
-                    .child(ghost_button("kb-clear-custom", "CLEAR ALL").on_click(
+                    .child(ghost_button("kb-clear-custom", t("CLEAR ALL")).on_click(
                         cx.listener(|this, _event, _window, cx| this.clear_custom(cx)),
                     ))
                     .child(
-                        ghost_button("kb-add-custom", "+ Add").on_click(
+                        ghost_button("kb-add-custom", t("+ Add")).on_click(
                             cx.listener(|this, _event, window, cx| this.add_custom(window, cx)),
                         ),
                     ),
@@ -2517,36 +2533,41 @@ impl Render for KeybindsPage {
                     .text_size(px(20.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgba(TEXT))
-                    .child("Keybinds"),
+                    .child(t("Keybinds")),
             )
-            .child(
-                div()
-                    .text_color(rgba(DIM))
-                    .child("Every desktop shortcut in one place. Search, rebind, or add your own."),
-            )
+            .child(div().text_color(rgba(DIM)).child(t(
+                "Every desktop shortcut in one place. Search, rebind, or add your own.",
+            )))
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .pt_2()
                     .child(
-                        chip("kb-tab-shortcuts", "Shortcuts", self.tab == Tab::Shortcuts).on_click(
-                            cx.listener(|this, _event, _window, cx| {
+                        chip(
+                            "kb-tab-shortcuts",
+                            t("Shortcuts"),
+                            self.tab == Tab::Shortcuts,
+                        )
+                        .on_click(cx.listener(
+                            |this, _event, _window, cx| {
                                 this.sync_custom(cx);
                                 this.tab = Tab::Shortcuts;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        chip("kb-tab-apps", t("Apps"), self.tab == Tab::Apps).on_click(
+                            cx.listener(|this, _event, _window, cx| {
+                                this.sync_custom(cx);
+                                this.tab = Tab::Apps;
                                 cx.notify();
                             }),
                         ),
                     )
-                    .child(chip("kb-tab-apps", "Apps", self.tab == Tab::Apps).on_click(
-                        cx.listener(|this, _event, _window, cx| {
-                            this.sync_custom(cx);
-                            this.tab = Tab::Apps;
-                            cx.notify();
-                        }),
-                    ))
                     .child(
-                        chip("kb-tab-custom", "Custom", self.tab == Tab::Custom).on_click(
+                        chip("kb-tab-custom", t("Custom"), self.tab == Tab::Custom).on_click(
                             cx.listener(|this, _event, _window, cx| {
                                 this.sync_custom(cx);
                                 this.tab = Tab::Custom;
@@ -2649,11 +2670,11 @@ impl Render for KeybindsPage {
                         },
                     )))
                     .child(
-                        ghost_button("kb-revert", "REVERT")
+                        ghost_button("kb-revert", t("REVERT"))
                             .on_click(cx.listener(|this, _event, _window, cx| this.revert(cx))),
                     )
                     .child(
-                        solid_button("kb-save", "SAVE")
+                        solid_button("kb-save", t("SAVE"))
                             .on_click(cx.listener(|this, _event, _window, cx| this.save(cx))),
                     ),
             );

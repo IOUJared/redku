@@ -37,6 +37,7 @@ use serde_json::{json, Value};
 
 use crate::backend;
 use crate::text_field::{Submitted, TextField};
+use redku_i18n::t;
 
 // Palette matching main.rs.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -335,7 +336,7 @@ pub struct ConnectionsPage {
 
 impl ConnectionsPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let hs_field = make_field(cx, "", "");
+        let hs_field = make_field(cx, t(""), "");
         let hs_submit_sub = cx.subscribe(
             &hs_field,
             |this: &mut Self, _field, _event: &Submitted, cx| {
@@ -352,9 +353,9 @@ impl ConnectionsPage {
             notice_error: false,
             busy: false,
             expanded_ssid: None,
-            wifi_pw: make_password_field(cx, "Password", ""),
-            hidden_ssid: make_field(cx, "Network name (SSID)", ""),
-            hidden_pw: make_password_field(cx, "Password (blank for open)", ""),
+            wifi_pw: make_password_field(cx, t("Password"), ""),
+            hidden_ssid: make_field(cx, t("Network name (SSID)"), ""),
+            hidden_pw: make_password_field(cx, t("Password (blank for open)"), ""),
             hidden_open: false,
             forget_armed: None,
             wifi_ip_open: None,
@@ -366,12 +367,12 @@ impl ConnectionsPage {
             vpn_detail: None,
             wg_export_path: String::new(),
             wg_remove_armed: false,
-            wg_name: make_field(cx, "tunnel name", ""),
-            wg_endpoint: make_field(cx, "vpn.example.com:51820", ""),
-            wg_allowed: make_field(cx, "0.0.0.0/0, ::/0", ""),
-            wg_keepalive: make_field(cx, "off", ""),
-            wg_import_path: make_field(cx, "/path/to/tunnel.conf", ""),
-            dns_custom: make_field(cx, "1.1.1.1, 9.9.9.9", ""),
+            wg_name: make_field(cx, t("tunnel name"), ""),
+            wg_endpoint: make_field(cx, t("vpn.example.com:51820"), ""),
+            wg_allowed: make_field(cx, t("0.0.0.0/0, ::/0"), ""),
+            wg_keepalive: make_field(cx, t("off"), ""),
+            wg_import_path: make_field(cx, t("/path/to/tunnel.conf"), ""),
+            dns_custom: make_field(cx, t("1.1.1.1, 9.9.9.9"), ""),
             dns_custom_open: false,
             hs_name: "Redku".to_string(),
             hs_pw: String::new(),
@@ -597,7 +598,7 @@ impl ConnectionsPage {
                     div()
                         .text_size(px(11.))
                         .text_color(rgba(FAINT))
-                        .child("tap to edit"),
+                        .child(t("tap to edit")),
                 );
             if secret && !value.is_empty() {
                 row = row.child(
@@ -619,7 +620,7 @@ impl ConnectionsPage {
                 div()
                     .text_size(px(11.))
                     .text_color(rgba(FAINT))
-                    .child("WPA2 needs at least 8 characters"),
+                    .child(t("WPA2 needs at least 8 characters")),
             );
         }
         col.into_any()
@@ -632,7 +633,7 @@ impl ConnectionsPage {
                 .whitespace_normal()
                 .text_size(px(12.))
                 .text_color(rgba(DIM))
-                .child("Share this machine's connection as a Wi-Fi hotspot. NetworkManager owns the profile (named RyokuHotspot); changes to the network name or password apply at once when the hotspot is live.")
+                .child(t("Share this machine's connection as a Wi-Fi hotspot. NetworkManager owns the profile (named RyokuHotspot); changes to the network name or password apply at once when the hotspot is live."))
                 .into_any(),
         );
         let status = if self.hs_busy {
@@ -664,7 +665,7 @@ impl ConnectionsPage {
                                 .text_size(px(15.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgba(TEXT))
-                                .child("Hotspot"),
+                                .child(t("Hotspot")),
                         )
                         .child(
                             div()
@@ -704,7 +705,7 @@ impl ConnectionsPage {
                         .text_size(px(11.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(FAINT))
-                        .child("DETAILS"),
+                        .child(t("DETAILS")),
                 )
                 .into_any(),
         );
@@ -954,13 +955,13 @@ impl ConnectionsPage {
                 div()
                     .text_size(px(16.))
                     .text_color(rgba(if self.bt_adapter_on { TEXT } else { DIM }))
-                    .child("\u{16d2}"),
+                    .child(t("\u{16d2}")),
             )
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgba(TEXT))
-                    .child("BLUETOOTH"),
+                    .child(t("BLUETOOTH")),
             );
         if self.bt_adapter_on {
             header = header.child(
@@ -1075,7 +1076,7 @@ impl ConnectionsPage {
                             .pl(px(66.))
                             .text_size(px(11.))
                             .text_color(rgba(ERR))
-                            .child("Pairing failed"),
+                            .child(t("Pairing failed")),
                     );
                 }
             }
@@ -1105,7 +1106,7 @@ impl ConnectionsPage {
                             .child(
                                 div()
                                     .text_color(rgba(TEXT))
-                                    .child("Switch headsets to call mode for the mic"),
+                                    .child(t("Switch headsets to call mode for the mic")),
                             )
                             .child(
                                 div()
@@ -1208,7 +1209,7 @@ impl ConnectionsPage {
                     .justify_center()
                     .text_size(px(18.))
                     .text_color(rgba(if device.connected { TEXT } else { DIM }))
-                    .child("\u{16d2}"),
+                    .child(t("\u{16d2}")),
             )
             .child(
                 div()
@@ -1990,7 +1991,7 @@ impl ConnectionsPage {
                 },
                 "",
             ),
-            gateway: make_field(cx, "192.168.1.1", ""),
+            gateway: make_field(cx, t("192.168.1.1"), ""),
             dns: make_field(cx, if tunnel { "none" } else { "from the network" }, ""),
             loaded: false,
             pending_revert: false,
@@ -2175,7 +2176,7 @@ impl ConnectionsPage {
         let Some(editor) = self.ip_editors.get(uuid) else {
             return div()
                 .text_color(rgba(FAINT))
-                .child("IP settings unavailable.")
+                .child(t("IP settings unavailable."))
                 .into_any();
         };
         let uuid_owned = uuid.to_string();
@@ -2184,10 +2185,10 @@ impl ConnectionsPage {
             col = col.child(
                 div()
                     .text_color(rgba(FAINT))
-                    .child("Could not read this connection's IP settings."),
+                    .child(t("Could not read this connection's IP settings.")),
             );
             let retry_uuid = uuid_owned.clone();
-            col = col.child(ghost_button("ip-retry", "Retry").on_click(
+            col = col.child(ghost_button("ip-retry", t("Retry")).on_click(
                 cx.listener(move |this, _event, _window, cx| this.ip_reload(cx, &retry_uuid)),
             ));
             return col.into_any();
@@ -2205,10 +2206,10 @@ impl ConnectionsPage {
                             .w(px(84.))
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("METHOD"),
+                            .child(t("METHOD")),
                     )
                     .child(
-                        chip("ip-method-auto", "Automatic (DHCP)", !editor.manual).on_click(
+                        chip("ip-method-auto", t("Automatic (DHCP)"), !editor.manual).on_click(
                             cx.listener(move |this, _event, _window, cx| {
                                 if let Some(ed) = this.ip_editors.get_mut(&auto_uuid) {
                                     ed.manual = false;
@@ -2217,14 +2218,16 @@ impl ConnectionsPage {
                             }),
                         ),
                     )
-                    .child(chip("ip-method-manual", "Manual", editor.manual).on_click(
-                        cx.listener(move |this, _event, _window, cx| {
-                            if let Some(ed) = this.ip_editors.get_mut(&manual_uuid) {
-                                ed.manual = true;
-                            }
-                            cx.notify();
-                        }),
-                    )),
+                    .child(
+                        chip("ip-method-manual", t("Manual"), editor.manual).on_click(cx.listener(
+                            move |this, _event, _window, cx| {
+                                if let Some(ed) = this.ip_editors.get_mut(&manual_uuid) {
+                                    ed.manual = true;
+                                }
+                                cx.notify();
+                            },
+                        )),
+                    ),
             );
         }
         if editor.manual {
@@ -2238,14 +2241,14 @@ impl ConnectionsPage {
                             .w(px(84.))
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("ADDRESS"),
+                            .child(t("ADDRESS")),
                     )
                     .child(div().w(px(200.)).child(editor.address.clone()))
                     .child(
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("GATEWAY"),
+                            .child(t("GATEWAY")),
                     )
                     .child(div().w(px(160.)).child(editor.gateway.clone())),
             );
@@ -2260,7 +2263,7 @@ impl ConnectionsPage {
                     .w(px(84.))
                     .text_size(px(12.))
                     .text_color(rgba(DIM))
-                    .child("DNS"),
+                    .child(t("DNS")),
             )
             .child(div().flex_1().child(editor.dns.clone()));
         if !editor.pending_revert {
@@ -2277,12 +2280,13 @@ impl ConnectionsPage {
         if editor.pending_revert {
             let keep_uuid = uuid_owned.clone();
             let revert_uuid = uuid_owned.clone();
-            col = col.child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .items_center()
-                    .child(div().text_color(rgba(TEXT)).child(format!(
+            col =
+                col.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().text_color(rgba(TEXT)).child(format!(
                                 "Keep these settings? They revert in {}s unless kept.",
                                 editor
                                     .revert_until
@@ -2293,21 +2297,19 @@ impl ConnectionsPage {
                                     })
                                     .unwrap_or(0)
                             )))
-                    .child(solid_button("ip-keep", "Keep").on_click(cx.listener(
-                        move |this, _event, _window, cx| {
-                            let uuid = keep_uuid.clone();
-                            this.ip_keep(cx, &uuid);
-                        },
-                    )))
-                    .child(
-                        ghost_button("ip-revert-now", "Revert now").on_click(cx.listener(
+                        .child(solid_button("ip-keep", t("Keep")).on_click(cx.listener(
                             move |this, _event, _window, cx| {
+                                let uuid = keep_uuid.clone();
+                                this.ip_keep(cx, &uuid);
+                            },
+                        )))
+                        .child(ghost_button("ip-revert-now", t("Revert now")).on_click(
+                            cx.listener(move |this, _event, _window, cx| {
                                 let uuid = revert_uuid.clone();
                                 this.ip_revert(cx, &uuid);
-                            },
+                            }),
                         )),
-                    ),
-            );
+                );
         }
         col.into_any()
     }
@@ -2329,7 +2331,7 @@ impl ConnectionsPage {
                     .flex_1()
                     .flex()
                     .flex_col()
-                    .child(div().font_weight(FontWeight::BOLD).child("Wi-Fi"))
+                    .child(div().font_weight(FontWeight::BOLD).child(t("Wi-Fi")))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -2361,7 +2363,7 @@ impl ConnectionsPage {
             body = body.child(
                 div()
                     .text_color(rgba(DIM))
-                    .child("Turn Wi-Fi on to see networks."),
+                    .child(t("Turn Wi-Fi on to see networks.")),
             );
         } else {
             let aps = self.aps_sorted();
@@ -2372,7 +2374,7 @@ impl ConnectionsPage {
                         div()
                             .py_4()
                             .text_color(rgba(FAINT))
-                            .child("Searching networks… (Scan again once the radio settles)"),
+                            .child(t("Searching networks… (Scan again once the radio settles)")),
                     );
                 }
             }
@@ -2436,7 +2438,7 @@ impl ConnectionsPage {
                         .items_center()
                         .child(div().flex_1().child(hidden_ssid))
                         .child(div().flex_1().child(hidden_pw))
-                        .child(solid_button("wifi-hidden-connect", "Connect").on_click(
+                        .child(solid_button("wifi-hidden-connect", t("Connect")).on_click(
                             cx.listener(move |this, _event, _window, cx| {
                                 let ssid = field_text(&this.hidden_ssid, cx).trim().to_string();
                                 if ssid.is_empty() {
@@ -2568,31 +2570,32 @@ impl ConnectionsPage {
             let autoconnect = bool_of(ap, "autoconnect");
             let ssid_auto_off = ssid.clone();
             let ssid_auto_on = ssid.clone();
-            actions =
-                actions.child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(rgba(DIM))
-                                .child("Auto-reconnect"),
-                        )
-                        .child(chip(("wifi-auto-off", base), "Off", !autoconnect).on_click(
+            actions = actions.child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(DIM))
+                            .child(t("Auto-reconnect")),
+                    )
+                    .child(
+                        chip(("wifi-auto-off", base), t("Off"), !autoconnect).on_click(
                             cx.listener(move |this, _event, _window, cx| {
                                 let ssid = ssid_auto_off.clone();
                                 this.wifi_set_autoconnect(cx, &ssid, false);
                             }),
-                        ))
-                        .child(chip(("wifi-auto-on", base), "On", autoconnect).on_click(
-                            cx.listener(move |this, _event, _window, cx| {
-                                let ssid = ssid_auto_on.clone();
-                                this.wifi_set_autoconnect(cx, &ssid, true);
-                            }),
-                        )),
-                );
+                        ),
+                    )
+                    .child(chip(("wifi-auto-on", base), t("On"), autoconnect).on_click(
+                        cx.listener(move |this, _event, _window, cx| {
+                            let ssid = ssid_auto_on.clone();
+                            this.wifi_set_autoconnect(cx, &ssid, true);
+                        }),
+                    )),
+            );
             // Forget (armed two-click).
             let armed = self.forget_armed.as_deref() == Some(ssid.as_str());
             let ssid_owned = ssid.clone();
@@ -2711,7 +2714,7 @@ impl ConnectionsPage {
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("Saved · out of range"),
+                            .child(t("Saved · out of range")),
                     ),
             )
             .child(
@@ -2723,18 +2726,18 @@ impl ConnectionsPage {
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("Auto-reconnect"),
+                            .child(t("Auto-reconnect")),
                     )
                     .child(
-                        chip(("saved-auto-off", base), "Off", !autoconnect).on_click(cx.listener(
-                            move |this, _event, _window, cx| {
+                        chip(("saved-auto-off", base), t("Off"), !autoconnect).on_click(
+                            cx.listener(move |this, _event, _window, cx| {
                                 let ssid = ssid_auto_off.clone();
                                 this.wifi_set_autoconnect(cx, &ssid, false);
-                            },
-                        )),
+                            }),
+                        ),
                     )
                     .child(
-                        chip(("saved-auto-on", base), "On", autoconnect).on_click(cx.listener(
+                        chip(("saved-auto-on", base), t("On"), autoconnect).on_click(cx.listener(
                             move |this, _event, _window, cx| {
                                 let ssid = ssid_auto_on.clone();
                                 this.wifi_set_autoconnect(cx, &ssid, true);
@@ -2867,7 +2870,7 @@ impl ConnectionsPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("Profile"),
+                        .child(t("Profile")),
                 );
                 for (p_index, p) in profiles.iter().enumerate() {
                     let uuid = str_of(p, "uuid");
@@ -2903,7 +2906,7 @@ impl ConnectionsPage {
                                 .flex_1()
                                 .flex()
                                 .flex_col()
-                                .child(div().child("Auto-connect"))
+                                .child(div().child(t("Auto-connect")))
                                 .child(div().text_size(px(12.)).text_color(rgba(DIM)).child(
                                     format!(
                                         "Bring {} up whenever a cable is plugged in.",
@@ -2972,7 +2975,7 @@ impl ConnectionsPage {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .child(div().child("Add a tunnel"))
+                            .child(div().child(t("Add a tunnel")))
                             .child(
                                 div().text_size(px(12.)).text_color(rgba(DIM)).child(
                                     "Import the .conf file your VPN provider gives you. It starts switched off.",
@@ -2980,7 +2983,7 @@ impl ConnectionsPage {
                             ),
                     )
                     .child(div().w(px(280.)).child(self.wg_import_path.clone()))
-                    .child(ghost_button("wg-browse", "Browse…").on_click(cx.listener(
+                    .child(ghost_button("wg-browse", t("Browse…")).on_click(cx.listener(
                         |_this, _event, _window, cx| {
                             crate::live::prompt_for_files(
                                 cx,
@@ -3005,7 +3008,7 @@ impl ConnectionsPage {
                             );
                         },
                     )))
-                    .child(solid_button("wg-import", "Import .conf").on_click(
+                    .child(solid_button("wg-import", t("Import .conf")).on_click(
                         cx.listener(|this, _event, _window, cx| this.wg_import(cx)),
                     )),
             );
@@ -3037,7 +3040,7 @@ impl ConnectionsPage {
             vpn_card = vpn_card.child(
                 div()
                     .text_color(rgba(DIM))
-                    .child("No VPN profiles — OpenVPN and other profiles added through NetworkManager show here."),
+                    .child(t("No VPN profiles — OpenVPN and other profiles added through NetworkManager show here.")),
             );
         }
         for (index, profile) in profiles.iter().enumerate() {
@@ -3188,7 +3191,7 @@ impl ConnectionsPage {
                 .child(
                     div()
                         .text_color(rgba(FAINT))
-                        .child("Load the settings to see details."),
+                        .child(t("Load the settings to see details.")),
                 )
                 .into_any();
         };
@@ -3199,7 +3202,7 @@ impl ConnectionsPage {
                 .flex()
                 .gap_2()
                 .items_center()
-                .child(div().child("Auto-connect"))
+                .child(div().child(t("Auto-connect")))
                 .child(switch("vpn-detail-auto", autoconnect).on_click(cx.listener(
                     move |this, _event, _window, cx| {
                         let uuid = uuid_owned.clone();
@@ -3215,7 +3218,7 @@ impl ConnectionsPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("Connect on its own whenever the network is up."),
+                        .child(t("Connect on its own whenever the network is up.")),
                 ),
         );
 
@@ -3274,9 +3277,9 @@ impl ConnectionsPage {
         // Peer edit form (first peer, as in QML).
         let uuid_save = uuid.to_string();
         col = col
-            .child(field_row("NAME", self.wg_name.clone(), 260.))
-            .child(field_row("ENDPOINT", self.wg_endpoint.clone(), 260.))
-            .child(field_row("ALLOWED IPS", self.wg_allowed.clone(), 360.))
+            .child(field_row(t("NAME"), self.wg_name.clone(), 260.))
+            .child(field_row(t("ENDPOINT"), self.wg_endpoint.clone(), 260.))
+            .child(field_row(t("ALLOWED IPS"), self.wg_allowed.clone(), 360.))
             .child(
                 div()
                     .flex()
@@ -3287,16 +3290,16 @@ impl ConnectionsPage {
                             .w(px(112.))
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("KEEPALIVE"),
+                            .child(t("KEEPALIVE")),
                     )
                     .child(div().w(px(80.)).child(self.wg_keepalive.clone()))
                     .child(
                         div()
                             .text_size(px(12.))
                             .text_color(rgba(DIM))
-                            .child("seconds"),
+                            .child(t("seconds")),
                     )
-                    .child(solid_button("wg-save", "Save").on_click(cx.listener(
+                    .child(solid_button("wg-save", t("Save")).on_click(cx.listener(
                         move |this, _event, _window, cx| {
                             let uuid = uuid_save.clone();
                             this.wg_save(cx, &uuid);
@@ -3334,10 +3337,10 @@ impl ConnectionsPage {
                     .w(px(112.))
                     .text_size(px(12.))
                     .text_color(rgba(DIM))
-                    .child("CONFIG"),
+                    .child(t("CONFIG")),
             )
             .child(
-                ghost_button("wg-open-conf", "Open .conf").on_click(cx.listener(
+                ghost_button("wg-open-conf", t("Open .conf")).on_click(cx.listener(
                     move |this, _event, _window, cx| {
                         let uuid = uuid_export.clone();
                         this.wg_export(cx, &uuid);
@@ -3345,7 +3348,7 @@ impl ConnectionsPage {
                 )),
             );
         if !self.wg_export_path.is_empty() {
-            conf_row = conf_row.child(solid_button("wg-load-conf", "Load changes").on_click(
+            conf_row = conf_row.child(solid_button("wg-load-conf", t("Load changes")).on_click(
                 cx.listener(move |this, _event, _window, cx| {
                     let uuid = uuid_replace.clone();
                     this.wg_replace(cx, &uuid);
@@ -3359,7 +3362,7 @@ impl ConnectionsPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("Edit the file, save it, then Load changes. It holds the tunnel's private key, so it stays in a folder only you can read and is removed once loaded, or when you log out."),
+                        .child(t("Edit the file, save it, then Load changes. It holds the tunnel's private key, so it stays in a folder only you can read and is removed once loaded, or when you log out.")),
                 )
                 .child(
                     div()
@@ -3381,7 +3384,7 @@ impl ConnectionsPage {
                         .w(px(112.))
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("TUNNEL"),
+                        .child(t("TUNNEL")),
                 )
                 .child(
                     ghost_button(
@@ -3401,7 +3404,7 @@ impl ConnectionsPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(DIM))
-                        .child("Deletes it from this machine."),
+                        .child(t("Deletes it from this machine.")),
                 ),
         );
         col.into_any()
@@ -3454,14 +3457,14 @@ impl ConnectionsPage {
                                 .flex_1()
                                 .flex()
                                 .flex_col()
-                                .child(div().child("Custom servers"))
+                                .child(div().child(t("Custom servers")))
                                 .child(div().text_size(px(12.)).text_color(rgba(DIM)).child(
                                     "IPv4 or IPv6 addresses, separated by spaces or commas.",
                                 )),
                         )
                         .child(div().w(px(280.)).child(custom_field))
                         .child(
-                            solid_button("dns-apply-custom", "Apply").on_click(cx.listener(
+                            solid_button("dns-apply-custom", t("Apply")).on_click(cx.listener(
                                 move |this, _event, _window, cx| {
                                     let servers = split_servers(&field_text(&this.dns_custom, cx));
                                     if servers.is_empty() {
@@ -3511,7 +3514,7 @@ impl ConnectionsPage {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .child(div().child("Provider"))
+                            .child(div().child(t("Provider")))
                             .child(
                                 div().text_size(px(12.)).text_color(rgba(DIM)).child(
                                     "Where this machine looks up names. DHCP uses the servers the network hands out.",
@@ -3531,10 +3534,10 @@ impl ConnectionsPage {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .child(div().child("In use"))
+                            .child(div().child(t("In use")))
                             .child(div().text_size(px(12.)).text_color(rgba(DIM)).child(in_use)),
                     )
-                    .child(ghost_button("dns-clear", "Clear (use DHCP)").on_click(
+                    .child(ghost_button("dns-clear", t("Clear (use DHCP)")).on_click(
                         cx.listener(|this, _event, _window, cx| {
                             this.dns_custom_open = false;
                             this.dns_apply(cx, "dhcp", Vec::new());
@@ -3578,12 +3581,12 @@ impl Render for ConnectionsPage {
                         div()
                             .text_size(px(20.))
                             .font_weight(FontWeight::BOLD)
-                            .child("Connections"),
+                            .child(t("Connections")),
                     )
                     .child(
                         div()
                             .text_color(rgba(DIM))
-                            .child("Wi-Fi, wired, VPN tunnels and the DNS resolver."),
+                            .child(t("Wi-Fi, wired, VPN tunnels and the DNS resolver.")),
                     ),
             )
             .child(self.tab_bar(cx))
@@ -3593,7 +3596,7 @@ impl Render for ConnectionsPage {
                     .gap_2()
                     .items_center()
                     .child(
-                        ghost_button("conn-refresh", "Refresh").on_click(
+                        ghost_button("conn-refresh", t("Refresh")).on_click(
                             cx.listener(|this, _event, _window, cx| this.refresh_now(cx)),
                         ),
                     )

@@ -24,6 +24,7 @@ use serde_json::{json, Value};
 
 use crate::backend;
 use crate::text_field::TextField;
+use redku_i18n::t;
 
 // Palette shared with main.rs.
 const BG: u32 = 0x1a1d24ff;
@@ -1475,7 +1476,7 @@ impl GlobalPage {
                             cx.notify();
                         }))
                         .child(opt_label(&current))
-                        .child(div().text_color(rgba(DIM)).child("▾")),
+                        .child(div().text_color(rgba(DIM)).child(t("▾"))),
                 );
                 if expanded {
                     control = control.child(
@@ -1539,7 +1540,7 @@ impl GlobalPage {
                 rowdef.label,
                 rowdef.desc,
                 None,
-                div().text_color(rgba(DIM)).child("—").into_any(),
+                div().text_color(rgba(DIM)).child(t("—")).into_any(),
             ),
         }
     }
@@ -1556,9 +1557,9 @@ impl GlobalPage {
                         .text_size(px(12.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(ACCENT))
-                        .child("ICONS"),
+                        .child(t("ICONS")),
                 )
-                .child(div().text_color(rgba(TEXT)).child("App icon theme"))
+                .child(div().text_color(rgba(TEXT)).child(t("App icon theme")))
                 .child(
                     div()
                         .text_size(px(12.))
@@ -1573,7 +1574,7 @@ impl GlobalPage {
             children.push(
                 div()
                     .text_color(rgba(DIM))
-                    .child("No icon themes found.")
+                    .child(t("No icon themes found."))
                     .into_any(),
             );
         }
@@ -1999,7 +2000,7 @@ impl DesktopPage {
             .flex()
             .flex_col()
             .gap_2()
-            .child(section_header("STORAGE"))
+            .child(section_header(t("STORAGE")))
             .child(row_shell(
                 "History size",
                 &desc,
@@ -2399,7 +2400,7 @@ impl Render for SoundsPage {
         let master = self.master_on();
         let volume = self.volume();
         let volume_frac = slider_fraction(volume as f64, 0.0, 100.0);
-        sections.push(section_header("SOUNDS"));
+        sections.push(section_header(t("SOUNDS")));
         let master_desc = if self.feedback.is_empty() {
             "Turn every sound below on or off at once. Apps and media are not affected.".to_string()
         } else {

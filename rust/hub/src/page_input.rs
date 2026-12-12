@@ -17,6 +17,7 @@ use gpui::{
     div, prelude::*, px, rgb, rgba, Context, Entity, FocusHandle, FontWeight, KeyDownEvent,
     KeyUpEvent, Render, ScrollHandle, Subscription, Window,
 };
+use redku_i18n::t;
 use serde_json::{json, Value};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -684,8 +685,8 @@ impl InputPage {
                 field
             })
         };
-        let layout_field = make_field(cx, "us", &kb_layout);
-        let variant_field = make_field(cx, "Default (empty)", &kb_variant);
+        let layout_field = make_field(cx, t("us"), &kb_layout);
+        let variant_field = make_field(cx, t("Default (empty)"), &kb_variant);
         let options_field = make_field(
             cx,
             "raw xkb options, comma separated",
@@ -2078,7 +2079,7 @@ impl InputPage {
                         div()
                             .text_size(px(9.))
                             .text_color(rgba(0x10131aff))
-                            .child("\u{25cf}")
+                            .child(t("\u{25cf}"))
                     } else {
                         div()
                     }),
@@ -2173,7 +2174,7 @@ impl InputPage {
                     this.open_cat(window, cx, kind);
                 }))
                 .child(div().truncate().child(shown_name))
-                .child(div().text_color(rgba(0x565f89ff)).child("\u{25be}"))
+                .child(div().text_color(rgba(0x565f89ff)).child(t("\u{25be}")))
                 .into_any(),
         )
     }
@@ -2809,7 +2810,7 @@ impl InputPage {
                     .on_click(cx.listener(|this, _event, window, cx| {
                         this.start_detect(window, cx);
                     }))
-                    .child("DETECT")
+                    .child(t("DETECT"))
                     .into_any(),
             )];
             if !self.mouse_error.is_empty() {
@@ -2862,7 +2863,7 @@ impl InputPage {
                         .on_click(cx.listener(|this, _event, window, cx| {
                             this.start_macro_recording(window, cx);
                         }))
-                        .child("RECORD")
+                        .child(t("RECORD"))
                         .into_any(),
                 ),
                 Self::setting_row(
@@ -2887,7 +2888,7 @@ impl InputPage {
                                 .on_click(cx.listener(|this, _event, window, cx| {
                                     this.start_macro_key(window, cx, "tap");
                                 }))
-                                .child("TAP"),
+                                .child(t("TAP")),
                         )
                         .child(
                             div()
@@ -2903,7 +2904,7 @@ impl InputPage {
                                 .on_click(cx.listener(|this, _event, window, cx| {
                                     this.start_macro_key(window, cx, "down");
                                 }))
-                                .child("DOWN"),
+                                .child(t("DOWN")),
                         )
                         .child(
                             div()
@@ -2919,7 +2920,7 @@ impl InputPage {
                                 .on_click(cx.listener(|this, _event, window, cx| {
                                     this.start_macro_key(window, cx, "up");
                                 }))
-                                .child("UP"),
+                                .child(t("UP")),
                         )
                         .child(Self::action_button(cx, "macro-add-wait", "WAIT", false, {
                             move |this, cx| {
@@ -3147,7 +3148,7 @@ impl InputPage {
                     div()
                         .text_size(px(12.))
                         .text_color(rgba(0x9aa5ceff))
-                        .child("SIDE GRID")
+                        .child(t("SIDE GRID"))
                         .into_any(),
                 );
                 for chunk in side.chunks(3) {
@@ -3268,7 +3269,7 @@ impl InputPage {
                             .on_click(cx.listener(move |this, _event, window, cx| {
                                 this.start_bind(window, cx, chord_device.clone(), code);
                             }))
-                            .child("CHORD"),
+                            .child(t("CHORD")),
                     )
                     .child(Self::action_button(
                         cx,
@@ -3507,12 +3508,12 @@ impl Render for InputPage {
                             .text_size(px(20.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(gpui::white())
-                            .child("Input"),
+                            .child(t("Input")),
                     )
                     .child(
                         div()
                             .text_color(rgba(0x9aa5ceff))
-                            .child("Keyboard, pointer, touchpad, cursor, and mouse remaps."),
+                            .child(t("Keyboard, pointer, touchpad, cursor, and mouse remaps.")),
                     )
                     .child(
                         div()

@@ -34,7 +34,7 @@
 //!   QML page hides OVERLAY, GRID and FAVORITES entirely (no shipped
 //!   variant declares those capabilities).
 //! - `sectionOrder`/`hiddenSections` ride along in draft/committed and
-//!   survive a Save, but have no UI row (as in QML). No i18n.
+//!   survive a Save, but have no UI row (as in QML).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -45,6 +45,7 @@ use gpui::{
     div, prelude::*, px, rgba, App, Bounds, ClickEvent, Context, Entity, FontWeight, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollHandle, Window,
 };
+use redku_i18n::t;
 use serde_json::{json, Map, Value};
 
 use crate::text_field::TextField;
@@ -1119,7 +1120,8 @@ impl LauncherPage {
             "Image path or file:// URL (empty = shipped art)",
             get_string(&draft, "heroImage", ""),
         );
-        let horizon_color_field = make_field(cx, "#ffc777", get_string(&draft, "horizonColor", ""));
+        let horizon_color_field =
+            make_field(cx, t("#ffc777"), get_string(&draft, "horizonColor", ""));
         let hidden_field = make_field(
             cx,
             "Comma-separated app ids",
@@ -1697,14 +1699,11 @@ impl Render for LauncherPage {
                         .text_size(px(20.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(TEXT))
-                        .child("App Launcher"),
+                        .child(t("App Launcher")),
                 )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgba(DIM))
-                        .child("The command palette on Super+Space; nothing saves until you do."),
-                )
+                .child(div().text_size(px(12.)).text_color(rgba(DIM)).child(t(
+                    "The command palette on Super+Space; nothing saves until you do.",
+                )))
                 .into_any(),
         );
         if let Some(err) = &self.load_error {
