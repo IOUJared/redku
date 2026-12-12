@@ -21,6 +21,8 @@ pub(crate) mod audio_service;
 pub(crate) mod backlight;
 pub(crate) mod bar_style;
 pub(crate) mod boot_guard;
+pub(crate) mod boot_rw;
+pub(crate) mod boot_space;
 pub(crate) mod border_pin;
 pub(crate) mod bounded_probe;
 pub(crate) mod brand_logo;
@@ -52,6 +54,7 @@ pub(crate) mod gtk_session;
 pub(crate) mod hermes_agent;
 pub(crate) mod hyprland_config;
 pub(crate) mod icon_font;
+pub(crate) mod initramfs_hooks;
 pub(crate) mod kb_layout_code;
 pub(crate) mod kepler;
 pub(crate) mod kernel_headers;
@@ -74,6 +77,7 @@ pub(crate) mod nvidia_restart;
 pub(crate) mod obsidian;
 pub(crate) mod package_channel;
 pub(crate) mod pacman_candy;
+pub(crate) mod pacman_hooks;
 pub(crate) mod pacman_lock;
 pub(crate) mod pacnew;
 pub(crate) mod paths;
@@ -1536,7 +1540,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
             Rc::new(limine_tree::reconcile_limine_uki_tree),
             &mut checks,
         );
-        // installer pacman hook masks lands with its module below.
+        push(
+            "installer pacman hook masks",
+            Rc::new(pacman_hooks::reconcile_installer_pacman_hooks),
+            &mut checks,
+        );
         push(
             "limine kernel boot images",
             Rc::new(limine_images::reconcile_limine_kernel_images),
@@ -1547,9 +1555,26 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
             Rc::new(limine_entries::reconcile_limine_dead_entries),
             &mut checks,
         );
-        // boot partition headroom, boot volume writability,
-        // initramfs GPU trim and initramfs console keys land with
-        // their modules below.
+        push(
+            "boot partition headroom",
+            Rc::new(boot_space::reconcile_boot_space),
+            &mut checks,
+        );
+        push(
+            "boot volume writability",
+            Rc::new(boot_rw::reconcile_boot_rw),
+            &mut checks,
+        );
+        push(
+            "initramfs GPU trim",
+            Rc::new(initramfs_hooks::reconcile_initramfs_gpu_trim),
+            &mut checks,
+        );
+        push(
+            "initramfs console keys",
+            Rc::new(initramfs_hooks::reconcile_initramfs_console_keys),
+            &mut checks,
+        );
         push(
             "limine autoboot",
             Rc::new(limine_tree::reconcile_limine_autoboot),
