@@ -54,6 +54,7 @@ pub(crate) mod kb_layout_code;
 pub(crate) mod kepler;
 pub(crate) mod kernel_headers;
 pub(crate) mod keymap;
+pub(crate) mod keyring_policy;
 pub(crate) mod launcher_duplicates;
 pub(crate) mod launcher_frost;
 pub(crate) mod legacy_knobs;
@@ -1812,6 +1813,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         &mut checks,
     );
     push(
+        "keyring unlock policy",
+        Rc::new(keyring_policy::reconcile_keyring),
+        &mut checks,
+    );
+    push(
         "SDDM greeter theme",
         Rc::new(greeter::reconcile_greeter_theme),
         &mut checks,
@@ -2030,7 +2036,6 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     if let Some(restart) = nvidia_restart::nvidia_restart_check(hooks) {
         checks.push(restart);
     }
-    // keyring unlock policy lands with the internal/keyring port.
     checks
 }
 

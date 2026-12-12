@@ -9,6 +9,7 @@
 
 pub mod doctor;
 pub mod keyboard;
+pub mod keyring;
 pub mod limine_efi;
 pub mod ryokumanifest;
 pub mod sys;
@@ -122,8 +123,12 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "keyring" => match keyring::run(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         // Commands the Go binary wires but this slice does not port yet.
-        "recovery" | "plugin" | "verify" | "keyring" | "security-key" | "import" => die(&format!(
+        "recovery" | "plugin" | "verify" | "security-key" | "import" => die(&format!(
             "the {command} command is not yet ported to the Rust CLI"
         )),
         other => die(&format!("unknown command: {other}")),

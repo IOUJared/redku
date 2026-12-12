@@ -14,7 +14,7 @@
 //! localized build, without carrying the catalog to get there. This crate
 //! mirrors `ryoku/i18n` function for function.
 
-use std::fmt::{self, Write as _};
+use std::fmt;
 
 /// The active language code. Redku ships English only.
 pub fn lang() -> &'static str {
@@ -50,21 +50,52 @@ pub fn tf(format: &str, args: &[&dyn fmt::Display]) -> String {
             out.push(ch);
             continue;
         }
-        match chars.next() {
+        // Optional Go width syntax: %[-][width]verb, space-padded.
+        let mut minus = false;
+        let mut width: usize = 0;
+        let mut first = chars.next();
+        if first == Some('-') {
+            minus = true;
+            first = chars.next();
+        }
+        while let Some(c @ ('0'..='9')) = first {
+            width = width * 10 + (c as usize - '0' as usize);
+            first = chars.next();
+        }
+        match first {
             None => out.push_str("%!(NOVERB)"),
-            Some('%') => out.push('%'),
+            Some('%') if !minus && width == 0 => out.push('%'),
             Some(verb @ ('s' | 'd' | 'v' | 'q')) => match next.next() {
                 Some(arg) => {
-                    if verb == 'q' {
-                        out.push_str(&go_quote(&arg.to_string()));
+                    let rendered = if verb == 'q' {
+                        go_quote(&arg.to_string())
                     } else {
-                        let _ = write!(out, "{arg}");
+                        arg.to_string()
+                    };
+                    let len = rendered.chars().count();
+                    if width > len {
+                        let pad = " ".repeat(width - len);
+                        if minus {
+                            out.push_str(&rendered);
+                            out.push_str(&pad);
+                        } else {
+                            out.push_str(&pad);
+                            out.push_str(&rendered);
+                        }
+                    } else {
+                        out.push_str(&rendered);
                     }
                 }
                 None => out.push_str(&format!("%!{verb}(MISSING)")),
             },
             Some(other) => {
                 out.push('%');
+                if minus {
+                    out.push('-');
+                }
+                if width > 0 {
+                    out.push_str(&width.to_string());
+                }
                 out.push(other);
             }
         }
@@ -126,6 +157,17 @@ mod tests {
         assert_eq!(tf("layout %q", &[&"a\"b\\c"]), "layout \"a\\\"b\\\\c\"");
         assert_eq!(tf("%q", &[&"tab\there"]), "\"tab\\there\"");
         assert_eq!(tf("%q", &[]), "%!q(MISSING)");
+    }
+
+    #[test]
+    fn tf_width_verb_pads_like_go() {
+        assert_eq!(
+            tf("keyring %-8s (%s)", &[&"login", &"default"]),
+            "keyring login    (default)"
+        );
+        assert_eq!(tf("[%8s]", &[&"ab"]), "[      ab]");
+        assert_eq!(tf("[%-3s]", &[&"abcd"]), "[abcd]");
+        assert_eq!(tf("%-8s", &[]), "%!s(MISSING)");
     }
 
     #[test]
