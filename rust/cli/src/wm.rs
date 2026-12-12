@@ -1,10 +1,7 @@
 //! `redku wm`: the neutral front door to the window-manager provider. Mirrors
-//! `ryoku/cli/wm.go` (`cmdWm` and every read verb) verb for verb: status,
-//! caps, compat, state, watch, outputs, act, session, handles, config, and
-//! reset-paths. `use` (the compositor switch) is the one write verb and is
-//! deliberately not ported here: it needs `sys.Sudo`, the `redku-host pkg`
-//! verbs, `wm.Reclaim`/`VerifyRemoval`, and `updater.Materialize` + `doctor`,
-//! none of which land before the slices that call them.
+//! `ryoku/cli/wm.go` (`cmdWm` and every verb) verb for verb: status,
+//! caps, compat, state, watch, outputs, act, session, handles, config,
+//! reset-paths, and `use` (the compositor switch).
 //!
 //! Exit codes are the same contract the Go binary honours: 0 success, 1 die,
 //! 2 bare `redku wm` (usage to stdout), 3 `act` with no provider, 4 `act`
@@ -40,7 +37,7 @@ pub fn run(args: &[String]) -> i32 {
         "handles" => handles(),
         "config" => config(&args[1..]),
         "reset-paths" => reset_paths(),
-        "use" => crate::die("the wm use command is not yet ported to the Rust CLI"),
+        "use" => wm_use(&args[1..]),
         other => crate::die(&format!("unknown wm command: {other}")),
     }
 }
@@ -455,6 +452,404 @@ fn go_quote(s: &str) -> String {
     out
 }
 
+/// Switches the compositor: preview what the target cannot honour,
+/// install its variant package through the host seam (or lay a
+/// checkout's leaf scripts), lay its config down, then optionally
+/// remove the outgoing compositor's packages.
+fn wm_use(args: &[String]) -> i32 {
+    let mut keep_previous = true;
+    let mut rest: Vec<String> = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "--remove-previous" => keep_previous = false,
+            "--keep-previous" => keep_previous = true,
+            other => rest.push(other.to_string()),
+        }
+    }
+    let Some(name) = rest.first() else {
+        return crate::die("usage: redku wm use <name> [--keep-previous|--remove-previous]");
+    };
+    let name = name.clone();
+    if !detect::providers().contains(&name.as_str()) {
+        return crate::die(&format!(
+            "unknown compositor {}; known: {}",
+            go_quote(&name),
+            detect::providers().join(", ")
+        ));
+    }
+    let active = detect::detect().name;
+    if name == active {
+        println!(
+            "{}",
+            redku_i18n::tf("%s is already the compositor.", &[&name])
+        );
+        return 0;
+    }
+    let pkg = format!("redku-desktop-{name}");
+    if let Err(err) = target_package_availability(&name, &pkg) {
+        return crate::die(&err);
+    }
+    let store = std::path::PathBuf::from(crate::sys::config_home())
+        .join("redku/desktop.json")
+        .to_string_lossy()
+        .into_owned();
+
+    // A dry run, not an apply: asking the target what it cannot
+    // honour must not author its config. Best-effort, since the
+    // provider may not be installed yet.
+    let dry = Client::open_named(&name).dry_run(&store);
+    print_wm_switch_preview(&name, &active, &store, &dry);
+
+    print_wm_previous_choice(&active, &name, keep_previous);
+
+    // A checkout box installs nothing; a package box installs the
+    // target first through the host package seam.
+    if deployed_provider(&name) {
+        if let Err(err) = sync_leaf_scripts(&name) {
+            return crate::die(&redku_i18n::tf(
+                "switched to %s but could not lay its desktop scripts (%v); run `redku deploy` before logging out",
+                &[&name, &err],
+            ));
+        }
+        println!(
+            "{}",
+            redku_i18n::tf(
+                "%s is ready. Log out and pick %s at the greeter.",
+                &[&name, &name]
+            )
+        );
+    } else {
+        let install_args = wm_switch_install_args(&pkg);
+        let install_refs: Vec<&str> = install_args.iter().map(String::as_str).collect();
+        if let Err(err) = crate::sys::sudo(&install_refs) {
+            let out = format!("redku-desktop-{active}");
+            if active.is_empty() || active == name || !package_installed(&out) {
+                return crate::die(&redku_i18n::tf("could not install %s: %v", &[&pkg, &err]));
+            }
+            if let Err(err) = crate::sys::sudo(&["redku-host", "pkg", "remove", &out]) {
+                return crate::die(&redku_i18n::tf(
+                    "could not install %s, and could not remove %s first: %v",
+                    &[&pkg, &out, &err],
+                ));
+            }
+            if let Err(err) = crate::sys::sudo(&install_refs) {
+                return crate::die(&redku_i18n::tf(
+                    "could not install %s after removing %s: %v",
+                    &[&pkg, &out, &err],
+                ));
+            }
+        }
+        println!(
+            "{}",
+            redku_i18n::tf(
+                "Installed %s; %s is the compositor at the next login.",
+                &[&pkg, &name]
+            )
+        );
+    }
+
+    // The switch is not complete until the target's config is
+    // laid down, and before any removal, so a refusal there still
+    // leaves a working desktop.
+    if crate::sys::exists(&crate::sys::base_config_dir()) {
+        if let Err(err) = lay_switch_config() {
+            return crate::die(&redku_i18n::tf(
+                "installed %s but could not lay its config down (%v); run `redku materialize` before logging out",
+                &[&pkg, &err],
+            ));
+        }
+        println!(
+            "{}",
+            redku_i18n::tf(
+                "Laid down the %s config; log out and pick %s at the greeter.",
+                &[&name, &name]
+            )
+        );
+    }
+
+    if !keep_previous && !active.is_empty() && active != name {
+        remove_previous_compositor(&active, &name);
+    }
+    0
+}
+
+/// Materialize lays the shipped tree, doctor reconciles the rest.
+/// A reconciler that could not finish is worth saying, not failing.
+fn lay_switch_config() -> Result<(), String> {
+    crate::updater::materialize::materialize()?;
+    if let Err(err) = crate::doctor::run(&[], &crate::doctor::Hooks::default()) {
+        println!(
+            "{}",
+            redku_i18n::tf(
+                "  Some post-switch checks did not finish (%v); run `redku doctor` after logging in.",
+                &[&err]
+            )
+        );
+    }
+    Ok(())
+}
+
+/// Whether a provider is usable without its package: caps
+/// answers, its config tree exists, and its session is real.
+fn deployed_provider(name: &str) -> bool {
+    if Client::open_named(name).caps().is_err() {
+        return false;
+    }
+    let dir = detect::config_dir_of(name);
+    if dir.is_empty() {
+        return false;
+    }
+    let tree = std::path::PathBuf::from(crate::sys::config_home()).join(&dir);
+    if !tree.exists() {
+        return false;
+    }
+    detect::session_ready(name)
+}
+
+/// Lays a checkout box's target leaf scripts into ~/.local/bin.
+/// Additive on purpose; only on a genuine checkout.
+fn sync_leaf_scripts(name: &str) -> Result<(), String> {
+    let Some(repo) = crate::sys::resolve_repo() else {
+        return Ok(());
+    };
+    let src = std::path::PathBuf::from(&repo).join(detect::leaf_scripts_dir(name));
+    if !src.exists() {
+        return Ok(());
+    }
+    let bindir = std::path::PathBuf::from(crate::sys::home()).join(".local/bin");
+    let mut entries: Vec<_> = std::fs::read_dir(&src)
+        .map_err(|err| err.to_string())?
+        .flatten()
+        .collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false)
+            || !file_name.starts_with("redku-")
+        {
+            continue;
+        }
+        crate::sys::copy_file(
+            &entry.path().to_string_lossy(),
+            &bindir.join(&file_name).to_string_lossy(),
+        )
+        .map_err(|err| format!("lay {file_name}: {err}"))?;
+    }
+    Ok(())
+}
+
+fn print_wm_previous_choice(active: &str, incoming: &str, keep: bool) {
+    if active.is_empty() || active == incoming {
+        return;
+    }
+    match redku_wm::reclaim::reclaim(active, incoming) {
+        Ok(rs) if rs.removable => {
+            if keep {
+                println!(
+                    "{}",
+                    redku_i18n::tf(
+                        "  Keeping %s: switch back with no download, at the cost of %d packages (%s) staying on disk.",
+                        &[&active, &rs.count, &human_size(rs.size)]
+                    )
+                );
+            } else {
+                println!(
+                    "{}",
+                    redku_i18n::tf(
+                        "  Removing %s: frees %d packages (%s) and drops its session entry; switching back later reinstalls them.",
+                        &[&active, &rs.count, &human_size(rs.size)]
+                    )
+                );
+            }
+        }
+        _ => {
+            println!(
+                "{}",
+                redku_i18n::tf(
+                    "  Nothing to remove: no installed %s packages can be reclaimed, so switching back costs nothing.",
+                    &[&active]
+                )
+            );
+        }
+    }
+}
+
+fn remove_previous_compositor(active: &str, incoming: &str) {
+    let rs = match redku_wm::reclaim::reclaim(active, incoming) {
+        Ok(rs) => rs,
+        Err(err) => {
+            println!(
+                "{}",
+                redku_i18n::tf(
+                    "Switched, but %s could not be measured for removal: %v",
+                    &[&active, &err.to_string()]
+                )
+            );
+            return;
+        }
+    };
+    if !rs.removable {
+        return;
+    }
+    if let Err(err) = redku_wm::reclaim::verify_removal(&rs) {
+        println!(
+            "{}",
+            redku_i18n::tf(
+                "Switched, but %s was kept: %v",
+                &[&active, &err.to_string()]
+            )
+        );
+        return;
+    }
+    let mut argv: Vec<&str> = vec!["redku-host", "pkg", "remove"];
+    argv.extend(rs.targets.iter().map(String::as_str));
+    if let Err(err) = crate::sys::sudo(&argv) {
+        println!(
+            "{}",
+            redku_i18n::tf(
+                "Switched, but %s could not be removed: %v",
+                &[&active, &err]
+            )
+        );
+        return;
+    }
+    println!(
+        "{}",
+        redku_i18n::tf(
+            "Removed %s: reclaimed %d packages (%s).",
+            &[&active, &rs.count, &human_size(rs.size)]
+        )
+    );
+}
+
+fn human_size(n: i64) -> String {
+    if n >= (1 << 30) {
+        format!("{:.2} GiB", n as f64 / (1u64 << 30) as f64)
+    } else {
+        format!("{:.2} MiB", n as f64 / (1u64 << 20) as f64)
+    }
+}
+
+fn print_wm_switch_preview(
+    name: &str,
+    active: &str,
+    store: &str,
+    dry: &Result<redku_wm::protocol::ApplyReport, WmError>,
+) {
+    println!("{}", redku_i18n::tf("Preview: switch to %s", &[&name]));
+    let kb = store_keybind_count(store);
+    if kb > 0 {
+        println!(
+            "{}",
+            redku_i18n::tf(
+                "  Keybinds: %d carry over unchanged (compositor-neutral).",
+                &[&kb]
+            )
+        );
+    }
+    println!(
+        "{}",
+        redku_i18n::t(
+            "  Settings: every desktop.* setting carries over; the target honours what it can."
+        )
+    );
+    match dry {
+        Err(_) => {
+            println!(
+                "{}",
+                redku_i18n::tf(
+                    "  Unavailable features: install %s to preview the exact list.",
+                    &[&format!("redku-desktop-{name}")]
+                )
+            );
+        }
+        Ok(report) if report.unhonored.is_empty() => {
+            println!(
+                "{}",
+                redku_i18n::tf(
+                    "  Unavailable features: none; %s honours every current setting.",
+                    &[&name]
+                )
+            );
+        }
+        Ok(report) => {
+            println!("{}", redku_i18n::tf("  Unavailable on %s:", &[&name]));
+            for unhonored in &report.unhonored {
+                println!("    - {}: {}", unhonored.key, unhonored.reason);
+            }
+        }
+    }
+    if !active.is_empty() && active != name {
+        println!(
+            "{}",
+            redku_i18n::tf(
+                "  Your wm.%s.* settings stay in the store and return if you switch back.",
+                &[&active]
+            )
+        );
+    }
+}
+
+fn store_keybind_count(store: &str) -> usize {
+    let Ok(bytes) = std::fs::read(store) else {
+        return 0;
+    };
+    let Ok(doc) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return 0;
+    };
+    let desktop = doc.get("desktop");
+    let count = |key: &str| -> usize {
+        match desktop.and_then(|d| d.get(key)) {
+            Some(serde_json::Value::Array(arr)) => arr.len(),
+            Some(serde_json::Value::Object(obj)) => obj.len(),
+            _ => 0,
+        }
+    };
+    count("keybinds") + count("keybindRebinds")
+}
+
+/// The switch install argv: the host package seam with the
+/// switch-safe overwrite glob preserved.
+fn wm_switch_install_args(pkg: &str) -> Vec<String> {
+    vec![
+        "redku-host".to_string(),
+        "pkg".to_string(),
+        "install".to_string(),
+        "--overwrite".to_string(),
+        crate::updater::update::RYOKU_OVERWRITE_GLOB.to_string(),
+        pkg.to_string(),
+    ]
+}
+
+fn target_package_availability(name: &str, pkg: &str) -> Result<(), String> {
+    if package_available(pkg) {
+        return Ok(());
+    }
+    let reason = package_unavailable_reason(pkg);
+    if !reason.is_empty() {
+        return Err(redku_i18n::tf("cannot switch to %s: %s", &[&name, &reason]));
+    }
+    Err(redku_i18n::tf(
+        "cannot switch to %s yet: %s is unavailable on this host",
+        &[&name, &pkg],
+    ))
+}
+
+fn package_available(pkg: &str) -> bool {
+    crate::sys::run_out("redku-host", &["pkg", "available", pkg]).is_ok()
+}
+
+fn package_unavailable_reason(pkg: &str) -> String {
+    match crate::sys::run_out("redku-host", &["pkg", "why", pkg]) {
+        Ok(out) => out.trim().to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+fn package_installed(pkg: &str) -> bool {
+    crate::sys::run_out("redku-host", &["pkg", "installed", pkg]).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,8 +887,9 @@ mod tests {
     }
 
     #[test]
-    fn use_is_not_yet_ported() {
-        assert_eq!(run(&["use".to_string(), "hyprland".to_string()]), 1);
+    fn use_unknown_compositor_exits_1() {
+        assert_eq!(run(&["use".to_string(), "boguswm".to_string()]), 1);
+        assert_eq!(run(&["use".to_string()]), 1);
     }
 
     #[test]
@@ -580,6 +976,122 @@ mod tests {
         assert_eq!(parse_duration(".s"), None);
         assert_eq!(parse_duration("2x"), None); // unknown unit
         assert_eq!(parse_duration("-1s"), Some(-1_000_000_000)); // parses, caller rejects <= 0
+    }
+
+    fn install_fake_wm_host() -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = crate::sys::testenv::temp_dir("fake-wm-host");
+        let body = r#"#!/bin/sh
+printf '%s\n' "$*" >> "$REDKU_HOST_LOG"
+case "$2" in
+  available)
+    [ "$REDKU_HOST_AVAILABLE" = "1" ]
+    ;;
+  why)
+    if [ -n "$REDKU_HOST_REASON" ]; then
+      printf '%s\n' "$REDKU_HOST_REASON"
+      exit 0
+    fi
+    exit 3
+    ;;
+  installed)
+    exit 0
+    ;;
+  *)
+    exit 64
+    ;;
+esac
+"#;
+        let host = dir.join("redku-host");
+        std::fs::write(&host, body).unwrap();
+        std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    #[test]
+    fn target_package_availability_reports_host_reason() {
+        let _lock = crate::sys::testenv::env_lock();
+        let dir = install_fake_wm_host();
+        let log = dir.join("calls");
+        let reason = "Redku's Hyprland needs GCC 15 and Void still ships GCC 14.";
+        let _guard = crate::sys::testenv::EnvGuard::set(&[
+            ("REDKU_HOST_LOG", &log.to_string_lossy()),
+            ("REDKU_HOST_AVAILABLE", "0"),
+            ("REDKU_HOST_REASON", reason),
+            (
+                "PATH",
+                &format!(
+                    "{}:{}",
+                    dir.to_string_lossy(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            ),
+        ]);
+        let err = target_package_availability("hyprland", "redku-desktop-hyprland").unwrap_err();
+        assert!(err.contains(reason), "{err}");
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(
+            calls,
+            "pkg available redku-desktop-hyprland\npkg why redku-desktop-hyprland\n"
+        );
+    }
+
+    #[test]
+    fn wm_switch_package_checks_and_install_args() {
+        let _lock = crate::sys::testenv::env_lock();
+        let dir = install_fake_wm_host();
+        let log = dir.join("calls");
+        let _guard = crate::sys::testenv::EnvGuard::set(&[
+            ("REDKU_HOST_LOG", &log.to_string_lossy()),
+            ("REDKU_HOST_AVAILABLE", "1"),
+            (
+                "PATH",
+                &format!(
+                    "{}:{}",
+                    dir.to_string_lossy(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            ),
+        ]);
+        target_package_availability("hyprland", "redku-desktop-hyprland").unwrap();
+        assert!(package_installed("redku-desktop-current"));
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(
+            calls,
+            "pkg available redku-desktop-hyprland\npkg installed redku-desktop-current\n"
+        );
+        assert_eq!(
+            wm_switch_install_args("redku-desktop-hyprland"),
+            vec![
+                "redku-host",
+                "pkg",
+                "install",
+                "--overwrite",
+                crate::updater::update::RYOKU_OVERWRITE_GLOB,
+                "redku-desktop-hyprland",
+            ]
+        );
+    }
+
+    #[test]
+    fn store_keybind_count_cases() {
+        let dir = crate::sys::testenv::temp_dir("wm-store-count");
+        let store = dir.join("desktop.json");
+        std::fs::write(
+            &store,
+            r#"{"desktop":{"keybinds":[1,2],"keybindRebinds":{"a":"b"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(store_keybind_count(&store.to_string_lossy()), 3);
+        std::fs::write(&store, r#"{"desktop":{}}"#).unwrap();
+        assert_eq!(store_keybind_count(&store.to_string_lossy()), 0);
+        assert_eq!(store_keybind_count("/nonexistent/store.json"), 0);
+    }
+
+    #[test]
+    fn human_size_cases() {
+        assert_eq!(human_size(1 << 20), "1.00 MiB");
+        assert_eq!(human_size(3 << 30), "3.00 GiB");
     }
 
     #[test]

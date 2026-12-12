@@ -3,15 +3,16 @@
 //! `version`, `wm` read verbs, and `reload` commands, mirroring `ryoku/cli`
 //! (`main.go`, `version.go`, `wm.go`, `crashenv.go`) verb for verb.
 //!
-//! Commands the Go binary wires but this slice does not port yet die with a
-//! clear "not yet ported" message; the shipped Go `redku` still provides
-//! them until each lands its parity gate and the packaging cutover flips.
+//! Every verb the Go binary wires is ported; unknown commands die with
+//! Go's `unknown command` message until the packaging cutover flips the
+//! shipped `redku` binary to this implementation.
 
 pub mod doctor;
 pub mod importer;
 pub mod keyboard;
 pub mod keyring;
 pub mod limine_efi;
+pub mod plugin;
 pub mod recovery;
 pub mod ryokumanifest;
 pub mod securitykey;
@@ -146,10 +147,10 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
-        // Commands the Go binary wires but this slice does not port yet.
-        "plugin" => die(&format!(
-            "the {command} command is not yet ported to the Rust CLI"
-        )),
+        "plugin" => match plugin::run(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         other => die(&format!("unknown command: {other}")),
     }
 }
@@ -216,7 +217,8 @@ mod tests {
 
     #[test]
     fn unported_commands_exit_1_with_a_clear_message() {
-        assert_eq!(dispatch("plugin", &[]), 1);
+        // Every Go verb is ported now; unknown commands still exit 1.
+        assert_eq!(dispatch("plugin", &["bogus".to_string()]), 1);
     }
 
     #[test]
