@@ -121,9 +121,6 @@ pub struct Console {
     animate_thread: Mutex<Option<JoinHandle<()>>>,
 }
 
-/// The failure a signal-driven stop records (Go's `errStopped`).
-pub(crate) const ERR_STOPPED: &str = "stopped by request";
-
 // noteCap bounds what one step leaves on screen; the rest is in the log.
 const NOTE_CAP: usize = 6;
 const SPIN_FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -240,6 +237,11 @@ fn terminal_width(fd: i32) -> i32 {
 }
 
 impl Console {
+    /// Whether this console runs in verbose (raw passthrough) mode.
+    pub fn is_verbose(&self) -> bool {
+        self.lock().mode == ConMode::Verbose
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, ConsoleInner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -1285,7 +1287,7 @@ impl Console {
             }
         }
         inner.clear_live();
-        let stopped = err == ERR_STOPPED;
+        let stopped = err == runstate::ERR_STOPPED;
         if inner.mode == ConMode::Plain {
             if stopped {
                 inner.write_str(&format!(
@@ -1573,6 +1575,18 @@ impl runstate::Console for Console {
 
     fn snapshot(&self, id: &str) {
         self.snapshot(id);
+    }
+
+    fn close(&self) {
+        self.close();
+    }
+
+    fn reported(&self) -> bool {
+        self.reported()
+    }
+
+    fn hold(&self) {
+        self.hold();
     }
 }
 

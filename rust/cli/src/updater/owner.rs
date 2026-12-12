@@ -592,13 +592,9 @@ fn store_writer(rel: &str) -> String {
     }
 }
 
-/// The native package that owns an absolute path, or "" — asked of the
-/// host binary, mirroring Go's `host.Default().PackageOwner`.
+/// The native package that owns an absolute path, or "".
 fn package_owner(path: &str) -> String {
-    match sys::run_out("redku-host", &["pkg", "owner", path]) {
-        Ok(out) => out.trim().to_string(),
-        Err(_) => String::new(),
-    }
+    crate::updater::package_owner(path)
 }
 
 fn sorted_keys(set: &HashSet<String>) -> Vec<String> {

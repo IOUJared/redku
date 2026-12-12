@@ -428,6 +428,7 @@ pub fn log_narrative(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sys::testenv::env_lock;
 
     struct SleepOverride(Option<bool>);
 
@@ -478,6 +479,9 @@ mod tests {
 
     #[test]
     fn transaction_collects_conflicts_and_reasons() {
+        // env is process-global and sibling tests rewrite PATH; hold the
+        // lock so a bash spawn never races an emptied PATH.
+        let _lock = env_lock();
         let _override = SleepOverride::disable();
         let script = "printf '%s\\n' '(1/2) upgrading redku' 'redku-desktop: /usr/share/plymouth/themes/redku/bullet.png exists in filesystem' 'error: failed to commit transaction (conflicting files)' 'error: failed to commit transaction (conflicting files)'; exit 1";
         let argv: Vec<String> = ["bash", "-c", script]
@@ -501,6 +505,7 @@ mod tests {
 
     #[test]
     fn transaction_error_names_the_conflict() {
+        let _lock = env_lock();
         let _override = SleepOverride::disable();
         let script = "printf '%s\\n' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict. Remove limine-entry-tool? [y/N] error: unresolvable package conflicts detected' 'error: failed to prepare transaction (conflicting dependencies)' '' ':: limine-mkinitcpio-hook-1.37.1-1 and limine-entry-tool-1.40.0-1 are in conflict' \":: unable to satisfy dependency 'python-databases' required by redku-hub\"; exit 1";
         let argv: Vec<String> = ["bash", "-c", script]
