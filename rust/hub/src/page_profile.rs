@@ -21,18 +21,20 @@
 //! duplicate-as-copy path (`<slug>-copy`, name + " copy") and
 //! `capture --force` is the replace path; the UI labels say so.
 //!
-//! Deviations (GPUI slice): no file pickers (export/import paths are text
-//! fields; the export field is prefilled with the QML-built default
-//! `$HOME/redku-<user>.ryoprofile`), no HeroEditor sliders/gallery tiles
-//! (kind is segmented, source is a text field; focal/zoom/dither/invert
-//! keys in profile.json ride through untouched), and none of the plate's
-//! live visuals (marble hero, telemetry, PNG grab export).
+//! The HeroEditor is ported as an inline section (preview frame with
+//! draggable focal point, gallery tiles, zoom/dither sliders, invert);
+//! profile export/import go through the platform file prompts like
+//! QML's PickFile dialogs. Remaining deviations: a custom hero shows
+//! raw in the preview (QML's live dither shader has no GPUI analogue;
+//! the dither/invert keys still save), there is no drag-drop adopt
+//! (the YOUR IMAGE tile opens the file prompt), and the plate itself
+//! (live marble/telemetry render, PNG grab export) is not ported yet.
 
 use std::path::PathBuf;
 
 use gpui::{
-    div, prelude::*, px, rgba, Context, Div, ElementId, Entity, FontWeight, Render, ScrollHandle,
-    Stateful, Window,
+    div, img, prelude::*, px, rgba, Bounds, Context, Div, ElementId, Entity, FontWeight, ObjectFit,
+    Pixels, Point, Render, ScrollHandle, Stateful, Window,
 };
 use serde_json::{json, Value};
 
@@ -97,6 +99,161 @@ fn current_user() -> String {
     std::env::var("USER")
         .or_else(|_| std::env::var("LOGNAME"))
         .unwrap_or_else(|_| "user".to_string())
+}
+
+/// Paths.picturesDir: XDG_PICTURES_DIR (trailing slashes trimmed)
+/// unless empty or the home dir itself, else ~/Pictures.
+fn pictures_dir() -> PathBuf {
+    pictures_dir_from(
+        &std::env::var("XDG_PICTURES_DIR").unwrap_or_default(),
+        &home_dir(),
+    )
+}
+
+fn pictures_dir_from(xdg: &str, home: &str) -> PathBuf {
+    let clean = xdg.trim_end_matches('/');
+    if !clean.is_empty() && clean != home {
+        PathBuf::from(clean)
+    } else {
+        PathBuf::from(home).join("Pictures")
+    }
+}
+
+fn profile_dir() -> PathBuf {
+    config_home().join("redku").join("profile")
+}
+
+/// The baked marble hero, installed beside the QML hub art.
+fn marble_path() -> PathBuf {
+    let rel = "quickshell/hub/art/profile-hero.png";
+    let in_config = config_home().join(rel);
+    if in_config.exists() {
+        return in_config;
+    }
+    PathBuf::from("/usr/share/redku/config").join(rel)
+}
+
+/// The hero preview frame size; focal math divides by these.
+const PREVIEW_W: f32 = 320.0;
+const PREVIEW_H: f32 = 220.0;
+
+/// The baked gallery set (HeroEditor.qml galleryArt).
+const GALLERY_ART: &[&str] = &[
+    "david.png",
+    "aurelius.png",
+    "laocoon.png",
+    "moon.png",
+    "needle.png",
+    "katana.png",
+    "hawk.png",
+    "mic.png",
+    "camera.png",
+    "rashin-hero.png",
+];
+
+/// Drag payload for the hero sliders.
+#[derive(Clone)]
+struct HeroSliderDrag {
+    which: u8,
+    #[allow(dead_code)]
+    position: Point<Pixels>,
+}
+
+impl HeroSliderDrag {
+    fn with_position(mut self, position: Point<Pixels>) -> Self {
+        self.position = position;
+        self
+    }
+}
+
+impl Render for HeroSliderDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Drag payload for the focal-point frame drag.
+#[derive(Clone)]
+struct FocalDrag {
+    #[allow(dead_code)]
+    position: Point<Pixels>,
+}
+
+impl FocalDrag {
+    fn with_position(mut self, position: Point<Pixels>) -> Self {
+        self.position = position;
+        self
+    }
+}
+
+impl Render for FocalDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Records a slider track's painted bounds each frame.
+struct BoundsRecorder {
+    inner: gpui::Stateful<gpui::Div>,
+    cell: std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+}
+
+impl gpui::Element for BoundsRecorder {
+    type RequestLayoutState = <gpui::Stateful<gpui::Div> as gpui::Element>::RequestLayoutState;
+    type PrepaintState = <gpui::Stateful<gpui::Div> as gpui::Element>::PrepaintState;
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> (gpui::LayoutId, Self::RequestLayoutState) {
+        self.inner.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Self::PrepaintState {
+        *self.cell.borrow_mut() = Some(bounds);
+        self.inner
+            .prepaint(id, inspector_id, bounds, request_layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) {
+        self.inner.paint(
+            id,
+            inspector_id,
+            bounds,
+            request_layout,
+            prepaint,
+            window,
+            cx,
+        );
+    }
 }
 
 /// Reads profile.json the way ProfileStore._load does: missing or torn
@@ -405,9 +562,10 @@ pub struct ProfilePage {
     profile_path: PathBuf,
     name_field: Entity<TextField>,
     tagline_field: Entity<TextField>,
-    hero_source_field: Entity<TextField>,
-    export_path_field: Entity<TextField>,
-    import_path_field: Entity<TextField>,
+    zoom_cell: std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+    dither_cell: std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+    hero_drag_start: Option<Point<Pixels>>,
+    hero_base_focal: (f64, f64),
     confirming_reset: bool,
 }
 
@@ -417,8 +575,6 @@ impl ProfilePage {
         let profile = read_profile(&profile_path);
         let name_initial = get_string(&profile, "text.name", &current_user());
         let tagline_initial = get_string(&profile, "text.tagline", "");
-        let hero_source_initial = get_string(&profile, "hero.source", "");
-        let export_initial = format!("{}/redku-{}.ryoprofile", home_dir(), current_user());
 
         let (rices, rice_error) = match load_rices() {
             Ok(rice_list) => (rice_list, None),
@@ -445,13 +601,10 @@ impl ProfilePage {
                 "A live specimen - cracked, shot on black.",
                 &tagline_initial,
             ),
-            hero_source_field: make_field(
-                cx,
-                "hero image file name (gallery) or blank",
-                &hero_source_initial,
-            ),
-            export_path_field: make_field(cx, "destination .ryoprofile path", &export_initial),
-            import_path_field: make_field(cx, "path to a .ryoprofile file", ""),
+            zoom_cell: std::rc::Rc::new(std::cell::RefCell::new(None)),
+            dither_cell: std::rc::Rc::new(std::cell::RefCell::new(None)),
+            hero_drag_start: None,
+            hero_base_focal: (0.5, 0.4),
             confirming_reset: false,
         }
     }
@@ -611,10 +764,8 @@ impl ProfilePage {
         self.profile = read_profile(&self.profile_path);
         let name = get_string(&self.profile, "text.name", &current_user());
         let tagline = get_string(&self.profile, "text.tagline", "");
-        let hero_source = get_string(&self.profile, "hero.source", "");
         set_field_text(&self.name_field, cx, &name);
         set_field_text(&self.tagline_field, cx, &tagline);
-        set_field_text(&self.hero_source_field, cx, &hero_source);
         self.confirming_reset = false;
     }
 
@@ -678,8 +829,170 @@ impl ProfilePage {
         self.put_profile(cx, json!({"heroSide": side}));
     }
 
-    fn set_hero_kind(&mut self, cx: &mut Context<Self>, kind: String) {
-        self.put_profile(cx, json!({"hero": {"kind": kind}}));
+    fn hero_num(&self, key: &str, default: f64) -> f64 {
+        get_path(&self.profile, &format!("hero.{key}"))
+            .and_then(|value| value.as_f64())
+            .unwrap_or(default)
+    }
+
+    fn hero_kind(&self) -> String {
+        get_string(&self.profile, "hero.kind", "default")
+    }
+
+    fn hero_source(&self) -> String {
+        get_path(&self.profile, "hero.source")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string()
+    }
+
+    /// HeroEditor.commit: one put with every hero key.
+    #[allow(clippy::too_many_arguments)]
+    fn commit_hero(
+        &mut self,
+        cx: &mut Context<Self>,
+        kind: &str,
+        source: &str,
+        focal_x: f64,
+        focal_y: f64,
+        zoom: f64,
+        dither: f64,
+        invert: bool,
+    ) {
+        self.put_profile(
+            cx,
+            json!({"hero": {
+                "kind": kind, "source": source,
+                "focalX": focal_x, "focalY": focal_y,
+                "zoom": zoom, "dither": dither, "invert": invert
+            }}),
+        );
+    }
+
+    fn pick_marble(&mut self, cx: &mut Context<Self>) {
+        self.commit_hero(
+            cx,
+            "default",
+            "",
+            self.hero_num("focalX", 0.5),
+            self.hero_num("focalY", 0.4),
+            self.hero_num("zoom", 1.0),
+            self.hero_num("dither", 1.0),
+            get_path(&self.profile, "hero.invert")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        );
+    }
+
+    fn pick_gallery(&mut self, cx: &mut Context<Self>, name: &str) {
+        self.commit_hero(
+            cx,
+            "gallery",
+            name,
+            self.hero_num("focalX", 0.5),
+            self.hero_num("focalY", 0.4),
+            self.hero_num("zoom", 1.0),
+            self.hero_num("dither", 1.0),
+            get_path(&self.profile, "hero.invert")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        );
+    }
+
+    /// adoptCustom: copy the picked image into the profile dir as
+    /// hero.<ext>, then adopt it centred at zoom 1.
+    fn adopt_custom(&mut self, cx: &mut Context<Self>, path: &std::path::Path) {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("png")
+            .to_lowercase();
+        let dir = profile_dir();
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.set_notice(&format!("Could not create the profile folder: {err}"), true);
+            cx.notify();
+            return;
+        }
+        let dest = dir.join(format!("hero.{ext}"));
+        match std::fs::copy(path, &dest) {
+            Ok(_) => {
+                let source = format!("hero.{ext}");
+                self.commit_hero(
+                    cx,
+                    "custom",
+                    &source,
+                    0.5,
+                    0.5,
+                    1.0,
+                    self.hero_num("dither", 1.0),
+                    get_path(&self.profile, "hero.invert")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                );
+            }
+            Err(err) => {
+                self.set_notice(&format!("Could not copy the hero image: {err}"), true);
+                cx.notify();
+            }
+        }
+    }
+
+    fn set_focal(&mut self, cx: &mut Context<Self>, focal_x: f64, focal_y: f64) {
+        self.commit_hero(
+            cx,
+            &self.hero_kind(),
+            &self.hero_source(),
+            focal_x.clamp(0.0, 1.0),
+            focal_y.clamp(0.0, 1.0),
+            self.hero_num("zoom", 1.0),
+            self.hero_num("dither", 1.0),
+            get_path(&self.profile, "hero.invert")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        );
+    }
+
+    fn set_zoom(&mut self, cx: &mut Context<Self>, zoom: f64) {
+        self.commit_hero(
+            cx,
+            &self.hero_kind(),
+            &self.hero_source(),
+            self.hero_num("focalX", 0.5),
+            self.hero_num("focalY", 0.4),
+            zoom,
+            self.hero_num("dither", 1.0),
+            get_path(&self.profile, "hero.invert")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        );
+    }
+
+    fn set_dither(&mut self, cx: &mut Context<Self>, dither: f64) {
+        self.commit_hero(
+            cx,
+            &self.hero_kind(),
+            &self.hero_source(),
+            self.hero_num("focalX", 0.5),
+            self.hero_num("focalY", 0.4),
+            self.hero_num("zoom", 1.0),
+            dither,
+            get_path(&self.profile, "hero.invert")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        );
+    }
+
+    fn set_invert(&mut self, cx: &mut Context<Self>, invert: bool) {
+        self.commit_hero(
+            cx,
+            &self.hero_kind(),
+            &self.hero_source(),
+            self.hero_num("focalX", 0.5),
+            self.hero_num("focalY", 0.4),
+            self.hero_num("zoom", 1.0),
+            self.hero_num("dither", 1.0),
+            invert,
+        );
     }
 
     fn apply_name(&mut self, cx: &mut Context<Self>) {
@@ -690,11 +1003,6 @@ impl ProfilePage {
     fn apply_tagline(&mut self, cx: &mut Context<Self>) {
         let text = field_text(&self.tagline_field, cx);
         self.put_profile(cx, json!({"text": {"tagline": text.trim()}}));
-    }
-
-    fn apply_hero_source(&mut self, cx: &mut Context<Self>) {
-        let text = field_text(&self.hero_source_field, cx);
-        self.put_profile(cx, json!({"hero": {"source": text.trim()}}));
     }
 
     fn reset_profile(&mut self, cx: &mut Context<Self>) {
@@ -710,30 +1018,16 @@ impl ProfilePage {
         cx.notify();
     }
 
-    fn export_profile(&mut self, cx: &mut Context<Self>) {
-        let path = field_text(&self.export_path_field, cx);
-        let path = path.trim().to_string();
-        if path.is_empty() {
-            self.set_notice("Enter a destination path for the .ryoprofile export.", true);
-            cx.notify();
-            return;
-        }
-        match backend::run(&["profile", "export", &path]) {
+    fn export_profile_to(&mut self, cx: &mut Context<Self>, path: &str) {
+        match backend::run(&["profile", "export", path]) {
             Ok(_) => self.set_notice(&format!("Exported profile to {path}."), false),
             Err(err) => self.set_notice(&err, true),
         }
         cx.notify();
     }
 
-    fn import_profile(&mut self, cx: &mut Context<Self>) {
-        let path = field_text(&self.import_path_field, cx);
-        let path = path.trim().to_string();
-        if path.is_empty() {
-            self.set_notice("Enter the path of a .ryoprofile file to import.", true);
-            cx.notify();
-            return;
-        }
-        match backend::run(&["profile", "import", &path]) {
+    fn import_profile_from(&mut self, cx: &mut Context<Self>, path: &std::path::Path) {
+        match backend::run(&["profile", "import", &path.to_string_lossy()]) {
             Ok(_) => {
                 self.reload_profile_fields(cx);
                 self.set_notice("Imported profile.", false);
@@ -798,6 +1092,444 @@ impl ProfilePage {
             )
             .into_any();
         row_shell(label, desc, control)
+    }
+
+    fn hero_art_path(&self) -> Option<PathBuf> {
+        match self.hero_kind().as_str() {
+            "custom" => {
+                let source = self.hero_source();
+                if source.is_empty() {
+                    None
+                } else {
+                    Some(profile_dir().join(source))
+                }
+            }
+            "gallery" => {
+                let source = self.hero_source();
+                if source.is_empty() {
+                    None
+                } else {
+                    Some(pictures_dir().join("ryodecors").join(source))
+                }
+            }
+            _ => Some(marble_path()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn hero_slider(
+        &self,
+        cx: &mut Context<Self>,
+        which: u8,
+        label: &str,
+        lo: f64,
+        hi: f64,
+        value: f64,
+        cell: &std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+    ) -> gpui::AnyElement {
+        fn apply_at(
+            this: &mut ProfilePage,
+            cx: &mut Context<ProfilePage>,
+            which: u8,
+            lo: f64,
+            hi: f64,
+            cell: &std::rc::Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+            x: f32,
+        ) {
+            let bounds_copy = *cell.borrow();
+            if let Some(bounds) = bounds_copy {
+                let width = f32::from(bounds.size.width);
+                if width > 0.0 {
+                    let f = ((x - f32::from(bounds.origin.x)) / width).clamp(0.0, 1.0);
+                    let v = (lo + f64::from(f) * (hi - lo)) * 20.0;
+                    let v = v.round() / 20.0;
+                    if which == 0 {
+                        this.set_zoom(cx, v);
+                    } else {
+                        this.set_dither(cx, v);
+                    }
+                }
+            }
+        }
+        let frac = (((value - lo) / (hi - lo)) as f32).clamp(0.0, 1.0);
+        let cell_track = cell.clone();
+        let cell_drag = cell.clone();
+        let track = div()
+            .id(("hero-slider", which as u64))
+            .relative()
+            .w(px(220.))
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _w, cx| {
+                    apply_at(
+                        this,
+                        cx,
+                        which,
+                        lo,
+                        hi,
+                        &cell_track,
+                        f32::from(event.position.x),
+                    );
+                }),
+            )
+            .on_drag(
+                HeroSliderDrag {
+                    which,
+                    position: Point::default(),
+                },
+                |drag, position, _w, cx| cx.new(|_| drag.clone().with_position(position)),
+            )
+            .on_drag_move(cx.listener(
+                |this, event: &gpui::DragMoveEvent<HeroSliderDrag>, _w, cx| {
+                    let drag = event.drag(cx).clone();
+                    let cell = if drag.which == 0 {
+                        this.zoom_cell.clone()
+                    } else {
+                        this.dither_cell.clone()
+                    };
+                    let (lo, hi) = if drag.which == 0 {
+                        (1.0, 3.0)
+                    } else {
+                        (1.0, 6.0)
+                    };
+                    apply_at(
+                        this,
+                        cx,
+                        drag.which,
+                        lo,
+                        hi,
+                        &cell,
+                        f32::from(event.event.position.x),
+                    );
+                },
+            ))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(rgba(LINE))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(px(220.0 * frac))
+                            .rounded_full()
+                            .bg(rgba(ACCENT)),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(220.0 * frac - 7.0))
+                    .top(px(5.))
+                    .size(px(14.))
+                    .rounded_full()
+                    .bg(rgba(TEXT)),
+            );
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .w(px(70.))
+                    .text_size(px(11.))
+                    .text_color(rgba(DIM))
+                    .child(label.to_uppercase()),
+            )
+            .child(BoundsRecorder {
+                inner: track,
+                cell: cell_drag,
+            })
+            .child(
+                div()
+                    .w(px(44.))
+                    .font_family("monospace")
+                    .text_size(px(12.))
+                    .text_color(rgba(TEXT))
+                    .child(format!("{value:.2}")),
+            )
+            .into_any()
+    }
+
+    fn hero_tile(
+        &self,
+        cx: &mut Context<Self>,
+        id: u64,
+        label: &str,
+        art: Option<PathBuf>,
+        selected: bool,
+        on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> gpui::AnyElement {
+        let mut tile = div()
+            .id(("hero-tile", id))
+            .relative()
+            .w(px(78.))
+            .h(px(78.))
+            .rounded_md()
+            .cursor_pointer()
+            .bg(rgba(PAGE_BG))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_click(this, cx);
+            }));
+        tile = if selected {
+            tile.border_2().border_color(rgba(TEXT))
+        } else {
+            tile.border_1().border_color(rgba(LINE))
+        };
+        match art {
+            Some(path) => {
+                tile = tile.child(
+                    div().absolute().inset(px(6.)).child(
+                        img(path)
+                            .id(("hero-tile-img", id))
+                            .w_full()
+                            .h_full()
+                            .object_fit(ObjectFit::Contain),
+                    ),
+                );
+            }
+            None => {
+                tile = tile.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(24.))
+                        .text_color(rgba(DIM))
+                        .child("+"),
+                );
+            }
+        }
+        tile.child(
+            div()
+                .absolute()
+                .bottom(px(2.))
+                .left(px(0.))
+                .right(px(0.))
+                .flex()
+                .justify_center()
+                .text_size(px(9.))
+                .text_color(rgba(FAINT))
+                .child(label.to_uppercase()),
+        )
+        .into_any()
+    }
+
+    /// The HeroEditor section (HeroEditor.qml): framed preview with a
+    /// draggable focal point, art tiles, zoom/dither/invert.
+    fn hero_editor(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let kind = self.hero_kind();
+        let zoom = self.hero_num("zoom", 1.0);
+        let focal_x = self.hero_num("focalX", 0.5);
+        let focal_y = self.hero_num("focalY", 0.4);
+        let inner_w = PREVIEW_W * zoom as f32;
+        let inner_h = PREVIEW_H * zoom as f32;
+
+        let mut preview_inner = div()
+            .absolute()
+            .left(px((PREVIEW_W - inner_w) * focal_x as f32))
+            .top(px((PREVIEW_H - inner_h) * focal_y as f32))
+            .w(px(inner_w))
+            .h(px(inner_h));
+        match self.hero_art_path() {
+            Some(path) => {
+                preview_inner = preview_inner.child(
+                    img(path)
+                        .id("hero-preview-img")
+                        .w_full()
+                        .h_full()
+                        .object_fit(ObjectFit::Cover),
+                );
+            }
+            None => {
+                preview_inner = preview_inner.child(
+                    div()
+                        .w_full()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .text_color(rgba(FAINT))
+                        .child("no hero image"),
+                );
+            }
+        }
+        let frame = div()
+            .id("hero-frame")
+            .relative()
+            .w(px(PREVIEW_W))
+            .h(px(PREVIEW_H))
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .bg(rgba(PAGE_BG))
+            .overflow_hidden()
+            .cursor_pointer()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseDownEvent, _w, cx| {
+                    this.hero_drag_start = Some(event.position);
+                    this.hero_base_focal =
+                        (this.hero_num("focalX", 0.5), this.hero_num("focalY", 0.4));
+                    let _ = cx;
+                }),
+            )
+            .on_drag(
+                FocalDrag {
+                    position: Point::default(),
+                },
+                |drag, position, _w, cx| cx.new(|_| drag.clone().with_position(position)),
+            )
+            .on_drag_move(
+                cx.listener(|this, event: &gpui::DragMoveEvent<FocalDrag>, _w, cx| {
+                    if let Some(start) = this.hero_drag_start {
+                        let dx = f64::from(event.event.position.x - start.x) / f64::from(PREVIEW_W);
+                        let dy = f64::from(event.event.position.y - start.y) / f64::from(PREVIEW_H);
+                        let (bx, by) = this.hero_base_focal;
+                        this.set_focal(cx, bx - dx, by - dy);
+                    }
+                }),
+            )
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _event, _window, _cx| {
+                    this.hero_drag_start = None;
+                }),
+            )
+            .child(preview_inner)
+            .child(
+                div()
+                    .absolute()
+                    .left(px(8.))
+                    .bottom(px(6.))
+                    .text_size(px(10.))
+                    .text_color(rgba(FAINT))
+                    .child("drag to frame"),
+            );
+
+        let mut tiles = div().flex().flex_row().flex_wrap().gap_2();
+        let marble_selected = kind == "default";
+        tiles = tiles.child(self.hero_tile(
+            cx,
+            0,
+            "Marble",
+            Some(marble_path()),
+            marble_selected,
+            |this, cx| this.pick_marble(cx),
+        ));
+        let custom_art = if kind == "custom" && !self.hero_source().is_empty() {
+            Some(profile_dir().join(self.hero_source()))
+        } else {
+            None
+        };
+        tiles = tiles.child(self.hero_tile(
+            cx,
+            1,
+            "Your image",
+            custom_art,
+            kind == "custom",
+            |_this, cx| {
+                crate::live::prompt_for_files(
+                    cx,
+                    gpui::PathPromptOptions {
+                        files: true,
+                        directories: false,
+                        multiple: false,
+                        prompt: Some("Choose a hero image".into()),
+                    },
+                    |this, cx, paths| {
+                        if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                            this.adopt_custom(cx, &path);
+                        }
+                    },
+                );
+            },
+        ));
+        for (index, name) in GALLERY_ART.iter().enumerate() {
+            let name_owned = name.to_string();
+            let label = name.trim_end_matches(".png").to_uppercase();
+            tiles = tiles.child(self.hero_tile(
+                cx,
+                index as u64 + 2,
+                &label,
+                Some(pictures_dir().join("ryodecors").join(name)),
+                kind == "gallery" && self.hero_source() == *name,
+                move |this, cx| this.pick_gallery(cx, &name_owned),
+            ));
+        }
+
+        let mut controls = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(section_header("HERO"))
+            .child(tiles)
+            .child(self.hero_slider(cx, 0, "Zoom", 1.0, 3.0, zoom, &self.zoom_cell.clone()));
+        if kind == "custom" {
+            let invert_on = get_path(&self.profile, "hero.invert")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            controls = controls
+                .child(self.hero_slider(
+                    cx,
+                    1,
+                    "Dither",
+                    1.0,
+                    6.0,
+                    self.hero_num("dither", 1.0),
+                    &self.dither_cell.clone(),
+                ))
+                .child(row_shell(
+                    "Invert",
+                    "Invert the dithered custom hero.",
+                    toggle_control(
+                        "hero-invert".to_string(),
+                        invert_on,
+                        cx.listener(|this, _event, _window, cx| {
+                            let on = !get_path(&this.profile, "hero.invert")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            this.set_invert(cx, on);
+                        }),
+                    ),
+                ));
+        }
+        controls = controls.child(
+            div()
+                .text_size(px(11.))
+                .font_family("monospace")
+                .text_color(rgba(FAINT))
+                .whitespace_normal()
+                .child(format!(
+                    "A custom image is dithered live. To bake your own art into this gallery:\n  ryodither <image> --out {}/ryodecors\n(needs Pillow; add --invert for a dark subject on a pale ground). Hand-tune any field in ~/.config/redku/profile.json.",
+                    pictures_dir().display()
+                )),
+        );
+
+        div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap_4()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .bg(rgba(PANEL))
+            .child(frame)
+            .child(controls)
+            .into_any()
     }
 
     fn rice_row(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -1113,18 +1845,7 @@ impl ProfilePage {
             ),
         ));
 
-        let hero_kind = get_string(&self.profile, "hero.kind", "default");
-        sections.push(row_shell(
-            "Hero kind",
-            "Marble default, a gallery image by file name, or your own image in ~/.config/redku/profile/.",
-            self.segmented(
-                cx,
-                "profile-herokind",
-                &[("default", "Marble"), ("gallery", "Gallery"), ("custom", "Your image")],
-                &hero_kind,
-                ProfilePage::set_hero_kind,
-            ),
-        ));
+        sections.push(self.hero_editor(cx));
 
         sections.push(self.text_row(
             cx,
@@ -1142,15 +1863,6 @@ impl ProfilePage {
             ("Apply", "profile-tagline-apply"),
             ProfilePage::apply_tagline,
         ));
-        sections.push(self.text_row(
-            cx,
-            "Hero source",
-            "hero.source file name (gallery art or your image in the profile folder).",
-            &self.hero_source_field,
-            ("Apply", "profile-hero-apply"),
-            ProfilePage::apply_hero_source,
-        ));
-
         if self.confirming_reset {
             sections.push(row_shell(
                 "Reset to the stock plate?",
@@ -1188,21 +1900,54 @@ impl ProfilePage {
         }
 
         sections.push(section_header("SHARE PROFILE (.RYOPROFILE)"));
-        sections.push(self.text_row(
-            cx,
-            "Export profile to",
-            "redku-hub profile export <path> packs profile.json (+ custom hero).",
-            &self.export_path_field,
-            ("Export", "profile-export"),
-            ProfilePage::export_profile,
+        sections.push(row_shell(
+            "Export profile",
+            "Packs profile.json (+ custom hero) into redku-<user>.ryoprofile in the folder you pick.",
+            ghost_button("profile-export-pick", "Choose folder\u{2026}").on_click(
+                cx.listener(|_this, _event, _window, cx| {
+                    crate::live::prompt_for_files(
+                        cx,
+                        gpui::PathPromptOptions {
+                            files: false,
+                            directories: true,
+                            multiple: false,
+                            prompt: Some("Export profile to a folder".into()),
+                        },
+                        |this, cx, paths| {
+                            if let Some(dir) =
+                                paths.and_then(|mut paths| paths.drain(..).next())
+                            {
+                                let dest = dir
+                                    .join(format!("redku-{}.ryoprofile", current_user()));
+                                this.export_profile_to(cx, &dest.to_string_lossy());
+                            }
+                        },
+                    );
+                }),
+            )
+            .into_any(),
         ));
-        sections.push(self.text_row(
-            cx,
-            "Import profile from",
-            "redku-hub profile import <path> unpacks a .ryoprofile, replacing profile.json.",
-            &self.import_path_field,
-            ("Import", "profile-import"),
-            ProfilePage::import_profile,
+        sections.push(row_shell(
+            "Import profile",
+            "Unpacks a .ryoprofile, replacing profile.json.",
+            ghost_button("profile-import-pick", "Choose file\u{2026}")
+                .on_click(cx.listener(|_this, _event, _window, cx| {
+                    crate::live::prompt_for_files(
+                        cx,
+                        gpui::PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: Some("Open a Redku profile".into()),
+                        },
+                        |this, cx, paths| {
+                            if let Some(path) = paths.and_then(|mut paths| paths.drain(..).next()) {
+                                this.import_profile_from(cx, &path);
+                            }
+                        },
+                    );
+                }))
+                .into_any(),
         ));
 
         div()
@@ -1255,5 +2000,28 @@ impl Render for ProfilePage {
                     .child(self.rice_section(cx))
                     .child(self.plate_section(cx)),
             )
+    }
+}
+
+#[cfg(test)]
+mod hero_tests {
+    use super::*;
+
+    #[test]
+    fn pictures_dir_mirrors_paths_qml() {
+        assert_eq!(
+            pictures_dir_from("/home/u/Imágenes/", "/home/u"),
+            PathBuf::from("/home/u/Imágenes")
+        );
+        assert_eq!(
+            pictures_dir_from("", "/home/u"),
+            PathBuf::from("/home/u/Pictures")
+        );
+        assert_eq!(
+            pictures_dir_from("/home/u", "/home/u"),
+            PathBuf::from("/home/u/Pictures")
+        );
+        assert_eq!(GALLERY_ART.len(), 10);
+        assert!(GALLERY_ART.contains(&"rashin-hero.png"));
     }
 }
