@@ -14,8 +14,10 @@
 
 pub(crate) mod account_seed;
 pub(crate) mod app_roles;
+pub(crate) mod asus_aura;
 pub(crate) mod audio_routing;
 pub(crate) mod audio_service;
+pub(crate) mod backlight;
 pub(crate) mod bar_style;
 pub(crate) mod boot_guard;
 pub(crate) mod border_pin;
@@ -66,6 +68,7 @@ pub(crate) mod portal_routing;
 pub(crate) mod portal_session;
 pub(crate) mod ppd_amdgpu;
 pub(crate) mod provision;
+pub(crate) mod qmk;
 pub(crate) mod quickshell;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod recordings;
@@ -325,6 +328,22 @@ pub(crate) type PpdPowerProfilesStateFn =
     Rc<dyn Fn() -> (String, std::collections::HashMap<String, bool>, bool)>;
 /// `gatherMonitors`.
 pub(crate) type GatherMonitorsFn = Rc<dyn Fn() -> Vec<redku_wm::protocol::Output>>;
+/// `readAsusAuraStatus`.
+pub(crate) type AsusAuraStatusFn = Rc<dyn Fn() -> asus_aura::AsusAuraStatus>;
+/// `asusProviderAvailable`.
+pub(crate) type AsusProviderAvailableFn = Rc<dyn Fn() -> bool>;
+/// `installAsusAura`.
+pub(crate) type InstallAsusAuraFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `startAsusAura`.
+pub(crate) type StartAsusAuraFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `readQMKStatus`.
+pub(crate) type QmkStatusFn = Rc<dyn Fn() -> qmk::QmkStatus>;
+/// `qmkProviderAvailable`.
+pub(crate) type QmkProviderAvailableFn = Rc<dyn Fn() -> bool>;
+/// `installQMK`.
+pub(crate) type InstallQmkFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `reloadQMKUdev`.
+pub(crate) type ReloadQmkUdevFn = Rc<dyn Fn() -> Result<(), String>>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -424,6 +443,14 @@ pub(crate) struct Hooks {
     pub gather_dgpu_state: GatherDgpuStateFn,
     pub ppd_power_profiles_state: PpdPowerProfilesStateFn,
     pub gather_monitors: GatherMonitorsFn,
+    pub asus_aura_status: AsusAuraStatusFn,
+    pub asus_provider_available: AsusProviderAvailableFn,
+    pub install_asus_aura: InstallAsusAuraFn,
+    pub start_asus_aura: StartAsusAuraFn,
+    pub qmk_status: QmkStatusFn,
+    pub qmk_provider_available_field: QmkProviderAvailableFn,
+    pub install_qmk: InstallQmkFn,
+    pub reload_qmk_udev: ReloadQmkUdevFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -893,6 +920,18 @@ impl Default for Hooks {
                     .map(|snap| snap.outputs)
                     .unwrap_or_default()
             }),
+            asus_aura_status: Rc::new(|| asus_aura::probe_asus_aura_status(&Hooks::default())),
+            asus_provider_available: Rc::new(|| {
+                asus_aura::asus_provider_available(&Hooks::default())
+            }),
+            install_asus_aura: Rc::new(|| asus_aura::install_asus_aura(&Hooks::default())),
+            start_asus_aura: Rc::new(|| asus_aura::start_asus_aura(&Hooks::default())),
+            qmk_status: Rc::new(qmk::probe_qmk_status),
+            qmk_provider_available_field: Rc::new(
+                || qmk::qmk_provider_available(&Hooks::default()),
+            ),
+            install_qmk: Rc::new(|| qmk::install_qmk(&Hooks::default())),
+            reload_qmk_udev: Rc::new(qmk::reload_qmk_udev),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
                     .ok()
@@ -1833,6 +1872,21 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "phantom Wayland output",
         Rc::new(phantom_output::reconcile_phantom_output),
+        &mut checks,
+    );
+    push(
+        "ASUS Aura lighting provider",
+        Rc::new(asus_aura::reconcile_asus_aura),
+        &mut checks,
+    );
+    push(
+        "QMK/VIA keyboard lighting provider",
+        Rc::new(qmk::reconcile_qmk),
+        &mut checks,
+    );
+    push(
+        "display backlight",
+        Rc::new(backlight::reconcile_backlight),
         &mut checks,
     );
     // keyring unlock policy lands with the internal/keyring port.
