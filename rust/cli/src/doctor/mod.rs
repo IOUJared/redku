@@ -18,6 +18,7 @@ pub(crate) mod audio_service;
 pub(crate) mod bar_style;
 pub(crate) mod boot_guard;
 pub(crate) mod bounded_probe;
+pub(crate) mod browser_theme;
 pub(crate) mod clickfinger;
 pub(crate) mod conflicting_files;
 pub(crate) mod cursor_theme;
@@ -33,6 +34,7 @@ pub(crate) mod gtk_session;
 pub(crate) mod icon_font;
 pub(crate) mod kernel_headers;
 pub(crate) mod launcher_duplicates;
+pub(crate) mod launcher_frost;
 pub(crate) mod legacy_knobs;
 pub(crate) mod login_shell;
 pub(crate) mod memory;
@@ -71,6 +73,8 @@ pub(crate) mod turnstile;
 pub(crate) mod user_context;
 pub(crate) mod vesktop_palette;
 pub(crate) mod width_cycle;
+pub(crate) mod zen_policy;
+pub(crate) mod zen_userchrome;
 pub(crate) mod zshrc;
 
 use std::rc::Rc;
@@ -220,6 +224,8 @@ pub(crate) type FlathubConfiguredFn = Rc<dyn Fn() -> bool>;
 pub(crate) type FlathubReachableFn = Rc<dyn Fn() -> bool>;
 /// `addFlathub`.
 pub(crate) type AddFlathubFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `zenThemeXPI`.
+pub(crate) type ZenThemeXpiFn = Rc<dyn Fn() -> String>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -285,6 +291,7 @@ pub(crate) struct Hooks {
     pub flathub_configured: FlathubConfiguredFn,
     pub flathub_reachable: FlathubReachableFn,
     pub add_flathub: AddFlathubFn,
+    pub zen_theme_xpi: ZenThemeXpiFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -627,6 +634,7 @@ impl Default for Hooks {
                     "https://flathub.org/repo/flathub.flatpakrepo",
                 ])
             }),
+            zen_theme_xpi: Rc::new(|| "/usr/share/redku/browser/ryoku-theme.xpi".to_string()),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
                     .ok()
@@ -1371,6 +1379,26 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "Shelly Flatpak support",
         Rc::new(shelly::reconcile_shelly_flatpak),
+        &mut checks,
+    );
+    push(
+        "browser theme host",
+        Rc::new(browser_theme::reconcile_browser_theme),
+        &mut checks,
+    );
+    push(
+        "zen browser policy",
+        Rc::new(zen_policy::reconcile_zen_policy),
+        &mut checks,
+    );
+    push(
+        "zen browser animations",
+        Rc::new(zen_userchrome::reconcile_zen_user_chrome),
+        &mut checks,
+    );
+    push(
+        "launcher local-frost default",
+        Rc::new(launcher_frost::reconcile_launcher_local_frost_default),
         &mut checks,
     );
     push(
