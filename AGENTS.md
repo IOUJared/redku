@@ -276,6 +276,20 @@ and `packaging/arch/PKGBUILD` now builds all seven shipped programs from
 tree (`ryoku/cli`, `ryoku/wm`, the frozen Go modules) stays as the parity
 spec; its CI unit-test workflow remains as a spec gate, not a ship gate.
 
+Phase 7 (shell surfaces) begins: `redku-shell-ui` (`rust/shell-ui/`)
+is a new shipped binary rendering the OSD as GPUI layer-shell
+surfaces (bottom volume/mic/brightness, top keyboard-layout, one set
+per output). The daemon `osd` topic now carries volume/mic/preview
+sequences (read back via wpctl after its own audio verbs; the QML
+shell ignores the extra keys and keeps reading PipeWire), and
+`redku-shell osd preview|volume|mic` republishes on request. The
+binary is built and installed by PKGBUILD/stage/deploy but not yet
+launched by the daemon: the Quickshell shell remains the shipped
+shell frontend until each surface passes its gate. Known slice
+deviations (documented in the crate header): text-glyph icons, unit
+UI scale, surfaces keep their input region while transparent, and
+external volume changes appear only on daemon republishes.
+
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,
 `pkgmgr`, `snapshots [create <desc>]`, `repo channel`), mirroring

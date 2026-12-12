@@ -9,6 +9,7 @@ members = [
     "hub",
     "shell",
     "hub-backend",
+    "shell-ui",
     "i18n",
     "palette-bridge",
     "wm",

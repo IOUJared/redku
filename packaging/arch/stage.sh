@@ -80,7 +80,7 @@ install_glob() {
 # --------------------------------------------------------------------------- #
 
 for prog in redku redku-host redku-shell redku-hub redku-palette-bridge \
-  redku-wm-hyprland redku-hub-ui; do
+  redku-wm-hyprland redku-hub-ui redku-shell-ui; do
   install_bin "$bins/$prog"
 done
 say "installed the compiled programs"

@@ -90,7 +90,12 @@ where
     };
     daemon.play_sound("volume-change");
     match run("wpctl", &argv) {
-        Ok(()) => "ok".to_string(),
+        Ok(()) => {
+            if let Some(osd) = daemon.osd() {
+                osd.refresh_audio();
+            }
+            "ok".to_string()
+        }
         Err(err) => format!("err audio: {err}"),
     }
 }

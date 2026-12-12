@@ -120,6 +120,7 @@ pub struct Daemon {
     pub voice: Mutex<VoiceState>,
     pub voice_watch_lock: tokio::sync::Mutex<()>,
     pub lock_quiesced: Arc<AtomicBool>,
+    pub osd_state: Mutex<Option<Arc<crate::media::osd::OsdState>>>,
     sleep_cycle: Mutex<Option<Arc<SleepCycle>>>,
     suspend_reqs: Mutex<HashMap<String, SuspendEntry>>,
     suspend_req_seq: Mutex<u64>,
@@ -154,6 +155,7 @@ impl Daemon {
             voice: Mutex::new(VoiceState::default()),
             voice_watch_lock: tokio::sync::Mutex::new(()),
             lock_quiesced: Arc::new(AtomicBool::new(false)),
+            osd_state: Mutex::new(None),
             sleep_cycle: Mutex::new(None),
             suspend_reqs: Mutex::new(HashMap::new()),
             suspend_req_seq: Mutex::new(0),
@@ -163,6 +165,10 @@ impl Daemon {
             paint_kick: Notify::new(),
             leds_kick: Notify::new(),
         }
+    }
+
+    pub fn osd(&self) -> Option<Arc<crate::media::osd::OsdState>> {
+        self.osd_state.lock().ok().and_then(|slot| slot.clone())
     }
 
     /// Builds the daemon behind an `Arc` and remembers a weak self-pointer

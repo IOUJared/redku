@@ -1,7 +1,10 @@
-//! Brightness OSD (osd.go): watches the primary backlight, publishes a
-//! fraction + rising sequence on `osd`, persists the user's level.
-//! Deviation: polls the sysfs attribute (250 ms) instead of poll(2)
-//! POLLPRI; sequence bumps on value change.
+//! Brightness + volume/mic/preview OSD feed on the `osd` topic:
+//! watches the primary backlight (osd.go), publishes fraction +
+//! rising sequences, persists the user's level. Volume/mic state is
+//! read back through wpctl after the daemon's own audio verbs (the
+//! GPUI shell-ui OSD consumes it; QML reads PipeWire directly and
+//! ignores the extra keys). Deviation: polls the sysfs attribute
+//! (250 ms) instead of poll(2) POLLPRI; sequence bumps on change.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -143,6 +146,36 @@ pub fn backlight_device() -> String {
 pub struct OsdState {
     topic: std::sync::Arc<StateTopic>,
     seq: Mutex<i64>,
+    brightness: Mutex<f64>,
+    vol_seq: Mutex<i64>,
+    volume: Mutex<(f64, bool)>,
+    mic_seq: Mutex<i64>,
+    mic_request_seq: Mutex<i64>,
+    mic: Mutex<(f64, bool)>,
+    preview_seq: Mutex<i64>,
+}
+
+/// `wpctl get-volume` output ("Volume: 0.45 [MUTED]") as (value, muted).
+pub fn parse_wpctl_volume(out: &str) -> Option<(f64, bool)> {
+    let mut parts = out.split_whitespace();
+    if parts.next() != Some("Volume:") {
+        return None;
+    }
+    let value: f64 = parts.next()?.parse().ok()?;
+    let muted = parts.any(|part| part == "[MUTED]");
+    Some((value, muted))
+}
+
+pub fn read_wpctl_volume(target: &str) -> Option<(f64, bool)> {
+    let output = std::process::Command::new("wpctl")
+        .args(["get-volume", target])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_wpctl_volume(&String::from_utf8_lossy(&output.stdout))
 }
 
 impl OsdState {
@@ -150,20 +183,76 @@ impl OsdState {
         OsdState {
             topic,
             seq: Mutex::new(0),
+            brightness: Mutex::new(0.0),
+            vol_seq: Mutex::new(0),
+            volume: Mutex::new((0.0, false)),
+            mic_seq: Mutex::new(0),
+            mic_request_seq: Mutex::new(0),
+            mic: Mutex::new((0.0, false)),
+            preview_seq: Mutex::new(0),
         }
     }
 
-    pub fn frame_value(&self, value: f64) -> serde_json::Value {
-        json!({"brightness": {"seq": *self.seq.lock().unwrap(), "value": value}})
+    /// The full-state frame every publish rides on, so a late
+    /// subscriber learns volume/mic/preview alongside brightness.
+    pub fn frame_full(&self) -> serde_json::Value {
+        let (volume, volume_muted) = *self.volume.lock().unwrap();
+        let (mic, mic_muted) = *self.mic.lock().unwrap();
+        json!({
+            "brightness": {"seq": *self.seq.lock().unwrap(), "value": *self.brightness.lock().unwrap()},
+            "volume": {"seq": *self.vol_seq.lock().unwrap(), "value": volume, "muted": volume_muted},
+            "mic": {
+                "seq": *self.mic_seq.lock().unwrap(),
+                "value": mic,
+                "muted": mic_muted,
+                "requestSeq": *self.mic_request_seq.lock().unwrap()
+            },
+            "previewSeq": *self.preview_seq.lock().unwrap()
+        })
+    }
+
+    pub fn publish_full(&self) {
+        let frame = self.frame_full();
+        self.topic.publish_json(&frame);
     }
 
     pub fn publish(&self, value: f64) {
-        let frame = self.frame_value(value);
-        self.topic.publish_json(&frame);
+        *self.brightness.lock().unwrap() = value;
+        self.publish_full();
     }
 
     pub fn bump_seq(&self) {
         *self.seq.lock().unwrap() += 1;
+    }
+
+    /// Read sink+source levels back through wpctl and publish both
+    /// with bumped sequences (the audio-verbs' change report).
+    pub fn refresh_audio(&self) {
+        if let Some((value, muted)) = read_wpctl_volume("@DEFAULT_AUDIO_SINK@") {
+            *self.volume.lock().unwrap() = (value, muted);
+            *self.vol_seq.lock().unwrap() += 1;
+        }
+        if let Some((value, muted)) = read_wpctl_volume("@DEFAULT_AUDIO_SOURCE@") {
+            *self.mic.lock().unwrap() = (value, muted);
+            *self.mic_seq.lock().unwrap() += 1;
+        }
+        self.publish_full();
+    }
+
+    /// The QML preview IPC: flash the volume OSD now.
+    pub fn publish_preview(&self) {
+        *self.preview_seq.lock().unwrap() += 1;
+        self.publish_full();
+    }
+
+    /// The QML mic IPC: refresh the mic reading and flash its OSD.
+    pub fn publish_mic_request(&self) {
+        if let Some((value, muted)) = read_wpctl_volume("@DEFAULT_AUDIO_SOURCE@") {
+            *self.mic.lock().unwrap() = (value, muted);
+            *self.mic_seq.lock().unwrap() += 1;
+        }
+        *self.mic_request_seq.lock().unwrap() += 1;
+        self.publish_full();
     }
 
     fn watch_loop(&self, initial_dev: String) {
@@ -220,6 +309,9 @@ impl OsdState {
 pub fn register_osd(daemon: &Daemon) {
     let topic = daemon.register_topic("osd");
     let state = std::sync::Arc::new(OsdState::new(topic));
+    if let Ok(mut slot) = daemon.osd_state.lock() {
+        *slot = Some(std::sync::Arc::clone(&state));
+    }
     state.publish(0.0);
     let dev = backlight_device();
     if !dev.is_empty() {
@@ -334,5 +426,30 @@ mod tests {
         let p = tempdir("trim").join("x");
         std::fs::write(&p, "  hi \n").unwrap();
         assert_eq!(crate::nightlight::read_trim(&p), "hi");
+    }
+    #[test]
+    fn wpctl_volume_parses() {
+        assert_eq!(parse_wpctl_volume("Volume: 0.45"), Some((0.45, false)));
+        assert_eq!(
+            parse_wpctl_volume("Volume: 0.00 [MUTED]"),
+            Some((0.0, true))
+        );
+        assert_eq!(parse_wpctl_volume("Volume: 1.50"), Some((1.5, false)));
+        assert_eq!(parse_wpctl_volume("garbage"), None);
+        assert_eq!(parse_wpctl_volume("Volume: x"), None);
+    }
+
+    #[test]
+    fn full_frame_carries_all_seqs() {
+        let topic = std::sync::Arc::new(StateTopic::new());
+        let state = OsdState::new(topic);
+        state.publish(0.5);
+        state.publish_preview();
+        state.publish_mic_request();
+        let frame = state.frame_full();
+        assert_eq!(frame["brightness"]["value"], json!(0.5));
+        assert_eq!(frame["previewSeq"], json!(1));
+        assert_eq!(frame["mic"]["requestSeq"], json!(1));
+        assert!(frame.get("volume").is_some());
     }
 }

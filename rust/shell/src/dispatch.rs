@@ -326,6 +326,26 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
             }
             control::brightness(&args[0])
         }
+        "osd" => {
+            let Some(osd) = daemon.osd() else {
+                return "err osd: unavailable".to_string();
+            };
+            match args.first().map(String::as_str) {
+                Some("preview") => {
+                    osd.publish_preview();
+                    "ok".to_string()
+                }
+                Some("volume") => {
+                    osd.refresh_audio();
+                    "ok".to_string()
+                }
+                Some("mic") => {
+                    osd.publish_mic_request();
+                    "ok".to_string()
+                }
+                _ => "err osd: expected preview, volume, or mic".to_string(),
+            }
+        }
         "hub" => match args.len() {
             1 => control::hub(daemon, &args[0], ""),
             2 => control::hub(daemon, &args[0], &args[1]),

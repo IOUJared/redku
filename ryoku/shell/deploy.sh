@@ -574,6 +574,9 @@ piece_end
 mkdir -p "$bindir"
 install -m755 "$repo_root/rust/target/release/redku-shell" "$bindir/redku-shell"
 say "installed $bindir/redku-shell"
+build_rust redku-shell-ui
+install -m755 "$repo_root/rust/target/release/redku-shell-ui" "$bindir/redku-shell-ui"
+say "installed $bindir/redku-shell-ui"
 # Build every window-manager provider the repo carries, not just the running
 # one: a checkout must be able to deploy, then switch compositors and find the
 # other provider already on PATH. deploy routes the config-swap pause and reload
