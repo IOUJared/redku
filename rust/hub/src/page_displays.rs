@@ -31,15 +31,6 @@
 //!   fields and EXTEND/TIDY actions (the QML drag/snap geometry lives
 //!   in `arrange.js`; the same tidy/rebase logic is ported below in pure
 //!   form and unit-tested, applied on load, on EXTEND and via TIDY).
-//! - The custom-resolution form is an inline row under Resolution
-//!   instead of a modal picker overlay; the mode/mirror pickers are
-//!   expandable lists (no scrim).
-//! - Keep-or-revert after a custom mode is a manual banner
-//!   (KEEP / REVERT NOW) with no 15 s countdown timer — the GPUI
-//!   page has no ticking timer wiring in this slice. REVERT NOW
-//!   re-applies the pre-apply baseline through `outputs apply`.
-//! - Saving a profile does not clear the dirty flag (QML sets
-//!   `committed` on profile save, which would hide unapplied changes).
 //! - Per-output tiling is a read-only status line
 //!   (`redku-output-tiling get`, std Command); link writes stay in QML.
 //! - Position fields apply on SET / nudge buttons, never mid-render,
@@ -648,6 +639,7 @@ fn patch_settings(path: &str, value: &Value) -> Result<Value, String> {
 enum PickKind {
     Mode,
     Mirror,
+    Custom,
 }
 
 pub struct DisplaysPage {
@@ -684,6 +676,7 @@ pub struct DisplaysPage {
     night_stop: i64,
     tiling_status: String,
     revert_baseline: String,
+    revert_deadline: Option<std::time::Instant>,
 }
 
 type SegmentedHandler<E> = std::rc::Rc<dyn Fn(&mut E, &mut Context<E>, String)>;
@@ -724,7 +717,19 @@ impl DisplaysPage {
             night_stop: 7 * 60,
             tiling_status: load_tiling_status(),
             revert_baseline: String::new(),
+            revert_deadline: None,
         };
+        // Keep-or-revert countdown (QML revertTimer): ticking at
+        // 4 Hz while armed; expiry re-applies the baseline.
+        crate::live::poll_ticks(cx, std::time::Duration::from_millis(250), |this, cx| {
+            if let Some(until) = this.revert_deadline {
+                if std::time::Instant::now() >= until {
+                    this.revert_now(cx);
+                } else {
+                    cx.notify();
+                }
+            }
+        });
         page.load_settings_snapshot();
         page.load_outputs();
         page.load_profiles();
@@ -1061,6 +1066,8 @@ impl DisplaysPage {
                 self.feedback = "Layout applied to your displays.".to_string();
                 if has_custom_mode(&self.draft) {
                     self.revert_baseline = prev;
+                    self.revert_deadline =
+                        Some(std::time::Instant::now() + std::time::Duration::from_secs(15));
                 }
                 // Read back what the compositor actually accepted (QML
                 // reloads after a beat; here we reload right away).
@@ -1076,6 +1083,7 @@ impl DisplaysPage {
 
     fn keep_changes(&mut self, cx: &mut Context<Self>) {
         self.revert_baseline.clear();
+        self.revert_deadline = None;
         cx.notify();
     }
 
@@ -1088,6 +1096,7 @@ impl DisplaysPage {
             Ok(_) => {
                 self.committed = baseline;
                 self.revert_baseline.clear();
+                self.revert_deadline = None;
                 self.feedback = "Reverted to the previous layout.".to_string();
                 self.load_outputs();
                 self.sync_selection_fields(cx);
@@ -1164,6 +1173,9 @@ impl DisplaysPage {
         let specs = specs_json(&self.draft);
         match backend::run(&["outputs", "save", &name, &specs]) {
             Ok(_) => {
+                // QML sets committed on profile save (the saved layout
+                // becomes the baseline, hiding the dirty flag).
+                self.committed = specs.clone();
                 self.feedback = format!("Saved profile '{name}'.");
                 set_field_text(&self.profile_field, cx, "");
                 self.load_profiles();
@@ -1565,6 +1577,23 @@ impl DisplaysPage {
             .into_any()
     }
 
+    fn custom_pick_row(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        div()
+            .id("disp-mode-custom")
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .bg(rgba(BG))
+            .text_color(rgba(TEXT))
+            .on_click(cx.listener(move |this, _ev, _w, cx| {
+                this.expanded_pick = Some(PickKind::Custom);
+                cx.notify();
+            }))
+            .child("Custom…")
+            .into_any()
+    }
+
     fn picker_list(&self, cx: &mut Context<Self>, kind: PickKind) -> gpui::AnyElement {
         let Some(mon) = self.sel().cloned() else {
             return div().into_any();
@@ -1641,13 +1670,17 @@ impl DisplaysPage {
                             .child(opt.label.clone()),
                     );
                 }
+                list = list.child(self.custom_pick_row(cx));
                 if mon.modes.is_empty() && self.presets.is_empty() {
                     list = list.child(
                         div()
                             .text_color(rgba(DIM))
-                            .child("No advertised modes; use the custom row below."),
+                            .child("No advertised modes; use Custom below."),
                     );
                 }
+            }
+            PickKind::Custom => {
+                // The custom form renders in the overlay, not the list.
             }
             PickKind::Mirror => {
                 for (i, (key, label)) in self.mirror_options().iter().enumerate() {
@@ -1675,6 +1708,93 @@ impl DisplaysPage {
             }
         }
         list.into_any()
+    }
+
+    /// Modal picker overlay (QML's scrim picker): a dimmed scrim
+    /// with a centered card; clicking the scrim closes.
+    fn picker_overlay(&self, cx: &mut Context<Self>, kind: PickKind) -> gpui::AnyElement {
+        let (title, body): (&str, gpui::AnyElement) = match kind {
+            PickKind::Mode => ("Resolution", self.picker_list(cx, PickKind::Mode)),
+            PickKind::Mirror => ("Mirror", self.picker_list(cx, PickKind::Mirror)),
+            PickKind::Custom => {
+                let form = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(div().w(px(92.)).child(self.custom_w_field.clone()))
+                    .child(div().text_color(rgba(DIM)).child("×"))
+                    .child(div().w(px(92.)).child(self.custom_h_field.clone()))
+                    .child(div().w(px(72.)).child(self.custom_hz_field.clone()))
+                    .child(div().text_color(rgba(DIM)).child("Hz"));
+                let body = div().flex().flex_col().gap_3().child(form).child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .justify_end()
+                        .child(Self::action_button(
+                            cx,
+                            "disp-custom-cancel".to_string(),
+                            "CANCEL",
+                            false,
+                            |this, cx| {
+                                this.expanded_pick = None;
+                                cx.notify();
+                            },
+                        ))
+                        .child(Self::action_button(
+                            cx,
+                            "disp-custom-add".to_string(),
+                            "ADD CUSTOM",
+                            true,
+                            |this, cx| {
+                                this.expanded_pick = None;
+                                this.apply_custom_from_fields(cx);
+                            },
+                        )),
+                );
+                ("Custom resolution", body.into_any())
+            }
+        };
+        div()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x000000a6))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _ev, _w, cx| {
+                    this.expanded_pick = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .w(px(440.))
+                    .max_h(px(560.))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_4()
+                    .rounded_md()
+                    .bg(rgba(PANEL))
+                    .border_1()
+                    .border_color(rgba(BORDER_STRONG))
+                    .on_mouse_down(gpui::MouseButton::Left, |_ev, _window, cx| {
+                        cx.stop_propagation()
+                    })
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(ACCENT))
+                            .child(title.to_string()),
+                    )
+                    .child(body),
+            )
+            .into_any()
     }
 
     // --- sections ------------------------------------------------------------
@@ -1884,39 +2004,8 @@ impl DisplaysPage {
                     kind,
                 ),
             ));
-            if self.expanded_pick == Some(PickKind::Mode) {
-                rows.push(
-                    div()
-                        .px_4()
-                        .py_2()
-                        .child(self.picker_list(cx, PickKind::Mode))
-                        .into_any(),
-                );
-            }
-            // Custom mode (QML modal → inline row here).
-            let custom = div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(div().w(px(92.)).child(self.custom_w_field.clone()))
-                .child(div().text_color(rgba(DIM)).child("×"))
-                .child(div().w(px(92.)).child(self.custom_h_field.clone()))
-                .child(div().w(px(72.)).child(self.custom_hz_field.clone()))
-                .child(div().text_color(rgba(DIM)).child("Hz"))
-                .child(Self::action_button(
-                    cx,
-                    format!("disp-custom-add-{idx}"),
-                    "ADD CUSTOM",
-                    false,
-                    |this, cx| this.apply_custom_from_fields(cx),
-                ));
-            rows.push(Self::row_shell(
-                "CUSTOM RESOLUTION",
-                "Typed W×H@Hz; staged like any mode, re-snap does not apply to a hand-typed mode until APPLY.",
-                None,
-                custom.into_any(),
-            ));
+            // Custom mode lives in the picker modal's Custom row
+            // (QML opens the custom form from the same list).
         }
 
         // SCALE (compositor ladder)
@@ -2096,15 +2185,7 @@ impl DisplaysPage {
                     PickKind::Mirror,
                 ),
             ));
-            if self.expanded_pick == Some(PickKind::Mirror) {
-                rows.push(
-                    div()
-                        .px_4()
-                        .py_2()
-                        .child(self.picker_list(cx, PickKind::Mirror))
-                        .into_any(),
-                );
-            }
+            // Mirror choices open in the picker modal (below).
         }
 
         Self::section_card(&mon.name.to_uppercase(), rows)
@@ -2701,6 +2782,7 @@ impl Render for DisplaysPage {
         );
 
         let mut root = div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -2826,6 +2908,10 @@ impl Render for DisplaysPage {
                         |this, cx| this.keep_changes(cx),
                     )),
             );
+        }
+
+        if let Some(kind) = self.expanded_pick {
+            root = root.child(self.picker_overlay(cx, kind));
         }
 
         root.child(self.render_action_bar(cx))
