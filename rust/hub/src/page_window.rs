@@ -201,7 +201,7 @@ fn passes_when(draft: &Value, row: &Value) -> bool {
 
 /// (caps, deadKeys) from one settings snapshot frame (the
 /// QML Settings singleton's caps/deadKeys properties).
-fn caps_from_frame(frame: &Value) -> (Value, Vec<String>) {
+pub(crate) fn caps_from_frame(frame: &Value) -> (Value, Vec<String>) {
     let caps = frame.get("caps").cloned().unwrap_or_else(|| json!({}));
     let dead_keys = frame
         .get("deadKeys")
@@ -215,14 +215,14 @@ fn caps_from_frame(frame: &Value) -> (Value, Vec<String>) {
     (caps, dead_keys)
 }
 
-fn load_gate_snapshot() -> (Value, Vec<String>) {
+pub(crate) fn load_gate_snapshot() -> (Value, Vec<String>) {
     match backend::daemon_subscribe_snapshot("settings") {
         Ok(frame) => caps_from_frame(&frame),
         Err(_) => (json!({}), Vec::new()),
     }
 }
 
-fn load_advanced() -> bool {
+pub(crate) fn load_advanced() -> bool {
     backend::config_get("advanced")
         .map(|v| v.trim() == "1")
         .unwrap_or(false)
@@ -297,7 +297,7 @@ fn set_field_text<T>(field: &Entity<TextField>, cx: &mut Context<T>, text: &str)
 
 /// Both pages edit a local copy of the effective desktop store by dotted
 /// key; the control builders below are generic over this trait.
-trait PageStore {
+pub(crate) trait PageStore {
     fn draft(&self) -> &Value;
     fn draft_mut(&mut self) -> &mut Value;
     fn active_drag(&self) -> Option<&str>;
@@ -904,7 +904,7 @@ fn provider_row<T: PageStore + 'static>(
     Some(labelled_row(&label, &desc, control))
 }
 
-fn seg_options(row: &Value) -> Vec<(String, String)> {
+pub(crate) fn seg_options(row: &Value) -> Vec<(String, String)> {
     let labels = row.get("optLabels").and_then(|v| v.as_object());
     row.get("opts")
         .and_then(|v| v.as_array())
@@ -935,11 +935,11 @@ fn host_supports(host_caps: &Value, name: &str) -> bool {
 }
 
 /// The four QML capsSchema gates' inputs, bundled.
-struct Gate<'a> {
-    caps: &'a Value,
-    dead_keys: &'a [String],
-    host_caps: &'a Value,
-    advanced: bool,
+pub(crate) struct Gate<'a> {
+    pub(crate) caps: &'a Value,
+    pub(crate) dead_keys: &'a [String],
+    pub(crate) host_caps: &'a Value,
+    pub(crate) advanced: bool,
 }
 
 /// QML capsSchema gate (SchemaPage.qml): compositor caps, host
@@ -993,7 +993,7 @@ fn row_visible(row: &Value, gate: &Gate) -> bool {
 }
 
 /// Loads `redku-host capabilities` (the Host.qml gate source).
-fn load_host_caps() -> Value {
+pub(crate) fn load_host_caps() -> Value {
     match std::process::Command::new("redku-host")
         .arg("capabilities")
         .stdin(std::process::Stdio::null())
@@ -1008,7 +1008,7 @@ fn load_host_caps() -> Value {
 
 /// Provider rows grouped by their declared `group`, in first-appearance
 /// order (the QML sheet's section headings).
-fn grouped_provider_sections<T: PageStore + 'static>(
+pub(crate) fn grouped_provider_sections<T: PageStore + 'static>(
     cx: &mut Context<T>,
     draft: &Value,
     rows: &[Value],
@@ -1055,7 +1055,7 @@ fn grouped_provider_sections<T: PageStore + 'static>(
 
 /// Schema rows for one Hub page: untagged rows belong to the shared
 /// window-manager page (ProviderSchema.rowsFor).
-fn schema_rows_for(rows: &[Value], page: &str) -> Vec<Value> {
+pub(crate) fn schema_rows_for(rows: &[Value], page: &str) -> Vec<Value> {
     rows.iter()
         .filter(|row| {
             let row_page = row
@@ -1068,7 +1068,7 @@ fn schema_rows_for(rows: &[Value], page: &str) -> Vec<Value> {
         .collect()
 }
 
-fn pull_provider_fields<T: PageStore>(
+pub(crate) fn pull_provider_fields<T: PageStore>(
     page: &mut T,
     cx: &mut Context<T>,
     text_fields: &[(String, Entity<TextField>, bool)],
@@ -1087,7 +1087,7 @@ fn pull_provider_fields<T: PageStore>(
     }
 }
 
-fn sync_provider_fields<T: PageStore>(
+pub(crate) fn sync_provider_fields<T: PageStore>(
     page: &T,
     cx: &mut Context<T>,
     text_fields: &[(String, Entity<TextField>, bool)],

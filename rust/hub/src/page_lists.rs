@@ -36,6 +36,10 @@ use gpui::{
 use serde_json::{json, Map, Value};
 
 use crate::backend;
+use crate::page_window::{
+    caps_from_frame, grouped_provider_sections, load_advanced, load_gate_snapshot, load_host_caps,
+    pull_provider_fields, seg_options, sync_provider_fields, Gate, PageStore,
+};
 use crate::text_field::{Submitted, TextField};
 
 // Palette matching main.rs sidebar/page styling.
@@ -2267,6 +2271,58 @@ struct LayerRow {
     value_field: Entity<TextField>,
 }
 
+/// The provider's layer-rule rows (LayerRulesPage.qml `provRows`):
+/// keyed rows without brackets, backed by compositor/host caps, and
+/// modelled by the active provider (not dead keys).
+fn layer_prov_rows(
+    rows: &[Value],
+    caps: &Value,
+    dead_keys: &[String],
+    host_caps: &Value,
+) -> Vec<Value> {
+    fn host_ok(host_caps: &Value, name: &str) -> bool {
+        host_caps
+            .get(name)
+            .and_then(|cap| cap.get("supported"))
+            .and_then(|v| v.as_bool())
+            == Some(true)
+    }
+    rows.iter()
+        .filter(|row| {
+            let Some(key) = row.get("key").and_then(|v| v.as_str()) else {
+                return false;
+            };
+            if key.contains('[') || dead_keys.iter().any(|dead| dead == key) {
+                return false;
+            }
+            if let Some(cap) = row.get("caps").and_then(|v| v.as_str()) {
+                if caps.get(cap).and_then(|v| v.as_bool()) != Some(true) {
+                    return false;
+                }
+            }
+            match row.get("hostCaps") {
+                Some(Value::String(name)) => {
+                    if !host_ok(host_caps, name) {
+                        return false;
+                    }
+                }
+                Some(Value::Array(names)) => {
+                    for name in names {
+                        if let Some(name) = name.as_str() {
+                            if !host_ok(host_caps, name) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            true
+        })
+        .cloned()
+        .collect()
+}
+
 pub struct LayerRulesPage {
     store: Value,
     loaded: bool,
@@ -2274,10 +2330,65 @@ pub struct LayerRulesPage {
     notice_error: bool,
     scroll: ScrollHandle,
     rows: Vec<LayerRow>,
+    // provider-schema stand-down state (QML `bespoke`/provRows)
+    bespoke: bool,
+    caps: Value,
+    dead_keys: Vec<String>,
+    host_caps: Value,
+    advanced: bool,
+    schema_rows: Vec<Value>,
+    provider_text_fields: Vec<(String, Entity<TextField>, bool)>,
+    active_drag: Option<String>,
+    preview_busy: bool,
+    last_previewed: Option<String>,
+}
+
+impl PageStore for LayerRulesPage {
+    fn draft(&self) -> &Value {
+        &self.store
+    }
+    fn draft_mut(&mut self) -> &mut Value {
+        &mut self.store
+    }
+    fn active_drag(&self) -> Option<&str> {
+        self.active_drag.as_deref()
+    }
+    fn set_active_drag(&mut self, key: Option<String>) {
+        self.active_drag = key;
+    }
+    fn preview_busy(&self) -> bool {
+        self.preview_busy
+    }
+    fn set_preview_busy(&mut self, busy: bool) {
+        self.preview_busy = busy;
+    }
+    fn last_previewed(&self) -> Option<&String> {
+        self.last_previewed.as_ref()
+    }
+    fn set_last_previewed(&mut self, json: Option<String>) {
+        self.last_previewed = json;
+    }
+    fn pull_fields(&mut self, cx: &mut Context<Self>) {
+        LayerRulesPage::pull_fields(self, cx);
+    }
 }
 
 impl LayerRulesPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let all_rows = backend::run_json(&["desktop", "schema"])
+            .and_then(|value| {
+                value
+                    .as_array()
+                    .cloned()
+                    .ok_or_else(|| "schema".to_string())
+            })
+            .unwrap_or_default();
+        let schema_rows = crate::page_window::schema_rows_for(&all_rows, "layerrules");
+        let (caps, dead_keys) = load_gate_snapshot();
+        let bespoke = !dead_keys.iter().any(|key| key == "wm.hyprland.layerRules");
+        let host_caps = load_host_caps();
+        let advanced = load_advanced();
+
         let mut page = LayerRulesPage {
             store: json!({}),
             loaded: false,
@@ -2285,9 +2396,69 @@ impl LayerRulesPage {
             notice_error: false,
             scroll: ScrollHandle::new(),
             rows: Vec::new(),
+            bespoke,
+            caps,
+            dead_keys,
+            host_caps,
+            advanced,
+            schema_rows: schema_rows.clone(),
+            provider_text_fields: Vec::new(),
+            active_drag: None,
+            preview_busy: false,
+            last_previewed: None,
         };
         page.reload(cx);
+        // Provider text/color fields against the freshly loaded store.
+        let mut fields: Vec<(String, Entity<TextField>, bool)> = Vec::new();
+        for row in &schema_rows {
+            let ctl = row.get("ctl").and_then(|v| v.as_str()).unwrap_or("");
+            if ctl == "text" || ctl == "color" || (ctl == "pick" && seg_options(row).is_empty()) {
+                let key = row.get("key").and_then(|v| v.as_str()).unwrap_or("");
+                if key.is_empty() || key.contains('[') {
+                    continue;
+                }
+                let placeholder = row.get("eg").and_then(|v| v.as_str()).unwrap_or("");
+                let initial = path_get(&page.store, key)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                fields.push((
+                    key.to_string(),
+                    make_field(cx, placeholder, &initial),
+                    ctl == "color",
+                ));
+            }
+        }
+        page.provider_text_fields = fields;
+        page.last_previewed = Some(page.store.to_string());
+        // Live gate: the bespoke editor stands down the moment the
+        // active provider stops modelling wm.hyprland.layerRules.
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            let (caps, dead_keys) = caps_from_frame(&frame);
+            this.bespoke = !dead_keys.iter().any(|key| key == "wm.hyprland.layerRules");
+            this.caps = caps;
+            this.dead_keys = dead_keys;
+            cx.notify();
+        });
         page
+    }
+
+    pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
+        self.advanced = advanced;
+        cx.notify();
+    }
+
+    fn pull_fields(&mut self, cx: &mut Context<Self>) {
+        pull_provider_fields(self, cx, &self.provider_text_fields.clone());
+    }
+
+    fn prov_rows(&self) -> Vec<Value> {
+        layer_prov_rows(
+            &self.schema_rows,
+            &self.caps,
+            &self.dead_keys,
+            &self.host_caps,
+        )
     }
 
     fn new_row(cx: &mut Context<Self>, raw: Map<String, Value>) -> LayerRow {
@@ -2312,6 +2483,7 @@ impl LayerRulesPage {
                     .into_iter()
                     .map(|raw| Self::new_row(cx, raw))
                     .collect();
+                sync_provider_fields(self, cx, &self.provider_text_fields.clone());
             }
             Err(err) => {
                 self.notice = format!("Could not load the layer-rules store: {err}");
@@ -2384,10 +2556,16 @@ impl LayerRulesPage {
             cx.notify();
             return;
         }
-        self.sync_all(cx);
         let mut store = self.store.clone();
-        let rows: Vec<Map<String, Value>> = self.rows.iter().map(|row| row.raw.clone()).collect();
-        write_rows(&mut store, "wm.hyprland.layerRules", &rows);
+        if self.bespoke {
+            self.sync_all(cx);
+            let rows: Vec<Map<String, Value>> =
+                self.rows.iter().map(|row| row.raw.clone()).collect();
+            write_rows(&mut store, "wm.hyprland.layerRules", &rows);
+        } else {
+            self.pull_fields(cx);
+            store = self.store.clone();
+        }
         match save_store(&store) {
             Ok(()) => {
                 self.store = store;
@@ -2465,6 +2643,65 @@ impl LayerRulesPage {
 
 impl Render for LayerRulesPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Non-bespoke: the shared schema renderer over the provider's
+        // rows, or QML's honest empty state when the capability is
+        // present but no editor ships (LayerRulesPage.qml).
+        if !self.bespoke {
+            let prov_rows = self.prov_rows();
+            let fields = self.provider_text_fields.clone();
+            let sections = grouped_provider_sections(
+                cx,
+                &self.store.clone(),
+                &prov_rows,
+                &fields,
+                &Gate {
+                    caps: &self.caps.clone(),
+                    dead_keys: &self.dead_keys.clone(),
+                    host_caps: &self.host_caps.clone(),
+                    advanced: self.advanced,
+                },
+            );
+            let mut list = div().flex().flex_col().gap_3();
+            if sections.is_empty() {
+                if self.caps.get("layerRules").and_then(|v| v.as_bool()) == Some(true) {
+                    list = list.child(empty_line(
+                        "This compositor supports layer rules but has no editor to show yet.",
+                    ));
+                }
+            } else {
+                for section in sections {
+                    list = list.child(section);
+                }
+            }
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .bg(rgba(PAGE_BG))
+                .text_color(rgba(TEXT))
+                .p_6()
+                .gap_3()
+                .child(page_header(
+                    "Layer Rules",
+                    "Layer surfaces by namespace: blur, shadow, opacity and geometry.",
+                ))
+                .child(save_revert_row(
+                    cx,
+                    |this, cx| this.save(cx),
+                    |this, cx| this.revert(cx),
+                ))
+                .child(notice_line(&self.notice, self.notice_error))
+                .child(
+                    div()
+                        .id("lr-scroll")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .child(list),
+                )
+                .into_any();
+        }
+
         let mut list = div().flex().flex_col().gap_2();
         if self.rows.is_empty() {
             list = list.child(empty_line(
@@ -2529,6 +2766,7 @@ impl Render for LayerRulesPage {
                     .track_scroll(&self.scroll)
                     .child(list),
             )
+            .into_any()
     }
 }
 
@@ -2589,5 +2827,41 @@ mod picker_tests {
         );
         assert!(dedup_open_classes(&json!({})).is_empty());
         assert!(dedup_open_classes(&json!({"windows": []})).is_empty());
+    }
+    #[test]
+    fn layer_prov_rows_filters_brackets_dead_and_caps() {
+        let rows = vec![
+            json!({"key": "wm.hyprland.layerRules", "ctl": "list", "caps": "layerRules"}),
+            json!({"key": "wm.hyprland.layerRules[i].namespace", "ctl": "text"}),
+            json!({"key": "niri.layerRules", "ctl": "list", "caps": "layerRules", "hostCaps": "niriHost"}),
+            json!({"key": "other.layerRules", "ctl": "list"}),
+            json!({"ctl": "list"}),
+        ];
+        let caps = json!({"layerRules": true});
+        let host = json!({"niriHost": {"supported": true}});
+        let shown = layer_prov_rows(&rows, &caps, &[], &host);
+        let keys: Vec<&str> = shown
+            .iter()
+            .filter_map(|row| row.get("key").and_then(|v| v.as_str()))
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                "wm.hyprland.layerRules",
+                "niri.layerRules",
+                "other.layerRules"
+            ]
+        );
+        // dead key drops its row (modelsKey)
+        let dead = vec!["wm.hyprland.layerRules".to_string()];
+        let shown = layer_prov_rows(&rows, &caps, &dead, &host);
+        assert_eq!(shown.len(), 2);
+        // unsupported cap drops capped rows, host gate drops niri
+        let shown = layer_prov_rows(&rows, &json!({}), &[], &json!({}));
+        assert_eq!(shown.len(), 1);
+        assert_eq!(
+            shown[0].get("key").and_then(|v| v.as_str()),
+            Some("other.layerRules")
+        );
     }
 }

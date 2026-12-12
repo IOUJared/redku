@@ -448,6 +448,10 @@ impl Hub {
                                 let advanced = this.advanced;
                                 page.update(cx, |page, cx| page.set_advanced(advanced, cx));
                             }
+                            if let Some(page) = &this.layer_rules {
+                                let advanced = this.advanced;
+                                page.update(cx, |page, cx| page.set_advanced(advanced, cx));
+                            }
                             cx.notify();
                         })),
                 ),
