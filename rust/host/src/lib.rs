@@ -26,6 +26,7 @@ pub mod network;
 pub mod overlay;
 pub mod package;
 pub mod package_status;
+pub mod phone;
 pub mod power;
 pub mod repo;
 pub mod runner;
@@ -168,10 +169,11 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "pkg" => package::package_verb(app, args),
         "svc" => service::svc_verb(app, args),
         // Verbs the Go binary wires but this slice does not port yet.
-        "phone" | "users" => app.failf(
+        "users" => app.failf(
             &format!("the {verb} command is not yet ported to the Rust host"),
             &[],
         ),
+        "phone" => phone::phone_verb(app, args),
         _ => {
             app.write_stderr(USAGE);
             EXIT_USAGE
@@ -231,15 +233,14 @@ mod tests {
 
     #[test]
     fn unported_verbs_exit_1_with_a_clear_message() {
-        for verb in ["phone", "users"] {
-            let (mut app, _, stderr) = test_app(FakeRunner::new(), &[]);
-            assert_eq!(dispatch(&mut app, &[verb.to_string()]), 1, "{verb}");
-            assert_eq!(
-                stderr.text(),
-                format!("redku-host: the {verb} command is not yet ported to the Rust host\n"),
-                "{verb}"
-            );
-        }
+        let verb = "users";
+        let (mut app, _, stderr) = test_app(FakeRunner::new(), &[]);
+        assert_eq!(dispatch(&mut app, &[verb.to_string()]), 1, "{verb}");
+        assert_eq!(
+            stderr.text(),
+            format!("redku-host: the {verb} command is not yet ported to the Rust host\n"),
+            "{verb}"
+        );
     }
 
     #[test]

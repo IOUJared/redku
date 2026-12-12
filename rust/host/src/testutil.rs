@@ -193,6 +193,11 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         turnstile_env_dir: String::new(),
         uid_set: false,
         uid: 0,
+        phone_modules_load_path: String::new(),
+        phone_modprobe_path: String::new(),
+        phone_state_path: String::new(),
+        phone_copr_dir: String::new(),
+        kernel_modules_dir: String::new(),
     });
     (app, stdout, stderr)
 }

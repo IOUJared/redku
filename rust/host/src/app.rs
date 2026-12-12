@@ -99,6 +99,11 @@ pub struct Config {
     /// UID 0 (root) without tripping the `geteuid` default.
     pub uid_set: bool,
     pub uid: u32,
+    pub phone_modules_load_path: String,
+    pub phone_modprobe_path: String,
+    pub phone_state_path: String,
+    pub phone_copr_dir: String,
+    pub kernel_modules_dir: String,
 }
 
 impl Config {
@@ -138,6 +143,11 @@ impl Config {
             turnstile_env_dir: String::new(),
             uid_set: false,
             uid: 0,
+            phone_modules_load_path: String::new(),
+            phone_modprobe_path: String::new(),
+            phone_state_path: String::new(),
+            phone_copr_dir: String::new(),
+            kernel_modules_dir: String::new(),
         }
     }
 }
@@ -178,6 +188,11 @@ pub struct App {
     user_service_dir: String,
     turnstile_env_dir: String,
     uid: u32,
+    phone_modules_load_path: String,
+    phone_modprobe_path: String,
+    phone_state_path: String,
+    phone_copr_dir: String,
+    kernel_modules_dir: String,
 }
 
 impl App {
@@ -236,6 +251,17 @@ impl App {
             } else {
                 geteuid()
             },
+            phone_modules_load_path: defaulted(
+                cfg.phone_modules_load_path,
+                "/etc/modules-load.d/phone-v4l2loopback.conf",
+            ),
+            phone_modprobe_path: defaulted(
+                cfg.phone_modprobe_path,
+                "/etc/modprobe.d/phone-v4l2loopback.conf",
+            ),
+            phone_state_path: defaulted(cfg.phone_state_path, "/var/lib/redku/phone-packages"),
+            phone_copr_dir: defaulted(cfg.phone_copr_dir, "/etc/yum.repos.d"),
+            kernel_modules_dir: defaulted(cfg.kernel_modules_dir, "/usr/lib/modules"),
         }
     }
 
@@ -367,6 +393,31 @@ impl App {
     /// The caller's effective UID, mirroring Go's `a.cfg.UID`.
     pub fn uid(&self) -> u32 {
         self.uid
+    }
+
+    /// Reads the phone modules-load path.
+    pub fn phone_modules_load_path(&self) -> &str {
+        &self.phone_modules_load_path
+    }
+
+    /// Reads the phone modprobe path.
+    pub fn phone_modprobe_path(&self) -> &str {
+        &self.phone_modprobe_path
+    }
+
+    /// Reads the phone state path.
+    pub fn phone_state_path(&self) -> &str {
+        &self.phone_state_path
+    }
+
+    /// Reads the phone COPR directory.
+    pub fn phone_copr_dir(&self) -> &str {
+        &self.phone_copr_dir
+    }
+
+    /// Reads the kernel modules directory.
+    pub fn kernel_modules_dir(&self) -> &str {
+        &self.kernel_modules_dir
     }
 
     /// The `$HOME` directory, mirroring Go's `home`: the configured getenv's
@@ -668,6 +719,31 @@ impl App {
     /// `app.cfg.UserServiceDir` directly.
     pub(crate) fn set_user_service_dir(&mut self, path: String) {
         self.user_service_dir = path;
+    }
+
+    /// Re-points the phone modules-load path.
+    pub(crate) fn set_phone_modules_load_path(&mut self, path: String) {
+        self.phone_modules_load_path = path;
+    }
+
+    /// Re-points the phone modprobe path.
+    pub(crate) fn set_phone_modprobe_path(&mut self, path: String) {
+        self.phone_modprobe_path = path;
+    }
+
+    /// Re-points the phone state path.
+    pub(crate) fn set_phone_state_path(&mut self, path: String) {
+        self.phone_state_path = path;
+    }
+
+    /// Re-points the phone COPR directory.
+    pub(crate) fn set_phone_copr_dir(&mut self, path: String) {
+        self.phone_copr_dir = path;
+    }
+
+    /// Re-points the kernel modules directory.
+    pub(crate) fn set_kernel_modules_dir(&mut self, path: String) {
+        self.kernel_modules_dir = path;
     }
 }
 
