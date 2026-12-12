@@ -55,6 +55,7 @@ pub(crate) mod kernel_headers;
 pub(crate) mod launcher_duplicates;
 pub(crate) mod launcher_frost;
 pub(crate) mod legacy_knobs;
+pub(crate) mod lockscreen;
 pub(crate) mod login_shell;
 pub(crate) mod memory;
 pub(crate) mod mime_defaults;
@@ -1626,6 +1627,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         &mut checks,
     );
     // Keyboard layout code/layout/detection land with the keyboard package.
+    push(
+        "in-session lockscreen",
+        Rc::new(lockscreen::reconcile_lockscreen),
+        &mut checks,
+    );
     push(
         "cursor theme",
         Rc::new(cursor_theme::reconcile_cursor_theme),

@@ -6,9 +6,9 @@
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::PathBuf;
 
-const GREETER_THEME_DIR: &str = "/usr/share/sddm/themes/redku";
+pub(crate) const GREETER_THEME_DIR: &str = "/usr/share/sddm/themes/redku";
 const SDDM_WAYLAND_CONF: &str = "/etc/sddm.conf.d/10-redku-wayland.conf";
-const GREETER_COMPOSITOR_BIN: &str = "/usr/share/redku/lockscreen/redku-greeter";
+pub(crate) const GREETER_COMPOSITOR_BIN: &str = "/usr/share/redku/lockscreen/redku-greeter";
 const NVIDIA_VENDOR_GLOB: &str = "/sys/class/drm/card*/device/vendor";
 const SESSION_WRAPPER_BIN: &str = "/usr/share/redku/lockscreen/redku-wayland-session";
 const SDDM_DEFAULT_WAYLAND_SESSION: &str = "/usr/share/sddm/scripts/wayland-session";
