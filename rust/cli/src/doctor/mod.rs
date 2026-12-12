@@ -17,7 +17,12 @@ pub(crate) mod dismissals;
 pub(crate) mod explain;
 pub(crate) mod memory;
 pub(crate) mod provision;
+pub(crate) mod reconcile_snapshots;
 pub(crate) mod report;
+pub(crate) mod snapper;
+pub(crate) mod snapper_access;
+pub(crate) mod snapshots_toplevel;
+pub(crate) mod swap_subvolume;
 pub(crate) mod user_context;
 
 use std::rc::Rc;
@@ -82,6 +87,8 @@ pub(crate) type EuidFn = Rc<dyn Fn() -> u32>;
 pub(crate) type LookupUserFn = Rc<dyn Fn(&str) -> Result<user_context::DoctorUser, String>>;
 /// `doctorCurrentUser`.
 pub(crate) type CurrentUserFn = Rc<dyn Fn() -> Result<user_context::DoctorUser, String>>;
+/// `accountExists`: whether an account name still resolves.
+pub(crate) type AccountExistsFn = Rc<dyn Fn(&str) -> bool>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -105,6 +112,7 @@ pub(crate) struct Hooks {
     pub orphans: OrphansFn,
     pub find_pending_config: FindPendingConfigFn,
     pub material_symbols_visible: MaterialSymbolsVisibleFn,
+    pub account_exists: AccountExistsFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -156,6 +164,21 @@ impl Default for Hooks {
                 ) {
                     Ok(out) => out.contains("Material Symbols Rounded"),
                     Err(_) => false,
+                }
+            }),
+            account_exists: Rc::new(|name| {
+                match std::process::Command::new("getent")
+                    .args(["passwd", name])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                {
+                    // getent's "not found" (exit 2) is the only "gone" answer;
+                    // anything else (a directory account, a broken NSS) counts
+                    // as existing, mirroring Go's accountExists.
+                    Ok(status) => status.code() != Some(2),
+                    Err(_) => true,
                 }
             }),
             report_package_version: Rc::new(|name| {
@@ -601,17 +624,51 @@ impl DoctorOutput {
 pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     let fedora = dnf_host(hooks);
     let mut checks: Vec<Reconciler> = Vec::new();
+    let push = |name: &str, run: ReconcilerRunFn, checks: &mut Vec<Reconciler>| {
+        checks.push(Reconciler {
+            name: redku_i18n::t(name).to_string(),
+            run,
+        });
+    };
     if fedora {
         // reconcile_fedora_legacy_boot lands with the boot batch.
     }
     if !fedora {
-        // reconcile_swap_subvolume lands with the snapper batch.
+        push(
+            "swap kept out of snapshots",
+            Rc::new(swap_subvolume::reconcile_swap_subvolume),
+            &mut checks,
+        );
     }
-    // snapper configuration / access / cleanup land with the snapper batch.
-    checks.push(Reconciler {
-        name: redku_i18n::t("memory pressure").to_string(),
-        run: Rc::new(memory::reconcile_memory_health),
-    });
+    push(
+        "snapper configuration",
+        Rc::new(snapper::reconcile_snapper),
+        &mut checks,
+    );
+    push(
+        "snapshot read access",
+        Rc::new(snapper_access::reconcile_snapper_access),
+        &mut checks,
+    );
+    push(
+        "snapshot cleanup",
+        Rc::new(reconcile_snapshots::reconcile_snapper_cleanup),
+        &mut checks,
+    );
+    if !fedora {
+        // The limine block lands with the boot batch; updatedb prune
+        // sits at its tail in Go's order.
+        push(
+            "updatedb snapshot prune",
+            Rc::new(reconcile_snapshots::reconcile_updatedb_prune),
+            &mut checks,
+        );
+    }
+    push(
+        "memory pressure",
+        Rc::new(memory::reconcile_memory_health),
+        &mut checks,
+    );
     checks
 }
 
