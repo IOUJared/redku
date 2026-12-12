@@ -23,8 +23,10 @@ pub(crate) mod conflicting_files;
 pub(crate) mod cursor_theme;
 pub(crate) mod desktop_store;
 pub(crate) mod dev_residue;
+pub(crate) mod discord_theme;
 pub(crate) mod dismissals;
 pub(crate) mod explain;
+pub(crate) mod flatpak_remote;
 pub(crate) mod frame_bars_style;
 pub(crate) mod ghostty;
 pub(crate) mod gtk_session;
@@ -55,6 +57,7 @@ pub(crate) mod service_manifest;
 pub(crate) mod session_components;
 pub(crate) mod session_target;
 pub(crate) mod shell_config;
+pub(crate) mod shelly;
 pub(crate) mod shipped_apps;
 pub(crate) mod sidebar_rework;
 pub(crate) mod sleep_guard;
@@ -205,6 +208,18 @@ pub(crate) type KernelHeaderAvailableFn = Rc<dyn Fn(&str) -> bool>;
 pub(crate) type RetiredCompositorRunFn = Rc<dyn Fn(&[&str]) -> Result<(), String>>;
 /// `vesktopPaletteInstaller`.
 pub(crate) type VesktopPaletteInstallerFn = Rc<dyn Fn() -> String>;
+/// `discordClientInstance`.
+pub(crate) type DiscordClientInstanceFn = Rc<dyn Fn(&str, &str) -> String>;
+/// `flatpakAppInstance`.
+pub(crate) type FlatpakAppInstanceFn = Rc<dyn Fn(&str) -> String>;
+/// `flatpakPresent`.
+pub(crate) type FlatpakPresentFn = Rc<dyn Fn() -> bool>;
+/// `flathubConfigured`.
+pub(crate) type FlathubConfiguredFn = Rc<dyn Fn() -> bool>;
+/// `flathubReachable`.
+pub(crate) type FlathubReachableFn = Rc<dyn Fn() -> bool>;
+/// `addFlathub`.
+pub(crate) type AddFlathubFn = Rc<dyn Fn() -> Result<(), String>>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -264,6 +279,12 @@ pub(crate) struct Hooks {
     pub kernel_header_available: KernelHeaderAvailableFn,
     pub retired_compositor_run: RetiredCompositorRunFn,
     pub vesktop_palette_installer: VesktopPaletteInstallerFn,
+    pub discord_client_instance: DiscordClientInstanceFn,
+    pub flatpak_app_instance: FlatpakAppInstanceFn,
+    pub flatpak_present: FlatpakPresentFn,
+    pub flathub_configured: FlathubConfiguredFn,
+    pub flathub_reachable: FlathubReachableFn,
+    pub add_flathub: AddFlathubFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -553,6 +574,58 @@ impl Default for Hooks {
             retired_compositor_run: Rc::new(|args: &[&str]| crate::sys::sudo(args)),
             vesktop_palette_installer: Rc::new(|| {
                 "/usr/share/redku/palette-bridge/install-integrations.sh".to_string()
+            }),
+            discord_client_instance: Rc::new(|profile: &str, client: &str| {
+                let lock_path = std::path::Path::new(profile).join("SingletonLock");
+                let Ok(target) = std::fs::read_link(&lock_path) else {
+                    return String::new();
+                };
+                let target = target.to_string_lossy().into_owned();
+                let Some(dash) = target.rfind('-') else {
+                    return String::new();
+                };
+                let pid_text = &target[dash + 1..];
+                let proc = format!("/proc/{pid_text}");
+                let Ok(cmdline) = std::fs::read(format!("{proc}/cmdline")) else {
+                    return String::new();
+                };
+                let cmdline_lower = String::from_utf8_lossy(&cmdline).to_lowercase();
+                if !cmdline_lower.contains(client) {
+                    return String::new();
+                }
+                let Ok(stat) = std::fs::read_to_string(format!("{proc}/stat")) else {
+                    return String::new();
+                };
+                let Some(ticks) = portal_session::parse_start_ticks(&stat) else {
+                    return String::new();
+                };
+                format!("{pid_text}:{ticks}")
+            }),
+            flatpak_app_instance: Rc::new(|app: &str| {
+                let (out, _code, _err) = crate::sys::run_out_timeout(
+                    "flatpak",
+                    &["ps", "--columns=instance,application"],
+                    10,
+                );
+                for line in out.lines() {
+                    let fields: Vec<&str> = line.split_whitespace().collect();
+                    if fields.len() == 2 && fields[1] == app {
+                        return format!("flatpak:{}", fields[0]);
+                    }
+                }
+                String::new()
+            }),
+            flatpak_present: Rc::new(|| crate::sys::has("flatpak")),
+            flathub_configured: Rc::new(flatpak_remote::flathub_configured),
+            flathub_reachable: Rc::new(flatpak_remote::flathub_reachable),
+            add_flathub: Rc::new(|| {
+                crate::sys::sudo(&[
+                    "flatpak",
+                    "remote-add",
+                    "--if-not-exists",
+                    "flathub",
+                    "https://flathub.org/repo/flathub.flatpakrepo",
+                ])
             }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
@@ -1283,6 +1356,21 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "Vesktop palette preservation",
         Rc::new(vesktop_palette::reconcile_vesktop_palette),
+        &mut checks,
+    );
+    push(
+        "Redku Discord theme",
+        Rc::new(discord_theme::reconcile_discord_theme),
+        &mut checks,
+    );
+    push(
+        "flatpak app channel",
+        Rc::new(flatpak_remote::reconcile_flatpak_remote),
+        &mut checks,
+    );
+    push(
+        "Shelly Flatpak support",
+        Rc::new(shelly::reconcile_shelly_flatpak),
         &mut checks,
     );
     push(
