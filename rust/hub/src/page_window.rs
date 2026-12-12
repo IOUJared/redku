@@ -12,9 +12,9 @@
 //! - Bracket keys (`...items[leaf=x].bezier`) are skipped in the
 //!   generic provider renderer — the bespoke animation editors own them.
 //!   Caps/dead-key/adv gating matches QML's capsSchema filter.
-//! - The compositor switch always keeps the previous compositor (no
-//!   keep/remove choice) and never opens a terminal; an install that needs
-//!   privilege from a detached spawn will fail in the background.
+//! - The compositor switch confirms in a scrim sheet with the
+//!   keep/remove choice; deployed no-install switches run
+//!   in-process, installs open in a kitty terminal like QML.
 //! - Per-output tiling is a read-only status line (`redku-output-tiling
 //!   get`); link/layout writes stay in the QML Hub.
 //! - The shell-motion card (`theme.motion` via the settings daemon) is out
@@ -734,6 +734,28 @@ fn labelled_row(label: &str, desc: &str, control: gpui::AnyElement) -> gpui::Any
         .into_any()
 }
 
+fn seg_chip<T: 'static>(
+    cx: &mut Context<T>,
+    label: &str,
+    id: &'static str,
+    active: bool,
+    on_click: fn(&mut T, &mut Context<T>),
+) -> gpui::AnyElement {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(if active { accent() } else { line_c() })
+        .bg(if active { accent() } else { rgba(0x00000000) })
+        .text_color(if active { dark_on_accent() } else { text_c() })
+        .on_click(cx.listener(move |this, _ev, _w, cx| on_click(this, cx)))
+        .child(label.to_string())
+        .into_any()
+}
+
 fn action_button<T: 'static>(
     cx: &mut Context<T>,
     label: &str,
@@ -1035,6 +1057,10 @@ fn sync_provider_fields<T: PageStore>(
     }
 }
 
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 fn cap_first(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -1080,7 +1106,9 @@ pub struct WindowManagerPage {
     switch_target: Option<String>,
     switch_report: Option<Value>,
     switch_error: Option<String>,
-    switch_armed: bool,
+    switch_keep: bool,
+    switch_busy: bool,
+    switch_scroll: ScrollHandle,
     switch_done: bool,
     preview_busy: bool,
     last_previewed: Option<String>,
@@ -1223,7 +1251,9 @@ impl WindowManagerPage {
             switch_target: None,
             switch_report: None,
             switch_error: None,
-            switch_armed: false,
+            switch_keep: true,
+            switch_busy: false,
+            switch_scroll: ScrollHandle::new(),
             switch_done: false,
             preview_busy: false,
             last_previewed: Some(store_json),
@@ -1331,7 +1361,7 @@ impl WindowManagerPage {
 
     fn select_switch(&mut self, name: &str, cx: &mut Context<Self>) {
         self.switch_target = Some(name.to_string());
-        self.switch_armed = false;
+        self.switch_keep = true;
         self.switch_done = false;
         match backend::run_json(&["wm", "preview", name]) {
             Ok(report) => {
@@ -1346,34 +1376,84 @@ impl WindowManagerPage {
         cx.notify();
     }
 
+    /// QML CompositorSwitchSheet.confirm: a deployed target that
+    /// installs/removes nothing runs in-process; anything that
+    /// installs the desktop packages gets a terminal for progress
+    /// and the privilege prompt.
     fn confirm_switch(&mut self, cx: &mut Context<Self>) {
         let Some(name) = self.switch_target.clone() else {
             return;
         };
-        if !self.switch_armed {
-            self.switch_armed = true;
+        let report = self.switch_report.clone().unwrap_or_else(|| json!({}));
+        let reclaim = report.get("reclaim").cloned().unwrap_or_else(|| json!({}));
+        let removing =
+            !self.switch_keep && reclaim.get("removable").and_then(|v| v.as_bool()) == Some(true);
+        let deployed = self
+            .providers
+            .iter()
+            .find(|provider| provider.get("name").and_then(|v| v.as_str()) == Some(name.as_str()))
+            .and_then(|provider| provider.get("deployed"))
+            .and_then(|v| v.as_bool())
+            == Some(true);
+        if deployed && !removing {
+            self.switch_busy = true;
             cx.notify();
+            let failure =
+                format!("The switch did not complete. Run redku wm use {name} to see why.");
+            backend::spawn_run(
+                cx,
+                vec![
+                    "wm".to_string(),
+                    "use".to_string(),
+                    name.clone(),
+                    "--keep-previous".to_string(),
+                ],
+                move |this, cx, result| {
+                    this.switch_busy = false;
+                    match result {
+                        Ok(_) => this.switch_done = true,
+                        Err(_) => {
+                            this.switch_error = Some(failure.clone());
+                        }
+                    }
+                    cx.notify();
+                },
+            );
             return;
         }
-        self.switch_armed = false;
-        match Command::new("redku")
-            .args(["wm", "use", &name, "--keep-previous"])
+        let flag = if removing {
+            "--remove-previous"
+        } else {
+            "--keep-previous"
+        };
+        let line = format!(
+            "redku wm use {} {}; echo; read -n1 -rsp 'Done. Press any key to close.'; echo",
+            shell_quote(&name),
+            flag
+        );
+        let _ = std::process::Command::new("kitty")
+            .args(["--class", "redku-wm-switch", "-e", "sh", "-c", &line])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            Ok(_) => self.switch_done = true,
-            Err(err) => self.switch_error = Some(format!("redku wm use {name}: {err}")),
-        }
-        cx.notify();
+            .spawn();
+        self.cancel_switch(cx);
+    }
+
+    fn log_out_switch(&mut self, _cx: &mut Context<Self>) {
+        let _ = std::process::Command::new("redku")
+            .args(["wm", "act", "session.exit"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
     }
 
     fn cancel_switch(&mut self, cx: &mut Context<Self>) {
         self.switch_target = None;
         self.switch_report = None;
         self.switch_error = None;
-        self.switch_armed = false;
+        self.switch_keep = true;
         self.switch_done = false;
         cx.notify();
     }
@@ -1511,7 +1591,7 @@ impl WindowManagerPage {
             );
         }
 
-        let mut section = div()
+        let section = div()
             .flex()
             .flex_col()
             .gap_2()
@@ -1524,30 +1604,58 @@ impl WindowManagerPage {
             )
             .children(rows);
 
-        if let Some(report) = &self.switch_report {
-            section = section.child(self.render_switch_report(report, cx));
-        } else if self.switch_target.is_some() {
-            section = section.child(
+        section.into_any()
+    }
+
+    /// The switch confirmation sheet (QML CompositorSwitchSheet):
+    /// a scrim modal over the page; clicking outside cancels.
+    fn switch_sheet_overlay(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let body: gpui::AnyElement = match &self.switch_report {
+            Some(report) => self.render_switch_report(report, cx),
+            None => div()
+                .text_size(px(13.))
+                .text_color(if self.switch_error.is_some() {
+                    error_c()
+                } else {
+                    dim_c()
+                })
+                .child(
+                    self.switch_error
+                        .clone()
+                        .unwrap_or_else(|| "Reading the switch report…".to_string()),
+                )
+                .into_any(),
+        };
+        div()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x000000a6))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _ev, _w, cx| this.cancel_switch(cx)),
+            )
+            .child(
                 div()
+                    .id("wm-switch-sheet")
+                    .w(px(560.))
+                    .max_h(px(640.))
+                    .flex()
+                    .flex_col()
                     .rounded_md()
+                    .bg(card_bg())
                     .border_1()
                     .border_color(line_c())
-                    .px_4()
-                    .py_3()
-                    .text_size(px(13.))
-                    .text_color(if self.switch_error.is_some() {
-                        error_c()
-                    } else {
-                        dim_c()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.switch_scroll)
+                    .on_mouse_down(gpui::MouseButton::Left, |_ev, _window, cx| {
+                        cx.stop_propagation()
                     })
-                    .child(
-                        self.switch_error
-                            .clone()
-                            .unwrap_or_else(|| "Reading the switch report…".to_string()),
-                    ),
-            );
-        }
-        section.into_any()
+                    .child(body),
+            )
+            .into_any()
     }
 
     fn render_switch_report(&self, report: &Value, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -1580,18 +1688,10 @@ impl WindowManagerPage {
         );
 
         if self.switch_done {
-            body = body
-                .child(div().text_size(px(13.)).text_color(dim_c()).child(format!(
-                    "The switch to {target_title} has started and takes effect at \
+            body = body.child(div().text_size(px(13.)).text_color(dim_c()).child(format!(
+                "The switch to {target_title} has started and takes effect at \
                              your next login. Log out, then pick it at the greeter."
-                )))
-                .child(action_button(
-                    cx,
-                    "Close",
-                    "wm-switch-close",
-                    false,
-                    Self::cancel_switch,
-                ));
+            )));
             return body
                 .rounded_md()
                 .border_1()
@@ -1670,31 +1770,76 @@ impl WindowManagerPage {
         }
 
         if !active_name.is_empty() && active_name != target {
-            let reclaim_line = match report.get("reclaim") {
-                Some(reclaim)
-                    if reclaim.get("removable").and_then(|v| v.as_bool()) == Some(true) =>
-                {
-                    let count = reclaim.get("count").and_then(|v| v.as_i64()).unwrap_or(0);
-                    let size = reclaim.get("size").and_then(|v| v.as_i64()).unwrap_or(0);
-                    format!(
-                        "Leaving {} keeps {} packages ({}) on disk; nothing is removed \
-                         by this switch.",
-                        cap_first(&active_name),
-                        count,
-                        human_size(size as f64)
-                    )
-                }
-                _ => format!(
-                    "Nothing to remove: none of {}'s packages are installed to reclaim here.",
-                    cap_first(&active_name)
-                ),
-            };
+            let reclaim = report.get("reclaim").cloned().unwrap_or_else(|| json!({}));
+            let removable = reclaim.get("removable").and_then(|v| v.as_bool()) == Some(true);
+            let count = reclaim.get("count").and_then(|v| v.as_i64()).unwrap_or(0);
+            let size = human_size(reclaim.get("size").and_then(|v| v.as_i64()).unwrap_or(0) as f64);
             body = body.child(
                 div()
-                    .text_size(px(12.))
-                    .text_color(faint_c())
-                    .child(reclaim_line),
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(dim_c())
+                    .child(format!("LEAVING {}", active_name.to_uppercase())),
             );
+            if removable {
+                let keep = self.switch_keep;
+                let seg = div()
+                    .flex()
+                    .gap_1()
+                    .child(seg_chip(cx, "wm-switch-keep", "Keep", keep, |this, cx| {
+                        this.switch_keep = true;
+                        cx.notify();
+                    }))
+                    .child(seg_chip(
+                        cx,
+                        "wm-switch-remove",
+                        "Remove",
+                        !keep,
+                        |this, cx| {
+                            this.switch_keep = false;
+                            cx.notify();
+                        },
+                    ));
+                body = body.child(seg);
+                body = body.child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(dim_c())
+                        .child(if keep {
+                            format!(
+                                "Keep {} installed: switch back with no download, at the cost of {} packages ({}) staying on disk.",
+                                cap_first(&active_name),
+                                count,
+                                size
+                            )
+                        } else {
+                            format!(
+                                "Remove {}: frees {} packages ({}) and drops its session entry; switching back later reinstalls them.",
+                                cap_first(&active_name),
+                                count,
+                                size
+                            )
+                        }),
+                );
+                body = body.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(faint_c())
+                        .child(format!(
+                            "Either way your wm.{active_name}.* settings and its config files stay put, so a switch back restores them."
+                        )),
+                );
+            } else {
+                body = body.child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(dim_c())
+                        .child(format!(
+                            "Nothing to remove: none of {}'s packages are installed to reclaim here, so both compositors stay available and switching back costs nothing.",
+                            cap_first(&active_name)
+                        )),
+                );
+            }
         }
 
         if !selectable {
@@ -1704,27 +1849,44 @@ impl WindowManagerPage {
             ));
         }
 
-        let confirm_label = if self.switch_armed {
-            format!("Click again to confirm switch to {target_title}")
-        } else {
-            format!("Switch to {target_title}")
-        };
-        let mut actions = div().flex().gap_3().pt_2();
-        actions = actions.child(action_button(
-            cx,
-            "Cancel",
-            "wm-switch-cancel",
-            false,
-            Self::cancel_switch,
-        ));
-        if selectable {
+        let mut actions = div().flex().gap_3().pt_2().justify_between();
+        if self.switch_done {
             actions = actions.child(action_button(
                 cx,
-                &confirm_label,
-                "wm-switch-confirm",
-                true,
-                Self::confirm_switch,
+                "LATER",
+                "wm-switch-cancel",
+                false,
+                Self::cancel_switch,
             ));
+            actions = actions.child(action_button(
+                cx,
+                "LOG OUT NOW",
+                "wm-switch-logout",
+                true,
+                Self::log_out_switch,
+            ));
+        } else {
+            actions = actions.child(action_button(
+                cx,
+                "CANCEL",
+                "wm-switch-cancel",
+                false,
+                Self::cancel_switch,
+            ));
+            if selectable {
+                let label = if self.switch_busy {
+                    "SWITCHING…".to_string()
+                } else {
+                    format!("SWITCH TO {}", target_title.to_uppercase())
+                };
+                actions = actions.child(action_button(
+                    cx,
+                    &label,
+                    "wm-switch-confirm",
+                    true,
+                    Self::confirm_switch,
+                ));
+            }
         }
         body = body.child(actions);
 
@@ -1978,7 +2140,8 @@ impl Render for WindowManagerPage {
                 .child(self.tiling_status.clone()),
         );
 
-        div()
+        let mut root = div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -2020,7 +2183,11 @@ impl Render for WindowManagerPage {
                     .track_scroll(&self.scroll)
                     .child(content),
             )
-            .child(self.render_action_bar(cx))
+            .child(self.render_action_bar(cx));
+        if self.switch_target.is_some() {
+            root = root.child(self.switch_sheet_overlay(cx));
+        }
+        root
     }
 }
 
@@ -3202,6 +3369,7 @@ impl Render for AnimationsPage {
         }
 
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
