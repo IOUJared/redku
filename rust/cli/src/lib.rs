@@ -9,6 +9,7 @@
 
 pub mod doctor;
 pub mod limine_efi;
+pub mod ryokumanifest;
 pub mod sys;
 pub mod updater;
 pub mod version;

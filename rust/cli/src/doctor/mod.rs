@@ -28,6 +28,7 @@ pub(crate) mod explain;
 pub(crate) mod frame_bars_style;
 pub(crate) mod gtk_session;
 pub(crate) mod icon_font;
+pub(crate) mod kernel_headers;
 pub(crate) mod launcher_duplicates;
 pub(crate) mod legacy_knobs;
 pub(crate) mod login_shell;
@@ -43,6 +44,7 @@ pub(crate) mod provision;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod repo_pointer;
 pub(crate) mod report;
+pub(crate) mod retired_apps;
 pub(crate) mod ryogami_removed;
 pub(crate) mod ryowalls_removal;
 pub(crate) mod screenshot_menu;
@@ -50,6 +52,7 @@ pub(crate) mod service_manifest;
 pub(crate) mod session_components;
 pub(crate) mod session_target;
 pub(crate) mod shell_config;
+pub(crate) mod shipped_apps;
 pub(crate) mod sidebar_rework;
 pub(crate) mod sleep_guard;
 pub(crate) mod snapper;
@@ -182,6 +185,18 @@ pub(crate) type PortalInterfaceExposedFn = Rc<dyn Fn(&str) -> (bool, bool)>;
 pub(crate) type AccountPasswdPathFn = Rc<dyn Fn() -> String>;
 /// `zshrcTemplatePath`.
 pub(crate) type ZshrcTemplatePathFn = Rc<dyn Fn() -> String>;
+/// `appInstalledAsDep`.
+pub(crate) type PackageInstalledAsDepFn = Rc<dyn Fn(&str) -> bool>;
+/// `installShippedApps`.
+pub(crate) type InstallShippedAppsFn = Rc<dyn Fn(&[String])>;
+/// `markAppsExplicit`.
+pub(crate) type MarkAppsExplicitFn = Rc<dyn Fn(&[String])>;
+/// `removeRetiredApp`.
+pub(crate) type RemoveRetiredAppFn = Rc<dyn Fn(&str) -> Result<(), String>>;
+/// `kernelHeadersModulesDir`.
+pub(crate) type KernelHeadersModulesDirFn = Rc<dyn Fn() -> String>;
+/// `kernelHeadersPackageAvailable`.
+pub(crate) type KernelHeaderAvailableFn = Rc<dyn Fn(&str) -> bool>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -233,6 +248,12 @@ pub(crate) struct Hooks {
     pub portal_interface_exposed: PortalInterfaceExposedFn,
     pub account_passwd_path: AccountPasswdPathFn,
     pub zshrc_template_path: ZshrcTemplatePathFn,
+    pub package_installed_as_dep: PackageInstalledAsDepFn,
+    pub install_shipped_apps: InstallShippedAppsFn,
+    pub mark_apps_explicit: MarkAppsExplicitFn,
+    pub remove_retired_app: RemoveRetiredAppFn,
+    pub kernel_headers_modules_dir: KernelHeadersModulesDirFn,
+    pub kernel_header_available: KernelHeaderAvailableFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -464,6 +485,61 @@ impl Default for Hooks {
             }),
             account_passwd_path: Rc::new(|| "/etc/passwd".to_string()),
             zshrc_template_path: Rc::new(|| "/usr/share/redku/zsh/zshrc".to_string()),
+            package_installed_as_dep: Rc::new(|pkg: &str| {
+                let manager = default_package_manager().unwrap_or_default();
+                if manager == "xbps" {
+                    return crate::sys::run_out("xbps-query", &["-p", "automatic-install", pkg])
+                        .map(|value| value.trim() == "true")
+                        .unwrap_or(false);
+                }
+                if manager == "dnf" {
+                    return crate::sys::run_out(
+                        &dnf_command(),
+                        &[
+                            "repoquery",
+                            "-y",
+                            "--userinstalled",
+                            "--qf",
+                            "%{name}\n",
+                            pkg,
+                        ],
+                    )
+                    .map(|value| value.trim().is_empty())
+                    .unwrap_or(false);
+                }
+                std::process::Command::new("pacman")
+                    .args(["-Qdq", pkg])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .map(|status| status.success())
+                    .unwrap_or(false)
+            }),
+            install_shipped_apps: Rc::new(|pkgs: &[String]| {
+                let mut argv: Vec<&str> = vec!["redku-host", "pkg", "install"];
+                argv.extend(pkgs.iter().map(String::as_str));
+                let _ = crate::sys::sudo(&argv);
+            }),
+            mark_apps_explicit: Rc::new(|pkgs: &[String]| {
+                let mut argv: Vec<&str> = vec!["redku-host", "pkg", "explicit"];
+                argv.extend(pkgs.iter().map(String::as_str));
+                let _ = crate::sys::sudo(&argv);
+            }),
+            remove_retired_app: Rc::new(|pkg: &str| {
+                crate::sys::sudo(&["redku-host", "pkg", "remove", pkg])
+            }),
+            kernel_headers_modules_dir: Rc::new(|| "/usr/lib/modules".to_string()),
+            kernel_header_available: Rc::new(|name: &str| {
+                std::process::Command::new("pacman")
+                    .args(["-Si", name])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .map(|status| status.success())
+                    .unwrap_or(false)
+            }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
                     .ok()
@@ -718,6 +794,16 @@ pub(crate) fn process_running(name: &str) -> bool {
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
+}
+
+/// The dnf frontend binary this host uses (`host.DNFCommand`): dnf5
+/// when present, else dnf.
+pub(crate) fn dnf_command() -> String {
+    if crate::sys::look_path("dnf5").is_some() {
+        "dnf5".to_string()
+    } else {
+        "dnf".to_string()
+    }
 }
 
 pub(crate) fn has_pacman(hooks: &Hooks) -> bool {
@@ -1148,6 +1234,21 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "retired sidebar settings",
         Rc::new(sidebar_rework::reconcile_sidebar_rework),
+        &mut checks,
+    );
+    push(
+        "shipped app packages",
+        Rc::new(shipped_apps::reconcile_shipped_apps),
+        &mut checks,
+    );
+    push(
+        "kernel header packages",
+        Rc::new(kernel_headers::reconcile_kernel_headers),
+        &mut checks,
+    );
+    push(
+        "retired app packages",
+        Rc::new(retired_apps::reconcile_retired_apps),
         &mut checks,
     );
     push(
