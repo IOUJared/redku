@@ -130,7 +130,7 @@ impl OwnerEnv {
         lexical_rel(&self.config_home, named).filter(|rel| rel != ".." && !rel.starts_with("../"))
     }
 
-    fn is_ryoku_owned(&self, rel: &str) -> bool {
+    fn is_redku_owned(&self, rel: &str) -> bool {
         if rel == "quickshell" || rel.starts_with("quickshell/") {
             return true;
         }
@@ -166,7 +166,7 @@ impl OwnerEnv {
 
         // forked: a shipped file the user copied into the overlay.
         if let Some(rel) = &rel {
-            if forkable(rel) && self.is_ryoku_owned(rel) {
+            if forkable(rel) && self.is_redku_owned(rel) {
                 let fork = join_str(&self.edits_dir, rel);
                 if sys::exists(&fork) {
                     verdict.class = "forked".to_string();
@@ -240,7 +240,7 @@ impl OwnerEnv {
 
         // redku: shipped by the package and overwritten on every update.
         if let Some(rel) = &rel {
-            if self.is_ryoku_owned(rel) {
+            if self.is_redku_owned(rel) {
                 verdict.class = "redku".to_string();
                 verdict.writer =
                     redku_i18n::t("the redku-desktop package, through materialize").to_string();
@@ -403,7 +403,7 @@ impl OwnerEnv {
         out.push_str(redku_i18n::t(
             "| Tree | Files | Change goes to |\n|---|---|---|\n",
         ));
-        for group in self.ryoku_tree_groups() {
+        for group in self.redku_tree_groups() {
             out.push_str(&format!(
                 "| `{}` | {} | {} |\n",
                 group.name,
@@ -474,7 +474,7 @@ impl OwnerEnv {
         sorted_keys(generated_seed_set())
     }
 
-    fn ryoku_tree_groups(&self) -> Vec<TreeGroup> {
+    fn redku_tree_groups(&self) -> Vec<TreeGroup> {
         let mut set: HashSet<String> = self.manifest.clone();
         if self.base_exists {
             if let Ok(rels) = walk_rel(&self.base) {

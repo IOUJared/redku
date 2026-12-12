@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// deploy-seeded leftovers that block -Syu. Pure over its injected
 /// probes, so the selection is unit-testable without a real
 /// filesystem or pacman database.
-pub(crate) fn stray_ryoku_files(
+pub(crate) fn stray_redku_files(
     globs: &[String],
     glob: &dyn Fn(&str) -> Vec<String>,
     owned: &dyn Fn(&str) -> bool,
@@ -32,7 +32,7 @@ pub(crate) fn stray_ryoku_files(
     out
 }
 
-pub(crate) fn reconcile_conflicting_ryoku_files(
+pub(crate) fn reconcile_conflicting_redku_files(
     check_only: bool,
     hooks: &super::Hooks,
 ) -> super::RecResult {
@@ -48,11 +48,11 @@ pub(crate) fn reconcile_conflicting_ryoku_files(
             "dev checkout (no redku-desktop); deploy-seeded helpers are expected",
         ));
     }
-    let globs: Vec<String> = crate::updater::update::RYOKU_OVERWRITE_GLOB
+    let globs: Vec<String> = crate::updater::update::REDKU_OVERWRITE_GLOB
         .split(',')
         .map(|s| s.to_string())
         .collect();
-    let stray = stray_ryoku_files(&globs, &|pattern| glob_paths(pattern), &|path| {
+    let stray = stray_redku_files(&globs, &|pattern| glob_paths(pattern), &|path| {
         (hooks.pkg_owns_file)(path)
     });
     if stray.is_empty() {
@@ -79,7 +79,7 @@ pub(crate) fn reconcile_conflicting_ryoku_files(
 
 /// Minimal single-segment glob for the overwrite patterns: `*` and
 /// `?` match within one path segment, literal segments descend.
-/// Mirrors `filepath.Glob` for the shapes RYOKU_OVERWRITE_GLOB uses.
+/// Mirrors `filepath.Glob` for the shapes REDKU_OVERWRITE_GLOB uses.
 pub(crate) fn glob_paths(pattern: &str) -> Vec<String> {
     let absolute = pattern.starts_with('/');
     let segments: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
@@ -143,7 +143,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stray_ryoku_files_selects_unowned_only() {
+    fn stray_redku_files_selects_unowned_only() {
         let glob = |pattern: &str| -> Vec<String> {
             let owned_names: &[&str] = match pattern {
                 "/usr/bin/redku-*" => &["/usr/bin/redku-dns", "/usr/bin/redku-gpu"],
@@ -177,11 +177,11 @@ mod tests {
                 || path == "/usr/share/plymouth/themes/redku/logo.png"
                 || path == "/usr/lib/environment.d/99-redku-session.conf"
         };
-        let globs: Vec<String> = crate::updater::update::RYOKU_OVERWRITE_GLOB
+        let globs: Vec<String> = crate::updater::update::REDKU_OVERWRITE_GLOB
             .split(',')
             .map(|s| s.to_string())
             .collect();
-        let got = stray_ryoku_files(&globs, &glob, &owned);
+        let got = stray_redku_files(&globs, &glob, &owned);
         let want: HashSet<String> = [
             "/usr/bin/redku-dns",
             "/usr/share/polkit-1/rules.d/50-redku-dns.rules",

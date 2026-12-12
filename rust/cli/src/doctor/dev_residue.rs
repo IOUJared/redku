@@ -88,7 +88,7 @@ pub(crate) fn reconcile_dev_residue(check_only: bool, hooks: &super::Hooks) -> s
             }
         }
     }
-    if let Some(wrapper) = home_ryoku_wrapper(&layout.config_home) {
+    if let Some(wrapper) = home_redku_wrapper(&layout.config_home) {
         residue.push(wrapper);
     }
     let heals = layout.plan_dev_units(&mut |name| twin(name, &mut seen));
@@ -167,7 +167,7 @@ pub(crate) fn packaged_twin(hooks: &super::Hooks, name: &str) -> bool {
 
 /// Whether a shell function file routes the CLI from ~/.local/bin,
 /// not a redku-shell or redku-hub path that merely shares the prefix.
-fn home_ryoku_call(content: &str) -> bool {
+fn home_redku_call(content: &str) -> bool {
     content
         .split(".local/bin/redku")
         .skip(1)
@@ -178,10 +178,10 @@ fn home_ryoku_call(content: &str) -> bool {
 /// `redku` to the home build. Once that build is cleared it turns
 /// every `redku` command into "Unknown command", update included,
 /// so it goes with it.
-fn home_ryoku_wrapper(config_home: &Path) -> Option<PathBuf> {
+fn home_redku_wrapper(config_home: &Path) -> Option<PathBuf> {
     let path = config_home.join("fish/functions/redku.fish");
     let body = std::fs::read_to_string(&path).ok()?;
-    home_ryoku_call(&body).then_some(path)
+    home_redku_call(&body).then_some(path)
 }
 
 impl ResidueLayout {
@@ -693,19 +693,19 @@ mod tests {
     }
 
     #[test]
-    fn home_ryoku_wrapper_matches_only_home_cli() {
-        let cfg = temp_dir("ryoku-wrapper");
+    fn home_redku_wrapper_matches_only_home_cli() {
+        let cfg = temp_dir("redku-wrapper");
         let path = cfg.join("fish/functions/redku.fish");
         write_file(
             &path,
             "function redku\n    command $HOME/.local/bin/redku-shell $argv\nend\n",
         );
-        assert_eq!(home_ryoku_wrapper(&cfg), None);
+        assert_eq!(home_redku_wrapper(&cfg), None);
         write_file(
             &path,
             "function redku\n    command $HOME/.local/bin/redku $argv\nend\n",
         );
-        assert_eq!(home_ryoku_wrapper(&cfg), Some(path));
+        assert_eq!(home_redku_wrapper(&cfg), Some(path));
     }
 
     #[test]

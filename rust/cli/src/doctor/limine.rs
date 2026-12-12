@@ -167,7 +167,7 @@ pub(crate) fn stale_limine_boot_nums(efibootmgr: &str) -> Vec<String> {
 /// Whether any active NVRAM entry boots the package-refreshed
 /// limine (label "Limine" or a loader path to limine_x64.efi /
 /// the Void redku path), but NOT the legacy entry.
-pub(crate) fn has_ryoku_boot_entry(efibootmgr: &str) -> bool {
+pub(crate) fn has_redku_boot_entry(efibootmgr: &str) -> bool {
     for line in efibootmgr.lines() {
         if line.len() < 9
             || !line.starts_with("Boot")
@@ -215,7 +215,7 @@ fn esp_disk_part() -> Option<(String, String)> {
 }
 
 /// Writes the UEFI boot entry the installer writes.
-pub(crate) fn register_ryoku_boot_entry(hooks: &super::Hooks) -> Result<(), String> {
+pub(crate) fn register_redku_boot_entry(hooks: &super::Hooks) -> Result<(), String> {
     let (disk, part) = esp_disk_part().ok_or_else(|| {
         redku_i18n::t("could not determine the ESP disk and partition").to_string()
     })?;
@@ -544,8 +544,8 @@ fn migrate_limine_layout(
                     &[&paths.tool_efi],
                 ));
             }
-            if !has_ryoku_boot_entry(&efibootmgr_output()) {
-                if let Err(err) = register_ryoku_boot_entry(hooks) {
+            if !has_redku_boot_entry(&efibootmgr_output()) {
+                if let Err(err) = register_redku_boot_entry(hooks) {
                     return super::warn_res(redku_i18n::tf(
                         "boot menu migrated (%s), but could not register a boot entry for %s (%v); left the current entry in place so the machine still boots",
                         &[&done.join("; "), &paths.tool_efi, &err],
@@ -556,7 +556,7 @@ fn migrate_limine_layout(
                 }
             }
         }
-        if crate::sys::exists(&paths.tool_efi) && has_ryoku_boot_entry(&efibootmgr_output()) {
+        if crate::sys::exists(&paths.tool_efi) && has_redku_boot_entry(&efibootmgr_output()) {
             for boot in stale_limine_boot_nums(&efibootmgr_output()) {
                 let _ = crate::sys::run("sudo", &["efibootmgr", "-q", "-b", &boot, "-B"]);
             }
@@ -814,7 +814,7 @@ pub(crate) fn reconcile_limine_boot_entry(
     if out.is_empty() {
         return super::ok_res(redku_i18n::t("no UEFI boot entries to check"));
     }
-    if has_ryoku_boot_entry(&out) {
+    if has_redku_boot_entry(&out) {
         return super::ok_res(redku_i18n::t("Redku UEFI boot entry present"));
     }
     if !stale_limine_boot_nums(&out).is_empty() {
@@ -832,7 +832,7 @@ pub(crate) fn reconcile_limine_boot_entry(
         ))
         .with_fix(fix);
     }
-    if let Err(err) = register_ryoku_boot_entry(hooks) {
+    if let Err(err) = register_redku_boot_entry(hooks) {
         return super::fail_res(redku_i18n::tf(
             "the Redku UEFI boot entry is missing and could not be re-registered: %v",
             &[&err],
@@ -953,9 +953,9 @@ mod tests {
     #[test]
     fn boot_entry_parsing() {
         let out = "Boot0001* Redku\tHD(1,GPT,abc)/File(\\EFI\\limine\\limine_x64.efi)\nBoot0002  Other\nBoot0003* Old\tHD(1)/File(\\EFI\\limine\\limine.efi)\n";
-        assert!(has_ryoku_boot_entry(out));
+        assert!(has_redku_boot_entry(out));
         assert_eq!(stale_limine_boot_nums(out), vec!["0003"]);
-        assert!(!has_ryoku_boot_entry("Boot0001  Redku x64 unstarred\n"));
+        assert!(!has_redku_boot_entry("Boot0001  Redku x64 unstarred\n"));
         assert_eq!(limine_boot_label("Boot0004* Limine\tVenHw(x)"), "Limine");
     }
 

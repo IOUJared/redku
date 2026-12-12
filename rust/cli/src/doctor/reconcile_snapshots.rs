@@ -46,7 +46,7 @@ pub(crate) fn reconcile_snapper_cleanup(
     // no cleanup algorithm, so number cleanup never reclaims them and
     // they pile up. Retag them so the cap applies. Leaks under any
     // config, so computed unconditionally.
-    let orphans = untagged_ryoku_snapshots();
+    let orphans = untagged_redku_snapshots();
 
     if check_only {
         if cleanup_off {
@@ -222,7 +222,7 @@ fn parse_leaked_timeline(csv: &str) -> Vec<String> {
 /// Redku-made snapshots with no cleanup algorithm (GPU passthrough,
 /// config import), read-only and non-prompting. Only Redku's own
 /// snapshots are touched, never a user's hand-made ones.
-fn untagged_ryoku_snapshots() -> Vec<String> {
+fn untagged_redku_snapshots() -> Vec<String> {
     let Ok(out) = crate::sys::run_out(
         "sudo",
         &[
@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_untagged_ryoku_cases() {
+    fn parse_untagged_redku_cases() {
         let csv = "number,cleanup,description\n0,,current\n25,,redku gpu passthrough enable\n44,,redku config import 2026\n90,,my manual keep\n91,number,redku-update\n92,timeline,redku-update\n";
         assert_eq!(parse_untagged_ryoku(csv), ["25", "44"]);
     }

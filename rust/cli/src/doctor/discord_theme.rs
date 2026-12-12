@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 
-pub(crate) const RYOKU_DISCORD_THEME: &str = "ryoku-discord.theme.css";
+pub(crate) const REDKU_DISCORD_THEME: &str = "ryoku-discord.theme.css";
 const DISCORD_MIDNIGHT: &str = "matugen.css";
 const BRIDGE_MIDNIGHT_THEME: &str = "midnight-ryoku.theme.css";
 const VESKTOP_FLATPAK_ID: &str = "dev.vencord.Vesktop";
@@ -72,7 +72,7 @@ pub(crate) fn switched_discord_themes(themes: &[String]) -> (Vec<String>, bool) 
         return (themes.to_vec(), false);
     }
     if themes.is_empty() {
-        return (vec![RYOKU_DISCORD_THEME.to_string()], true);
+        return (vec![REDKU_DISCORD_THEME.to_string()], true);
     }
     let mut out: Vec<String> = Vec::new();
     let mut placed = false;
@@ -80,7 +80,7 @@ pub(crate) fn switched_discord_themes(themes: &[String]) -> (Vec<String>, bool) 
         if theme != DISCORD_MIDNIGHT && theme != BRIDGE_MIDNIGHT_THEME {
             out.push(theme.clone());
         } else if !placed {
-            out.push(RYOKU_DISCORD_THEME.to_string());
+            out.push(REDKU_DISCORD_THEME.to_string());
             placed = true;
         }
     }
@@ -92,7 +92,7 @@ pub(crate) fn switched_discord_themes(themes: &[String]) -> (Vec<String>, bool) 
 pub(crate) fn shows_ryoku_theme(themes: &[String]) -> bool {
     themes
         .iter()
-        .any(|theme| theme == RYOKU_DISCORD_THEME || theme.eq_ignore_ascii_case("ryoku.theme.css"))
+        .any(|theme| theme == REDKU_DISCORD_THEME || theme.eq_ignore_ascii_case("ryoku.theme.css"))
 }
 
 pub(crate) struct DiscordSettings {
@@ -241,7 +241,7 @@ fn reconcile_discord_profile(
         &profile
             .dir
             .join("themes")
-            .join(RYOKU_DISCORD_THEME)
+            .join(REDKU_DISCORD_THEME)
             .to_string_lossy(),
     ) {
         return (did, None); // not laid yet: switching now would enable a missing file
@@ -385,12 +385,12 @@ fn apply_themes(
 fn lay_discord_theme(dir: &std::path::Path, check_only: bool) -> Result<(bool, bool), String> {
     let shipped_path = PathBuf::from(crate::sys::config_home())
         .join("vesktop/themes")
-        .join(RYOKU_DISCORD_THEME);
+        .join(REDKU_DISCORD_THEME);
     let shipped = match std::fs::read(&shipped_path) {
         Ok(bytes) => bytes,
         Err(_) => return Ok((false, false)),
     };
-    let dst = dir.join("themes").join(RYOKU_DISCORD_THEME);
+    let dst = dir.join("themes").join(REDKU_DISCORD_THEME);
     if let Ok(have) = std::fs::read(&dst) {
         if have == shipped {
             return Ok((true, false));
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn switched_discord_themes_cases() {
-        let ours = RYOKU_DISCORD_THEME;
+        let ours = REDKU_DISCORD_THEME;
         for (name, themes, want, change) in [
             (
                 "no theme gains the default",
@@ -490,7 +490,7 @@ mod tests {
             ("XDG_CONFIG_HOME", &config.to_string_lossy()),
             ("XDG_STATE_HOME", &state.to_string_lossy()),
         ]);
-        let shipped = config.join("vesktop/themes").join(RYOKU_DISCORD_THEME);
+        let shipped = config.join("vesktop/themes").join(REDKU_DISCORD_THEME);
         std::fs::create_dir_all(shipped.parent().unwrap()).unwrap();
         std::fs::write(&shipped, "/* shipped */\n").unwrap();
         let settings = config.join("vesktop/settings/settings.json");
@@ -517,7 +517,7 @@ mod tests {
                 settings,
                 marker: state.join("redku/migrations/vesktop-ryoku-discord-theme"),
                 flatpak_settings: flatpak_settings.clone(),
-                flatpak_theme: flatpak_dir.join("themes").join(RYOKU_DISCORD_THEME),
+                flatpak_theme: flatpak_dir.join("themes").join(REDKU_DISCORD_THEME),
                 flatpak_marker: state.join("redku/migrations/vesktop-flathub-ryoku-discord-theme"),
                 instance,
             },
@@ -557,7 +557,7 @@ mod tests {
         let result = reconcile_discord_theme(false, &hooks);
         assert_eq!(result.status, super::super::RecStatus::Fixed, "{result:?}");
         assert!(result.detail.contains("next starts"), "{result:?}");
-        assert_eq!(themes_at(&fixture.settings), [RYOKU_DISCORD_THEME]);
+        assert_eq!(themes_at(&fixture.settings), [REDKU_DISCORD_THEME]);
         // The note survives unescaped, other keys intact.
         let raw = std::fs::read_to_string(&fixture.settings).unwrap();
         assert!(raw.contains("\"<b>\""), "{raw}");
@@ -571,7 +571,7 @@ mod tests {
         settings.save(&["matugen.css".to_string()]).unwrap();
         let result = reconcile_discord_theme(false, &hooks);
         assert_eq!(result.status, super::super::RecStatus::Fixed, "{result:?}");
-        assert_eq!(themes_at(&fixture.settings), [RYOKU_DISCORD_THEME]);
+        assert_eq!(themes_at(&fixture.settings), [REDKU_DISCORD_THEME]);
 
         // Client closed: its choice stands.
         *fixture.instance.borrow_mut() = String::new();
@@ -597,7 +597,7 @@ mod tests {
         std::fs::write(&fixture.flatpak_theme, "x").unwrap();
         let result = reconcile_discord_theme(false, &hooks);
         assert_eq!(result.status, super::super::RecStatus::Fixed, "{result:?}");
-        assert_eq!(themes_at(&fixture.settings), [RYOKU_DISCORD_THEME]);
+        assert_eq!(themes_at(&fixture.settings), [REDKU_DISCORD_THEME]);
     }
 
     #[test]
@@ -630,6 +630,6 @@ mod tests {
             fixture.flatpak_theme.exists(),
             "theme copied into flathub folder"
         );
-        assert_eq!(themes_at(&fixture.flatpak_settings), [RYOKU_DISCORD_THEME]);
+        assert_eq!(themes_at(&fixture.flatpak_settings), [REDKU_DISCORD_THEME]);
     }
 }

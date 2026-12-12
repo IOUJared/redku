@@ -93,7 +93,7 @@ const SNAPSHOT_CONFIG: &str = "root";
 // redku-desktop (re)install --overwrites these, or the first upgrade
 // aborts the whole transaction. Keep in sync with the doctor's
 // ryokuSystemGlobs.
-pub(crate) const RYOKU_OVERWRITE_GLOB: &str = "/usr/bin/redku-*,\
+pub(crate) const REDKU_OVERWRITE_GLOB: &str = "/usr/bin/redku-*,\
 /usr/lib/systemd/system/redku-*,\
 /usr/lib/initcpio/install/redku-*,\
 /usr/share/polkit-1/rules.d/*redku*.rules,\
@@ -263,7 +263,7 @@ fn system_upgrade_args() -> Vec<String> {
             "-Syu".into(),
             "--noconfirm".into(),
             "--overwrite".into(),
-            RYOKU_OVERWRITE_GLOB.to_string(),
+            REDKU_OVERWRITE_GLOB.to_string(),
         ],
     }
 }
@@ -3107,7 +3107,7 @@ mod tests {
             (
                 "pacman",
                 format!(
-                    "sudo env SNAP_PAC_SKIP=y REDKU_MANAGED_UPDATE=1 pacman -Syu --noconfirm --overwrite {RYOKU_OVERWRITE_GLOB}"
+                    "sudo env SNAP_PAC_SKIP=y REDKU_MANAGED_UPDATE=1 pacman -Syu --noconfirm --overwrite {REDKU_OVERWRITE_GLOB}"
                 ),
             ),
             ("xbps", "sudo env REDKU_MANAGED_UPDATE=1 xbps-install -Syu".to_string()),

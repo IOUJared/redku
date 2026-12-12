@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-pub(crate) const RYOKU_ISSUES_URL: &str = "https://github.com/ryoku-dev/ryoku/issues";
+pub(crate) const REDKU_ISSUES_URL: &str = "https://github.com/ryoku-dev/ryoku/issues";
 
 const DIAGNOSTIC_PACKAGES: &[&str] = &[
     "redku-desktop",
@@ -275,7 +275,7 @@ pub(crate) fn gather_report(findings: &[super::Finding], hooks: &super::Hooks) -
     line(
         redku_i18n::tf(
             "logs only, no passwords or keys. Open an issue: %s",
-            &[&RYOKU_ISSUES_URL],
+            &[&REDKU_ISSUES_URL],
         ),
         &mut out,
     );

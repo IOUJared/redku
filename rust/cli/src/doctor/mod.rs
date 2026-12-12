@@ -139,7 +139,7 @@ pub(crate) const EXIT_FALSE: i32 = 3;
 pub(crate) const EXIT_ABSENT: i32 = 4;
 pub(crate) const EXIT_NOT_PROVIDED: i32 = 5;
 
-const RYOKU_ISSUES_URL: &str = report::RYOKU_ISSUES_URL;
+const REDKU_ISSUES_URL: &str = report::REDKU_ISSUES_URL;
 
 // ---- host seams ---------------------------------------------------------------
 //
@@ -1608,7 +1608,7 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         );
         push(
             "conflicting Redku files",
-            Rc::new(conflicting_files::reconcile_conflicting_ryoku_files),
+            Rc::new(conflicting_files::reconcile_conflicting_redku_files),
             &mut checks,
         );
     }
@@ -1629,7 +1629,7 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     );
     push(
         "redku package channel",
-        Rc::new(package_channel::reconcile_ryoku_channel),
+        Rc::new(package_channel::reconcile_redku_channel),
         &mut checks,
     );
     push(
@@ -2391,7 +2391,7 @@ pub(crate) fn run(args: &[String], hooks: &Hooks) -> Result<(), String> {
             "    {}",
             crate::sys::dim(&redku_i18n::tf(
                 "share it with the maintainers: %s",
-                &[&RYOKU_ISSUES_URL]
+                &[&REDKU_ISSUES_URL]
             ))
         );
         return Ok(());

@@ -32,7 +32,7 @@ pub(crate) fn classify_pacnew(live_path: &str, live: &[u8], pacnew: &[u8]) -> Pa
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     if base == "pacman.conf"
-        && trim_trailing(&strip_ryoku_repo_stanza(live)) == trim_trailing(pacnew)
+        && trim_trailing(&strip_redku_repo_stanza(live)) == trim_trailing(pacnew)
     {
         return PacnewOutcome::RyokuOnly;
     }
@@ -73,7 +73,7 @@ fn is_locale_charset(field: &str) -> bool {
 /// Removes the `[redku]` section (and blank separators before it)
 /// the installer appends to pacman.conf. A later section header
 /// ends the stanza, so edits after [redku] survive the comparison.
-pub(crate) fn strip_ryoku_repo_stanza(conf: &[u8]) -> Vec<u8> {
+pub(crate) fn strip_redku_repo_stanza(conf: &[u8]) -> Vec<u8> {
     let text = String::from_utf8_lossy(conf);
     let mut out: Vec<&str> = Vec::new();
     let mut in_ryoku = false;
@@ -396,21 +396,21 @@ mod tests {
     }
 
     #[test]
-    fn strip_ryoku_repo_stanza_cases() {
+    fn strip_redku_repo_stanza_cases() {
         const BASE: &str =
             "[options]\nHoldPkg = pacman\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n";
         let appended = format!(
             "{BASE}\n[redku]\nSigLevel = Required\nServer = https://repo.ryoku.dev/stable/$arch\n"
         );
         assert_eq!(
-            trim_trailing(&strip_ryoku_repo_stanza(appended.as_bytes())),
+            trim_trailing(&strip_redku_repo_stanza(appended.as_bytes())),
             trim_trailing(BASE.as_bytes())
         );
         let with_tail =
             format!("{BASE}\n[redku]\nSigLevel = Required\nServer = x\n[custom]\nServer = y\n");
         let want_tail = format!("{BASE}[custom]\nServer = y\n");
         assert_eq!(
-            trim_trailing(&strip_ryoku_repo_stanza(with_tail.as_bytes())),
+            trim_trailing(&strip_redku_repo_stanza(with_tail.as_bytes())),
             trim_trailing(want_tail.as_bytes()),
             "section after [redku] not preserved"
         );

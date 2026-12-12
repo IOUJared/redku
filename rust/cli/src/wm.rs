@@ -816,7 +816,7 @@ fn wm_switch_install_args(pkg: &str) -> Vec<String> {
         "pkg".to_string(),
         "install".to_string(),
         "--overwrite".to_string(),
-        crate::updater::update::RYOKU_OVERWRITE_GLOB.to_string(),
+        crate::updater::update::REDKU_OVERWRITE_GLOB.to_string(),
         pkg.to_string(),
     ]
 }
@@ -1067,7 +1067,7 @@ esac
                 "pkg",
                 "install",
                 "--overwrite",
-                crate::updater::update::RYOKU_OVERWRITE_GLOB,
+                crate::updater::update::REDKU_OVERWRITE_GLOB,
                 "redku-desktop-hyprland",
             ]
         );

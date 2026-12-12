@@ -13,7 +13,7 @@ fn has_repo_stanza(conf: &str) -> bool {
         .any(|line| line.starts_with("[redku]") && line["[redku]".len()..].trim().is_empty())
 }
 
-pub(crate) fn reconcile_ryoku_channel(_check_only: bool, hooks: &super::Hooks) -> super::RecResult {
+pub(crate) fn reconcile_redku_channel(_check_only: bool, hooks: &super::Hooks) -> super::RecResult {
     let (note, applicable) = super::pacman_host("the Redku pacman channel check", hooks);
     if !applicable {
         return note.expect("pacmanHost returns a note when not applicable");
@@ -63,7 +63,7 @@ mod tests {
             }),
             ..super::super::Hooks::default()
         };
-        let result = reconcile_ryoku_channel(false, &hooks);
+        let result = reconcile_redku_channel(false, &hooks);
         assert_eq!(result.status, super::super::RecStatus::Warn, "{result:?}");
         let conf_text = conf.to_string_lossy().into_owned();
         assert!(result.remedy.contains(conf_text.as_str()), "{result:?}");
