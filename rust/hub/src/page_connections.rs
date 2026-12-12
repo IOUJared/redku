@@ -20,13 +20,11 @@
 //! JSON here: the stdin rule applies to the `redku-hub` backend command,
 //! not to a daemon call, whose payload is JSON over the socket.
 //!
-//! Slice deviations from QML: WireGuard import takes a typed .conf path instead of a file
-//! dialog; the IP editor's revert countdown is not ticked live — after
-//! Apply on a live connection the page shows Keep / Revert now until one
-//! is pressed (or the daemon reverts and a refresh reloads); a Wi-Fi
-//! network's IP editor needs its profile UUID, which the network frame
-//! does not carry for access points, so it appears only when an entry
-//! provides one (Ethernet profiles and VPN details always have one).
+//! Slice deviations from QML: Bluetooth and Hotspot subtabs are not
+//! in this slice yet. Everything else mirrors QML: the network topic
+//! streams live, Wi-Fi profile UUIDs come from the nmcli probe (the
+//! frame carries none for access points), the IP revert countdown
+//! ticks against its deadline, and WireGuard import browses files.
 
 use std::collections::HashMap;
 
@@ -51,6 +49,35 @@ const LINE: u32 = 0x2a2e3aff;
 const FIELD_BORDER: u32 = 0x3b4252ff;
 const ERR: u32 = 0xe06c75ff;
 
+/// The QML profProc probe, verbatim: Wi-Fi profiles by SSID
+/// (uuid, autoconnect, timestamp, ssid), hotspots (mode ap) skipped.
+const PROFILES_SCRIPT: &str = r#"nmcli -t -f UUID,TYPE connection show | while IFS=: read -r u t; do [ "$t" = 802-11-wireless ] || continue; nmcli -e no -g connection.autoconnect,connection.timestamp,802-11-wireless.mode,802-11-wireless.ssid connection show uuid "$u" | { read -r a; read -r ts; read -r m; IFS= read -r s; [ "$m" = ap ] || printf "%s\t%s\t%s\t%s\n" "$u" "$a" "$ts" "$s"; }; done"#;
+
+/// Parses profProc rows into SSID -> profile UUIDs, most recently
+/// used first (QML sorts by timestamp descending, appends in order).
+fn parse_profiles(out: &str) -> HashMap<String, Vec<String>> {
+    let mut rows: Vec<(String, i64, String)> = Vec::new();
+    for line in out.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() >= 4 && !fields[0].is_empty() {
+            let ssid = fields[3..].join("\t");
+            if !ssid.is_empty() {
+                rows.push((
+                    fields[0].to_string(),
+                    fields[2].parse::<i64>().unwrap_or(0),
+                    ssid,
+                ));
+            }
+        }
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse(row.1));
+    let mut uuids: HashMap<String, Vec<String>> = HashMap::new();
+    for (uuid, _ts, ssid) in rows {
+        uuids.entry(ssid).or_default().push(uuid);
+    }
+    uuids
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Wifi,
@@ -68,6 +95,7 @@ struct IpEditor {
     dns: Entity<TextField>,
     loaded: bool,
     pending_revert: bool,
+    revert_until: Option<std::time::Instant>,
 }
 
 pub struct ConnectionsPage {
@@ -87,8 +115,12 @@ pub struct ConnectionsPage {
     hidden_open: bool,
     /// SSID armed for Forget (second click confirms).
     forget_armed: Option<String>,
-    /// SSID whose IP editor is open (only when the entry carries a uuid).
+    /// SSID whose IP editor is open.
     wifi_ip_open: Option<String>,
+    /// Wi-Fi profile UUIDs by SSID from the nmcli probe (the network
+    /// frame carries none for access points), most recent first.
+    profile_uuids: HashMap<String, Vec<String>>,
+    profiles_probing: bool,
     /// Ethernet profile picked per device name, for a down adapter.
     eth_chosen: HashMap<String, String>,
     ip_editors: HashMap<String, IpEditor>,
@@ -124,6 +156,8 @@ impl ConnectionsPage {
             hidden_open: false,
             forget_armed: None,
             wifi_ip_open: None,
+            profile_uuids: HashMap::new(),
+            profiles_probing: false,
             eth_chosen: HashMap::new(),
             ip_editors: HashMap::new(),
             vpn_open: None,
@@ -139,7 +173,68 @@ impl ConnectionsPage {
             dns_custom_open: false,
         };
         let _ = page.refresh(cx);
+        // Live network topic (QML NetworkTopic): frames stream in
+        // and refresh the snapshot; IP editors keep their drafts.
+        crate::live::subscribe_topic(cx, "network", |this, cx, frame| {
+            this.apply_snapshot_frame(cx, frame);
+            cx.notify();
+        });
+        // Revert countdown ticker: expiry clears the pending state
+        // and reloads (the daemon has already reverted by then).
+        crate::live::poll_ticks(cx, std::time::Duration::from_millis(250), |this, cx| {
+            this.tick_revert_countdowns(cx);
+        });
+        page.refresh_profiles_async(cx);
         page
+    }
+
+    fn tick_revert_countdowns(&mut self, cx: &mut Context<Self>) {
+        let now = std::time::Instant::now();
+        let mut expired = false;
+        for editor in self.ip_editors.values_mut() {
+            if editor.pending_revert {
+                if let Some(until) = editor.revert_until {
+                    if now >= until {
+                        editor.pending_revert = false;
+                        editor.revert_until = None;
+                        expired = true;
+                    }
+                }
+            }
+        }
+        if expired {
+            let _ = self.refresh(cx);
+            cx.notify();
+        }
+    }
+
+    fn uuids_for(&self, ssid: &str) -> Vec<String> {
+        self.profile_uuids.get(ssid).cloned().unwrap_or_default()
+    }
+
+    /// The nmcli profile probe (QML profProc), async: fills
+    /// profile_uuids so saved Wi-Fi networks get IP editors.
+    fn refresh_profiles_async(&mut self, cx: &mut Context<Self>) {
+        if self.profiles_probing {
+            return;
+        }
+        self.profiles_probing = true;
+        backend::spawn_work(
+            cx,
+            || {
+                std::process::Command::new("sh")
+                    .args(["-c", PROFILES_SCRIPT])
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+                    .unwrap_or_default()
+            },
+            |this, cx, out| {
+                this.profiles_probing = false;
+                this.profile_uuids = parse_profiles(&out);
+                cx.notify();
+            },
+        );
     }
 
     // --- snapshot -----------------------------------------------------------
@@ -150,26 +245,33 @@ impl ConnectionsPage {
     fn refresh(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         match backend::daemon_subscribe_snapshot("network") {
             Ok(frame) => {
-                self.snapshot = frame;
-                self.ready = true;
-                self.load_error.clear();
-                let eth_uuids: Vec<String> = self
-                    .ethernet_profiles()
-                    .iter()
-                    .filter_map(|p| str_of(p, "uuid").into())
-                    .collect();
-                for uuid in eth_uuids {
-                    self.ensure_ip_editor(cx, &uuid, false);
-                }
-                if let Some(uuid) = self.vpn_open.clone() {
-                    self.ensure_ip_editor(cx, &uuid, true);
-                }
+                self.apply_snapshot_frame(cx, frame);
                 Ok(())
             }
             Err(err) => {
                 self.load_error = err.clone();
                 Err(err)
             }
+        }
+    }
+
+    /// Applies one network frame (snapshot read or live stream):
+    /// proves the Ethernet/VPN IP editors exist for the profiles
+    /// the frame carries.
+    fn apply_snapshot_frame(&mut self, cx: &mut Context<Self>, frame: Value) {
+        self.snapshot = frame;
+        self.ready = true;
+        self.load_error.clear();
+        let eth_uuids: Vec<String> = self
+            .ethernet_profiles()
+            .iter()
+            .filter_map(|p| str_of(p, "uuid").into())
+            .collect();
+        for uuid in eth_uuids {
+            self.ensure_ip_editor(cx, &uuid, false);
+        }
+        if let Some(uuid) = self.vpn_open.clone() {
+            self.ensure_ip_editor(cx, &uuid, true);
         }
     }
 
@@ -817,6 +919,7 @@ impl ConnectionsPage {
             dns: make_field(cx, if tunnel { "none" } else { "from the network" }, ""),
             loaded: false,
             pending_revert: false,
+            revert_until: None,
         };
         match backend::daemon_call("network.ipGet", Some(&json!({ "uuid": uuid }))) {
             Ok(cfg) => {
@@ -878,6 +981,13 @@ impl ConnectionsPage {
                     .unwrap_or(0);
                 if let Some(editor) = self.ip_editors.get_mut(uuid) {
                     editor.pending_revert = secs > 0;
+                    editor.revert_until = if secs > 0 {
+                        Some(
+                            std::time::Instant::now() + std::time::Duration::from_secs(secs as u64),
+                        )
+                    } else {
+                        None
+                    };
                 }
                 let _ = self.refresh(cx);
                 self.set_notice(
@@ -906,6 +1016,7 @@ impl ConnectionsPage {
         self.busy = false;
         if let Some(editor) = self.ip_editors.get_mut(uuid) {
             editor.pending_revert = false;
+            editor.revert_until = None;
         }
         match result {
             Ok(_) => {
@@ -930,6 +1041,7 @@ impl ConnectionsPage {
         self.busy = false;
         if let Some(editor) = self.ip_editors.get_mut(uuid) {
             editor.pending_revert = false;
+            editor.revert_until = None;
         }
         match result {
             Ok(_) => {
@@ -1081,11 +1193,17 @@ impl ConnectionsPage {
                     .flex()
                     .gap_2()
                     .items_center()
-                    .child(
-                        div()
-                            .text_color(rgba(TEXT))
-                            .child("Keep these settings? They revert unless kept."),
-                    )
+                    .child(div().text_color(rgba(TEXT)).child(format!(
+                                "Keep these settings? They revert in {}s unless kept.",
+                                editor
+                                    .revert_until
+                                    .map(|until| {
+                                        until
+                                            .saturating_duration_since(std::time::Instant::now())
+                                            .as_secs()
+                                    })
+                                    .unwrap_or(0)
+                            )))
                     .child(solid_button("ip-keep", "Keep").on_click(cx.listener(
                         move |this, _event, _window, cx| {
                             let uuid = keep_uuid.clone();
@@ -1399,8 +1517,15 @@ impl ConnectionsPage {
                     this.wifi_forget(cx, &ssid);
                 })),
             );
-            // IP settings only when this entry carries a profile uuid.
-            let uuid = str_of(ap, "uuid");
+            // IP settings once the SSID has a saved profile: the
+            // frame carries no uuid for access points, so the
+            // nmcli probe supplies it (frame uuid as fallback).
+            let uuid = self
+                .uuids_for(&ssid)
+                .into_iter()
+                .next()
+                .filter(|u| !u.is_empty())
+                .unwrap_or_else(|| str_of(ap, "uuid"));
             if !uuid.is_empty() {
                 let open = self.wifi_ip_open.as_deref() == Some(ssid.as_str());
                 let ssid_owned = ssid.clone();
@@ -1429,7 +1554,12 @@ impl ConnectionsPage {
         card = card.child(actions);
 
         if self.wifi_ip_open.as_deref() == Some(ssid.as_str()) {
-            let uuid = str_of(ap, "uuid");
+            let uuid = self
+                .uuids_for(&ssid)
+                .into_iter()
+                .next()
+                .filter(|u| !u.is_empty())
+                .unwrap_or_else(|| str_of(ap, "uuid"));
             if !uuid.is_empty() {
                 card = card.child(self.ip_editor_view(&uuid, cx));
             }
@@ -1761,6 +1891,31 @@ impl ConnectionsPage {
                             ),
                     )
                     .child(div().w(px(280.)).child(self.wg_import_path.clone()))
+                    .child(ghost_button("wg-browse", "Browse…").on_click(cx.listener(
+                        |_this, _event, _window, cx| {
+                            crate::live::prompt_for_files(
+                                cx,
+                                gpui::PathPromptOptions {
+                                    files: true,
+                                    directories: false,
+                                    multiple: false,
+                                    prompt: Some("Open WireGuard config".into()),
+                                },
+                                |this, cx, paths| {
+                                    if let Some(path) =
+                                        paths.and_then(|mut paths| paths.drain(..).next())
+                                    {
+                                        set_field_text(
+                                            &this.wg_import_path.clone(),
+                                            cx,
+                                            &path.to_string_lossy(),
+                                        );
+                                        cx.notify();
+                                    }
+                                },
+                            );
+                        },
+                    )))
                     .child(solid_button("wg-import", "Import .conf").on_click(
                         cx.listener(|this, _event, _window, cx| this.wg_import(cx)),
                     )),
@@ -2642,4 +2797,35 @@ fn field_text<V: 'static>(field: &Entity<TextField>, cx: &mut Context<V>) -> Str
 
 fn set_field_text<V: 'static>(field: &Entity<TextField>, cx: &mut Context<V>, text: &str) {
     field.update(cx, |field, _cx| field.text = text.to_string());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_profiles_groups_by_ssid_recent_first() {
+        let out = "uuid-old\tyes\t100\tHomeNet\nuuid-new\tyes\t200\tHomeNet\nuuid-cafe\tno\t50\tCafe WiFi\n";
+        let parsed = parse_profiles(out);
+        assert_eq!(
+            parsed.get("HomeNet").cloned(),
+            Some(vec!["uuid-new".to_string(), "uuid-old".to_string()])
+        );
+        assert_eq!(
+            parsed.get("Cafe WiFi").cloned(),
+            Some(vec!["uuid-cafe".to_string()])
+        );
+        assert!(parse_profiles("").is_empty());
+        assert!(parse_profiles("garbage line\n").is_empty());
+    }
+
+    #[test]
+    fn parse_profiles_ssid_may_contain_tab() {
+        let out = "uuid-1\tyes\t100\tMy\tNet\n";
+        let parsed = parse_profiles(out);
+        assert_eq!(
+            parsed.get("My\tNet").cloned(),
+            Some(vec!["uuid-1".to_string()])
+        );
+    }
 }
