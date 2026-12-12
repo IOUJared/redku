@@ -8,6 +8,7 @@
 //! them until each lands its parity gate and the packaging cutover flips.
 
 pub mod doctor;
+pub mod keyboard;
 pub mod limine_efi;
 pub mod ryokumanifest;
 pub mod sys;
@@ -117,12 +118,14 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             print!("{USAGE}");
             0
         }
+        "keyboard" => match keyboard::cmd::run(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         // Commands the Go binary wires but this slice does not port yet.
-        "recovery" | "plugin" | "verify" | "keyring" | "security-key" | "keyboard" | "import" => {
-            die(&format!(
-                "the {command} command is not yet ported to the Rust CLI"
-            ))
-        }
+        "recovery" | "plugin" | "verify" | "keyring" | "security-key" | "import" => die(&format!(
+            "the {command} command is not yet ported to the Rust CLI"
+        )),
         other => die(&format!("unknown command: {other}")),
     }
 }

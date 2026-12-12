@@ -36,7 +36,8 @@ pub fn t(text: &str) -> &str {
 
 /// Fills a format string with its arguments, after the same pass through
 /// [`t`] a plain string takes. `%s`, `%d` and `%v` each consume the next
-/// argument; `%%` is a literal percent. A verb with no argument left renders
+/// argument; `%q` consumes it too, rendered as a Go double-quoted literal;
+/// `%%` is a literal percent. A verb with no argument left renders
 /// as `%!verb(MISSING)`, matching the Go `fmt.Sprintf` behaviour callers
 /// were written against.
 pub fn tf(format: &str, args: &[&dyn fmt::Display]) -> String {
@@ -52,9 +53,13 @@ pub fn tf(format: &str, args: &[&dyn fmt::Display]) -> String {
         match chars.next() {
             None => out.push_str("%!(NOVERB)"),
             Some('%') => out.push('%'),
-            Some(verb @ ('s' | 'd' | 'v')) => match next.next() {
+            Some(verb @ ('s' | 'd' | 'v' | 'q')) => match next.next() {
                 Some(arg) => {
-                    let _ = write!(out, "{arg}");
+                    if verb == 'q' {
+                        out.push_str(&go_quote(&arg.to_string()));
+                    } else {
+                        let _ = write!(out, "{arg}");
+                    }
                 }
                 None => out.push_str(&format!("%!{verb}(MISSING)")),
             },
@@ -64,6 +69,27 @@ pub fn tf(format: &str, args: &[&dyn fmt::Display]) -> String {
             }
         }
     }
+    out
+}
+
+/// Go's `%q` for the string domain this CLI sees: a double-quoted
+/// literal with `\"`, `\\` and the common control escapes, printable
+/// characters otherwise verbatim.
+fn go_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c if c.is_control() => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
     out
 }
 
@@ -92,6 +118,14 @@ mod tests {
             tf("%d stream(s) on the default sink %s", &[&2, &"alsa"]),
             "2 stream(s) on the default sink alsa"
         );
+    }
+
+    #[test]
+    fn tf_q_verb_quotes_like_go() {
+        assert_eq!(tf("layout %q", &[&"fr"]), "layout \"fr\"");
+        assert_eq!(tf("layout %q", &[&"a\"b\\c"]), "layout \"a\\\"b\\\\c\"");
+        assert_eq!(tf("%q", &[&"tab\there"]), "\"tab\\there\"");
+        assert_eq!(tf("%q", &[]), "%!q(MISSING)");
     }
 
     #[test]

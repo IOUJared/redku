@@ -50,8 +50,10 @@ pub(crate) mod gtk_session;
 pub(crate) mod hermes_agent;
 pub(crate) mod hyprland_config;
 pub(crate) mod icon_font;
+pub(crate) mod kb_layout_code;
 pub(crate) mod kepler;
 pub(crate) mod kernel_headers;
+pub(crate) mod keymap;
 pub(crate) mod launcher_duplicates;
 pub(crate) mod launcher_frost;
 pub(crate) mod legacy_knobs;
@@ -1626,7 +1628,21 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         Rc::new(audio_routing::reconcile_audio_routing),
         &mut checks,
     );
-    // Keyboard layout code/layout/detection land with the keyboard package.
+    push(
+        "keyboard layout code",
+        Rc::new(kb_layout_code::reconcile_kb_layout_code),
+        &mut checks,
+    );
+    push(
+        "keyboard layout",
+        Rc::new(keymap::reconcile_keymap),
+        &mut checks,
+    );
+    push(
+        "keyboard layout detection",
+        Rc::new(keymap::reconcile_keyboard_seed),
+        &mut checks,
+    );
     push(
         "in-session lockscreen",
         Rc::new(lockscreen::reconcile_lockscreen),
