@@ -1,10 +1,8 @@
 //! Low-level process, filesystem and terminal primitives for the `redku`
-//! CLI. Mirrors `ryoku/cli/internal/sys` function for function, but ports
-//! only what this slice uses: process exec, the XDG state root, the
-//! installed-version probe, the checkout resolver, the release marker, and
-//! terminal colour. The rest (Sudo, CopyFile, WriteFileAtomic, WriteRootFile,
-//! IsBtrfs, TermWidth, Wrap, PicturesDir, UserEditsDir) lands with the
-//! slices that call them.
+//! CLI, mirroring `ryoku/cli/internal/sys` function for function: process
+//! exec and probing, XDG paths, the release marker, the checkout resolver,
+//! btrfs facts and mounts, atomic file writes, the user_edits overlay
+//! listing, and terminal styling.
 
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -46,20 +44,14 @@ pub fn run_out(name: &str, args: &[&str]) -> Result<String, String> {
 
 /// The installed `redku-desktop` package version, or "".
 pub fn installed_version() -> String {
-    let out = match run_out("pacman", &["-Q", "redku-desktop"]) {
-        Ok(out) => out,
-        Err(_) => return String::new(),
-    };
-    let fields: Vec<&str> = out.split_whitespace().collect();
-    if fields.len() == 2 {
-        fields[1].to_string()
-    } else {
-        String::new()
+    match run_out("pacman", &["-Q", "redku-desktop"]) {
+        Ok(out) => parse_installed_version(&out),
+        Err(_) => String::new(),
     }
 }
 
 /// The user's home directory, from `$HOME`.
-fn home() -> String {
+pub fn home() -> String {
     std::env::var_os("HOME")
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -67,7 +59,7 @@ fn home() -> String {
 
 /// `env_var`'s value, or `home()/fallback` when it is unset. Mirrors
 /// `sys.Xdg`.
-fn xdg(env_var: &str, fallback: &str) -> String {
+pub fn xdg(env_var: &str, fallback: &str) -> String {
     if let Ok(value) = std::env::var(env_var) {
         if !value.is_empty() {
             return value;
@@ -81,7 +73,7 @@ fn xdg(env_var: &str, fallback: &str) -> String {
 
 /// The CLI's state root, `$XDG_STATE_HOME/redku` (default
 /// `~/.local/state/redku`).
-fn state_dir() -> String {
+pub fn state_dir() -> String {
     PathBuf::from(xdg("XDG_STATE_HOME", ".local/state"))
         .join("redku")
         .to_string_lossy()
@@ -214,6 +206,656 @@ pub fn brand(value: &str) -> String {
     paint("38;2;242;86;35", value)
 }
 
+/// `Sudo` runs `args` under sudo with the same stdio as [`run`], mirroring
+/// Go's `sys.Sudo`.
+pub fn sudo(args: &[&str]) -> Result<(), String> {
+    run("sudo", args)
+}
+
+/// Whether `name` resolves on `$PATH`, mirroring Go's `sys.Has`
+/// (`exec.LookPath`).
+pub fn has(name: &str) -> bool {
+    fn executable(path: &std::path::Path) -> bool {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(path)
+            .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    if name.contains('/') {
+        return executable(std::path::Path::new(name));
+    }
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for dir in std::env::split_paths(&path_var) {
+        let dir = if dir.as_os_str().is_empty() {
+            std::path::Path::new(".")
+        } else {
+            dir.as_path()
+        };
+        if executable(&dir.join(name)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `p` exists (following links), mirroring Go's `sys.Exists`.
+pub fn exists(p: &str) -> bool {
+    std::fs::metadata(p).is_ok()
+}
+
+/// Whether something occupies `p` — a file, a directory, or a symlink,
+/// including a dangling one. Unlike [`exists`] it does not follow the link,
+/// mirroring Go's `sys.PathPresent` (`os.Lstat`).
+pub fn path_present(p: &str) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
+}
+
+/// Whether a pacman package is installed, mirroring Go's `sys.PkgInstalled`.
+pub fn pkg_installed(name: &str) -> bool {
+    std::process::Command::new("pacman")
+        .args(["-Q", name])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// Whether a systemd unit is enabled (or static/alias), mirroring Go's
+/// `sys.UnitEnabled`.
+pub fn unit_enabled(unit: &str) -> bool {
+    std::process::Command::new("systemctl")
+        .args(["is-enabled", "--quiet", unit])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// Counts the non-blank lines in `s`, mirroring Go's `sys.CountNonEmpty`.
+pub fn count_non_empty(s: &str) -> usize {
+    s.lines().filter(|line| !line.trim().is_empty()).count()
+}
+
+/// The probe behind [`installed_version`], split out so a test can feed it
+/// fixed shapes without a pacman DB. Mirrors Go's field split.
+fn parse_installed_version(out: &str) -> String {
+    let fields: Vec<&str> = out.split_whitespace().collect();
+    if fields.len() == 2 {
+        fields[1].to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// `$XDG_CONFIG_HOME` (default `~/.config`), mirroring Go's `sys.ConfigHome`.
+pub fn config_home() -> String {
+    xdg("XDG_CONFIG_HOME", ".config")
+}
+
+/// The user's Pictures folder: `$XDG_PICTURES_DIR` when the session exports
+/// it, else the `XDG_PICTURES_DIR` line of `user-dirs.dirs`, else
+/// `~/Pictures`. Mirrors Go's `sys.PicturesDir`.
+pub fn pictures_dir() -> String {
+    if let Ok(value) = std::env::var("XDG_PICTURES_DIR") {
+        if let Some(d) = normalize_pictures_dir(&value) {
+            return d;
+        }
+    }
+    let dirs_file = PathBuf::from(config_home()).join("user-dirs.dirs");
+    if let Some(d) = user_dirs_pictures(&dirs_file) {
+        return d;
+    }
+    PathBuf::from(home())
+        .join("Pictures")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn normalize_pictures_dir(value: &str) -> Option<String> {
+    let mut v = value.trim().trim_matches(['"', '\'']).to_string();
+    if v == "$HOME" {
+        v = home();
+    } else if let Some(rest) = v.strip_prefix("$HOME/") {
+        v = PathBuf::from(home())
+            .join(rest)
+            .to_string_lossy()
+            .into_owned();
+    }
+    if !std::path::Path::new(&v).is_absolute() {
+        return None;
+    }
+    let cleaned = path_clean(&v);
+    if cleaned == path_clean(&home()) {
+        return None;
+    }
+    Some(cleaned)
+}
+
+fn user_dirs_pictures(path: &std::path::Path) -> Option<String> {
+    let body = std::fs::read_to_string(path).ok()?;
+    const KEY: &str = "XDG_PICTURES_DIR=";
+    for line in body.lines() {
+        let line = line.trim();
+        if let Some(value) = line.strip_prefix(KEY) {
+            if let Some(d) = normalize_pictures_dir(value) {
+                return Some(d);
+            }
+        }
+    }
+    None
+}
+
+/// Lexical `filepath.Clean`: collapses `.`/`..`/duplicate separators.
+fn path_clean(path: &str) -> String {
+    let absolute = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.last().is_some_and(|last| *last != "..") {
+                    parts.pop();
+                } else if !absolute {
+                    parts.push("..");
+                }
+            }
+            _ => parts.push(part),
+        }
+    }
+    let joined = parts.join("/");
+    if absolute {
+        format!("/{joined}")
+    } else if joined.is_empty() {
+        ".".to_string()
+    } else {
+        joined
+    }
+}
+
+fn statfs(path: &str) -> Option<libc::statfs> {
+    let c_path = std::ffi::CString::new(path).ok()?;
+    let mut st = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: statfs writes through the pointer; st is a valid statfs_t slot.
+    let rc = unsafe { libc::statfs(c_path.as_ptr(), st.as_mut_ptr()) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: rc == 0 means statfs filled the struct.
+    Some(unsafe { st.assume_init() })
+}
+
+/// Whether `path` lives on a btrfs filesystem, mirroring Go's `sys.IsBtrfs`.
+pub fn is_btrfs(path: &str) -> bool {
+    // BTRFS_SUPER_MAGIC.
+    statfs(path).is_some_and(|st| st.f_type == 0x9123_683E)
+}
+
+/// The space available to a non-root writer under `path`, and whether the
+/// filesystem could be read at all, mirroring Go's `sys.FreeBytes`.
+pub fn free_bytes(path: &str) -> (u64, bool) {
+    match statfs(path) {
+        Some(st) => (st.f_bavail.wrapping_mul(st.f_bsize as u64), true),
+        None => (0, false),
+    }
+}
+
+/// Whether `path` is the root of a btrfs subvolume (inode 256), mirroring
+/// Go's `sys.IsBtrfsSubvolumeRoot`.
+pub fn is_btrfs_subvolume_root(path: &str) -> bool {
+    let Ok(c_path) = std::ffi::CString::new(path) else {
+        return false;
+    };
+    let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: stat writes through the pointer; st is a valid stat_t slot.
+    let rc = unsafe { libc::stat(c_path.as_ptr(), st.as_mut_ptr()) };
+    if rc != 0 {
+        return false;
+    }
+    // SAFETY: rc == 0 means stat filled the struct.
+    unsafe { st.assume_init().st_ino == 256 }
+}
+
+/// The package's base config tree materialize lays into `~/.config`:
+/// `$REDKU_CONFIG_BASE` on a dev checkout, else the packaged
+/// `/usr/share/redku/config`. Mirrors Go's `sys.BaseConfigDir`.
+pub fn base_config_dir() -> String {
+    match std::env::var("REDKU_CONFIG_BASE") {
+        Ok(v) if !v.is_empty() => v,
+        _ => "/usr/share/redku/config".to_string(),
+    }
+}
+
+/// The user's override tree, `~/.config/redku/user_edits`, mirroring
+/// `~/.config`. Mirrors Go's `sys.UserEditsDir`.
+pub fn user_edits_dir() -> String {
+    PathBuf::from(config_home())
+        .join("redku")
+        .join("user_edits")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn make_dir_all_0755(dir: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true).mode(0o755);
+    builder.create(dir).map_err(|e| e.to_string())
+}
+
+/// Copies `src` to `dst` preserving `src`'s permission bits, via a temp
+/// file and atomic rename, mirroring Go's `sys.CopyFile`.
+pub fn copy_file(src: &str, dst: &str) -> Result<(), String> {
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    let mut input = std::fs::File::open(src).map_err(|e| e.to_string())?;
+    let mode = input
+        .metadata()
+        .map_err(|e| e.to_string())?
+        .permissions()
+        .mode()
+        & 0o777;
+    let dst_path = std::path::Path::new(dst);
+    if let Some(parent) = dst_path.parent() {
+        make_dir_all_0755(parent)?;
+    }
+    let tmp = format!("{dst}.redku-tmp");
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(mode)
+        .open(&tmp)
+        .map_err(|e| e.to_string())?;
+    if let Err(err) = std::io::copy(&mut input, &mut output) {
+        drop(output);
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.to_string());
+    }
+    drop(output);
+    std::fs::rename(&tmp, dst).map_err(|e| e.to_string())
+}
+
+/// Writes `contents` to `path` via a temp file in the same directory and an
+/// atomic rename. The directory is created when missing. Mirrors Go's
+/// `sys.WriteFileAtomic`.
+pub fn write_file_atomic(path: &str, contents: &str, mode: u32) -> Result<(), String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    let path_obj = std::path::Path::new(path);
+    let dir = path_obj.parent().unwrap_or(std::path::Path::new("."));
+    make_dir_all_0755(dir)?;
+    let tmp_path = {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        dir.join(format!(".redku-tmp-{}-{n}", std::process::id()))
+    };
+    let result = (|| -> Result<(), String> {
+        {
+            let mut file = std::fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
+            file.write_all(contents.as_bytes())
+                .map_err(|e| e.to_string())?;
+        }
+        std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(mode))
+            .map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp_path, path).map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    result
+}
+
+/// Replaces `path` whole with `contents` at the given octal `mode`. A target
+/// whose directory we can write is written in place; only a root-owned path
+/// falls back to `sudo install`. Mirrors Go's `sys.WriteRootFile`.
+pub fn write_root_file(path: &str, contents: &str, mode: &str) -> Result<(), String> {
+    use std::io::Write as _;
+    let dir = std::path::Path::new(path)
+        .parent()
+        .unwrap_or(std::path::Path::new("."));
+    if writable_dir(dir) {
+        return write_file_atomic(path, contents, file_mode(mode));
+    }
+    let tmp_path = {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!("redku-root-{}-{n}", std::process::id()))
+    };
+    let write_result = (|| -> Result<(), String> {
+        let mut file = std::fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
+        file.write_all(contents.as_bytes())
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    let result = match write_result {
+        Ok(()) => run(
+            "sudo",
+            &[
+                "install",
+                "-D",
+                "-m",
+                mode,
+                "-o",
+                "root",
+                "-g",
+                "root",
+                &tmp_path.to_string_lossy(),
+                path,
+            ],
+        ),
+        Err(e) => Err(e),
+    };
+    let _ = std::fs::remove_file(&tmp_path);
+    result
+}
+
+fn writable_dir(dir: &std::path::Path) -> bool {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let probe = dir.join(format!(".redku-probe-{}-{n}", std::process::id()));
+    match std::fs::File::create(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Parses an octal mode string ("0644"), defaulting to `0644` for anything
+/// unparseable, mirroring Go's `fileMode`.
+fn file_mode(mode: &str) -> u32 {
+    u32::from_str_radix(mode, 8).unwrap_or(0o644)
+}
+
+/// Lists the layable files in the overlay: regular files under
+/// [`user_edits_dir`], slash-relative and sorted, skipping symlinks, `.md`
+/// notes, and the overlay's own nested path. Absent overlay -> no files.
+/// Mirrors Go's `sys.UserEditFiles`.
+pub fn user_edit_files() -> Result<Vec<String>, String> {
+    let root = user_edits_dir();
+    if std::fs::metadata(&root).is_err() {
+        return Ok(Vec::new());
+    }
+    let root_path = std::path::Path::new(&root);
+    let mut rels = Vec::new();
+    walk_overlay(root_path, root_path, &mut rels)?;
+    rels.sort();
+    Ok(rels)
+}
+
+fn walk_overlay(
+    dir: &std::path::Path,
+    root: &std::path::Path,
+    rels: &mut Vec<String>,
+) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let file_type = entry.file_type().map_err(|e| e.to_string())?;
+        if file_type.is_dir() {
+            walk_overlay(&entry.path(), root, rels)?;
+            continue;
+        }
+        if file_type.is_symlink() || entry.file_name().to_string_lossy().ends_with(".md") {
+            continue;
+        }
+        let rel = entry
+            .path()
+            .strip_prefix(root)
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .into_owned();
+        if rel.starts_with("redku/user_edits/") {
+            continue; // never mirror the overlay tree into itself
+        }
+        rels.push(rel);
+    }
+    Ok(())
+}
+
+/// The live-owned config files: edited at their normal `~/.config` path and
+/// loaded there directly. They must never live in the overlay. Mirrors Go's
+/// `sys.LiveOwnedConfig` (computed from the wm providers, as there).
+pub fn live_owned_config() -> &'static Vec<String> {
+    static FILES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    FILES.get_or_init(|| {
+        let mut files: Vec<String> = [
+            "kitty/user.conf",
+            "fastfetch/config.jsonc",
+            "fastfetch/redku-colors.json",
+            "starship.toml",
+            "starship/redku-colors.toml",
+            "kitty/current-theme.conf",
+            "fish/conf.d/redku-colors.fish",
+            "bash/redku-colors.bash",
+            "zsh/redku-colors.zsh",
+            "ghostty/redku-colors",
+            "vesktop/settings/settings.json",
+            "equibop/settings/settings.json",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        // The provider's files are kept even when the session is not live,
+        // so an update never prunes the seeds a later login needs.
+        for name in redku_wm::detect::providers() {
+            files.extend(redku_wm::detect::config_user_owned(name));
+        }
+        files
+    })
+}
+
+/// Whether `rel` (a slash path relative to `~/.config`) is one of the
+/// live-owned user files the overlay must never lay. The nvim tree counts
+/// too. Mirrors Go's `sys.IsLiveOwnedConfig`.
+pub fn is_live_owned_config(rel: &str) -> bool {
+    if rel.starts_with("nvim/") {
+        return true;
+    }
+    live_owned_config().iter().any(|r| r == rel)
+}
+
+/// Whether stdin is a real terminal (TCGETS probe, not fooled by
+/// `/dev/null`), mirroring Go's `sys.StdinIsTTY`.
+pub fn stdin_is_tty() -> bool {
+    std::io::stdin().is_terminal()
+}
+
+/// The accent colours, mirroring Go's `sys.Green`/`Amber`/`Red`/`Dim`/`Bold`.
+pub fn green(value: &str) -> String {
+    paint("38;2;152;195;121", value)
+}
+
+pub fn amber(value: &str) -> String {
+    paint("38;2;229;181;103", value)
+}
+
+pub fn red(value: &str) -> String {
+    paint("38;2;224;108;117", value)
+}
+
+pub fn dim(value: &str) -> String {
+    paint("2", value)
+}
+
+pub fn bold(value: &str) -> String {
+    paint("1", value)
+}
+
+fn clamp_width(n: i32) -> i32 {
+    match n {
+        i32::MIN..=39 => 40,
+        111..=i32::MAX => 110,
+        _ => n,
+    }
+}
+
+/// The terminal column count (`COLUMNS`, else the `TIOCGWINSZ` ioctl),
+/// clamped to a readable range; 80 when stdout is not a terminal. Mirrors
+/// Go's `sys.TermWidth`.
+pub fn term_width() -> i32 {
+    if let Ok(c) = std::env::var("COLUMNS") {
+        let c = c.trim();
+        if !c.is_empty() {
+            if let Ok(n) = c.parse::<i32>() {
+                if n > 0 {
+                    return clamp_width(n);
+                }
+            }
+        }
+    }
+    let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
+    // SAFETY: ws is a valid winsize slot sized for the ioctl.
+    let rc = unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut ws) };
+    if rc == 0 && ws.ws_col > 0 {
+        return clamp_width(i32::from(ws.ws_col));
+    }
+    80
+}
+
+/// Word-wraps `s` to `width` and indents each line. Newlines stay as
+/// paragraph breaks. Mirrors Go's `sys.Wrap`.
+pub fn wrap(s: &str, width: i32, indent: &str) -> String {
+    let mut avail = width - indent.len() as i32;
+    if avail < 8 {
+        avail = 8;
+    }
+    let mut out = String::new();
+    for (i, para) in s.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        let mut line = String::new();
+        for word in para.split_whitespace() {
+            if line.is_empty() {
+                line = word.to_string();
+            } else if line.len() + 1 + word.len() <= avail as usize {
+                line.push(' ');
+                line.push_str(word);
+            } else {
+                out.push_str(indent);
+                out.push_str(&line);
+                out.push('\n');
+                line = word.to_string();
+            }
+        }
+        out.push_str(indent);
+        out.push_str(&line);
+    }
+    out
+}
+
+/// The fields of fstab's first active btrfs entry for `/` that names its
+/// subvolume with `subvol=`, and that subvolume; `None` when there is none.
+/// Mirrors Go's `sys.FstabBtrfsRoot`.
+pub fn fstab_btrfs_root(fstab: &str) -> (Option<Vec<String>>, String) {
+    for line in fstab.lines() {
+        let fields: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+        if fields.len() < 4
+            || fields[0].starts_with('#')
+            || fields[1] != "/"
+            || fields[2] != "btrfs"
+        {
+            continue;
+        }
+        for opt in fields[3].split(',') {
+            if let Some(v) = opt.strip_prefix("subvol=") {
+                let subvol = v.trim_matches('/').to_string();
+                return (Some(fields), subvol);
+            }
+        }
+    }
+    (None, String::new())
+}
+
+/// A mounted btrfs top level; unmounts on drop, mirroring the unmount
+/// closure Go's `sys.MountBtrfsTop` returns.
+pub struct BtrfsTopMount {
+    dir: String,
+    sudo: bool,
+}
+
+impl BtrfsTopMount {
+    /// The mountpoint directory.
+    pub fn dir(&self) -> &str {
+        &self.dir
+    }
+
+    fn run(&self, name: &str, args: &[&str]) -> Result<(), String> {
+        if self.sudo {
+            let mut argv: Vec<&str> = vec![name];
+            argv.extend(args.iter().copied());
+            sudo(&argv)
+        } else {
+            run(name, args)
+        }
+    }
+}
+
+impl Drop for BtrfsTopMount {
+    fn drop(&mut self) {
+        if self.run("umount", &[&self.dir]).is_ok() {
+            let _ = self.run("rmdir", &[&self.dir]);
+        }
+    }
+}
+
+/// Mounts the top level of the btrfs on `dev`, where the subvolumes of a
+/// flat layout sit side by side, each call in its own directory under
+/// `/run/redku`. Mirrors Go's `sys.MountBtrfsTop`.
+pub fn mount_btrfs_top(dev: &str) -> Result<BtrfsTopMount, String> {
+    let use_sudo = unsafe { libc::geteuid() } != 0;
+    let run_cmd = |name: &str, args: &[&str]| -> Result<(), String> {
+        if use_sudo {
+            let mut argv: Vec<&str> = vec![name];
+            argv.extend(args.iter().copied());
+            sudo(&argv)
+        } else {
+            run(name, args)
+        }
+    };
+    let run_out_cmd = |name: &str, args: &[&str]| -> Result<String, String> {
+        if use_sudo {
+            let mut argv: Vec<&str> = vec![name];
+            argv.extend(args.iter().copied());
+            run_out("sudo", &argv)
+        } else {
+            run_out(name, args)
+        }
+    };
+    run_cmd("mkdir", &["-p", "/run/redku"])?;
+    let out = run_out_cmd("mktemp", &["-d", "-p", "/run/redku", "btrfs-top.XXXXXX"]);
+    let dir = out
+        .as_ref()
+        .map(|o| o.trim().to_string())
+        .unwrap_or_default();
+    if out.is_err() || dir.is_empty() {
+        let detail = match &out {
+            Err(e) => e.clone(),
+            Ok(_) => "<nil>".to_string(),
+        };
+        return Err(format!(
+            "making a mountpoint for the btrfs top level: {detail}"
+        ));
+    }
+    if let Err(err) = run_cmd("mount", &["-t", "btrfs", "-o", "subvolid=5", dev, &dir]) {
+        let _ = run_cmd("rmdir", &[&dir]);
+        return Err(format!("mounting the btrfs top level: {err}"));
+    }
+    Ok(BtrfsTopMount {
+        dir,
+        sudo: use_sudo,
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,8 +880,274 @@ mod tests {
     #[test]
     fn installed_version_parses_two_fields() {
         // The probe shells out to pacman; the field split is the part that
-        // can regress, so it is exercised against a fixed two-column shape.
-        // (The real probe is exercised by `redku version` on a packaged box.)
-        assert_eq!(installed_version(), String::new());
+        // can regress, so it is exercised against fixed shapes (the real
+        // probe is exercised by `redku version` on a packaged box).
+        assert_eq!(
+            parse_installed_version("redku-desktop 0.1.0-1\n"),
+            "0.1.0-1"
+        );
+        assert_eq!(parse_installed_version(""), "");
+        assert_eq!(parse_installed_version("redku-desktop\n"), "");
+        assert_eq!(parse_installed_version("a b c"), "");
+    }
+
+    /// Serializes tests that mutate process env (HOME, XDG_*): env is
+    /// process-global and cargo runs tests on parallel threads.
+    fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    }
+
+    impl EnvGuard {
+        fn set(vars: &[(&'static str, &str)]) -> EnvGuard {
+            let mut saved = Vec::new();
+            for (key, value) in vars {
+                saved.push((*key, std::env::var_os(key)));
+                std::env::set_var(key, value);
+            }
+            EnvGuard { saved }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (key, value) in &self.saved {
+                match value {
+                    Some(v) => std::env::set_var(key, v),
+                    None => std::env::remove_var(key),
+                }
+            }
+        }
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("redku-cli-{label}-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn fstab_btrfs_root_passes_by_other_root_entries() {
+        let fstab = "# UUID=old / btrfs subvol=old 0 0\nUUID=stale / ext4 defaults 1 1\nUUID=ab / btrfs compress=zstd:1,subvolid=256 0 0\nUUID=ab / btrfs subvol=/root,compress=zstd:1 0 0\nUUID=cd /boot ext4 defaults 1 2\n";
+        let (fields, subvol) = fstab_btrfs_root(fstab);
+        assert_eq!(
+            fields,
+            Some(
+                [
+                    "UUID=ab",
+                    "/",
+                    "btrfs",
+                    "subvol=/root,compress=zstd:1",
+                    "0",
+                    "0"
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<String>>()
+            )
+        );
+        assert_eq!(subvol, "root");
+        let (fields, subvol) = fstab_btrfs_root("UUID=ab / btrfs subvolid=256 0 0\n");
+        assert!(fields.is_none() && subvol.is_empty());
+    }
+
+    #[test]
+    fn wrap_width_and_indent() {
+        let got = wrap("the quick brown fox jumps over the lazy dog", 24, "  ");
+        for line in got.lines() {
+            assert!(line.starts_with("  "), "line not indented: {line:?}");
+            assert!(line.len() <= 24, "line exceeds width 24: {line:?}");
+        }
+        assert!(
+            got.contains("quick") && got.contains("lazy"),
+            "wrap dropped words: {got:?}"
+        );
+    }
+
+    #[test]
+    fn wrap_keeps_paragraph_breaks() {
+        assert_eq!(wrap("alpha\nbeta", 40, ""), "alpha\nbeta");
+    }
+
+    #[test]
+    fn write_root_file_writes_in_place() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = temp_dir("write-root").join("20-redku.conf");
+        write_root_file(path.to_string_lossy().as_ref(), "repository=x\n", "0600").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "repository=x\n");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn copy_file_and_atomic_write() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = temp_dir("fsops");
+        let src = dir.join("src.conf");
+        std::fs::write(&src, "body\n").unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let dst = dir.join("nested").join("dst.conf");
+        copy_file(
+            src.to_string_lossy().as_ref(),
+            dst.to_string_lossy().as_ref(),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "body\n");
+        let mode = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
+
+        let atomic = dir.join("deep").join("sub").join("file.conf");
+        write_file_atomic(atomic.to_string_lossy().as_ref(), "contents\n", 0o600).unwrap();
+        assert_eq!(std::fs::read_to_string(&atomic).unwrap(), "contents\n");
+        let mode = std::fs::metadata(&atomic).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn pictures_dir_resolution() {
+        let _lock = env_lock();
+        let home = temp_dir("pictures-home");
+        let home_str = home.to_string_lossy().into_owned();
+        let config_home = home.join(".config");
+        let _guard = EnvGuard::set(&[
+            ("HOME", &home_str),
+            ("XDG_CONFIG_HOME", &config_home.to_string_lossy()),
+            ("XDG_PICTURES_DIR", ""),
+        ]);
+        let pictures = home.join("Pictures");
+        assert_eq!(pictures_dir(), pictures.to_string_lossy());
+
+        let write = |body: &str| {
+            std::fs::create_dir_all(&config_home).unwrap();
+            std::fs::write(config_home.join("user-dirs.dirs"), body).unwrap();
+        };
+        write("# written by xdg-user-dirs-update\nXDG_DOWNLOAD_DIR=\"$HOME/Descargas\"\nXDG_PICTURES_DIR=\"$HOME/My Pictures\"\n");
+        assert_eq!(pictures_dir(), home.join("My Pictures").to_string_lossy());
+        write("XDG_PICTURES_DIR=$HOME/Imágenes\n");
+        assert_eq!(pictures_dir(), home.join("Imágenes").to_string_lossy());
+        // xdg-user-dirs writes $HOME itself for a folder the user disabled;
+        // that is not a Pictures folder, so the default wins.
+        write("XDG_PICTURES_DIR=\"$HOME/\"\n");
+        assert_eq!(pictures_dir(), pictures.to_string_lossy());
+        write("XDG_PICTURES_DIR=\"$HOME2/not-pictures\"\n");
+        assert_eq!(pictures_dir(), pictures.to_string_lossy());
+
+        std::env::set_var("XDG_PICTURES_DIR", &home_str);
+        assert_eq!(pictures_dir(), pictures.to_string_lossy());
+        std::env::set_var("XDG_PICTURES_DIR", "$HOME/Photos");
+        assert_eq!(pictures_dir(), home.join("Photos").to_string_lossy());
+        std::env::set_var("XDG_PICTURES_DIR", "/data/pics");
+        assert_eq!(pictures_dir(), "/data/pics");
+    }
+
+    fn git_init_checkout(dir: &std::path::Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        let status = std::process::Command::new("git")
+            .args([
+                "-c",
+                "advice.defaultBranchName=false",
+                "-C",
+                &dir.to_string_lossy(),
+                "init",
+                "-q",
+            ])
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .status()
+            .expect("run git init");
+        assert!(status.success(), "git init failed in {}", dir.display());
+    }
+
+    #[test]
+    fn resolve_repo_reads_recorded_pointer() {
+        let _lock = env_lock();
+        let home = temp_dir("repo-home");
+        let state_home = home.join(".local").join("state");
+        let _guard = EnvGuard::set(&[
+            ("HOME", &home.to_string_lossy()),
+            ("REDKU_REPO", ""),
+            ("XDG_STATE_HOME", &state_home.to_string_lossy()),
+        ]);
+        assert_eq!(resolve_repo(), None);
+
+        let clone = home.join("checkout");
+        git_init_checkout(&clone);
+        let state_dir = state_dir();
+        std::fs::create_dir_all(&state_dir).unwrap();
+        let pointer = PathBuf::from(&state_dir).join("repo");
+        std::fs::write(&pointer, format!("{}\n", clone.display())).unwrap();
+        assert_eq!(resolve_repo(), Some(clone.to_string_lossy().into_owned()));
+
+        std::fs::write(&pointer, format!("{}\n", home.join("not-a-tree").display())).unwrap();
+        assert_eq!(resolve_repo(), None);
+    }
+
+    #[test]
+    fn resolve_repo_prefers_env() {
+        let _lock = env_lock();
+        let home = temp_dir("repo-env-home");
+        let state_home = home.join(".local").join("state");
+        let explicit = home.join("explicit");
+        git_init_checkout(&explicit);
+        let _guard = EnvGuard::set(&[
+            ("HOME", &home.to_string_lossy()),
+            ("XDG_STATE_HOME", &state_home.to_string_lossy()),
+            ("REDKU_REPO", &explicit.to_string_lossy()),
+        ]);
+        assert_eq!(
+            resolve_repo(),
+            Some(explicit.to_string_lossy().into_owned())
+        );
+    }
+
+    #[test]
+    fn user_edit_files_lists_overlay() {
+        let _lock = env_lock();
+        let home = temp_dir("overlay-home");
+        let config_home = home.join(".config");
+        let _guard = EnvGuard::set(&[
+            ("HOME", &home.to_string_lossy()),
+            ("XDG_CONFIG_HOME", &config_home.to_string_lossy()),
+        ]);
+        assert_eq!(user_edit_files().unwrap(), Vec::<String>::new());
+
+        let overlay = config_home.join("redku").join("user_edits");
+        std::fs::create_dir_all(overlay.join("kitty")).unwrap();
+        std::fs::create_dir_all(overlay.join("deep").join("nested")).unwrap();
+        std::fs::create_dir_all(overlay.join("redku").join("user_edits")).unwrap();
+        std::fs::write(overlay.join("kitty").join("kitty.conf"), "x\n").unwrap();
+        std::fs::write(overlay.join("notes.md"), "note\n").unwrap();
+        std::fs::write(overlay.join("deep").join("nested").join("file.lua"), "x\n").unwrap();
+        std::fs::write(
+            overlay.join("redku").join("user_edits").join("inner.conf"),
+            "x\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("kitty/kitty.conf", overlay.join("link.conf")).unwrap();
+
+        assert_eq!(
+            user_edit_files().unwrap(),
+            ["deep/nested/file.lua", "kitty/kitty.conf"]
+        );
+    }
+
+    #[test]
+    fn live_owned_config_classification() {
+        assert!(is_live_owned_config("kitty/user.conf"));
+        assert!(is_live_owned_config("starship.toml"));
+        assert!(is_live_owned_config("hypr/monitors_user.lua"));
+        assert!(is_live_owned_config("nvim/init.lua"));
+        assert!(!is_live_owned_config("kitty/kitty.conf"));
+        assert!(!is_live_owned_config("hypr/user.lua.bak"));
     }
 }

@@ -4438,6 +4438,7 @@ dependencies = [
 name = "redku"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "redku-i18n",
  "redku-wm",
  "serde",
