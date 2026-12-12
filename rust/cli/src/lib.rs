@@ -14,6 +14,7 @@ pub mod keyring;
 pub mod limine_efi;
 pub mod recovery;
 pub mod ryokumanifest;
+pub mod securitykey;
 pub mod sys;
 pub mod updater;
 pub mod version;
@@ -141,8 +142,12 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "security-key" => match securitykey::run(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         // Commands the Go binary wires but this slice does not port yet.
-        "plugin" | "security-key" => die(&format!(
+        "plugin" => die(&format!(
             "the {command} command is not yet ported to the Rust CLI"
         )),
         other => die(&format!("unknown command: {other}")),
@@ -211,9 +216,7 @@ mod tests {
 
     #[test]
     fn unported_commands_exit_1_with_a_clear_message() {
-        for command in ["plugin", "security-key"] {
-            assert_eq!(dispatch(command, &[]), 1, "command {command:?}");
-        }
+        assert_eq!(dispatch("plugin", &[]), 1);
     }
 
     #[test]
