@@ -1,7 +1,9 @@
-//! Connections page for the GPUI Hub: Wi-Fi, Ethernet, VPN and DNS,
-//! mirroring `ConnectionsPage.qml` (+ Ethernet/VPN/DNS subtabs and the IP
-//! editor). Bluetooth and Hotspot subtabs of the QML page are not in this
-//! slice.
+//! Connections page for the GPUI Hub: Wi-Fi, Ethernet, Bluetooth,
+//! Hotspot, VPN and DNS, mirroring `ConnectionsPage.qml` (+ Ethernet/
+//! VPN/DNS subtabs and the IP editor). Bluetooth reads through
+//! bluetoothctl polling (the GPUI hub has no Quickshell Bluetooth
+//! service); pair/power/audio still go through the same redku helper
+//! binaries QML spawns.
 //!
 //! State source: one `daemon_subscribe_snapshot("network")` on open and one
 //! after every action (the frame shape is the Go/Rust daemon's network
@@ -20,8 +22,7 @@
 //! JSON here: the stdin rule applies to the `redku-hub` backend command,
 //! not to a daemon call, whose payload is JSON over the socket.
 //!
-//! Slice deviations from QML: Bluetooth and Hotspot subtabs are not
-//! in this slice yet. Everything else mirrors QML: the network topic
+//! Everything else mirrors QML: the network topic
 //! streams live, Wi-Fi profile UUIDs come from the nmcli probe (the
 //! frame carries none for access points), the IP revert countdown
 //! ticks against its deadline, and WireGuard import browses files.
@@ -29,13 +30,13 @@
 use std::collections::HashMap;
 
 use gpui::{
-    div, prelude::*, px, rgba, Context, Div, ElementId, Entity, FontWeight, Render, ScrollHandle,
-    Stateful, Window,
+    div, prelude::*, px, rgba, Context, Div, ElementId, Entity, FontWeight, KeyDownEvent, Render,
+    ScrollHandle, Stateful, Subscription, Window,
 };
 use serde_json::{json, Value};
 
 use crate::backend;
-use crate::text_field::TextField;
+use crate::text_field::{Submitted, TextField};
 
 // Palette matching main.rs.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -82,6 +83,8 @@ fn parse_profiles(out: &str) -> HashMap<String, Vec<String>> {
 enum Tab {
     Wifi,
     Ethernet,
+    Bluetooth,
+    Hotspot,
     Vpn,
     Dns,
 }
@@ -96,6 +99,169 @@ struct IpEditor {
     loaded: bool,
     pending_revert: bool,
     revert_until: Option<std::time::Instant>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HsField {
+    Name,
+    Pw,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct BtDevice {
+    address: String,
+    name: String,
+    paired: bool,
+    connected: bool,
+    battery: i64,
+}
+
+/// The hotspot refresh script's output lines: state, ssid, psk, iface.
+#[derive(Debug, Clone, PartialEq)]
+struct HotspotState {
+    active: bool,
+    name: String,
+    pw: String,
+    iface: String,
+}
+
+fn parse_hotspot_state(out: &str) -> HotspotState {
+    let lines: Vec<&str> = out.lines().collect();
+    let get = |index: usize| lines.get(index).copied().unwrap_or("").trim().to_string();
+    HotspotState {
+        active: get(0) == "on",
+        name: get(1),
+        pw: get(2),
+        iface: {
+            let iface = get(3);
+            if iface.is_empty() {
+                "wlan0".to_string()
+            } else {
+                iface
+            }
+        },
+    }
+}
+
+/// One refresh round trip: on/off, credentials, wifi iface (QML's
+/// hsStateProc + hsReadProc + Networking wifi device, one script).
+const HOTSPOT_REFRESH_SCRIPT: &str = "nmcli -t -f NAME connection show --active | grep -qxF RyokuHotspot && echo on || echo off; nmcli -t -s -g 802-11-wireless.ssid,802-11-wireless-security.psk connection show RyokuHotspot 2>/dev/null; nmcli -t -f DEVICE,TYPE device status | awk -F: '$2==\"wifi\"{print $1; exit}'";
+
+/// 8-char WPA2 password from the unambiguous alphabet (QML generatePw).
+fn generate_pw_from(mut seed: u64) -> String {
+    const CHARS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    let mut out = String::new();
+    for _ in 0..8 {
+        // xorshift64*
+        seed ^= seed >> 12;
+        seed ^= seed << 25;
+        seed ^= seed >> 27;
+        let value = seed.wrapping_mul(0x2545F4914F6CDD1D);
+        out.push(CHARS[(value >> 59) as usize % CHARS.len()] as char);
+    }
+    out
+}
+
+fn generate_pw() -> String {
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64 ^ (std::process::id() as u64) << 32)
+        .unwrap_or(0x9E3779B97F4A7C15);
+    generate_pw_from(if seed == 0 { 0x9E3779B97F4A7C15 } else { seed })
+}
+
+// ── bluetooth subtab (bluetoothctl poll; no daemon topic exists) ───────────
+
+const BT_POLL_SCRIPT: &str = "echo \"POWERED $(bluetoothctl show 2>/dev/null | awk '/Powered:/{print $2}')\"; echo \"DISCOVERING $(bluetoothctl show 2>/dev/null | awk '/Discovering:/{print $2}')\"; bluetoothctl devices 2>/dev/null | while read -r _ addr rest; do echo \"DEV $addr $rest\"; bluetoothctl info \"$addr\" 2>/dev/null | awk -v a=\"$addr\" '/Paired:/{p=$2} /Connected:/{c=$2} /Battery Percentage:/{b=$4} END{gsub(/[()]/,\"\",b); printf \"INFO %s %s %s %s\\n\", a, p, c, b}'; done; rfkill -n -o TYPE,SOFT,HARD list bluetooth 2>/dev/null | awk '$1==\"bluetooth\"{print \"RFKILL\", $2, $3}'";
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct BtPoll {
+    has_adapter: bool,
+    powered: bool,
+    discovering: bool,
+    devices: Vec<BtDevice>,
+    soft_blocked: bool,
+    hard_blocked: bool,
+}
+
+fn parse_bt_poll(out: &str) -> BtPoll {
+    let mut poll = BtPoll::default();
+    let mut pending: std::collections::HashMap<String, BtDevice> = std::collections::HashMap::new();
+    for line in out.lines() {
+        let mut parts = line.split_whitespace();
+        match parts.next() {
+            Some("POWERED") => {
+                poll.has_adapter = true;
+                poll.powered = parts.next() == Some("yes");
+            }
+            Some("DISCOVERING") => {
+                poll.discovering = parts.next() == Some("yes");
+            }
+            Some("DEV") => {
+                let address = parts.next().unwrap_or_default().to_string();
+                let name = parts.collect::<Vec<_>>().join(" ");
+                if !address.is_empty() {
+                    pending.insert(
+                        address.clone(),
+                        BtDevice {
+                            address,
+                            name,
+                            ..BtDevice::default()
+                        },
+                    );
+                }
+            }
+            Some("INFO") => {
+                let address = parts.next().unwrap_or_default().to_string();
+                let paired = parts.next() == Some("yes");
+                let connected = parts.next() == Some("yes");
+                let battery: i64 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(-1);
+                if let Some(dev) = pending.get_mut(&address) {
+                    dev.paired = paired;
+                    dev.connected = connected;
+                    dev.battery = battery;
+                }
+            }
+            Some("RFKILL") => {
+                if parts.next() == Some("blocked") {
+                    poll.soft_blocked = true;
+                }
+                if parts.next() == Some("blocked") {
+                    poll.hard_blocked = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut devices: Vec<BtDevice> = pending.into_values().collect();
+    devices.sort_by(|a, b| {
+        fn rank(d: &BtDevice) -> u8 {
+            if d.connected {
+                0
+            } else if d.paired {
+                1
+            } else if !d.name.is_empty() {
+                2
+            } else {
+                3
+            }
+        }
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    poll.devices = devices;
+    poll
+}
+
+fn bt_meta(device: &BtDevice) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    if device.connected {
+        parts.push("connected");
+    } else if device.paired {
+        parts.push("paired");
+    }
+    parts.join(" \u{00b7} ")
 }
 
 pub struct ConnectionsPage {
@@ -136,10 +302,46 @@ pub struct ConnectionsPage {
     wg_import_path: Entity<TextField>,
     dns_custom: Entity<TextField>,
     dns_custom_open: bool,
+    // hotspot subtab (RyokuHotspot NM profile)
+    hs_name: String,
+    hs_pw: String,
+    hs_active: bool,
+    hs_busy: bool,
+    hs_iface: String,
+    hs_edit: Option<HsField>,
+    hs_field: Entity<TextField>,
+    hs_pw_reveal: bool,
+    _hs_submit_sub: Subscription,
+    // bluetooth subtab (bluetoothctl poll)
+    bt_adapter_on: bool,
+    bt_has_adapter: bool,
+    bt_discovering: bool,
+    bt_devices: Vec<BtDevice>,
+    bt_soft_blocked: bool,
+    bt_hard_blocked: bool,
+    bt_pairing: String,
+    bt_failed: String,
+    bt_failed_at: Option<std::time::Instant>,
+    bt_service_error: String,
+    bt_service_error_at: Option<std::time::Instant>,
+    bt_scan_deadline: Option<std::time::Instant>,
+    bt_poll_next: Option<std::time::Instant>,
+    bt_poll_now: bool,
+    bt_service_busy: bool,
+    bt_mic_known: bool,
+    bt_mic_on: bool,
+    bt_mic_busy: bool,
 }
 
 impl ConnectionsPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let hs_field = make_field(cx, "", "");
+        let hs_submit_sub = cx.subscribe(
+            &hs_field,
+            |this: &mut Self, _field, _event: &Submitted, cx| {
+                this.commit_hotspot_edit(cx);
+            },
+        );
         let mut page = ConnectionsPage {
             scroll: ScrollHandle::new(),
             tab: Tab::Wifi,
@@ -171,6 +373,33 @@ impl ConnectionsPage {
             wg_import_path: make_field(cx, "/path/to/tunnel.conf", ""),
             dns_custom: make_field(cx, "1.1.1.1, 9.9.9.9", ""),
             dns_custom_open: false,
+            hs_name: "Redku".to_string(),
+            hs_pw: String::new(),
+            hs_active: false,
+            hs_busy: false,
+            hs_iface: "wlan0".to_string(),
+            hs_edit: None,
+            hs_field,
+            hs_pw_reveal: false,
+            _hs_submit_sub: hs_submit_sub,
+            bt_adapter_on: false,
+            bt_has_adapter: false,
+            bt_discovering: false,
+            bt_devices: Vec::new(),
+            bt_soft_blocked: false,
+            bt_hard_blocked: false,
+            bt_pairing: String::new(),
+            bt_failed: String::new(),
+            bt_failed_at: None,
+            bt_service_error: String::new(),
+            bt_service_error_at: None,
+            bt_scan_deadline: None,
+            bt_poll_next: None,
+            bt_poll_now: false,
+            bt_service_busy: false,
+            bt_mic_known: false,
+            bt_mic_on: true,
+            bt_mic_busy: false,
         };
         let _ = page.refresh(cx);
         // Live network topic (QML NetworkTopic): frames stream in
@@ -188,8 +417,854 @@ impl ConnectionsPage {
         page
     }
 
+    // --- hotspot subtab -------------------------------------------------------
+
+    fn refresh_hotspot_async(&mut self, cx: &mut Context<Self>) {
+        backend::spawn_work(
+            cx,
+            || run_capture("sh", &["-c", HOTSPOT_REFRESH_SCRIPT]),
+            |this, cx, (_code, out, _err)| {
+                let state = parse_hotspot_state(&out);
+                this.hs_active = state.active;
+                if !state.name.is_empty() {
+                    this.hs_name = state.name;
+                }
+                if !state.pw.is_empty() {
+                    this.hs_pw = state.pw;
+                }
+                this.hs_iface = state.iface;
+                cx.notify();
+            },
+        );
+    }
+
+    fn hotspot_apply(&mut self, cx: &mut Context<Self>) {
+        if self.hs_busy || self.hs_pw.len() < 8 {
+            return;
+        }
+        self.hs_busy = true;
+        let script = "c=\"RyokuHotspot\"; "
+            .to_string()
+            + "if nmcli -t connection show \"$c\" >/dev/null 2>&1; then "
+            + "nmcli connection modify \"$c\" 802-11-wireless.ssid \"$1\" 802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk \"$2\"; "
+            + "else "
+            + "nmcli connection add type wifi ifname \"$3\" con-name \"$c\" autoconnect no 802-11-wireless.ssid \"$1\" 802-11-wireless.mode ap 802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk \"$2\" ipv4.method shared; "
+            + "fi; "
+            + "nmcli connection up \"$c\"";
+        let args = vec![
+            "-c".to_string(),
+            script,
+            "sh".to_string(),
+            self.hs_name.clone(),
+            self.hs_pw.clone(),
+            self.hs_iface.clone(),
+        ];
+        backend::spawn_work(
+            cx,
+            move || run_capture_vec("sh", &args),
+            |this, cx, _result| {
+                this.hs_busy = false;
+                this.refresh_hotspot_async(cx);
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    fn hotspot_stop(&mut self, cx: &mut Context<Self>) {
+        if self.hs_busy {
+            return;
+        }
+        self.hs_busy = true;
+        backend::spawn_work(
+            cx,
+            || run_capture("nmcli", &["connection", "down", "RyokuHotspot"]),
+            |this, cx, _result| {
+                this.hs_busy = false;
+                this.refresh_hotspot_async(cx);
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    fn begin_hotspot_edit(&mut self, cx: &mut Context<Self>, field: HsField) {
+        if self.hs_edit.is_some() && self.hs_edit != Some(field) {
+            self.commit_hotspot_edit(cx);
+        }
+        let (initial, secret) = match field {
+            HsField::Name => (self.hs_name.clone(), false),
+            HsField::Pw => (self.hs_pw.clone(), true),
+        };
+        self.hs_edit = Some(field);
+        self.hs_field.update(cx, |tf, _cx| {
+            tf.text = initial;
+            tf.set_password(secret);
+        });
+        cx.notify();
+    }
+
+    fn commit_hotspot_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(field) = self.hs_edit.take() else {
+            return;
+        };
+        let draft = field_text(&self.hs_field, cx);
+        match field {
+            HsField::Name => {
+                if !draft.is_empty() {
+                    self.hs_name = draft;
+                }
+            }
+            HsField::Pw => {
+                if draft.len() >= 8 {
+                    self.hs_pw = draft;
+                }
+            }
+        }
+        let was_active = self.hs_active;
+        if was_active {
+            self.hotspot_apply(cx);
+        }
+        cx.notify();
+    }
+
+    fn cancel_hotspot_edit(&mut self, cx: &mut Context<Self>) {
+        self.hs_edit = None;
+        cx.notify();
+    }
+
+    fn hs_cred_row(
+        &self,
+        cx: &mut Context<Self>,
+        field: HsField,
+        label: &str,
+        value: &str,
+        placeholder: &str,
+    ) -> gpui::AnyElement {
+        let editing = self.hs_edit == Some(field);
+        let secret = field == HsField::Pw;
+        let too_short = secret && editing && {
+            let draft = field_text(&self.hs_field, cx);
+            !draft.is_empty() && draft.len() < 8
+        };
+        let mut col = div().flex().flex_col().gap_1();
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .h(px(44.))
+            .px_3()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(if editing { TEXT } else { LINE }))
+            .bg(rgba(if editing { CARD_BG } else { PAGE_BG }));
+        row = row.child(
+            div()
+                .text_size(px(13.))
+                .text_color(rgba(DIM))
+                .child(label.to_string()),
+        );
+        if editing {
+            row = row.child(div().flex_1().child(self.hs_field.clone()));
+        } else {
+            let shown = if value.is_empty() {
+                placeholder.to_string()
+            } else if secret && !self.hs_pw_reveal {
+                "\u{2022}".repeat(value.len().max(8))
+            } else {
+                value.to_string()
+            };
+            let tap_value = value.to_string();
+            row = row
+                .child(
+                    div()
+                        .id(("hs-cred-value", if secret { 1u64 } else { 0u64 }))
+                        .flex_1()
+                        .text_right()
+                        .truncate()
+                        .font_family(if secret { "monospace" } else { "sans-serif" })
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .text_color(rgba(if value.is_empty() { FAINT } else { TEXT }))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            let _ = &tap_value;
+                            this.begin_hotspot_edit(cx, field);
+                        }))
+                        .child(shown),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgba(FAINT))
+                        .child("tap to edit"),
+                );
+            if secret && !value.is_empty() {
+                row = row.child(
+                    chip(
+                        "hs-pw-reveal",
+                        if self.hs_pw_reveal { "Hide" } else { "Show" },
+                        self.hs_pw_reveal,
+                    )
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.hs_pw_reveal = !this.hs_pw_reveal;
+                        cx.notify();
+                    })),
+                );
+            }
+        }
+        col = col.child(row);
+        if too_short {
+            col = col.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgba(FAINT))
+                    .child("WPA2 needs at least 8 characters"),
+            );
+        }
+        col.into_any()
+    }
+
+    fn hotspot_tab(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let mut rows: Vec<gpui::AnyElement> = Vec::new();
+        rows.push(
+            div()
+                .whitespace_normal()
+                .text_size(px(12.))
+                .text_color(rgba(DIM))
+                .child("Share this machine's connection as a Wi-Fi hotspot. NetworkManager owns the profile (named RyokuHotspot); changes to the network name or password apply at once when the hotspot is live.")
+                .into_any(),
+        );
+        let status = if self.hs_busy {
+            "Working\u{2026}".to_string()
+        } else if self.hs_active {
+            format!("Active on {}", self.hs_iface)
+        } else {
+            "Off".to_string()
+        };
+        rows.push(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .h(px(76.))
+                .px_4()
+                .rounded_md()
+                .border_1()
+                .border_color(rgba(if self.hs_active { TEXT } else { LINE }))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_size(px(15.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgba(TEXT))
+                                .child("Hotspot"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgba(if self.hs_active { TEXT } else { DIM }))
+                                .child(status),
+                        ),
+                )
+                .child(
+                    switch("hs-power", self.hs_active)
+                        .opacity(if self.hs_busy { 0.3 } else { 1.0 })
+                        .on_click(cx.listener(|this, _event, _window, cx| {
+                            if this.hs_busy {
+                                return;
+                            }
+                            if this.hs_active {
+                                this.hotspot_stop(cx);
+                            } else {
+                                if this.hs_pw.len() < 8 {
+                                    this.hs_pw = generate_pw();
+                                }
+                                this.hotspot_apply(cx);
+                            }
+                        })),
+                )
+                .into_any(),
+        );
+        rows.push(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(div().size(px(4.)).rounded_full().bg(rgba(TEXT)))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(FAINT))
+                        .child("DETAILS"),
+                )
+                .into_any(),
+        );
+        rows.push(self.hs_cred_row(
+            cx,
+            HsField::Name,
+            "Network name",
+            &self.hs_name.clone(),
+            "Redku",
+        ));
+        rows.push(self.hs_cred_row(
+            cx,
+            HsField::Pw,
+            "Password",
+            &self.hs_pw.clone(),
+            "Tap to set",
+        ));
+        div().flex().flex_col().gap_4().children(rows).into_any()
+    }
+
+    // --- bluetooth subtab -----------------------------------------------------
+
+    fn action_button<F>(
+        cx: &mut Context<Self>,
+        id: impl Into<ElementId>,
+        label: &str,
+        primary: bool,
+        handler: F,
+    ) -> Stateful<Div>
+    where
+        F: Fn(&mut Self, &mut Context<Self>) + 'static,
+    {
+        let button = if primary {
+            solid_button(id, label)
+        } else {
+            ghost_button(id, label)
+        };
+        button.on_click(cx.listener(move |this, _event, _window, cx| handler(this, cx)))
+    }
+
+    fn bt_blocked_now(&self) -> bool {
+        self.bt_soft_blocked || self.bt_hard_blocked
+    }
+
+    fn bt_poll_async(&mut self, cx: &mut Context<Self>) {
+        backend::spawn_work(
+            cx,
+            || {
+                let (_c1, poll_out, _e1) = run_capture("sh", &["-c", BT_POLL_SCRIPT]);
+                let (mic_code, mic_out, _e2) = run_capture("redku-bt-audio", &["mic"]);
+                (poll_out, mic_code, mic_out)
+            },
+            |this, cx, (poll_out, mic_code, mic_out)| {
+                let poll = parse_bt_poll(&poll_out);
+                this.bt_has_adapter = poll.has_adapter;
+                this.bt_adapter_on = poll.powered;
+                this.bt_discovering = poll.discovering;
+                this.bt_devices = poll.devices;
+                this.bt_soft_blocked = poll.soft_blocked;
+                this.bt_hard_blocked = poll.hard_blocked;
+                let mic = mic_out.trim();
+                this.bt_mic_known = mic_code == 0 && (mic == "on" || mic == "off");
+                if this.bt_mic_known {
+                    this.bt_mic_on = mic == "on";
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn bt_set_scan(&mut self, cx: &mut Context<Self>, on: bool) {
+        if on {
+            self.bt_scan_deadline =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(25));
+        } else {
+            self.bt_scan_deadline = None;
+        }
+        backend::spawn_work(
+            cx,
+            move || {
+                run_capture(
+                    "busctl",
+                    &[
+                        "call",
+                        "org.bluez",
+                        "/org/bluez/hci0",
+                        "org.bluez.Adapter1",
+                        if on {
+                            "StartDiscovery"
+                        } else {
+                            "StopDiscovery"
+                        },
+                    ],
+                )
+            },
+            |this, cx, _result| {
+                this.bt_poll_now = true;
+                cx.notify();
+            },
+        );
+    }
+
+    fn bt_stop_scan_async(&mut self, cx: &mut Context<Self>) {
+        self.bt_scan_deadline = None;
+        backend::spawn_work(
+            cx,
+            || {
+                run_capture(
+                    "busctl",
+                    &[
+                        "call",
+                        "org.bluez",
+                        "/org/bluez/hci0",
+                        "org.bluez.Adapter1",
+                        "StopDiscovery",
+                    ],
+                )
+            },
+            |_this, _cx, _result| {},
+        );
+    }
+
+    fn bt_activate(&mut self, cx: &mut Context<Self>, device: &BtDevice) {
+        if device.connected {
+            let address = device.address.clone();
+            backend::spawn_work(
+                cx,
+                move || run_capture("bluetoothctl", &["disconnect", &address]),
+                |this, cx, _result| {
+                    this.bt_poll_now = true;
+                    cx.notify();
+                },
+            );
+            return;
+        }
+        self.bt_pair(cx, &device.address.clone());
+    }
+
+    fn bt_pair(&mut self, cx: &mut Context<Self>, address: &str) {
+        if address.is_empty() || !self.bt_pairing.is_empty() {
+            return;
+        }
+        if self.bt_discovering {
+            self.bt_set_scan(cx, false);
+        }
+        self.bt_pairing = address.to_string();
+        self.bt_failed = String::new();
+        let address_owned = address.to_string();
+        backend::spawn_work(
+            cx,
+            move || run_capture("redku-bluetooth-link", &[&address_owned]),
+            |this, cx, (code, _out, _err)| {
+                let had = std::mem::take(&mut this.bt_pairing);
+                if code != 0 {
+                    this.bt_failed = had;
+                    this.bt_failed_at = Some(std::time::Instant::now());
+                }
+                this.bt_poll_now = true;
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    fn bt_set_power(&mut self, cx: &mut Context<Self>, on: bool) {
+        let _ = std::process::Command::new("redku-bluetooth-power")
+            .arg(if on { "on" } else { "off" })
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        self.bt_poll_now = true;
+        cx.notify();
+    }
+
+    fn bt_start_service(&mut self, cx: &mut Context<Self>) {
+        if self.bt_service_busy {
+            return;
+        }
+        self.bt_service_busy = true;
+        self.bt_service_error = String::new();
+        backend::spawn_work(
+            cx,
+            || {
+                run_capture(
+                    "pkexec",
+                    &[
+                        "redku-host",
+                        "svc",
+                        "--system",
+                        "enable",
+                        "--now",
+                        "bluetooth",
+                    ],
+                )
+            },
+            |this, cx, (code, _out, _err)| {
+                this.bt_service_busy = false;
+                if code != 0 {
+                    this.bt_service_error = "Could not start the bluetooth service.".to_string();
+                    this.bt_service_error_at = Some(std::time::Instant::now());
+                }
+                this.bt_poll_now = true;
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    fn bt_set_mic(&mut self, cx: &mut Context<Self>, on: bool) {
+        if !self.bt_mic_known || self.bt_mic_busy {
+            return;
+        }
+        self.bt_mic_busy = true;
+        backend::spawn_work(
+            cx,
+            move || run_capture("redku-bt-audio", &["mic", if on { "on" } else { "off" }]),
+            |this, cx, _result| {
+                this.bt_mic_busy = false;
+                this.bt_poll_now = true;
+                cx.notify();
+            },
+        );
+        cx.notify();
+    }
+
+    fn bluetooth_tab(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let connected_count = self.bt_devices.iter().filter(|d| d.connected).count();
+        let known = self.bt_devices.len();
+        let status_text = if known == 0 {
+            if self.bt_discovering {
+                "Scanning\u{2026}".to_string()
+            } else {
+                "No devices yet".to_string()
+            }
+        } else if connected_count > 0 {
+            format!("{connected_count} connected \u{00b7} {known} known")
+        } else {
+            format!("{known} known")
+        };
+        let mut header = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .text_color(rgba(if self.bt_adapter_on { TEXT } else { DIM }))
+                    .child("\u{16d2}"),
+            )
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(TEXT))
+                    .child("BLUETOOTH"),
+            );
+        if self.bt_adapter_on {
+            header = header.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(DIM))
+                    .child(status_text),
+            );
+        }
+        header = header.child(div().flex_1());
+        if self.bt_adapter_on {
+            header = header.child(Self::action_button(
+                cx,
+                "bt-scan",
+                if self.bt_discovering {
+                    "Scanning\u{2026}"
+                } else {
+                    "Scan"
+                },
+                self.bt_discovering,
+                |this, cx| {
+                    let on = !this.bt_discovering;
+                    this.bt_set_scan(cx, on);
+                },
+            ));
+        }
+        if self.bt_has_adapter || self.bt_soft_blocked {
+            let on = self.bt_adapter_on;
+            header = header.child(switch("bt-power", on).on_click(cx.listener(
+                move |this, _event, _window, cx| {
+                    this.bt_set_power(cx, !on);
+                },
+            )));
+        }
+
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(header)
+            .child(div().h(px(1.)).bg(rgba(LINE)));
+
+        if !self.bt_has_adapter || !self.bt_adapter_on || self.bt_devices.is_empty() {
+            let big = if self.bt_blocked_now() {
+                "Bluetooth is blocked."
+            } else if !self.bt_has_adapter {
+                "Bluetooth isn't available."
+            } else if !self.bt_adapter_on {
+                "Bluetooth is off."
+            } else if self.bt_discovering {
+                "Scanning\u{2026}"
+            } else {
+                "No devices yet."
+            };
+            let sub = if self.bt_soft_blocked {
+                "The radio is software blocked; the toggle unblocks it."
+            } else if self.bt_hard_blocked {
+                "The radio is off at the hardware level."
+            } else if !self.bt_has_adapter {
+                "The bluetooth service (bluez) isn't running."
+            } else if !self.bt_adapter_on {
+                "Turn the adapter on to see nearby and paired devices."
+            } else {
+                "Hit Scan to discover nearby devices."
+            };
+            let mut placeholder = div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_2()
+                .py_8()
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .text_color(rgba(DIM))
+                        .child(big.to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(FAINT))
+                        .child(sub.to_string()),
+                );
+            if !self.bt_has_adapter && !self.bt_blocked_now() {
+                placeholder = placeholder.child(Self::action_button(
+                    cx,
+                    "bt-start-service",
+                    if self.bt_service_busy {
+                        "Starting\u{2026}"
+                    } else {
+                        "Start service"
+                    },
+                    false,
+                    |this, cx| this.bt_start_service(cx),
+                ));
+            }
+            if !self.bt_service_error.is_empty() {
+                placeholder = placeholder.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(ERR))
+                        .child(self.bt_service_error.clone()),
+                );
+            }
+            col = col.child(placeholder);
+        } else {
+            for (index, device) in self.bt_devices.iter().enumerate() {
+                col = col.child(self.bt_device_tile(cx, index, device));
+                if self.bt_failed == device.address && !device.address.is_empty() {
+                    col = col.child(
+                        div()
+                            .pl(px(66.))
+                            .text_size(px(11.))
+                            .text_color(rgba(ERR))
+                            .child("Pairing failed"),
+                    );
+                }
+            }
+        }
+
+        if self.bt_has_adapter {
+            let mic_desc = if !self.bt_mic_known {
+                "Needs WirePlumber running and wpctl installed."
+            } else if self.bt_mic_on {
+                "Sound turns mono while an app uses the mic."
+            } else {
+                "Headsets stay in stereo; their mic is not offered to apps."
+            };
+            col = col.child(div().h(px(1.)).bg(rgba(LINE))).child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .opacity(if self.bt_mic_known { 1.0 } else { 0.5 })
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_color(rgba(TEXT))
+                                    .child("Switch headsets to call mode for the mic"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgba(DIM))
+                                    .child(mic_desc.to_string()),
+                            ),
+                    )
+                    .child(switch("bt-mic", self.bt_mic_on).on_click(cx.listener(
+                        |this, _event, _window, cx| {
+                            let next = !this.bt_mic_on;
+                            this.bt_set_mic(cx, next);
+                        },
+                    ))),
+            );
+        }
+        col.into_any()
+    }
+
+    fn bt_device_tile(
+        &self,
+        cx: &mut Context<Self>,
+        index: usize,
+        device: &BtDevice,
+    ) -> gpui::AnyElement {
+        let pairing = !self.bt_pairing.is_empty() && self.bt_pairing == device.address;
+        let meta = if pairing {
+            "pairing\u{2026}".to_string()
+        } else {
+            bt_meta(device)
+        };
+        let mut right = div().flex().flex_row().items_center().gap_2();
+        if pairing {
+            right = right.child(div().size(px(8.)).rounded_full().bg(rgba(ACCENT)));
+        }
+        if device.connected && device.battery >= 0 {
+            right = right.child(
+                div()
+                    .px_2()
+                    .py_0()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgba(LINE))
+                    .text_size(px(11.))
+                    .text_color(rgba(TEXT))
+                    .child(format!("{}%", device.battery.max(0))),
+            );
+        }
+        let activate_device = device.clone();
+        if device.connected {
+            right = right.child(Self::action_button(
+                cx,
+                ("bt-disconnect", index as u64),
+                "Disconnect",
+                false,
+                move |this, cx| {
+                    let dev = activate_device.clone();
+                    this.bt_activate(cx, &dev);
+                },
+            ));
+        } else if !device.paired && !pairing {
+            right = right.child(Self::action_button(
+                cx,
+                ("bt-pair", index as u64),
+                "Pair",
+                false,
+                move |this, cx| {
+                    let dev = activate_device.clone();
+                    this.bt_activate(cx, &dev);
+                },
+            ));
+        }
+        let tile_device = device.clone();
+        div()
+            .id(("bt-tile", index as u64))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .h(px(64.))
+            .px_3()
+            .rounded_md()
+            .cursor_pointer()
+            .border_1()
+            .border_color(rgba(if device.connected { TEXT } else { LINE }))
+            .bg(rgba(PAGE_BG))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                let dev = tile_device.clone();
+                this.bt_activate(cx, &dev);
+            }))
+            .child(
+                div()
+                    .size(px(40.))
+                    .flex_none()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgba(LINE))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(18.))
+                    .text_color(rgba(if device.connected { TEXT } else { DIM }))
+                    .child("\u{16d2}"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(if device.connected {
+                                FontWeight::BOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(rgba(TEXT))
+                            .child(if device.name.is_empty() {
+                                "Unknown".to_string()
+                            } else {
+                                device.name.clone()
+                            }),
+                    )
+                    .child(div().text_size(px(11.)).text_color(rgba(DIM)).child(meta)),
+            )
+            .child(right)
+            .into_any()
+    }
+
     fn tick_revert_countdowns(&mut self, cx: &mut Context<Self>) {
         let now = std::time::Instant::now();
+        // Bluetooth poll + scan deadline + transient error expiry.
+        if self.tab == Tab::Bluetooth {
+            if self.bt_poll_now || self.bt_poll_next.is_none_or(|at| now >= at) {
+                self.bt_poll_now = false;
+                self.bt_poll_next = Some(now + std::time::Duration::from_secs(2));
+                self.bt_poll_async(cx);
+            }
+            if self.bt_discovering && self.bt_scan_deadline.is_some_and(|at| now >= at) {
+                self.bt_set_scan(cx, false);
+            }
+            if self
+                .bt_failed_at
+                .is_some_and(|at| now.duration_since(at) >= std::time::Duration::from_secs(4))
+            {
+                self.bt_failed = String::new();
+                self.bt_failed_at = None;
+            }
+            if self
+                .bt_service_error_at
+                .is_some_and(|at| now.duration_since(at) >= std::time::Duration::from_secs(6))
+            {
+                self.bt_service_error = String::new();
+                self.bt_service_error_at = None;
+            }
+        }
         let mut expired = false;
         for editor in self.ip_editors.values_mut() {
             if editor.pending_revert {
@@ -1063,6 +2138,8 @@ impl ConnectionsPage {
         for (index, (tab, label)) in [
             (Tab::Wifi, "Wi-Fi"),
             (Tab::Ethernet, "Ethernet"),
+            (Tab::Bluetooth, "Bluetooth"),
+            (Tab::Hotspot, "Hotspot"),
             (Tab::Vpn, "VPN"),
             (Tab::Dns, "DNS"),
         ]
@@ -1073,7 +2150,19 @@ impl ConnectionsPage {
             bar = bar.child(
                 chip(("conn-tab", index as u64), label, self.tab == tab).on_click(cx.listener(
                     move |this, _event, _window, cx| {
+                        if this.tab == Tab::Bluetooth
+                            && tab != Tab::Bluetooth
+                            && this.bt_discovering
+                        {
+                            this.bt_stop_scan_async(cx);
+                        }
                         this.tab = tab;
+                        if tab == Tab::Hotspot {
+                            this.refresh_hotspot_async(cx);
+                        }
+                        if tab == Tab::Bluetooth {
+                            this.bt_poll_now = true;
+                        }
                         cx.notify();
                     },
                 )),
@@ -2461,6 +3550,8 @@ impl Render for ConnectionsPage {
         let body = match self.tab {
             Tab::Wifi => self.wifi_tab(cx),
             Tab::Ethernet => self.ethernet_tab(cx),
+            Tab::Bluetooth => self.bluetooth_tab(cx),
+            Tab::Hotspot => self.hotspot_tab(cx),
             Tab::Vpn => self.vpn_tab(cx),
             Tab::Dns => self.dns_tab(cx),
         };
@@ -2468,6 +3559,12 @@ impl Render for ConnectionsPage {
             .flex()
             .flex_col()
             .size_full()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                if this.hs_edit.is_some() && event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.cancel_hotspot_edit(cx);
+                }
+            }))
             .bg(rgba(PAGE_BG))
             .text_color(rgba(TEXT))
             .p_6()
@@ -2767,6 +3864,36 @@ fn ap_strength(ap: &Value) -> f64 {
 // TextField plumbing (as in page_lists.rs).
 // ---------------------------------------------------------------------------
 
+fn run_capture(program: &str, args: &[&str]) -> (i32, String, String) {
+    match std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+    {
+        Ok(out) => (
+            out.status.code().unwrap_or(1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ),
+        Err(err) => (1, String::new(), err.to_string()),
+    }
+}
+
+fn run_capture_vec(program: &str, args: &[String]) -> (i32, String, String) {
+    match std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+    {
+        Ok(out) => (
+            out.status.code().unwrap_or(1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ),
+        Err(err) => (1, String::new(), err.to_string()),
+    }
+}
+
 fn make_field<V: 'static>(
     cx: &mut Context<V>,
     placeholder: &str,
@@ -2827,5 +3954,53 @@ mod tests {
             parsed.get("My\tNet").cloned(),
             Some(vec!["uuid-1".to_string()])
         );
+    }
+}
+
+#[cfg(test)]
+mod hotspot_bt_tests {
+    use super::*;
+
+    #[test]
+    fn hotspot_state_parses_refresh_output() {
+        let state = parse_hotspot_state("on\nMyNet\nsecretpw\nwlan1\n");
+        assert!(state.active);
+        assert_eq!(state.name, "MyNet");
+        assert_eq!(state.pw, "secretpw");
+        assert_eq!(state.iface, "wlan1");
+        let off = parse_hotspot_state("off\n\n\n");
+        assert!(!off.active);
+        assert_eq!(off.iface, "wlan0");
+    }
+
+    #[test]
+    fn generate_pw_shape() {
+        for seed in [1u64, 42, 0xDEADBEEF, 123456789] {
+            let pw = generate_pw_from(seed);
+            assert_eq!(pw.len(), 8, "seed {seed}");
+            assert!(
+                pw.chars().all(|c| !"0O1lI".contains(c)),
+                "ambiguous char in {pw}"
+            );
+        }
+        assert_ne!(generate_pw_from(1), generate_pw_from(2));
+    }
+
+    #[test]
+    fn bt_poll_parses_and_sorts() {
+        let out = "POWERED yes\nDISCOVERING no\nDEV AA:BB Mouse\nINFO AA:BB yes yes 90\nDEV CC:DD\nINFO CC:DD no no \nRFKILL blocked unblocked\n";
+        let poll = parse_bt_poll(out);
+        assert!(poll.has_adapter && poll.powered && !poll.discovering);
+        assert!(poll.soft_blocked && !poll.hard_blocked);
+        assert_eq!(poll.devices.len(), 2);
+        // connected sorts first
+        assert_eq!(poll.devices[0].address, "AA:BB");
+        assert!(poll.devices[0].connected && poll.devices[0].paired);
+        assert_eq!(poll.devices[0].battery, 90);
+        assert_eq!(poll.devices[0].name, "Mouse");
+        assert_eq!(bt_meta(&poll.devices[0]), "connected");
+        assert_eq!(bt_meta(&poll.devices[1]), "");
+        let none = parse_bt_poll("No default controller available\n");
+        assert!(!none.has_adapter && none.devices.is_empty());
     }
 }
