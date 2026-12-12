@@ -42,9 +42,9 @@ pub fn run_out(name: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// The current UTC time as RFC 3339 (`2006-01-02T15:04:05Z`), mirroring
-/// Go's `time.Now().UTC().Format(time.RFC3339)`.
-pub fn now_rfc3339_utc() -> String {
+/// The current UTC civil date/time parts (year, month, day, hour, minute,
+/// second) from the system clock.
+fn civil_now_parts() -> (i64, i64, i64, i64, i64, i64) {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -62,8 +62,32 @@ pub fn now_rfc3339_utc() -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if month <= 2 { year + 1 } else { year };
-    let (hour, minute, second) = (tod / 3600, (tod % 3600) / 60, tod % 60);
+    (year, month, day, tod / 3600, (tod % 3600) / 60, tod % 60)
+}
+
+/// The current UTC time as RFC 3339 (`2006-01-02T15:04:05Z`), mirroring
+/// Go's `time.Now().UTC().Format(time.RFC3339)`.
+pub fn now_rfc3339_utc() -> String {
+    let (year, month, day, hour, minute, second) = civil_now_parts();
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+/// The current UTC time as `20060102-150405`, mirroring Go's
+/// `time.Now().UTC().Format("20060102-150405")`.
+pub fn now_compact_utc() -> String {
+    let (year, month, day, hour, minute, second) = civil_now_parts();
+    format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
+}
+
+/// Days since 1970-01-01 for a civil date (Hinnant's days_from_civil).
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let adjusted_year = if month <= 2 { year - 1 } else { year };
+    let era = adjusted_year.div_euclid(400);
+    let year_of_era = adjusted_year.rem_euclid(400);
+    let month_prime = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * month_prime + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 /// The installed `redku-desktop` package version, or "".

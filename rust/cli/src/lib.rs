@@ -74,16 +74,25 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "boot-menu" => match updater::bootmenu::boot_menu(
+            rest,
+            &updater::Hooks::default(),
+            &updater::bootmenu::BootMenuPaths::production(),
+        ) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         "-h" | "--help" | "help" | "" => {
             print!("{USAGE}");
             0
         }
         // Commands the Go binary wires but this slice does not port yet.
-        "update" | "rollback" | "boot-menu" | "snapshots" | "status" | "deploy" | "recovery"
-        | "plugin" | "doctor" | "verify" | "debug" | "keyring" | "security-key" | "keyboard"
-        | "import" => die(&format!(
-            "the {command} command is not yet ported to the Rust CLI"
-        )),
+        "update" | "rollback" | "snapshots" | "status" | "deploy" | "recovery" | "plugin"
+        | "doctor" | "verify" | "debug" | "keyring" | "security-key" | "keyboard" | "import" => {
+            die(&format!(
+                "the {command} command is not yet ported to the Rust CLI"
+            ))
+        }
         other => die(&format!("unknown command: {other}")),
     }
 }

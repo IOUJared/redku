@@ -513,15 +513,25 @@ fn limine_escape(name: &str) -> String {
 }
 
 fn write_notice(notice: &BootNotice, paths: &BootGuardPaths) -> Result<(), String> {
+    write_notice_at(notice, &paths.notice_file, &paths.boot_ok_dir)
+}
+
+/// Writes a notice to `notice_file` (creating `boot_ok_dir` at 0o1777),
+/// the shared tail of [`write_notice`] for callers holding other paths.
+pub(crate) fn write_notice_at(
+    notice: &BootNotice,
+    notice_file: &str,
+    boot_ok_dir: &str,
+) -> Result<(), String> {
     let body = serde_json::to_string_pretty(notice).unwrap_or_default();
     {
         use std::os::unix::fs::DirBuilderExt as _;
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true).mode(0o1777);
-        let _ = builder.create(&paths.boot_ok_dir);
+        let _ = builder.create(boot_ok_dir);
     }
     println!("boot guard: {} {}", notice.action, notice.detail);
-    sys::write_file(&paths.notice_file, &format!("{body}\n"), 0o644)
+    sys::write_file(notice_file, &format!("{body}\n"), 0o644)
 }
 
 /// Reads the guard's last notice, or None.
