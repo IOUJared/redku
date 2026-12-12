@@ -118,6 +118,7 @@ pub(crate) mod theme_follow;
 pub(crate) mod turnstile;
 pub(crate) mod user_context;
 pub(crate) mod user_edits;
+pub mod verify;
 pub(crate) mod vesktop_palette;
 pub(crate) mod width_cycle;
 pub(crate) mod wifi_bssid_pin;

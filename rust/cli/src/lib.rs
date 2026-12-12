@@ -137,8 +137,12 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "verify" => match doctor::verify::run(rest, &doctor::Hooks::default()) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         // Commands the Go binary wires but this slice does not port yet.
-        "plugin" | "verify" | "security-key" => die(&format!(
+        "plugin" | "security-key" => die(&format!(
             "the {command} command is not yet ported to the Rust CLI"
         )),
         other => die(&format!("unknown command: {other}")),
@@ -207,7 +211,7 @@ mod tests {
 
     #[test]
     fn unported_commands_exit_1_with_a_clear_message() {
-        for command in ["plugin", "verify", "security-key"] {
+        for command in ["plugin", "security-key"] {
             assert_eq!(dispatch(command, &[]), 1, "command {command:?}");
         }
     }
