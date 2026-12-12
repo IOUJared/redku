@@ -116,12 +116,19 @@ pub(crate) trait Console: Send + Sync {
     fn begin(&self, _shown: &[RunStep], _resumed: bool, _started_ms: i64) {}
     fn enter(&self, _key: &str) {}
     fn skip(&self, _key: &str) {}
-    fn note(&self, _line: &str) {}
+    fn note(&self, _kind: crate::updater::console::NoteKind, _line: &str) {}
     fn activity(&self, _line: &str) {}
     fn loose(&self, _line: &str) {}
     fn piece_settled(&self, _piece: Piece) {}
     fn pieces_open(&self, _view: PieceView) {}
     fn watch_update(&self, _state: WatchState) {}
+    fn ask(&self, question: &str) -> String {
+        print!("{question} ");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+        line.trim().to_lowercase()
+    }
     fn finish(&self) {}
     fn fail(&self, _err: &str, _snapshot: &str) {}
     fn snapshot(&self, _id: &str) {}
@@ -134,7 +141,7 @@ pub(crate) fn set_console(console: Arc<dyn Console>) {
     *CONSOLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(console);
 }
 
-fn con() -> Option<Arc<dyn Console>> {
+pub(crate) fn con() -> Option<Arc<dyn Console>> {
     CONSOLE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -406,8 +413,9 @@ impl Publisher {
             let mut inner = self.lock();
             if !inner.active {
                 drop(inner);
-                if let Some(con) = con() {
-                    con.loose(line);
+                match con() {
+                    Some(con) => con.loose(line),
+                    None => println!("{} {line}", sys::brand("▸")),
                 }
                 return;
             }
@@ -422,11 +430,18 @@ impl Publisher {
             inner.activity_at = now_ms();
             write_locked(&mut inner);
         }
-        if let Some(con) = con() {
-            if keep {
-                con.note(line);
-            } else {
-                con.activity(line);
+        match con() {
+            Some(con) => {
+                if keep {
+                    con.note(crate::updater::console::NoteKind::Info, line);
+                } else {
+                    con.activity(line);
+                }
+            }
+            None => {
+                if keep {
+                    println!("{} {line}", sys::brand("▸"));
+                }
             }
         }
     }

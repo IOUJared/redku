@@ -24,7 +24,7 @@ struct CaptureState {
 /// A live capture: fds 1 and 2 redirected into the log, tail thread
 /// handing complete lines to `on_line`.
 pub struct Capture {
-    term: Option<File>,
+    term: Option<Arc<File>>,
     err_fd: i32,
     log: Arc<File>,
     state: Mutex<CaptureState>,
@@ -91,7 +91,7 @@ pub fn start_capture(log: File, on_line: Arc<dyn Fn(String) + Send + Sync>) -> O
     };
     Some(Capture {
         // SAFETY: out_fd came from dup(1) above and is owned here.
-        term: Some(unsafe { File::from_raw_fd(out_fd) }),
+        term: Some(Arc::new(unsafe { File::from_raw_fd(out_fd) })),
         err_fd,
         log,
         state: Mutex::new(CaptureState {
@@ -123,6 +123,12 @@ pub fn capture_flush(capture: &Capture) {
 }
 
 impl Capture {
+    /// The dup'd original stdout, still owned here; the console writes
+    /// through its own handle to the same terminal.
+    pub fn term_file(&self) -> Option<Arc<File>> {
+        self.term.clone()
+    }
+
     /// Puts fds 1 and 2 back on the terminal and stops the tail after one
     /// last pass. Safe to call twice.
     pub fn release(&mut self) {
@@ -288,7 +294,7 @@ mod tests {
         let on_line: Arc<dyn Fn(String) + Send + Sync> =
             Arc::new(move |line: String| recorded.lock().unwrap().push(line));
         let capture = Capture {
-            term: Some(std::fs::File::open("/dev/null").unwrap()),
+            term: Some(Arc::new(std::fs::File::open("/dev/null").unwrap())),
             err_fd: -1,
             log: Arc::new(log),
             state: Mutex::new(CaptureState {

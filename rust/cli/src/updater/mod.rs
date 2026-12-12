@@ -14,6 +14,7 @@ pub mod account_seed;
 pub mod bootguard;
 pub mod bootmenu;
 pub mod capture;
+pub mod console;
 pub mod materialize;
 pub mod owner;
 pub mod pieces;

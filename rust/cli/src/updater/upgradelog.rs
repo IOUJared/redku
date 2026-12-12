@@ -390,6 +390,27 @@ pub fn start_update_log(append_mode: bool) -> String {
     }
 }
 
+/// Whether the raw log is currently open.
+pub(crate) fn update_log_is_open() -> bool {
+    UPDATE_LOG_FILE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some()
+}
+
+/// A second handle on the open raw log for the capture tail (append mode
+/// makes the shared offset irrelevant, as in Go's shared *os.File).
+pub(crate) fn reopen_update_log() -> Option<File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .mode(0o644)
+        .open(update_log_path())
+        .ok()
+}
+
 pub fn stop_update_log() {
     let mut guard = UPDATE_LOG_FILE.lock().unwrap_or_else(|e| e.into_inner());
     *guard = None;
