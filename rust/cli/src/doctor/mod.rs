@@ -38,6 +38,7 @@ pub(crate) mod launcher_frost;
 pub(crate) mod legacy_knobs;
 pub(crate) mod login_shell;
 pub(crate) mod memory;
+pub(crate) mod mime_defaults;
 pub(crate) mod multilib;
 pub(crate) mod obsidian;
 pub(crate) mod package_channel;
@@ -71,6 +72,7 @@ pub(crate) mod stale_update_run;
 pub(crate) mod swap_subvolume;
 pub(crate) mod turnstile;
 pub(crate) mod user_context;
+pub(crate) mod user_edits;
 pub(crate) mod vesktop_palette;
 pub(crate) mod width_cycle;
 pub(crate) mod zen_policy;
@@ -1401,6 +1403,17 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         Rc::new(launcher_frost::reconcile_launcher_local_frost_default),
         &mut checks,
     );
+    push(
+        "user edits overlay",
+        Rc::new(user_edits::reconcile_user_edits),
+        &mut checks,
+    );
+    push(
+        "default app map",
+        Rc::new(mime_defaults::reconcile_mime_defaults),
+        &mut checks,
+    );
+    // keyring unlock policy lands with the internal/keyring port.
     push(
         "shell style knobs",
         Rc::new(legacy_knobs::reconcile_legacy_style_knobs),

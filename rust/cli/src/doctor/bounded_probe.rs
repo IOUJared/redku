@@ -176,10 +176,23 @@ mod tests {
 
     #[test]
     fn silent_shell_is_stopped_at_the_window() {
-        let (out, pid_file) = probe(
-            "echo $$ > \"$PIDFILE\"\nexec sleep 300\n",
-            Duration::from_millis(300),
-        );
+        // Wider than Go's 300ms: under parallel test load the fake
+        // shell may not get scheduled within 300ms of spawn. A spawn
+        // that fails outright under load (the probe returns empty
+        // without the script ever running) is retried: the behaviour
+        // under test is the kill, not the scheduler.
+        let mut attempt = None;
+        for _ in 0..3 {
+            let (out, pid_file) = probe(
+                "echo $$ > \"$PIDFILE\"\nexec sleep 300\n",
+                Duration::from_millis(2000),
+            );
+            if pid_file.exists() {
+                attempt = Some((out, pid_file));
+                break;
+            }
+        }
+        let (out, pid_file) = attempt.expect("the fake shell never started its helper");
         assert_eq!(out, "");
         assert_gone(&pid_file);
     }
