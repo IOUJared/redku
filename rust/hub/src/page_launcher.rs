@@ -20,10 +20,9 @@
 //! keys nothing reads.
 //!
 //! Deviations from the QML page:
-//! - Unknown keys already in `launcher.json` are preserved on Save
-//!   instead of pruned the way the QML adapter prunes undeclared keys.
-//! - No live file watch (`adoptExternal`): state loads once in `new`
-//!   and on REVERT, like the other GPUI pages.
+//! - The file is watched live (`adoptExternal`): clean keys track
+//!   external edits, dirty keys keep the draft, like QML. Unknown
+//!   keys are pruned on Save, exactly as the QML adapter drops them.
 //! - No live preview pane, hero-image file picker, or colour picker:
 //!   heroImage/horizonColor are TextField rows (Apply button), and
 //!   heroPosX/heroPosY are plain sliders (schema `slid` rows; QML
@@ -386,8 +385,11 @@ fn extra_keys(value: &Value) -> Value {
     Value::Object(map)
 }
 
-fn merged_for_save(draft: &Value, extra: &Value) -> Value {
-    let mut map = extra.as_object().cloned().unwrap_or_default();
+/// The QML adapter's write shape: declared keys only. Unknown
+/// keys the file carried are pruned on Save, as `writeAdapter`
+/// drops them.
+fn adapter_body(draft: &Value) -> Value {
+    let mut map = serde_json::Map::new();
     if let Some(obj) = draft.as_object() {
         for key in KEYS {
             if let Some(item) = obj.get(*key) {
@@ -396,6 +398,30 @@ fn merged_for_save(draft: &Value, extra: &Value) -> Value {
         }
     }
     Value::Object(map)
+}
+
+/// QML `adoptExternal`: per key, a clean draft (== committed)
+/// tracks the external value in both ledgers; a dirty key keeps
+/// its draft while committed tracks the file.
+fn adopt_external_values(draft: &Value, committed: &Value, external: &Value) -> (Value, Value) {
+    let mut new_draft = draft.clone();
+    let mut new_committed = committed.clone();
+    for key in KEYS {
+        let ext = external.get(*key).cloned().unwrap_or(Value::Null);
+        let clean = same_value(
+            draft.get(*key).unwrap_or(&Value::Null),
+            committed.get(*key).unwrap_or(&Value::Null),
+        );
+        if clean {
+            if let Some(obj) = new_draft.as_object_mut() {
+                obj.insert(key.to_string(), ext.clone());
+            }
+        }
+        if let Some(obj) = new_committed.as_object_mut() {
+            obj.insert(key.to_string(), ext);
+        }
+    }
+    (new_draft, new_committed)
 }
 
 /// Numeric-tolerant equality for the dirty ledger: the file may carry
@@ -1061,7 +1087,6 @@ pub struct LauncherPage {
     path: PathBuf,
     draft: Value,
     committed: Value,
-    extra: Value,
     load_error: Option<String>,
     feedback: String,
     scroll: ScrollHandle,
@@ -1078,7 +1103,7 @@ pub struct LauncherPage {
 impl LauncherPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let path = launcher_path();
-        let (committed, extra, load_error) = load_launcher(&path);
+        let (committed, _extra, load_error) = load_launcher(&path);
         let draft = committed.clone();
         let (variants, catalog_note) = load_variants();
 
@@ -1106,11 +1131,10 @@ impl LauncherPage {
             id_list_of(&draft, "pinnedApps").join(", "),
         );
 
-        LauncherPage {
-            path,
+        let page = LauncherPage {
+            path: path.clone(),
             draft,
             committed,
-            extra,
             load_error,
             feedback: String::new(),
             scroll: ScrollHandle::new(),
@@ -1122,7 +1146,16 @@ impl LauncherPage {
             horizon_color_field,
             hidden_field,
             pinned_field,
-        }
+        };
+        // Live file watch (`adoptExternal`): external edits track
+        // into clean keys, dirty drafts are kept.
+        crate::live::watch_file(
+            cx,
+            path,
+            std::time::Duration::from_millis(800),
+            |this, cx, bytes| this.adopt_external(cx, &bytes),
+        );
+        page
     }
 
     fn default_bool(&self, key: &str) -> bool {
@@ -1175,13 +1208,58 @@ impl LauncherPage {
     /// REVERT reloads from disk (`launcher.json` as it now stands), so an
     /// external edit made while the page was open is adopted too.
     fn revert(&mut self, cx: &mut Context<Self>) {
-        let (committed, extra, load_error) = load_launcher(&self.path);
+        let (committed, _extra, load_error) = load_launcher(&self.path);
         self.draft = committed.clone();
         self.committed = committed;
-        self.extra = extra;
         self.load_error = load_error;
         self.feedback.clear();
         self.sync_text_fields(cx);
+        cx.notify();
+    }
+
+    /// Live file watch (`adoptExternal`): adopt external edits per
+    /// key, keeping dirty drafts. Text fields for clean keys are
+    /// re-synced; dirty fields keep the user's typed text.
+    fn adopt_external(&mut self, cx: &mut Context<Self>, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+            return;
+        };
+        if !value.is_object() {
+            return;
+        }
+        let external = normalize_launcher(Some(&value));
+        let was_clean: std::collections::HashMap<&str, bool> = KEYS
+            .iter()
+            .map(|key| {
+                (
+                    *key,
+                    same_value(
+                        self.draft.get(*key).unwrap_or(&Value::Null),
+                        self.committed.get(*key).unwrap_or(&Value::Null),
+                    ),
+                )
+            })
+            .collect();
+        let (draft, committed) = adopt_external_values(&self.draft, &self.committed, &external);
+        self.draft = draft;
+        self.committed = committed;
+        // Re-sync only the fields whose key was clean.
+        let sync = |this: &Self, cx: &mut Context<Self>, key: &str, field: &Entity<TextField>| {
+            if was_clean.get(key).copied().unwrap_or(false) {
+                let text = match key {
+                    "hiddenApps" | "pinnedApps" => id_list_of(&this.draft, key).join(", "),
+                    _ => get_string(&this.draft, key, ""),
+                };
+                field.update(cx, |tf, _cx| tf.text = text);
+            }
+        };
+        sync(self, cx, "heroImage", &self.hero_image_field.clone());
+        sync(self, cx, "horizonColor", &self.horizon_color_field.clone());
+        sync(self, cx, "hiddenApps", &self.hidden_field.clone());
+        sync(self, cx, "pinnedApps", &self.pinned_field.clone());
         cx.notify();
     }
 
@@ -1193,14 +1271,14 @@ impl LauncherPage {
         cx.notify();
     }
 
-    /// SAVE writes the whole file (unknown keys preserved) atomically
-    /// and makes the draft committed. QML `save()` writes every declared
-    /// key through the adapter; here the merged object is the file.
+    /// SAVE writes the adapter shape (declared keys only, unknown
+    /// keys pruned like QML's `writeAdapter`) atomically and makes
+    /// the draft committed.
     fn save(&mut self, cx: &mut Context<Self>) {
         if dirty_count(&self.draft, &self.committed) == 0 {
             return;
         }
-        let body = merged_for_save(&self.draft, &self.extra);
+        let body = adapter_body(&self.draft);
         match write_launcher(&self.path, &body) {
             Ok(()) => {
                 self.committed = self.draft.clone();
@@ -1700,6 +1778,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn adopt_external_tracks_clean_keys_only() {
+        let committed = factory_value();
+        let mut draft = committed.clone();
+        set_leaf(&mut draft, "radius", json!(24));
+        let external = normalize_launcher(Some(&json!({
+            "radius": 16,
+            "columns": 7,
+            "bgBlur": 5,
+        })));
+        let (adopted_draft, adopted_committed) =
+            adopt_external_values(&draft, &committed, &external);
+        assert_eq!(adopted_draft["columns"], json!(7));
+        assert_eq!(adopted_committed["columns"], json!(7));
+        assert!(same_value(&adopted_draft["bgBlur"], &json!(5)));
+        assert!(same_value(&adopted_draft["radius"], &json!(24)));
+        assert!(same_value(&adopted_committed["radius"], &json!(16)));
+    }
+
+    #[test]
     fn defaults_mirror_qml_factory() {
         assert_eq!(default_for("variant"), json!("hero"));
         assert_eq!(default_for("radius"), json!(16));
@@ -1908,13 +2005,14 @@ mod tests {
         );
         assert_eq!(extra.get("futureKnob"), Some(&json!({"enabled": true})));
 
-        // Edit the draft, save merged, reload: edit + unknown key survive,
-        // and the reloaded draft is clean against committed.
+        // Edit the draft, save (adapter shape), reload: the edit lands,
+        // the unknown key is pruned like QML's writeAdapter, and the
+        // reloaded draft is clean against committed.
         let mut draft = committed.clone();
         set_leaf(&mut draft, "columns", json!(9));
         set_leaf(&mut draft, "showWeather", json!(false));
         assert_eq!(dirty_count(&draft, &committed), 2);
-        let body = merged_for_save(&draft, &extra);
+        let body = adapter_body(&draft);
         write_launcher(&path, &body).expect("save write");
         assert!(!dir.join("launcher.json.tmp").exists());
         let (reloaded, extra2, err) = load_launcher(&path);
@@ -1923,7 +2021,11 @@ mod tests {
         // the file's `16` reloads as the real `16.0` for radius).
         assert_eq!(dirty_count(&reloaded, &draft), 0);
         assert_eq!(dirty_count(&reloaded, &reloaded), 0);
-        assert_eq!(extra2.get("futureKnob"), Some(&json!({"enabled": true})));
+        assert_eq!(
+            extra2.get("futureKnob"),
+            None,
+            "unknown keys prune on save, like QML"
+        );
         assert_eq!(extra2.get("columns"), None);
 
         // Corrupt file: factory defaults + a surfaced error, file untouched.

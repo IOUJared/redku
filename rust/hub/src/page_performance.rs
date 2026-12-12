@@ -22,15 +22,10 @@
 //! they are hidden unless the daemon settings snapshot's `caps` says
 //! the active compositor evaluates its config live.
 //!
-//! Deviations from the QML page: unknown keys already in
-//! `performance.json` (e.g. `motionSpeed`, which `services/Perf.qml`
-//! reads from the same file) are preserved on Save instead of pruned
-//! the way the QML adapter prunes undeclared keys; there is no live
-//! file watch (state loads once in `new`, like the other GPUI pages);
-//! the compositor reload is a synchronous daemon call whose error is
-//! reported in the feedback line (QML fires it fire-and-forget); and
-//! every schema row is a switch (`ctl: "sw"`), so no slider, stepper,
-//! segmented or text control exists to port.
+//! Deviations from the QML page: every schema row is a switch
+//! (`ctl: "sw"`), so no slider, stepper, segmented or text control
+//! exists to port. Save prunes undeclared keys and the file is
+//! watched live (`adoptExternal`), exactly as the QML adapter does.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -214,6 +209,13 @@ fn perf_bool(root: &Value, key: &str, default: bool) -> bool {
     root.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
 }
 
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        _ => a == b,
+    }
+}
+
 fn dirty_count(draft: &Value, committed: &Value) -> usize {
     ROWS.iter()
         .filter(|row| {
@@ -254,8 +256,11 @@ fn extra_keys(value: &Value) -> Value {
     Value::Object(map)
 }
 
-fn merged_for_save(draft: &Value, extra: &Value) -> Value {
-    let mut map = extra.as_object().cloned().unwrap_or_default();
+/// The QML adapter's write shape: declared keys only. Unknown
+/// keys the file carried are pruned on Save, as `writeAdapter`
+/// drops them.
+fn adapter_body(draft: &Value) -> Value {
+    let mut map = Map::new();
     for row in ROWS {
         map.insert(
             row.key.to_string(),
@@ -263,6 +268,29 @@ fn merged_for_save(draft: &Value, extra: &Value) -> Value {
         );
     }
     Value::Object(map)
+}
+
+/// QML `adoptExternal` for the switch rows: clean keys track the
+/// external value in both ledgers; dirty keys keep the draft.
+fn adopt_external_values(draft: &Value, committed: &Value, external: &Value) -> (Value, Value) {
+    let mut new_draft = draft.clone();
+    let mut new_committed = committed.clone();
+    for row in ROWS {
+        let ext = json!(perf_bool(external, row.key, row.factory));
+        let clean = same_value(
+            draft.get(row.key).unwrap_or(&Value::Null),
+            committed.get(row.key).unwrap_or(&Value::Null),
+        );
+        if clean {
+            if let Some(obj) = new_draft.as_object_mut() {
+                obj.insert(row.key.to_string(), ext.clone());
+            }
+        }
+        if let Some(obj) = new_committed.as_object_mut() {
+            obj.insert(row.key.to_string(), ext);
+        }
+    }
+    (new_draft, new_committed)
 }
 
 // ---------------------------------------------------------------------------
@@ -454,7 +482,6 @@ fn small_button(
 pub struct PerformancePage {
     committed: Value,
     draft: Value,
-    extra: Value,
     load_error: Option<String>,
     caps_error: Option<String>,
     feedback: String,
@@ -464,13 +491,12 @@ pub struct PerformancePage {
 }
 
 impl PerformancePage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
-        let (committed, extra, load_error) = load_performance();
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let (committed, _extra, load_error) = load_performance();
         let (live_config_eval, caps_error) = load_live_config_eval();
-        PerformancePage {
+        let page = PerformancePage {
             draft: committed.clone(),
             committed,
-            extra,
             load_error,
             caps_error,
             feedback: String::new(),
@@ -483,7 +509,33 @@ impl PerformancePage {
                 .map(|g| g.to_string())
                 .collect(),
             scroll: ScrollHandle::new(),
+        };
+        crate::live::watch_file(
+            cx,
+            performance_path(),
+            std::time::Duration::from_millis(800),
+            |this, cx, bytes| this.adopt_external(cx, &bytes),
+        );
+        page
+    }
+
+    /// Live file watch (`adoptExternal`): external edits track
+    /// into clean keys, dirty drafts are kept.
+    fn adopt_external(&mut self, cx: &mut Context<Self>, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
         }
+        let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+            return;
+        };
+        if !value.is_object() {
+            return;
+        }
+        let external = normalize_perf(Some(&value));
+        let (draft, committed) = adopt_external_values(&self.draft, &self.committed, &external);
+        self.draft = draft;
+        self.committed = committed;
+        cx.notify();
     }
 
     fn edit(&mut self, cx: &mut Context<Self>, key: &str, value: bool) {
@@ -510,19 +562,26 @@ impl PerformancePage {
         // Decided against the pre-save committed state, applied only
         // once the write has landed (the QML reloadPending rule).
         let needs_reload = needs_compositor_reload(&self.draft, &self.committed);
-        let body = merged_for_save(&self.draft, &self.extra);
+        let body = adapter_body(&self.draft);
         match write_performance(&performance_path(), &body) {
             Ok(()) => {
                 self.committed = self.draft.clone();
                 self.feedback.clear();
                 if needs_reload {
-                    // Hub.qml wmAct: Settings.send("wm.act", {action, args}).
-                    if let Err(err) = backend::daemon_call(
-                        "wm.act",
-                        Some(&json!({"action": "config.reload", "args": []})),
-                    ) {
-                        self.feedback = format!("Saved, but the compositor reload failed: {err}");
-                    }
+                    // Hub.qml wmAct: Settings.send("wm.act", {action, args}) —
+                    // async, with the failure surfacing in the feedback line.
+                    backend::spawn_daemon_call(
+                        cx,
+                        "wm.act".to_string(),
+                        Some(json!({"action": "config.reload", "args": []})),
+                        |this, cx, result| {
+                            if let Err(err) = result {
+                                this.feedback =
+                                    format!("Saved, but the compositor reload failed: {err}");
+                                cx.notify();
+                            }
+                        },
+                    );
                 }
             }
             Err(err) => {
@@ -888,7 +947,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_keys_survive_a_save() {
+    fn unknown_keys_pruned_on_save() {
         let on_disk = json!({
             "lowPowerMode": true,
             "motionSpeed": 1.5,
@@ -899,10 +958,33 @@ mod tests {
         assert_eq!(extra.get("motionSpeed"), Some(&json!(1.5)));
         assert_eq!(extra.get("disableBlur"), None);
         let draft = normalize_perf(Some(&on_disk));
-        let merged = merged_for_save(&draft, &extra);
-        assert_eq!(merged.get("lowPowerMode"), Some(&json!(true)));
-        assert_eq!(merged.get("motionSpeed"), Some(&json!(1.5)));
-        assert_eq!(merged.get("disabledComponents"), Some(&json!(["overview"])));
-        assert_eq!(merged.as_object().unwrap().len(), 14);
+        let body = adapter_body(&draft);
+        assert_eq!(body.get("lowPowerMode"), Some(&json!(true)));
+        // The QML adapter drops undeclared keys on save.
+        assert_eq!(body.get("motionSpeed"), None);
+        assert_eq!(body.get("disabledComponents"), None);
+        assert_eq!(body.get("freezeShellWhenIdle"), None);
+        assert_eq!(body.as_object().unwrap().len(), ROWS.len());
+    }
+
+    #[test]
+    fn adopt_external_tracks_clean_keys_only() {
+        let committed = normalize_perf(None);
+        let mut draft = committed.clone();
+        draft["reduceMotion"] = json!(true);
+        let external = normalize_perf(Some(&json!({
+            "lowPowerMode": true,
+            "reduceMotion": false,
+            "disableBlur": true,
+        })));
+        let (adopted_draft, adopted_committed) =
+            adopt_external_values(&draft, &committed, &external);
+        // Clean key tracks external in both ledgers.
+        assert_eq!(adopted_draft["lowPowerMode"], json!(true));
+        assert_eq!(adopted_committed["lowPowerMode"], json!(true));
+        assert_eq!(adopted_draft["disableBlur"], json!(true));
+        // Dirty key keeps the draft; committed tracks the file.
+        assert_eq!(adopted_draft["reduceMotion"], json!(true));
+        assert_eq!(adopted_committed["reduceMotion"], json!(false));
     }
 }
