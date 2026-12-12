@@ -28,6 +28,7 @@ pub(crate) mod explain;
 pub(crate) mod frame_bars_style;
 pub(crate) mod gtk_session;
 pub(crate) mod icon_font;
+pub(crate) mod launcher_duplicates;
 pub(crate) mod legacy_knobs;
 pub(crate) mod login_shell;
 pub(crate) mod memory;
@@ -35,16 +36,21 @@ pub(crate) mod multilib;
 pub(crate) mod package_channel;
 pub(crate) mod pacman_candy;
 pub(crate) mod pacman_lock;
+pub(crate) mod paths;
 pub(crate) mod portal_routing;
 pub(crate) mod portal_session;
 pub(crate) mod provision;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod repo_pointer;
 pub(crate) mod report;
+pub(crate) mod ryogami_removed;
+pub(crate) mod ryowalls_removal;
+pub(crate) mod screenshot_menu;
 pub(crate) mod service_manifest;
 pub(crate) mod session_components;
 pub(crate) mod session_target;
 pub(crate) mod shell_config;
+pub(crate) mod sidebar_rework;
 pub(crate) mod sleep_guard;
 pub(crate) mod snapper;
 pub(crate) mod snapper_access;
@@ -54,6 +60,7 @@ pub(crate) mod stale_update_run;
 pub(crate) mod swap_subvolume;
 pub(crate) mod turnstile;
 pub(crate) mod user_context;
+pub(crate) mod width_cycle;
 pub(crate) mod zshrc;
 
 use std::rc::Rc;
@@ -1106,6 +1113,41 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "zsh login config",
         Rc::new(zshrc::reconcile_zshrc),
+        &mut checks,
+    );
+    push(
+        "retired shell menus",
+        Rc::new(screenshot_menu::reconcile_retired_menus),
+        &mut checks,
+    );
+    push(
+        "window width cycle",
+        Rc::new(width_cycle::reconcile_width_cycle),
+        &mut checks,
+    );
+    push(
+        "ryowalls app leftovers",
+        Rc::new(ryowalls_removal::reconcile_ryowalls_removal),
+        &mut checks,
+    );
+    push(
+        "retired ryogami daemon",
+        Rc::new(ryogami_removed::reconcile_ryogami_removed),
+        &mut checks,
+    );
+    push(
+        "duplicate launcher entries",
+        Rc::new(launcher_duplicates::reconcile_launcher_duplicates),
+        &mut checks,
+    );
+    push(
+        "quick-settings capture tab",
+        Rc::new(screenshot_menu::reconcile_capture_module),
+        &mut checks,
+    );
+    push(
+        "retired sidebar settings",
+        Rc::new(sidebar_rework::reconcile_sidebar_rework),
         &mut checks,
     );
     push(
