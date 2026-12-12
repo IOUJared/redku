@@ -478,7 +478,7 @@ fn walk_rel_into(dir: &Path, root: &Path, rels: &mut Vec<String>) -> Result<(), 
     Ok(())
 }
 
-fn prune_empty_parents(root: &str, rel: &str) {
+pub(crate) fn prune_empty_parents(root: &str, rel: &str) {
     let mut rel = rel.to_string();
     while rel != "." && rel != "/" && !rel.is_empty() {
         let dir = PathBuf::from(root).join(&rel);
@@ -498,7 +498,7 @@ fn prune_empty_parents(root: &str, rel: &str) {
 }
 
 /// `filepath.Dir` for slash-relative paths.
-fn parent_rel(rel: &str) -> String {
+pub(crate) fn parent_rel(rel: &str) -> String {
     match rel.rfind('/') {
         Some(0) => "/".to_string(),
         Some(i) => rel[..i].to_string(),
