@@ -50,6 +50,7 @@ pub(crate) mod gtk_session;
 pub(crate) mod hermes_agent;
 pub(crate) mod hyprland_config;
 pub(crate) mod icon_font;
+pub(crate) mod kepler;
 pub(crate) mod kernel_headers;
 pub(crate) mod launcher_duplicates;
 pub(crate) mod launcher_frost;
@@ -58,6 +59,8 @@ pub(crate) mod login_shell;
 pub(crate) mod memory;
 pub(crate) mod mime_defaults;
 pub(crate) mod multilib;
+pub(crate) mod nvidia_modeset;
+pub(crate) mod nvidia_restart;
 pub(crate) mod obsidian;
 pub(crate) mod package_channel;
 pub(crate) mod pacman_candy;
@@ -328,6 +331,24 @@ pub(crate) type PpdPowerProfilesStateFn =
     Rc<dyn Fn() -> (String, std::collections::HashMap<String, bool>, bool)>;
 /// `gatherMonitors`.
 pub(crate) type GatherMonitorsFn = Rc<dyn Fn() -> Vec<redku_wm::protocol::Output>>;
+/// `host.Default().Package(["remove", ...])`.
+pub(crate) type PackageRemoveFn = Rc<dyn Fn(&[String]) -> i32>;
+/// `nvidiaPCIOutput`.
+pub(crate) type NvidiaPciOutputFn = Rc<dyn Fn() -> String>;
+/// `xbpsPackageList`.
+pub(crate) type XbpsPackageListFn = Rc<dyn Fn() -> String>;
+/// `restoreKeplerNouveau`.
+pub(crate) type RestoreNouveauConfigFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `rebuildKeplerNouveau`.
+pub(crate) type RebuildKeplerNouveauFn = Rc<dyn Fn() -> Result<(), String>>;
+/// `removeKepler580`.
+pub(crate) type RemoveKepler580Fn = Rc<dyn Fn(&str) -> Result<(), String>>;
+/// `nvidiaModuleDir`.
+pub(crate) type NvidiaModuleDirFn = Rc<dyn Fn() -> String>;
+/// `nvidiaRestartStatus`.
+pub(crate) type NvidiaRestartStatusFn = Rc<dyn Fn() -> crate::updater::update::NvidiaRestartStatus>;
+/// `nvidiaPackageInstalled`.
+pub(crate) type NvidiaPackageInstalledFn = Rc<dyn Fn(&str) -> bool>;
 /// `readAsusAuraStatus`.
 pub(crate) type AsusAuraStatusFn = Rc<dyn Fn() -> asus_aura::AsusAuraStatus>;
 /// `asusProviderAvailable`.
@@ -443,6 +464,15 @@ pub(crate) struct Hooks {
     pub gather_dgpu_state: GatherDgpuStateFn,
     pub ppd_power_profiles_state: PpdPowerProfilesStateFn,
     pub gather_monitors: GatherMonitorsFn,
+    pub package_remove: PackageRemoveFn,
+    pub nvidia_pci_output: NvidiaPciOutputFn,
+    pub xbps_package_list: XbpsPackageListFn,
+    pub restore_nouveau_config: RestoreNouveauConfigFn,
+    pub rebuild_kepler_nouveau: RebuildKeplerNouveauFn,
+    pub remove_kepler580: RemoveKepler580Fn,
+    pub nvidia_module_dir: NvidiaModuleDirFn,
+    pub nvidia_restart_status: NvidiaRestartStatusFn,
+    pub nvidia_package_installed: NvidiaPackageInstalledFn,
     pub asus_aura_status: AsusAuraStatusFn,
     pub asus_provider_available: AsusProviderAvailableFn,
     pub install_asus_aura: InstallAsusAuraFn,
@@ -919,6 +949,37 @@ impl Default for Hooks {
                     .state()
                     .map(|snap| snap.outputs)
                     .unwrap_or_default()
+            }),
+            package_remove: Rc::new(|names: &[String]| {
+                let mut argv: Vec<&str> = vec!["remove"];
+                argv.extend(names.iter().map(String::as_str));
+                host_pkg_code_refs(&argv)
+            }),
+            nvidia_pci_output: Rc::new(|| crate::sys::run_out("lspci", &[]).unwrap_or_default()),
+            xbps_package_list: Rc::new(|| report::capture_out("xbps-query", &["-l"])),
+            restore_nouveau_config: Rc::new(|| {
+                nvidia_modeset::restore_nouveau_config(&Hooks::default())
+            }),
+            rebuild_kepler_nouveau: Rc::new(
+                || nvidia_modeset::rebuild_initramfs(&Hooks::default()),
+            ),
+            remove_kepler580: Rc::new(|pkg: &str| {
+                kepler::nvidia_remove_package(&Hooks::default(), pkg)
+            }),
+            nvidia_module_dir: Rc::new(|| "/sys/module/nvidia".to_string()),
+            nvidia_package_installed: Rc::new(|name: &str| {
+                let hooks = Hooks::default();
+                if kepler::nvidia_package_manager(&hooks) != "pacman" {
+                    (hooks.package_installed)(name)
+                } else {
+                    crate::sys::pkg_installed(name)
+                }
+            }),
+            nvidia_restart_status: Rc::new(|| {
+                crate::updater::update::detect_nvidia_restart(
+                    &|path: &str| std::fs::read_to_string(path).map_err(|e| e.to_string()),
+                    &|| crate::sys::run_out("modinfo", &["-F", "version", "nvidia"]),
+                )
             }),
             asus_aura_status: Rc::new(|| asus_aura::probe_asus_aura_status(&Hooks::default())),
             asus_provider_available: Rc::new(|| {
@@ -1594,6 +1655,16 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         &mut checks,
     );
     push(
+        "shell style knobs",
+        Rc::new(legacy_knobs::reconcile_legacy_style_knobs),
+        &mut checks,
+    );
+    push(
+        "bar style",
+        Rc::new(bar_style::reconcile_bar_style),
+        &mut checks,
+    );
+    push(
         "retired shell menus",
         Rc::new(screenshot_menu::reconcile_retired_menus),
         &mut checks,
@@ -1819,6 +1890,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         &mut checks,
     );
     push(
+        "memory pressure",
+        Rc::new(memory::reconcile_memory_health),
+        &mut checks,
+    );
+    push(
         "failed services",
         Rc::new(failed_services::reconcile_failed_units),
         &mut checks,
@@ -1838,12 +1914,22 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         Rc::new(wifi_bssid_pin::reconcile_wifi_bssid_pin),
         &mut checks,
     );
+    // ASUS Aura, QMK/VIA and display backlight land in the next batch.
     push(
-        "fingerprint unlock module",
-        Rc::new(fingerprint::reconcile_fingerprint_module),
+        "ASUS Aura lighting provider",
+        Rc::new(asus_aura::reconcile_asus_aura),
         &mut checks,
     );
-    // ASUS Aura, QMK/VIA and display backlight land in the next batch.
+    push(
+        "QMK/VIA keyboard lighting provider",
+        Rc::new(qmk::reconcile_qmk),
+        &mut checks,
+    );
+    push(
+        "display backlight",
+        Rc::new(backlight::reconcile_backlight),
+        &mut checks,
+    );
     push(
         "discrete GPU idle drain",
         Rc::new(dgpu_panel::reconcile_dgpu_panel),
@@ -1875,36 +1961,34 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         &mut checks,
     );
     push(
-        "ASUS Aura lighting provider",
-        Rc::new(asus_aura::reconcile_asus_aura),
+        "fingerprint unlock module",
+        Rc::new(fingerprint::reconcile_fingerprint_module),
         &mut checks,
     );
     push(
-        "QMK/VIA keyboard lighting provider",
-        Rc::new(qmk::reconcile_qmk),
+        "Kepler NVIDIA recovery",
+        Rc::new(kepler::reconcile_kepler_nvidia),
         &mut checks,
     );
     push(
-        "display backlight",
-        Rc::new(backlight::reconcile_backlight),
+        "NVIDIA boot reliability",
+        Rc::new(nvidia_modeset::reconcile_nvidia_modeset),
         &mut checks,
     );
+    push(
+        "NVIDIA update guard hook",
+        Rc::new(nvidia_modeset::reconcile_nvidia_guard_hook),
+        &mut checks,
+    );
+    push(
+        "NVIDIA sleep units",
+        Rc::new(nvidia_modeset::reconcile_nvidia_sleep_units),
+        &mut checks,
+    );
+    if let Some(restart) = nvidia_restart::nvidia_restart_check(hooks) {
+        checks.push(restart);
+    }
     // keyring unlock policy lands with the internal/keyring port.
-    push(
-        "shell style knobs",
-        Rc::new(legacy_knobs::reconcile_legacy_style_knobs),
-        &mut checks,
-    );
-    push(
-        "bar style",
-        Rc::new(bar_style::reconcile_bar_style),
-        &mut checks,
-    );
-    push(
-        "memory pressure",
-        Rc::new(memory::reconcile_memory_health),
-        &mut checks,
-    );
     checks
 }
 
