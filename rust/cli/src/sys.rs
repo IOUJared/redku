@@ -9,6 +9,32 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::OnceLock;
 
+/// A process exit status as Go's `*ExitError.Error()` spells it
+/// ("exit status 1", "signal: killed").
+pub(crate) fn exit_status_string(status: &std::process::ExitStatus) -> String {
+    use std::os::unix::process::ExitStatusExt as _;
+    match status.code() {
+        Some(code) => format!("exit status {code}"),
+        None => {
+            let name = match status.signal() {
+                Some(1) => "hangup",
+                Some(2) => "interrupt",
+                Some(3) => "quit",
+                Some(6) => "aborted",
+                Some(9) => "killed",
+                Some(11) => "segmentation fault",
+                Some(13) => "broken pipe",
+                Some(15) => "terminated",
+                Some(n) => {
+                    return format!("signal: {n}");
+                }
+                None => return "exit status -1".to_string(),
+            };
+            format!("signal: {name}")
+        }
+    }
+}
+
 /// Runs `name` with `args` wired to the parent's stdio, so pacman, git and
 /// friends stream straight to the terminal. Mirrors `sys.Run`.
 pub fn run(name: &str, args: &[&str]) -> Result<(), String> {

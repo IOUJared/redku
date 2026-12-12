@@ -16,7 +16,10 @@ pub mod bootmenu;
 pub mod capture;
 pub mod materialize;
 pub mod owner;
+pub mod pieces;
 pub mod reset;
+pub mod runstate;
+pub mod upgradelog;
 pub mod watch;
 
 use std::path::PathBuf;
@@ -129,5 +132,37 @@ pub fn service_error(action: &str, code: i32) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("{action}: host service exit {code}"))
+    }
+}
+
+/// The host's package manager name, asked of the host binary, falling back
+/// to pacman when it cannot answer (Go's `updatePackageManager`).
+pub fn update_package_manager() -> String {
+    match crate::sys::run_out("redku-host", &["pkgmgr"]) {
+        Ok(out) => {
+            let name = out.trim();
+            if name.is_empty() {
+                "pacman".to_string()
+            } else {
+                name.to_string()
+            }
+        }
+        Err(_) => "pacman".to_string(),
+    }
+}
+
+/// The host's init system name, asked of the host binary, falling back to
+/// systemd when it cannot answer (Go's `updateInitSystem`).
+pub fn update_init_system() -> String {
+    match crate::sys::run_out("redku-host", &["init"]) {
+        Ok(out) => {
+            let name = out.trim();
+            if name.is_empty() {
+                "systemd".to_string()
+            } else {
+                name.to_string()
+            }
+        }
+        Err(_) => "systemd".to_string(),
     }
 }

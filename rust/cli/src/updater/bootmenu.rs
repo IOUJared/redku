@@ -612,7 +612,7 @@ fn build_snapshot_kernel_inner(
         Ok(s) => {
             return Err(redku_i18n::tf(
                 "building the initramfs for %s: %v",
-                &[&kver, &exit_status_string(&s)],
+                &[&kver, &sys::exit_status_string(&s)],
             ));
         }
         Err(err) => {
@@ -626,13 +626,6 @@ fn build_snapshot_kernel_inner(
     let initrd = format!("{dir}/initramfs.img");
     fs::rename(vmlinuz_new, &vmlinuz).map_err(|e| e.to_string())?;
     fs::rename(initrd_new, &initrd).map_err(|e| e.to_string())
-}
-
-fn exit_status_string(status: &std::process::ExitStatus) -> String {
-    match status.code() {
-        Some(code) => format!("exit status {code}"),
-        None => "signal".to_string(),
-    }
 }
 
 // dracutFingerprint hashes the contents of every file under paths.
