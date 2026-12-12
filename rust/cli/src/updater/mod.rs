@@ -15,11 +15,13 @@ pub mod bootguard;
 pub mod bootmenu;
 pub mod capture;
 pub mod console;
+pub mod gui;
 pub mod materialize;
 pub mod owner;
 pub mod pieces;
 pub mod reset;
 pub mod runstate;
+pub mod update;
 pub mod upgradelog;
 pub mod watch;
 

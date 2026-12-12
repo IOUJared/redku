@@ -884,26 +884,7 @@ pub(crate) fn fraction_parts(line: &str) -> Option<(&str, &str)> {
 mod tests {
     use super::*;
     use crate::sys::testenv::{env_lock, temp_dir, EnvGuard};
-
-    fn update_steps() -> Vec<RunStep> {
-        [
-            ("snapshot", "Taking a snapshot"),
-            ("system", "Updating the system packages"),
-            ("aur", "Updating AUR packages"),
-            ("flatpak", "Updating Flatpak apps"),
-            ("apply", "Applying the new configuration"),
-            ("reload", "Reloading the desktop"),
-            ("doctor", "Healing the system"),
-            ("finalize", "Finishing up"),
-        ]
-        .iter()
-        .map(|(key, label)| RunStep {
-            key: key.to_string(),
-            label: redku_i18n::t(label).to_string(),
-            ..RunStep::default()
-        })
-        .collect()
-    }
+    use crate::updater::update::update_steps;
 
     fn runtime_fixture() -> (Publisher, EnvGuard, std::sync::MutexGuard<'static, ()>) {
         let lock = env_lock();
