@@ -12,10 +12,14 @@
 //! install has run it, so the set stays small instead of piling up like a
 //! migration ledger.
 
+pub(crate) mod bar_style;
 pub(crate) mod bounded_probe;
 pub(crate) mod conflicting_files;
 pub(crate) mod dismissals;
 pub(crate) mod explain;
+pub(crate) mod frame_bars_style;
+pub(crate) mod icon_font;
+pub(crate) mod legacy_knobs;
 pub(crate) mod memory;
 pub(crate) mod multilib;
 pub(crate) mod package_channel;
@@ -24,6 +28,7 @@ pub(crate) mod pacman_lock;
 pub(crate) mod provision;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod report;
+pub(crate) mod shell_config;
 pub(crate) mod snapper;
 pub(crate) mod snapper_access;
 pub(crate) mod snapshots_toplevel;
@@ -736,6 +741,35 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "redku package channel",
         Rc::new(package_channel::reconcile_ryoku_channel),
+        &mut checks,
+    );
+    // boot guard, checkout pointer, dev residue, desktop store, app
+    // aliases, clickfinger, cursor keys, session units, portal and
+    // audio reconcilers land in the following batches.
+    push(
+        "Material Symbols icon font",
+        Rc::new(icon_font::reconcile_icon_font),
+        &mut checks,
+    );
+    push(
+        "frame bar style name",
+        Rc::new(frame_bars_style::reconcile_frame_bars_style),
+        &mut checks,
+    );
+    push(
+        "shell config schema",
+        Rc::new(shell_config::reconcile_shell_config),
+        &mut checks,
+    );
+    // login shell source and zsh login config land with the session batch.
+    push(
+        "shell style knobs",
+        Rc::new(legacy_knobs::reconcile_legacy_style_knobs),
+        &mut checks,
+    );
+    push(
+        "bar style",
+        Rc::new(bar_style::reconcile_bar_style),
         &mut checks,
     );
     push(
