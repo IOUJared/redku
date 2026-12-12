@@ -52,6 +52,23 @@ pub fn run(name: &str, args: &[&str]) -> Result<(), String> {
     }
 }
 
+/// Runs `name` with `args` discarding all stdio, mirroring Go's
+/// `exec.Command(...).Run()` with nil streams.
+pub(crate) fn run_quiet(name: &str, args: &[&str]) -> Result<(), String> {
+    let status = std::process::Command::new(name)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(exit_status_string(&status))
+    }
+}
+
 /// Runs `name` with `args` and returns its stdout. Mirrors `sys.RunOut`.
 pub fn run_out(name: &str, args: &[&str]) -> Result<String, String> {
     let output = Command::new(name)
@@ -280,6 +297,71 @@ pub fn brand(value: &str) -> String {
     paint("38;2;242;86;35", value)
 }
 
+/// Runs `name` with `args`, capturing stdout, killing it after `secs`
+/// and reporting (stdout, code, err) the way Go's ctx-bounded
+/// `cmd.Output()` surfaces them: code 0 on success, the exit code on
+/// failure with err set, -1 when the process could not run.
+pub(crate) fn run_out_timeout(
+    name: &str,
+    args: &[&str],
+    secs: u64,
+) -> (String, i32, Option<String>) {
+    use std::io::Read as _;
+    let mut cmd = std::process::Command::new(name);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(err) => return (String::new(), -1, Some(err.to_string())),
+    };
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        loop {
+            match stdout.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    let mut out: Vec<u8> = Vec::new();
+    let mut timed_out = false;
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(remaining) {
+            Ok(chunk) => out.extend_from_slice(&chunk),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                timed_out = true;
+                break;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&out).into_owned();
+    if timed_out {
+        let _ = child.kill();
+        let _ = child.wait();
+        return (text, -1, Some(format!("timed out after {secs}s")));
+    }
+    match child.wait() {
+        Ok(status) if status.success() => (text, 0, None),
+        Ok(status) => {
+            let err = exit_status_string(&status);
+            (text, status.code().unwrap_or(-1), Some(err))
+        }
+        Err(err) => (text, -1, Some(err.to_string())),
+    }
+}
+
 /// `Sudo` runs `args` under sudo with the same stdio as [`run`], mirroring
 /// Go's `sys.Sudo`.
 pub fn sudo(args: &[&str]) -> Result<(), String> {
@@ -289,6 +371,12 @@ pub fn sudo(args: &[&str]) -> Result<(), String> {
 /// Whether `name` resolves on `$PATH`, mirroring Go's `sys.Has`
 /// (`exec.LookPath`).
 pub fn has(name: &str) -> bool {
+    look_path(name).is_some()
+}
+
+/// Resolves `name` on `$PATH` to its full path, mirroring Go's
+/// `exec.LookPath`.
+pub(crate) fn look_path(name: &str) -> Option<String> {
     fn executable(path: &std::path::Path) -> bool {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::metadata(path)
@@ -296,22 +384,22 @@ pub fn has(name: &str) -> bool {
             .unwrap_or(false)
     }
     if name.contains('/') {
-        return executable(std::path::Path::new(name));
+        let path = std::path::Path::new(name);
+        return executable(path).then(|| name.to_string());
     }
-    let Some(path_var) = std::env::var_os("PATH") else {
-        return false;
-    };
+    let path_var = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path_var) {
         let dir = if dir.as_os_str().is_empty() {
             std::path::Path::new(".")
         } else {
             dir.as_path()
         };
-        if executable(&dir.join(name)) {
-            return true;
+        let candidate = dir.join(name);
+        if executable(&candidate) {
+            return Some(candidate.to_string_lossy().into_owned());
         }
     }
-    false
+    None
 }
 
 /// Whether `p` exists (following links), mirroring Go's `sys.Exists`.

@@ -46,6 +46,16 @@ pub(crate) type ReapplyIconThemeFn = Rc<dyn Fn(&str) -> Result<(), String>>;
 pub(crate) type ApplyProviderFn = Rc<dyn Fn(&str, &str) -> Result<(), String>>;
 /// `remove_pending_file`: deletes the pending-update marker.
 pub(crate) type RemovePendingFn = Rc<dyn Fn(&str) -> Result<(), std::io::Error>>;
+/// `sudo_cutover`: runs the packaged power-cutover adoption under sudo.
+pub(crate) type SudoCutoverFn = Rc<dyn Fn(&[&str]) -> Result<(), String>>;
+/// `privileged`: runs argv as root (directly when already root, else sudo).
+pub(crate) type PrivilegedFn = Rc<dyn Fn(&[String]) -> Result<(), String>>;
+/// `prime_sudo_run`: a sudo invocation for credential priming.
+pub(crate) type PrimeSudoRunFn = Rc<dyn Fn(&str, &[&str]) -> Result<(), String>>;
+/// `dnf_check_update`: (stdout, exit code, error) of the dnf check run.
+pub(crate) type DnfCheckUpdateFn = Rc<dyn Fn() -> (String, i32, Option<String>)>;
+/// `dnf_installed_versions`: name -> installed version from rpm -qa.
+pub(crate) type DnfInstalledVersionsFn = Rc<dyn Fn() -> std::collections::HashMap<String, String>>;
 
 /// The process seams materialize drives, mirroring Go's stubbable package
 /// variables of the same names.
@@ -75,6 +85,23 @@ pub struct Hooks {
     pub package_manager: Rc<dyn Fn() -> String>,
     /// A line of update narrative (Go's `progress.logf`).
     pub progress_log: Rc<dyn Fn(String)>,
+    /// Runs argv as root: directly when already root, else through sudo
+    /// (Go's `privileged`).
+    pub privileged: PrivilegedFn,
+    /// A sudo invocation for credential priming (Go's `primeSudoRun`).
+    pub prime_sudo_run: PrimeSudoRunFn,
+    /// Whether stdin is a terminal (Go's `primeSudoTTY`).
+    pub prime_sudo_tty: Rc<dyn Fn() -> bool>,
+    /// Runs the packaged power-cutover adoption under sudo (Go's
+    /// `sudoPackagePowerCutover`).
+    pub sudo_cutover: SudoCutoverFn,
+    /// Asks root whether the cutover marker exists (Go's
+    /// `cutoverMarkerExistsAsRoot`).
+    pub cutover_marker_exists_as_root: Rc<dyn Fn(&str) -> bool>,
+    /// The dnf check-update probe (Go's `runDNFCheckUpdate` var).
+    pub dnf_check_update: DnfCheckUpdateFn,
+    /// Installed versions from rpm -qa (Go's `dnfInstalledVersions` var).
+    pub dnf_installed_versions: DnfInstalledVersionsFn,
 }
 
 impl Default for Hooks {
@@ -123,7 +150,57 @@ impl Default for Hooks {
                 Err(_) => "pacman".to_string(),
             }),
             progress_log: Rc::new(|message: String| eprintln!("{message}")),
+            privileged: Rc::new(|argv: &[String]| {
+                if unsafe { libc::geteuid() } == 0 {
+                    let rest: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+                    crate::sys::run(&argv[0], &rest)
+                } else {
+                    let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+                    crate::sys::sudo(&refs)
+                }
+            }),
+            prime_sudo_run: Rc::new(|name: &str, args: &[&str]| crate::sys::run(name, args)),
+            prime_sudo_tty: Rc::new(crate::sys::stdin_is_tty),
+            sudo_cutover: Rc::new(|args: &[&str]| crate::sys::sudo(args)),
+            cutover_marker_exists_as_root: Rc::new(|path: &str| {
+                std::process::Command::new("sudo")
+                    .args(["-n", "test", "-e", path])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+            }),
+            dnf_check_update: Rc::new(crate::updater::update::dnf_check_update_default),
+            dnf_installed_versions: Rc::new(crate::updater::update::dnf_installed_versions_default),
         }
+    }
+}
+
+/// The native package that owns an absolute path, or "" — asked of the
+/// host binary, mirroring Go's `host.Default().PackageOwner`.
+pub(crate) fn package_owner(path: &str) -> String {
+    match crate::sys::run_out("redku-host", &["pkg", "owner", path]) {
+        Ok(out) => out.trim().to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+/// Runs `redku-host transient <args>`, returning its exit code (Go's
+/// `host.Default().Transient`).
+pub(crate) fn host_transient(args: &[&str]) -> i32 {
+    let mut argv: Vec<&str> = vec!["transient"];
+    argv.extend_from_slice(args);
+    match std::process::Command::new("redku-host")
+        .args(&argv)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+    {
+        Ok(status) => status.code().unwrap_or(-1),
+        Err(_) => 1,
     }
 }
 
@@ -141,6 +218,17 @@ pub fn service_error(action: &str, code: i32) -> Result<(), String> {
 /// The host's package manager name, asked of the host binary, falling back
 /// to pacman when it cannot answer (Go's `updatePackageManager`).
 pub fn update_package_manager() -> String {
+    // The env override the host binary itself honours wins first, exactly
+    // as Go's in-process host PackageManager() reads it before probing.
+    if let Ok(manager) = std::env::var("REDKU_HOST_PKGMGR") {
+        let manager = manager.trim();
+        if matches!(manager, "pacman" | "xbps" | "dnf") {
+            return manager.to_string();
+        }
+        if !manager.is_empty() {
+            return "pacman".to_string();
+        }
+    }
     match crate::sys::run_out("redku-host", &["pkgmgr"]) {
         Ok(out) => {
             let name = out.trim();
@@ -157,6 +245,15 @@ pub fn update_package_manager() -> String {
 /// The host's init system name, asked of the host binary, falling back to
 /// systemd when it cannot answer (Go's `updateInitSystem`).
 pub fn update_init_system() -> String {
+    if let Ok(init) = std::env::var("REDKU_HOST_INIT") {
+        let init = init.trim();
+        if matches!(init, "systemd" | "runit") {
+            return init.to_string();
+        }
+        if !init.is_empty() {
+            return "systemd".to_string();
+        }
+    }
     match crate::sys::run_out("redku-host", &["init"]) {
         Ok(out) => {
             let name = out.trim();

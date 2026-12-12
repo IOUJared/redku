@@ -82,17 +82,36 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "update" => match updater::update::update(rest, &updater::Hooks::default()) {
+            Ok(()) => 0,
+            Err(updater::update::UpdateError::Reported(_)) => 1,
+            Err(err) => die(err.message()),
+        },
+        "status" => match updater::update::status(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
+        "snapshots" => match updater::update::snapshots() {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
+        "rollback" => match updater::update::rollback(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
+        "deploy" => match updater::update::deploy() {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         "-h" | "--help" | "help" | "" => {
             print!("{USAGE}");
             0
         }
         // Commands the Go binary wires but this slice does not port yet.
-        "update" | "rollback" | "snapshots" | "status" | "deploy" | "recovery" | "plugin"
-        | "doctor" | "verify" | "debug" | "keyring" | "security-key" | "keyboard" | "import" => {
-            die(&format!(
-                "the {command} command is not yet ported to the Rust CLI"
-            ))
-        }
+        "recovery" | "plugin" | "doctor" | "verify" | "debug" | "keyring" | "security-key"
+        | "keyboard" | "import" => die(&format!(
+            "the {command} command is not yet ported to the Rust CLI"
+        )),
         other => die(&format!("unknown command: {other}")),
     }
 }
@@ -159,7 +178,7 @@ mod tests {
 
     #[test]
     fn unported_commands_exit_1_with_a_clear_message() {
-        for command in ["update", "doctor", "plugin", "keyring"] {
+        for command in ["doctor", "plugin", "keyring", "recovery"] {
             assert_eq!(dispatch(command, &[]), 1, "command {command:?}");
         }
     }

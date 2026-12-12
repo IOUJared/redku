@@ -132,6 +132,11 @@ pub(crate) trait Console: Send + Sync {
     fn finish(&self) {}
     fn fail(&self, _err: &str, _snapshot: &str) {}
     fn snapshot(&self, _id: &str) {}
+    fn close(&self) {}
+    fn reported(&self) -> bool {
+        false
+    }
+    fn hold(&self) {}
 }
 
 static CONSOLE: Mutex<Option<Arc<dyn Console>>> = Mutex::new(None);
