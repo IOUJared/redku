@@ -267,7 +267,7 @@ fn empty_line(text: &str) -> impl IntoElement {
     div().py_4().text_color(rgba(FAINT)).child(text.to_string())
 }
 
-fn card_header(title: &str, count: usize, noun: &str) -> impl IntoElement {
+fn card_header(title: &str, count: usize, noun: &str) -> gpui::AnyElement {
     div()
         .flex()
         .justify_between()
@@ -287,6 +287,7 @@ fn card_header(title: &str, count: usize, noun: &str) -> impl IntoElement {
                     if count == 1 { "" } else { "S" }
                 )),
         )
+        .into_any()
 }
 
 // ---------------------------------------------------------------------------
@@ -312,6 +313,8 @@ pub struct SessionPage {
     scroll: ScrollHandle,
     cmds: Vec<CmdRow>,
     envs: Vec<EnvRow>,
+    autostart_supported: bool,
+    environment_supported: bool,
 }
 
 impl SessionPage {
@@ -324,8 +327,26 @@ impl SessionPage {
             scroll: ScrollHandle::new(),
             cmds: Vec::new(),
             envs: Vec::new(),
+            autostart_supported: true,
+            environment_supported: true,
         };
         page.reload(cx);
+        // modelsKey gating (QML SessionPage): dead keys hide a card's
+        // rows and mark it NOT AVAILABLE.
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            let dead: Vec<String> = frame
+                .get("deadKeys")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            this.autostart_supported = !dead.iter().any(|k| k == "desktop.autostart");
+            this.environment_supported = !dead.iter().any(|k| k == "desktop.env");
+            cx.notify();
+        });
         page
     }
 
@@ -529,8 +550,29 @@ impl Render for SessionPage {
             .rounded_md()
             .border_1()
             .border_color(rgba(LINE))
-            .child(card_header("AT LOGIN", self.cmds.len(), "ENTRY"))
-            .child(
+            .opacity(if self.autostart_supported { 1.0 } else { 0.62 })
+            .child(if self.autostart_supported {
+                card_header("AT LOGIN", self.cmds.len(), "ENTRY")
+            } else {
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(TEXT))
+                            .child("AT LOGIN"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child("NOT AVAILABLE"),
+                    )
+                    .into_any()
+            })
+            .child(if self.autostart_supported {
                 div()
                     .flex()
                     .gap_2()
@@ -552,15 +594,24 @@ impl Render for SessionPage {
                             .child(ghost_button("add-cmd", "+ Add").on_click(
                                 cx.listener(|this, _event, _window, cx| this.add_cmd(cx)),
                             )),
-                    ),
-            );
-        if self.cmds.is_empty() {
+                    )
+                    .into_any()
+            } else {
+                div().into_any()
+            });
+        if !self.autostart_supported {
+            login_card = login_card.child(empty_line(
+                "The current session provider cannot add login commands.",
+            ));
+        } else if self.cmds.is_empty() {
             login_card = login_card.child(empty_line(
                 "No autostart commands yet. Add one to get started.",
             ));
         }
-        for index in 0..self.cmds.len() {
-            login_card = login_card.child(self.cmd_row_view(index, cx));
+        if self.autostart_supported {
+            for index in 0..self.cmds.len() {
+                login_card = login_card.child(self.cmd_row_view(index, cx));
+            }
         }
 
         let mut env_card = div()
@@ -571,8 +622,33 @@ impl Render for SessionPage {
             .rounded_md()
             .border_1()
             .border_color(rgba(LINE))
-            .child(card_header("ENVIRONMENT", self.envs.len(), "ENTRY"))
-            .child(
+            .opacity(if self.environment_supported {
+                1.0
+            } else {
+                0.62
+            })
+            .child(if self.environment_supported {
+                card_header("ENVIRONMENT", self.envs.len(), "ENTRY")
+            } else {
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(TEXT))
+                            .child("ENVIRONMENT"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(FAINT))
+                            .child("NOT AVAILABLE"),
+                    )
+                    .into_any()
+            })
+            .child(if self.environment_supported {
                 div()
                     .flex()
                     .gap_2()
@@ -594,15 +670,24 @@ impl Render for SessionPage {
                             .child(ghost_button("add-env", "+ Add").on_click(
                                 cx.listener(|this, _event, _window, cx| this.add_env(cx)),
                             )),
-                    ),
-            );
-        if self.envs.is_empty() {
+                    )
+                    .into_any()
+            } else {
+                div().into_any()
+            });
+        if !self.environment_supported {
+            env_card = env_card.child(empty_line(
+                "The current session provider cannot set environment variables.",
+            ));
+        } else if self.envs.is_empty() {
             env_card = env_card.child(empty_line(
                 "No custom variables yet. Add one to get started.",
             ));
         }
-        for index in 0..self.envs.len() {
-            env_card = env_card.child(self.env_row_view(index, cx));
+        if self.environment_supported {
+            for index in 0..self.envs.len() {
+                env_card = env_card.child(self.env_row_view(index, cx));
+            }
         }
 
         div()
@@ -632,8 +717,15 @@ impl Render for SessionPage {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(login_card)
-                    .child(env_card),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .items_start()
+                            .child(login_card.flex_1().min_w_0())
+                            .child(env_card.flex_1().min_w_0()),
+                    ),
             )
     }
 }
