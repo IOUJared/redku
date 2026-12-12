@@ -1,14 +1,12 @@
-//! Users page (GPUI slice): people accounts, your login shell and prompt.
+//! Users page (GPUI slice): people accounts.
 //!
 //! Deviation (required note): in QML this is the Users tab of GlobalPage
 //! (`GlobalPage.qml` tailTabs → `pages/users/UsersTab.qml`); as a GPUI
 //! slice it becomes its own section/page here instead of a tab inside
 //! General. The account half ports UsersTab + `users/*` (UserCard,
 //! AddPersonDialog, PasswordDialog, StorageLimitDialog,
-//! RemovePersonDialog); the shell/prompt half ports the terminal role
-//! card in `KeybindsPage.qml` (`redku-hub shell get|set|prompt`,
-//! `starship get|list|set|palette`), which QML keeps in Keybinds, not
-//! Users — the brief asked for the shell picker on this page.
+//! RemovePersonDialog). The login-shell/prompt pickers live on the
+//! Keybinds Apps tab's terminal card, as in QML.
 //!
 //! Backend calls, exact argv as QML: account reads are unprivileged
 //! `redku-host users list|caps`; mutations are
@@ -19,12 +17,10 @@
 //! on stdin only (password + "\n", then stdin closes), never argv —
 //! `backend::run_with_stdin` cannot be used because it runs the hub
 //! binary, and `redku-host users` is not a hub verb, so this file spawns
-//! pkexec directly. The shell/starship verbs are hub verbs and go through
-//! `backend::run`/`run_json`.
+//! pkexec directly.
 //!
 //! `redku-host users list` carries no per-user shell field (name,
-//! fullName, uid, role, permissions, home, loggedIn, storage), so the
-//! shell shown here is the invoking account's, from `shell get`.
+//! fullName, uid, role, permissions, home, loggedIn, storage).
 //! QML's Host.supports("users") gate has no GPUI equivalent; loads are
 //! attempted and failures surface as text.
 //!
@@ -44,7 +40,6 @@ use gpui::{
 };
 use serde_json::Value;
 
-use crate::backend;
 use crate::text_field::TextField;
 
 // Palette matching main.rs.
@@ -245,13 +240,6 @@ struct StorageCaps {
     reason: String,
 }
 
-#[derive(Debug, Clone, Default)]
-struct ShellChoice {
-    key: String,
-    label: String,
-    installed: bool,
-}
-
 /// Which inline panel (if any) is open, and for whom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Panel {
@@ -364,75 +352,6 @@ fn load_caps() -> Result<(Vec<PermDef>, StorageCaps), String> {
         reason: str_of(&storage, "reason"),
     };
     Ok((defs, caps))
-}
-
-fn load_shell_choices() -> Result<(String, Vec<ShellChoice>, String), String> {
-    let value = backend::run_json(&["shell", "get"])?;
-    let choices = value
-        .get("choices")
-        .and_then(|v| v.as_array())
-        .map(|rows| {
-            rows.iter()
-                .map(|row| ShellChoice {
-                    key: str_of(row, "key"),
-                    label: str_of(row, "label"),
-                    installed: bool_of(row, "installed"),
-                })
-                .filter(|choice| !choice.key.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok((
-        str_of(&value, "current"),
-        choices,
-        str_of(&value, "zshPrompt"),
-    ))
-}
-
-const STARSHIP_ORDER: &[&str] = &["pill", "minimal", "two-line", "powerline", "lean"];
-
-fn starship_name(id: &str) -> String {
-    match id {
-        "pill" => "Pill".to_string(),
-        "minimal" => "Minimal".to_string(),
-        "two-line" => "Two line".to_string(),
-        "powerline" => "Powerline".to_string(),
-        "lean" => "Lean".to_string(),
-        other => other.to_string(),
-    }
-}
-
-/// KeybindsPage.orderedStarshipLayouts: known five first, then the rest.
-fn ordered_layouts(ids: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = STARSHIP_ORDER
-        .iter()
-        .filter(|id| ids.iter().any(|known| known == **id))
-        .map(|id| id.to_string())
-        .collect();
-    for id in ids {
-        if !STARSHIP_ORDER.contains(&id.as_str()) {
-            out.push(id.clone());
-        }
-    }
-    out
-}
-
-fn load_starship() -> Result<(String, String, Vec<String>), String> {
-    let state = backend::run_json(&["starship", "get"])?;
-    let list = backend::run_json(&["starship", "list"])?;
-    let ids: Vec<String> = list
-        .as_array()
-        .map(|rows| {
-            rows.iter()
-                .filter_map(|row| row.get("id").and_then(|v| v.as_str()).map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok((
-        str_of(&state, "layout"),
-        str_of(&state, "palette"),
-        ordered_layouts(&ids),
-    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -630,15 +549,6 @@ pub struct UsersPage {
     add_perms: Vec<String>,
     add_limit_on: bool,
     add_limit_field: Entity<TextField>,
-    // login shell + prompt (KeybindsPage terminal card)
-    shell_current: String,
-    shell_choices: Vec<ShellChoice>,
-    zsh_prompt: String,
-    shell_error: String,
-    starship_layout: String,
-    starship_palette: String,
-    starship_layouts: Vec<String>,
-    starship_error: String,
 }
 
 impl UsersPage {
@@ -667,15 +577,6 @@ impl UsersPage {
         } else {
             Vec::new()
         };
-        let (shell_current, shell_choices, zsh_prompt, shell_error) = match load_shell_choices() {
-            Ok((current, choices, prompt)) => (current, choices, prompt, String::new()),
-            Err(err) => (String::new(), Vec::new(), String::new(), err),
-        };
-        let (starship_layout, starship_palette, starship_layouts, starship_error) =
-            match load_starship() {
-                Ok((layout, palette, layouts)) => (layout, palette, layouts, String::new()),
-                Err(err) => (String::new(), String::new(), Vec::new(), err),
-            };
         UsersPage {
             scroll: ScrollHandle::new(),
             notice: String::new(),
@@ -700,14 +601,6 @@ impl UsersPage {
             add_perms,
             add_limit_on: false,
             add_limit_field: make_field(cx, "GiB · blank means no limit", ""),
-            shell_current,
-            shell_choices,
-            zsh_prompt,
-            shell_error,
-            starship_layout,
-            starship_palette,
-            starship_layouts,
-            starship_error,
         }
     }
 
@@ -741,30 +634,6 @@ impl UsersPage {
                 self.load_error.clear();
             }
             Err(err) => self.load_error = err,
-        }
-    }
-
-    fn reload_shell(&mut self) {
-        match load_shell_choices() {
-            Ok((current, choices, prompt)) => {
-                self.shell_current = current;
-                self.shell_choices = choices;
-                self.zsh_prompt = prompt;
-                self.shell_error.clear();
-            }
-            Err(err) => self.shell_error = err,
-        }
-    }
-
-    fn reload_starship(&mut self) {
-        match load_starship() {
-            Ok((layout, palette, layouts)) => {
-                self.starship_layout = layout;
-                self.starship_palette = palette;
-                self.starship_layouts = layouts;
-                self.starship_error.clear();
-            }
-            Err(err) => self.starship_error = err,
         }
     }
 
@@ -1075,71 +944,6 @@ impl UsersPage {
     }
 
     // -- shell / prompt actions (hub verbs, KeybindsPage terminal card) --------
-
-    fn set_shell(&mut self, cx: &mut Context<Self>, key: String) {
-        let Some(choice) = self
-            .shell_choices
-            .iter()
-            .find(|choice| choice.key == key)
-            .cloned()
-        else {
-            return;
-        };
-        if key == self.shell_current {
-            return;
-        }
-        if !choice.installed {
-            self.shell_error = format!("{} is not installed.", choice.label);
-            cx.notify();
-            return;
-        }
-        self.shell_error.clear();
-        match backend::run(&["shell", "set", &key]) {
-            Ok(_) => self.set_notice(&format!("Login shell set to {}.", choice.label), false),
-            Err(err) => self.shell_error = err,
-        }
-        self.reload_shell();
-        cx.notify();
-    }
-
-    fn set_zsh_prompt(&mut self, cx: &mut Context<Self>, mode: String) {
-        if mode == self.zsh_prompt {
-            return;
-        }
-        self.shell_error.clear();
-        match backend::run(&["shell", "prompt", &mode]) {
-            Ok(_) => {}
-            Err(err) => self.shell_error = err,
-        }
-        self.reload_shell();
-        cx.notify();
-    }
-
-    fn set_starship_layout(&mut self, cx: &mut Context<Self>, layout: String) {
-        if layout == self.starship_layout {
-            return;
-        }
-        self.starship_error.clear();
-        match backend::run(&["starship", "set", &layout]) {
-            Ok(_) => {}
-            Err(err) => self.starship_error = err,
-        }
-        self.reload_starship();
-        cx.notify();
-    }
-
-    fn set_starship_palette(&mut self, cx: &mut Context<Self>, mode: String) {
-        if mode == self.starship_palette {
-            return;
-        }
-        self.starship_error.clear();
-        match backend::run(&["starship", "palette", &mode]) {
-            Ok(_) => {}
-            Err(err) => self.starship_error = err,
-        }
-        self.reload_starship();
-        cx.notify();
-    }
 
     // -- rendering --------------------------------------------------------------
 
@@ -1730,111 +1534,6 @@ impl UsersPage {
         )
         .into_any()
     }
-
-    fn shell_section(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let mut sections: Vec<gpui::AnyElement> = Vec::new();
-        sections.push(section_header("LOGIN SHELL & PROMPT — THIS ACCOUNT"));
-        if !self.shell_error.is_empty() {
-            sections.push(
-                div()
-                    .text_size(px(13.))
-                    .text_color(rgba(ERR))
-                    .child(self.shell_error.clone())
-                    .into_any(),
-            );
-        }
-
-        let mut shell_chips = div().flex().flex_row().flex_wrap().gap_1();
-        for (index, choice) in self.shell_choices.iter().enumerate() {
-            let selected = choice.key == self.shell_current;
-            let label = if choice.installed {
-                choice.label.clone()
-            } else {
-                format!("{} (not installed)", choice.label)
-            };
-            let picked = choice.key.clone();
-            shell_chips = shell_chips.child(
-                chip(("login-shell-choice", index as u64), &label, selected).on_click(cx.listener(
-                    move |this, _event, _window, cx| {
-                        this.set_shell(cx, picked.clone());
-                    },
-                )),
-            );
-        }
-        sections.push(row_shell(
-            "Shell",
-            "Account-wide; new terminals, TTYs and SSH sessions use this shell.",
-            shell_chips.into_any(),
-        ));
-
-        sections.push(row_shell(
-            "Zsh prompt",
-            "Used when Zsh is selected.",
-            self.segmented_plain(
-                cx,
-                "zsh-prompt",
-                &[("starship", "Starship"), ("oh-my-zsh", "Oh My Zsh")],
-                &self.zsh_prompt,
-                UsersPage::set_zsh_prompt,
-            ),
-        ));
-
-        let mut layout_chips = div().flex().flex_row().flex_wrap().gap_1();
-        for (index, layout) in self.starship_layouts.iter().enumerate() {
-            let picked = layout.clone();
-            layout_chips = layout_chips.child(
-                chip(
-                    ("starship-layout", index as u64),
-                    &starship_name(layout),
-                    *layout == self.starship_layout,
-                )
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    this.set_starship_layout(cx, picked.clone());
-                })),
-            );
-        }
-        sections.push(row_shell(
-            "Starship layout",
-            "Shared by Fish, Bash and Starship-powered Zsh.",
-            layout_chips.into_any(),
-        ));
-
-        sections.push(row_shell(
-            "Prompt palette",
-            "",
-            self.segmented_plain(
-                cx,
-                "starship-palette",
-                &[("fixed", "Fixed"), ("wallpaper", "Follow wallpaper")],
-                &self.starship_palette,
-                UsersPage::set_starship_palette,
-            ),
-        ));
-
-        if !self.starship_error.is_empty() {
-            sections.push(
-                div()
-                    .text_size(px(13.))
-                    .text_color(rgba(ERR))
-                    .child(self.starship_error.clone())
-                    .into_any(),
-            );
-        }
-        sections.push(
-            div()
-                .text_size(px(12.))
-                .text_color(rgba(FAINT))
-                .child("Custom: ~/.config/fish/user.fish · ~/.config/bash/user.bash · ~/.config/zsh/user.zsh · ~/.config/zsh/oh-my-zsh/")
-                .into_any(),
-        );
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .children(sections)
-            .into_any()
-    }
 }
 
 impl Render for UsersPage {
@@ -1878,7 +1577,6 @@ impl Render for UsersPage {
         for index in 0..self.users.len() {
             sections.push(self.user_card(index, cx));
         }
-        sections.push(self.shell_section(cx));
 
         div()
             .size_full()

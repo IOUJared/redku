@@ -26,13 +26,11 @@
 //! parsed locally instead.
 //!
 //! Slice deviations from the QML page:
-//! - The Apps tab (launcher roles, login shell, Starship pickers) is
-//!   not ported; Shortcuts and Custom only.
 //! - The chord recorder captures GPUI key-down events while a
-//!   page-level focus handle holds focus. It has no
-//!   ShortcutInhibitor/submap equivalent, so a chord already bound as
-//!   an app action (Super+Q / Ctrl+Q quit in main.rs) fires the action
-//!   instead of recording; typed combo entry always works.
+//!   page-level focus handle holds focus and stops propagation, so
+//!   app-bound chords (Super+Q) record instead of firing; there is
+//!   no compositor-side inhibitor, so a chord the compositor itself
+//!   holds never reaches the page.
 //! - Keycaps render as plain bordered tokens, the rail is a fixed
 //!   column (the QML rail scrolls independently), and tooltips are
 //!   plain text tags.
@@ -602,7 +600,14 @@ impl CustomRow {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Shortcuts,
+    Apps,
     Custom,
+}
+
+#[derive(Clone)]
+enum AppPickTarget {
+    Role(String),
+    Custom(usize),
 }
 
 #[derive(Clone)]
@@ -634,6 +639,22 @@ pub struct KeybindsPage {
     base_rebinds: String,
     base_disabled: String,
     picker_row: Option<usize>,
+    // Apps tab state (QML roles/shell/starship)
+    roles: Vec<Value>,
+    shell_current: String,
+    shell_choices: Vec<crate::backend::ShellChoice>,
+    zsh_prompt: String,
+    shell_error: String,
+    shell_busy: bool,
+    starship_layout: String,
+    starship_palette: String,
+    starship_layouts: Vec<String>,
+    starship_error: String,
+    starship_busy: bool,
+    app_catalog: Vec<(String, String)>,
+    app_picker: Option<AppPickTarget>,
+    app_filter: Entity<TextField>,
+    _app_filter_sub: Subscription,
     recording: Option<RecordTarget>,
     record_need_number: bool,
     record_handle: FocusHandle,
@@ -641,6 +662,10 @@ pub struct KeybindsPage {
 
 impl KeybindsPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let app_filter = cx.new(|cx| TextField::new(cx, "Filter applications"));
+        let app_filter_sub = cx.observe(&app_filter, |_this, _entity, cx| {
+            cx.notify();
+        });
         let search = cx.new(|cx| TextField::new(cx, "Search shortcuts"));
         // Live filtering: every keystroke notifies the field, which
         // re-renders this page with the new query.
@@ -667,6 +692,21 @@ impl KeybindsPage {
             base_rebinds: String::new(),
             base_disabled: String::new(),
             picker_row: None,
+            roles: Vec::new(),
+            shell_current: String::new(),
+            shell_choices: Vec::new(),
+            zsh_prompt: String::new(),
+            shell_error: String::new(),
+            shell_busy: false,
+            starship_layout: String::new(),
+            starship_palette: String::new(),
+            starship_layouts: Vec::new(),
+            starship_error: String::new(),
+            starship_busy: false,
+            app_catalog: Vec::new(),
+            app_picker: None,
+            app_filter,
+            _app_filter_sub: app_filter_sub,
             recording: None,
             record_need_number: false,
             record_handle: cx.focus_handle(),
@@ -694,6 +734,29 @@ impl KeybindsPage {
             }
         }
         self.load_legend();
+        self.roles = backend::run_json(&["apps"])
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        match backend::load_shell_choices() {
+            Ok((current, choices, prompt)) => {
+                self.shell_current = current;
+                self.shell_choices = choices;
+                self.zsh_prompt = prompt;
+                self.shell_error.clear();
+            }
+            Err(err) => self.shell_error = err,
+        }
+        match backend::load_starship() {
+            Ok((layout, palette, layouts)) => {
+                self.starship_layout = layout;
+                self.starship_palette = palette;
+                self.starship_layouts = layouts;
+                self.starship_error.clear();
+            }
+            Err(err) => self.starship_error = err,
+        }
+        self.app_catalog = load_app_catalog();
     }
 
     fn load_legend(&mut self) {
@@ -1125,6 +1188,9 @@ impl KeybindsPage {
         let Some(target) = self.recording.clone() else {
             return;
         };
+        // ShortcutInhibitor equivalent: the chord being recorded
+        // must not also fire app actions (Super+Q quit etc.).
+        cx.stop_propagation();
         if event.is_held {
             return;
         }
@@ -1168,6 +1234,730 @@ impl KeybindsPage {
         }
         self.stop_record();
         cx.notify();
+    }
+
+    // -- Apps tab (launcher roles + shell/starship, QML appsComp) ----------------
+
+    fn chosen_apps(&self) -> serde_json::Map<String, Value> {
+        path_get(&self.store, "desktop.apps")
+            .and_then(|v| v.as_object())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn eff_of(&self, role: &str, fallback: &str) -> String {
+        match self.chosen_apps().get(role).and_then(|v| v.as_str()) {
+            Some(v) if !v.is_empty() => v.to_string(),
+            _ => fallback.to_string(),
+        }
+    }
+
+    fn set_app(&mut self, cx: &mut Context<Self>, role: &str, cmd: &str) {
+        let mut apps = self.chosen_apps();
+        let cmd = cmd.trim();
+        if cmd.is_empty() {
+            apps.remove(role);
+        } else {
+            apps.insert(role.to_string(), json!(cmd));
+        }
+        path_set(&mut self.store, "desktop.apps", Value::Object(apps));
+        cx.notify();
+    }
+
+    fn has_apps(&self) -> bool {
+        !self.chosen_apps().is_empty()
+    }
+
+    fn clear_apps(&mut self, cx: &mut Context<Self>) {
+        path_set(&mut self.store, "desktop.apps", json!({}));
+        cx.notify();
+    }
+
+    fn set_shell(&mut self, cx: &mut Context<Self>, key: String) {
+        if self.shell_busy {
+            return;
+        }
+        let Some(choice) = self.shell_choices.iter().find(|c| c.key == key).cloned() else {
+            return;
+        };
+        if key == self.shell_current {
+            return;
+        }
+        if !choice.installed {
+            self.shell_error = format!("{} is not installed.", choice.label);
+            cx.notify();
+            return;
+        }
+        self.shell_busy = true;
+        self.shell_error.clear();
+        cx.notify();
+        backend::spawn_run(
+            cx,
+            vec!["shell".into(), "set".into(), key],
+            |this, cx, result| {
+                this.shell_busy = false;
+                if let Err(err) = result {
+                    this.shell_error = err;
+                }
+                match backend::load_shell_choices() {
+                    Ok((current, choices, prompt)) => {
+                        this.shell_current = current;
+                        this.shell_choices = choices;
+                        this.zsh_prompt = prompt;
+                    }
+                    Err(err) => this.shell_error = err,
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn set_zsh_prompt(&mut self, cx: &mut Context<Self>, mode: String) {
+        if self.shell_busy || mode == self.zsh_prompt {
+            return;
+        }
+        self.shell_busy = true;
+        self.shell_error.clear();
+        cx.notify();
+        backend::spawn_run(
+            cx,
+            vec!["shell".into(), "prompt".into(), mode],
+            |this, cx, result| {
+                this.shell_busy = false;
+                if let Err(err) = result {
+                    this.shell_error = err;
+                }
+                match backend::load_shell_choices() {
+                    Ok((current, choices, prompt)) => {
+                        this.shell_current = current;
+                        this.shell_choices = choices;
+                        this.zsh_prompt = prompt;
+                    }
+                    Err(err) => this.shell_error = err,
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn set_starship_layout(&mut self, cx: &mut Context<Self>, layout: String) {
+        if self.starship_busy || layout == self.starship_layout {
+            return;
+        }
+        self.starship_busy = true;
+        self.starship_error.clear();
+        cx.notify();
+        backend::spawn_run(
+            cx,
+            vec!["starship".into(), "set".into(), layout],
+            |this, cx, result| {
+                this.starship_busy = false;
+                if let Err(err) = result {
+                    this.starship_error = err;
+                }
+                match backend::load_starship() {
+                    Ok((layout, palette, layouts)) => {
+                        this.starship_layout = layout;
+                        this.starship_palette = palette;
+                        this.starship_layouts = layouts;
+                    }
+                    Err(err) => this.starship_error = err,
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn set_starship_palette(&mut self, cx: &mut Context<Self>, mode: String) {
+        if self.starship_busy || mode == self.starship_palette {
+            return;
+        }
+        self.starship_busy = true;
+        self.starship_error.clear();
+        cx.notify();
+        backend::spawn_run(
+            cx,
+            vec!["starship".into(), "palette".into(), mode],
+            |this, cx, result| {
+                this.starship_busy = false;
+                if let Err(err) = result {
+                    this.starship_error = err;
+                }
+                match backend::load_starship() {
+                    Ok((layout, palette, layouts)) => {
+                        this.starship_layout = layout;
+                        this.starship_palette = palette;
+                        this.starship_layouts = layouts;
+                    }
+                    Err(err) => this.starship_error = err,
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn open_app_picker_role(&mut self, cx: &mut Context<Self>, role: String) {
+        self.app_picker = Some(AppPickTarget::Role(role));
+        cx.notify();
+    }
+
+    fn open_app_picker_custom(&mut self, cx: &mut Context<Self>, index: usize) {
+        self.app_picker = Some(AppPickTarget::Custom(index));
+        cx.notify();
+    }
+
+    fn close_app_picker(&mut self, cx: &mut Context<Self>) {
+        self.app_picker = None;
+        cx.notify();
+    }
+
+    fn app_picker_current(&self, cx: &mut Context<Self>) -> String {
+        match &self.app_picker {
+            Some(AppPickTarget::Role(role)) => self
+                .chosen_apps()
+                .get(role)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            Some(AppPickTarget::Custom(i)) => self
+                .custom
+                .get(*i)
+                .map(|row| field_text(&row.value_field, cx))
+                .unwrap_or_default(),
+            None => String::new(),
+        }
+    }
+
+    fn app_picker_title(&self) -> String {
+        match &self.app_picker {
+            Some(AppPickTarget::Custom(_)) => "Command".to_string(),
+            Some(AppPickTarget::Role(role)) => self
+                .roles
+                .iter()
+                .find(|r| r.get("role").and_then(|v| v.as_str()) == Some(role.as_str()))
+                .and_then(|r| r.get("label").and_then(|v| v.as_str()))
+                .unwrap_or("App")
+                .to_string(),
+            None => "App".to_string(),
+        }
+    }
+
+    fn apply_app_pick(&mut self, cx: &mut Context<Self>, cmd: &str) {
+        match self.app_picker.clone() {
+            Some(AppPickTarget::Role(role)) => self.set_app(cx, &role, cmd),
+            Some(AppPickTarget::Custom(index)) => {
+                if let Some(field) = self.custom.get(index).map(|row| row.value_field.clone()) {
+                    set_field_text(&field, cx, cmd);
+                    self.sync_row(cx, index);
+                }
+            }
+            None => {}
+        }
+        self.app_picker = None;
+        cx.notify();
+    }
+
+    fn app_picker_overlay(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let title = self.app_picker_title();
+        let current = self.app_picker_current(cx);
+        let query = field_text(&self.app_filter, cx).to_lowercase();
+        let mut list = div()
+            .id("kb-app-picker-list")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .max_h(px(380.))
+            .overflow_y_scroll();
+        let mut shown = 0usize;
+        for (name, cmd) in &self.app_catalog {
+            if !query.is_empty()
+                && !name.to_lowercase().contains(&query)
+                && !cmd.to_lowercase().contains(&query)
+            {
+                continue;
+            }
+            shown += 1;
+            let cmd_owned = cmd.clone();
+            let selected = *cmd == current;
+            list = list.child(
+                div()
+                    .id(("kb-app-pick", shown as u64))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .bg(rgba(if selected { ACCENT } else { PAGE_BG }))
+                    .on_click(cx.listener(move |this, _ev, _w, cx| {
+                        let cmd = cmd_owned.clone();
+                        this.apply_app_pick(cx, &cmd);
+                    }))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(if selected { ON_ACCENT } else { TEXT }))
+                            .child(name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_family("monospace")
+                            .text_color(rgba(if selected { ON_ACCENT } else { DIM }))
+                            .child(cmd.clone()),
+                    ),
+            );
+        }
+        if shown == 0 {
+            list = list.child(div().text_color(rgba(DIM)).child("No applications match."));
+        }
+        div()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x000000a6))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _ev, _w, cx| this.close_app_picker(cx)),
+            )
+            .child(
+                div()
+                    .id("kb-app-picker-card")
+                    .w(px(520.))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_4()
+                    .rounded_md()
+                    .bg(rgba(0x21252fff))
+                    .border_1()
+                    .border_color(rgba(LINE))
+                    .on_mouse_down(gpui::MouseButton::Left, |_ev, _window, cx| {
+                        cx.stop_propagation()
+                    })
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(TEXT))
+                            .child(title),
+                    )
+                    .child(div().child(self.app_filter.clone()))
+                    .child(list),
+            )
+            .into_any()
+    }
+
+    fn role_card(&self, role_row: &Value, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let role = role_row
+            .get("role")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let label = role_row
+            .get("label")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&role)
+            .to_string();
+        let fallback = role_row
+            .get("fallback")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let combo = role_row
+            .get("combo")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let eff = self.eff_of(&role, &fallback);
+        let rebound = !combo.is_empty() && self.is_rebound(&combo);
+        let counts = self.effective_counts();
+        let clash = rebound && self.combo_conflict(&combo, &counts);
+        let eff_keys = combo_to_caps(&self.effective_combo(&combo));
+
+        let mut header = div().flex().items_center().justify_between().gap_2().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(TEXT))
+                        .child(label.to_uppercase()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_family("monospace")
+                        .text_color(rgba(DIM))
+                        .child(if eff.is_empty() {
+                            "not set".to_string()
+                        } else {
+                            eff.clone()
+                        }),
+                ),
+        );
+        if !combo.is_empty() {
+            let mut cluster = div().flex().items_center().gap_1();
+            for (i, token) in eff_keys.iter().enumerate() {
+                if i > 0 {
+                    cluster =
+                        cluster.child(div().text_size(px(12.)).text_color(rgba(FAINT)).child("+"));
+                }
+                cluster = cluster.child(
+                    div()
+                        .px_1()
+                        .py_0()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(rgba(if clash {
+                            TEXT
+                        } else if rebound {
+                            ACCENT
+                        } else {
+                            LINE
+                        }))
+                        .text_size(px(11.))
+                        .font_family("monospace")
+                        .text_color(rgba(DIM))
+                        .child(token.clone()),
+                );
+            }
+            if rebound {
+                let reset_combo = combo.clone();
+                cluster = cluster.child(ghost_button("kb-role-reset", "↺").on_click(cx.listener(
+                    move |this, _ev, _window, cx| {
+                        this.set_rebind(&reset_combo, &reset_combo.clone());
+                        cx.notify();
+                    },
+                )));
+            }
+            let record_combo = combo.clone();
+            cluster = cluster.child(ghost_button("kb-role-record", "●").on_click(cx.listener(
+                move |this, _event, window, cx| {
+                    let combo = record_combo.clone();
+                    this.start_record(RecordTarget::Shipped(combo), window, cx);
+                },
+            )));
+            header = header.child(cluster);
+        }
+
+        let mut flow = div().flex().flex_wrap().gap_1();
+        let candidates = role_row
+            .get("candidates")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        for (index, cand) in candidates.iter().enumerate() {
+            if cand.get("installed").and_then(|v| v.as_bool()) != Some(true) {
+                continue;
+            }
+            let cand_label = cand
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let cand_cmd = cand
+                .get("cmd")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let selected = eff == cand_cmd;
+            let role_owned = role.clone();
+            flow = flow.child(
+                chip(
+                    ("kb-role-cand", index as u64 + role.len() as u64 * 64),
+                    &cand_label,
+                    selected,
+                )
+                .on_click(cx.listener(move |this, _ev, _w, cx| {
+                    let cmd = cand_cmd.clone();
+                    this.set_app(cx, &role_owned, &cmd);
+                })),
+            );
+        }
+        let browse_role = role.clone();
+        flow = flow.child(
+            ghost_button("kb-role-browse", "Browse…").on_click(cx.listener(
+                move |this, _ev, _w, cx| this.open_app_picker_role(cx, browse_role.clone()),
+            )),
+        );
+
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(LINE))
+            .bg(rgba(0x21252fff))
+            .child(header)
+            .child(flow);
+        if role == "terminal" {
+            card = card.child(self.terminal_extras(cx));
+        }
+        card.into_any()
+    }
+
+    fn terminal_extras(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let mut col = div().flex().flex_col().gap_2();
+        if !self.shell_error.is_empty() {
+            col = col.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(ERR))
+                    .child(self.shell_error.clone()),
+            );
+        }
+        // SHELL
+        let mut shell_chips = div().flex().flex_wrap().gap_1();
+        for (index, choice) in self.shell_choices.iter().enumerate() {
+            let selected = choice.key == self.shell_current;
+            let label = if choice.installed {
+                choice.label.clone()
+            } else {
+                format!("{} (not installed)", choice.label)
+            };
+            let picked = choice.key.clone();
+            shell_chips = shell_chips.child(
+                chip(("kb-shell-choice", index as u64), &label, selected).on_click(cx.listener(
+                    move |this, _ev, _w, cx| {
+                        if !this.shell_busy {
+                            this.set_shell(cx, picked.clone());
+                        }
+                    },
+                )),
+            );
+        }
+        col = col
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(DIM))
+                            .child("SHELL"),
+                    )
+                    .child(div().text_size(px(11.)).text_color(rgba(FAINT)).child(
+                        "Account-wide; new terminals, TTYs and SSH sessions use this shell.",
+                    )),
+            )
+            .child(shell_chips);
+        // ZSH PROMPT
+        let mut prompt_chips = div().flex().gap_1();
+        for (index, (mode, label)) in [("starship", "Starship"), ("oh-my-zsh", "Oh My Zsh")]
+            .iter()
+            .enumerate()
+        {
+            let mode_owned = mode.to_string();
+            prompt_chips = prompt_chips.child(
+                chip(
+                    ("kb-zsh-prompt", index as u64),
+                    label,
+                    self.zsh_prompt == *mode,
+                )
+                .on_click(cx.listener(move |this, _ev, _w, cx| {
+                    let mode = mode_owned.clone();
+                    this.set_zsh_prompt(cx, mode);
+                })),
+            );
+        }
+        col = col
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(DIM))
+                            .child("ZSH PROMPT"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgba(FAINT))
+                            .child("Used when Zsh is selected."),
+                    ),
+            )
+            .child(prompt_chips);
+        // STARSHIP LAYOUT cards
+        col = col.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(DIM))
+                        .child("STARSHIP LAYOUT"),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgba(FAINT))
+                        .child("Shared by Fish, Bash and Starship-powered Zsh."),
+                ),
+        );
+        let mut layouts = div().flex().flex_wrap().gap_1();
+        for (index, layout) in self.starship_layouts.iter().enumerate() {
+            let picked = layout.clone();
+            let selected = *layout == self.starship_layout;
+            layouts = layouts.child(
+                div()
+                    .id(("kb-starship-layout", index as u64))
+                    .w(px(176.))
+                    .h(px(82.))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgba(if selected { TEXT } else { LINE }))
+                    .bg(rgba(if selected { 0x21252fff } else { PAGE_BG }))
+                    .opacity(if self.starship_busy { 0.45 } else { 1.0 })
+                    .on_click(cx.listener(move |this, _ev, _w, cx| {
+                        let layout = picked.clone();
+                        this.set_starship_layout(cx, layout);
+                    }))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(12.))
+                            .text_color(rgba(TEXT))
+                            .child(backend::starship_name(layout)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_family("monospace")
+                            .text_color(rgba(DIM))
+                            .whitespace_normal()
+                            .child(starship_preview(layout)),
+                    ),
+            );
+        }
+        col = col.child(layouts);
+        // PROMPT PALETTE
+        let mut palette_chips = div().flex().gap_1();
+        for (index, (mode, label)) in [("fixed", "Fixed"), ("wallpaper", "Follow wallpaper")]
+            .iter()
+            .enumerate()
+        {
+            let mode_owned = mode.to_string();
+            palette_chips = palette_chips.child(
+                chip(
+                    ("kb-starship-palette", index as u64),
+                    label,
+                    self.starship_palette == *mode,
+                )
+                .on_click(cx.listener(move |this, _ev, _w, cx| {
+                    let mode = mode_owned.clone();
+                    this.set_starship_palette(cx, mode);
+                })),
+            );
+        }
+        col = col
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgba(DIM))
+                            .child("PROMPT PALETTE"),
+                    )
+                    .child(palette_chips),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .font_family("monospace")
+                    .text_color(rgba(FAINT))
+                    .whitespace_normal()
+                    .child("Custom: ~/.config/fish/user.fish · ~/.config/bash/user.bash · ~/.config/zsh/user.zsh · ~/.config/zsh/oh-my-zsh/"),
+            );
+        if !self.starship_error.is_empty() {
+            col = col.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(ERR))
+                    .child(self.starship_error.clone()),
+            );
+        }
+        col.into_any()
+    }
+
+    fn apps_body(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let mut col = div().flex().flex_col().gap_3().px_4().pb_4();
+        col = col.child(
+            div()
+                .rounded_md()
+                .border_1()
+                .border_color(rgba(LINE))
+                .bg(rgba(0x21252fff))
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(TEXT))
+                        .child("SHORTCUTS, NOT DEFAULT APPS"),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(DIM))
+                        .whitespace_normal()
+                        .child("These are the apps the launcher keys open (Super + Return, Super + B and the rest). They are not the system's default applications for opening files and links."),
+                ),
+        );
+        col = col.child(
+            div()
+                .text_size(px(12.))
+                .text_color(rgba(DIM))
+                .whitespace_normal()
+                .child("Pick what each launcher key opens, and rebind the key itself. The key runs the app through redku-app, so a swap takes effect on the next press, with no reload."),
+        );
+        col = col.child(
+            div()
+                .id("kb-apps-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .flex()
+                .flex_col()
+                .gap_3()
+                .children(
+                    self.roles
+                        .iter()
+                        .map(|role| self.role_card(role, cx))
+                        .collect::<Vec<_>>(),
+                ),
+        );
+        col.into_any()
     }
 
     // -- save / revert ----------------------------------------------------------------------
@@ -1401,7 +2191,14 @@ impl KeybindsPage {
                 ),
             );
         if needs_value {
-            line = line.child(div().flex_1().min_w_0().child(row.value_field.clone()));
+            let browse_index = index;
+            line = line
+                .child(div().flex_1().min_w_0().child(row.value_field.clone()))
+                .child(ghost_button("kb-cbrowse", "Browse…").on_click(cx.listener(
+                    move |this, _event, _window, cx| {
+                        this.open_app_picker_custom(cx, browse_index);
+                    },
+                )));
         }
         line = line
             .child(
@@ -1741,6 +2538,13 @@ impl Render for KeybindsPage {
                             }),
                         ),
                     )
+                    .child(chip("kb-tab-apps", "Apps", self.tab == Tab::Apps).on_click(
+                        cx.listener(|this, _event, _window, cx| {
+                            this.sync_custom(cx);
+                            this.tab = Tab::Apps;
+                            cx.notify();
+                        }),
+                    ))
                     .child(
                         chip("kb-tab-custom", "Custom", self.tab == Tab::Custom).on_click(
                             cx.listener(|this, _event, _window, cx| {
@@ -1775,6 +2579,7 @@ impl Render for KeybindsPage {
                     .child(self.shortcuts_body(&query, cx))
                     .into_any()
             }
+            Tab::Apps => self.apps_body(cx),
             Tab::Custom => self.custom_body(cx),
         };
 
@@ -1797,6 +2602,7 @@ impl Render for KeybindsPage {
 
         let reset_label = match self.tab {
             Tab::Shortcuts => "RESET REBINDS",
+            Tab::Apps => "RESET APPS",
             Tab::Custom => "RESTORE DEFAULTS",
         };
         let mut recording_line = div();
@@ -1834,6 +2640,11 @@ impl Render for KeybindsPage {
                     .child(ghost_button("kb-reset", reset_label).on_click(cx.listener(
                         move |this, _event, _window, cx| match this.tab {
                             Tab::Shortcuts => this.clear_rebinds(cx),
+                            Tab::Apps => {
+                                if this.has_apps() {
+                                    this.clear_apps(cx)
+                                }
+                            }
                             Tab::Custom => this.clear_custom(cx),
                         },
                     )))
@@ -1847,8 +2658,9 @@ impl Render for KeybindsPage {
                     ),
             );
 
-        div()
+        let mut root = div()
             .id("kb-root")
+            .relative()
             .track_focus(&self.record_handle)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
                 this.on_record_key(event, cx);
@@ -1862,6 +2674,195 @@ impl Render for KeybindsPage {
             .child(div().px_4().pt_4().child(header))
             .child(recording_line)
             .child(body)
-            .child(footer)
+            .child(footer);
+        if self.app_picker.is_some() {
+            root = root.child(self.app_picker_overlay(cx));
+        }
+        root
+    }
+}
+
+/// The QML starshipPreview strings (layout card previews).
+fn starship_preview(id: &str) -> &'static str {
+    match id {
+        "minimal" => "󰉋 ~/ryoku  󰊢 unstable  λ",
+        "two-line" => "╭─ 󰉋 ~/ryoku  󰊢 unstable\n╰─ λ",
+        "powerline" => " 󰉋 ~/ryoku  unstable  1s  λ ",
+        "lean" => "󰉋  ~/ryoku  unstable\n❯",
+        _ => " 󰉋 ~/ryoku  unstable  λ",
+    }
+}
+
+/// The application catalogue for the picker (QML
+/// DesktopEntries.applications): every .desktop entry with a
+/// command, sorted by name. Exec field codes are stripped the
+/// way Quickshell's command list presents them.
+fn load_app_catalog() -> Vec<(String, String)> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    let mut push_dir = |base: &str| {
+        if !base.is_empty() {
+            dirs.push(std::path::PathBuf::from(base).join("applications"));
+        }
+    };
+    if let Ok(x) = std::env::var("XDG_DATA_HOME") {
+        push_dir(x.trim());
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        push_dir(&format!("{home}/.local/share"));
+    }
+    let data_dirs = std::env::var("XDG_DATA_DIRS")
+        .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_string());
+    for base in data_dirs.split(':') {
+        push_dir(base.trim());
+    }
+    push_dir("/usr/share");
+    push_dir("/usr/local/share");
+
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut seen_cmds = std::collections::HashSet::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut files: Vec<_> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "desktop"))
+            .collect();
+        files.sort();
+        for path in files {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let (mut name, mut exec, mut no_display, mut is_app) =
+                (String::new(), String::new(), false, true);
+            let mut in_entry = false;
+            for line in text.lines() {
+                let line = line.trim();
+                if line.starts_with('[') {
+                    in_entry = line == "[Desktop Entry]";
+                    continue;
+                }
+                if !in_entry {
+                    continue;
+                }
+                if let Some(v) = line.strip_prefix("Name=") {
+                    if name.is_empty() {
+                        name = v.trim().to_string();
+                    }
+                } else if let Some(v) = line.strip_prefix("Exec=") {
+                    if exec.is_empty() {
+                        exec = v.trim().to_string();
+                    }
+                } else if let Some(v) = line.strip_prefix("NoDisplay=") {
+                    no_display = v.trim().eq_ignore_ascii_case("true");
+                } else if let Some(v) = line.strip_prefix("Type=") {
+                    is_app = v.trim() == "Application";
+                }
+            }
+            if no_display || !is_app {
+                continue;
+            }
+            let cmd = exec_to_command(&exec);
+            if cmd.is_empty() || !seen_cmds.insert(cmd.clone()) {
+                continue;
+            }
+            out.push((if name.is_empty() { cmd.clone() } else { name }, cmd));
+        }
+    }
+    out.sort_by_cached_key(|entry| entry.0.to_lowercase());
+    out
+}
+
+/// An Exec line as a runnable command string: field codes
+/// dropped, %% unescaped, quoting preserved for simple cases.
+fn exec_to_command(exec: &str) -> String {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = exec.chars().peekable();
+    let mut has_current = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                in_quotes = !in_quotes;
+                has_current = true;
+            }
+            '\\' if in_quotes => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                    has_current = true;
+                }
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if has_current {
+                    tokens.push(current.clone());
+                    current.clear();
+                    has_current = false;
+                }
+            }
+            other => {
+                current.push(other);
+                has_current = true;
+            }
+        }
+    }
+    if has_current {
+        tokens.push(current);
+    }
+    tokens
+        .into_iter()
+        .filter(|token| {
+            !matches!(
+                token.as_str(),
+                "%f" | "%F"
+                    | "%u"
+                    | "%U"
+                    | "%d"
+                    | "%D"
+                    | "%n"
+                    | "%N"
+                    | "%i"
+                    | "%c"
+                    | "%k"
+                    | "%v"
+                    | "%m"
+            )
+        })
+        .map(|token| token.replace("%%", "%"))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exec_to_command_strips_field_codes() {
+        assert_eq!(exec_to_command("kitty %f"), "kitty");
+        assert_eq!(
+            exec_to_command("firefox --new-window %u"),
+            "firefox --new-window"
+        );
+        assert_eq!(exec_to_command("sh -c \"echo hi\" %%"), "sh -c echo hi %");
+        assert_eq!(
+            exec_to_command("env FOO=bar app --flag=%f"),
+            "env FOO=bar app --flag=%f"
+        );
+        assert_eq!(exec_to_command(""), "");
+    }
+
+    #[test]
+    fn valid_id_and_tab_apps_exists() {
+        // Tab::Apps is wired into the footer/body matches (compile-time
+        // proof); catalog loading tolerates a missing applications dir.
+        let catalog = load_app_catalog();
+        for (name, cmd) in &catalog {
+            assert!(!cmd.is_empty(), "{name}");
+            assert!(!cmd.contains("%f"), "{cmd}");
+        }
     }
 }

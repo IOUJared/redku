@@ -240,3 +240,105 @@ pub fn bar_layout() -> Result<BarLayout, String> {
         right: lane("right"),
     })
 }
+
+// --- login shell + prompt (shared by Keybinds Apps tab) ---------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShellChoice {
+    pub key: String,
+    pub label: String,
+    pub installed: bool,
+}
+
+/// `redku-hub shell get` → (current, choices, zshPrompt).
+pub fn load_shell_choices() -> Result<(String, Vec<ShellChoice>, String), String> {
+    let value = run_json(&["shell", "get"])?;
+    let choices = value
+        .get("choices")
+        .and_then(|v| v.as_array())
+        .map(|rows| {
+            rows.iter()
+                .map(|row| ShellChoice {
+                    key: row
+                        .get("key")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    label: row
+                        .get("label")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    installed: row
+                        .get("installed")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                })
+                .filter(|choice| !choice.key.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok((
+        value
+            .get("current")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        choices,
+        value
+            .get("zshPrompt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+    ))
+}
+
+const STARSHIP_ORDER: &[&str] = &["pill", "minimal", "two-line", "powerline", "lean"];
+
+pub fn starship_name(id: &str) -> String {
+    match id {
+        "pill" => "Pill".to_string(),
+        "minimal" => "Minimal".to_string(),
+        "two-line" => "Two line".to_string(),
+        "powerline" => "Powerline".to_string(),
+        "lean" => "Lean".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Known five layouts first, then the rest (orderedStarshipLayouts).
+pub fn ordered_layouts(ids: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = STARSHIP_ORDER
+        .iter()
+        .filter(|id| ids.iter().any(|known| known == **id))
+        .map(|id| id.to_string())
+        .collect();
+    for id in ids {
+        if !STARSHIP_ORDER.contains(&id.as_str()) {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
+/// `redku-hub starship get|list` → (layout, palette, ordered layouts).
+pub fn load_starship() -> Result<(String, String, Vec<String>), String> {
+    let state = run_json(&["starship", "get"])?;
+    let list = run_json(&["starship", "list"])?;
+    let ids: Vec<String> = list
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let get = |key: &str| {
+        state
+            .get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    Ok((get("layout"), get("palette"), ordered_layouts(&ids)))
+}
