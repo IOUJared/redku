@@ -352,7 +352,7 @@ fn user_dirs_pictures(path: &std::path::Path) -> Option<String> {
 }
 
 /// Lexical `filepath.Clean`: collapses `.`/`..`/duplicate separators.
-fn path_clean(path: &str) -> String {
+pub(crate) fn path_clean(path: &str) -> String {
     let absolute = path.starts_with('/');
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
@@ -441,7 +441,7 @@ pub fn user_edits_dir() -> String {
         .into_owned()
 }
 
-fn make_dir_all_0755(dir: &std::path::Path) -> Result<(), String> {
+pub(crate) fn make_dir_all_0755(dir: &std::path::Path) -> Result<(), String> {
     use std::os::unix::fs::DirBuilderExt as _;
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true).mode(0o755);
@@ -510,6 +510,22 @@ pub fn write_file_atomic(path: &str, contents: &str, mode: u32) -> Result<(), St
         let _ = std::fs::remove_file(&tmp_path);
     }
     result
+}
+
+/// Writes `contents` to `path` at `mode` (created with that mode,
+/// truncated otherwise), mirroring Go's `os.WriteFile`.
+pub fn write_file(path: &str, contents: &str, mode: u32) -> Result<(), String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(mode)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(contents.as_bytes())
+        .map_err(|e| e.to_string())
 }
 
 /// Replaces `path` whole with `contents` at the given octal `mode`. A target
@@ -856,6 +872,58 @@ pub fn mount_btrfs_top(dev: &str) -> Result<BtrfsTopMount, String> {
         sudo: use_sudo,
     })
 }
+/// Shared env-mutating test scaffolding (env is process-global, so tests
+/// that set it hold [`env_lock`]).
+#[cfg(test)]
+pub(crate) mod testenv {
+    use std::path::PathBuf;
+
+    /// Serializes tests that mutate process env (HOME, XDG_*): env is
+    /// process-global and cargo runs tests on parallel threads.
+    pub(crate) fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) struct EnvGuard {
+        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    }
+
+    impl EnvGuard {
+        pub(crate) fn set(vars: &[(&'static str, &str)]) -> EnvGuard {
+            let mut saved = Vec::new();
+            for (key, value) in vars {
+                saved.push((*key, std::env::var_os(key)));
+                std::env::set_var(key, value);
+            }
+            EnvGuard { saved }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (key, value) in &self.saved {
+                match value {
+                    Some(v) => std::env::set_var(key, v),
+                    None => std::env::remove_var(key),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn temp_dir(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("redku-cli-{label}-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -891,50 +959,7 @@ mod tests {
         assert_eq!(parse_installed_version("a b c"), "");
     }
 
-    /// Serializes tests that mutate process env (HOME, XDG_*): env is
-    /// process-global and cargo runs tests on parallel threads.
-    fn env_lock() -> std::sync::MutexGuard<'static, ()> {
-        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-        LOCK.get_or_init(|| std::sync::Mutex::new(()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    struct EnvGuard {
-        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
-    }
-
-    impl EnvGuard {
-        fn set(vars: &[(&'static str, &str)]) -> EnvGuard {
-            let mut saved = Vec::new();
-            for (key, value) in vars {
-                saved.push((*key, std::env::var_os(key)));
-                std::env::set_var(key, value);
-            }
-            EnvGuard { saved }
-        }
-    }
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            for (key, value) in &self.saved {
-                match value {
-                    Some(v) => std::env::set_var(key, v),
-                    None => std::env::remove_var(key),
-                }
-            }
-        }
-    }
-
-    fn temp_dir(label: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("redku-cli-{label}-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create temp dir");
-        dir
-    }
+    use super::testenv::{env_lock, temp_dir, EnvGuard};
 
     #[test]
     fn fstab_btrfs_root_passes_by_other_root_entries() {

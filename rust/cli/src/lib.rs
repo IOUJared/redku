@@ -8,6 +8,7 @@
 //! them until each lands its parity gate and the packaging cutover flips.
 
 pub mod sys;
+pub mod updater;
 pub mod version;
 pub mod wm;
 
@@ -52,14 +53,18 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Err(message) => die(&message),
         },
         "wm" => wm::run(rest),
+        "materialize" => match updater::materialize::materialize() {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         "-h" | "--help" | "help" | "" => {
             print!("{USAGE}");
             0
         }
         // Commands the Go binary wires but this slice does not port yet.
-        "update" | "materialize" | "reset" | "owner" | "rollback" | "boot-guard" | "boot-menu"
-        | "snapshots" | "status" | "deploy" | "recovery" | "plugin" | "doctor" | "verify"
-        | "debug" | "keyring" | "security-key" | "keyboard" | "import" => die(&format!(
+        "update" | "reset" | "owner" | "rollback" | "boot-guard" | "boot-menu" | "snapshots"
+        | "status" | "deploy" | "recovery" | "plugin" | "doctor" | "verify" | "debug"
+        | "keyring" | "security-key" | "keyboard" | "import" => die(&format!(
             "the {command} command is not yet ported to the Rust CLI"
         )),
         other => die(&format!("unknown command: {other}")),
