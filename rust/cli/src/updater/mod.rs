@@ -9,12 +9,15 @@
 //! implementations. `materialize()` is the production entry; tests pass
 //! recording stubs.
 
+pub mod abort;
 pub mod account_seed;
 pub mod bootguard;
 pub mod bootmenu;
+pub mod capture;
 pub mod materialize;
 pub mod owner;
 pub mod reset;
+pub mod watch;
 
 use std::path::PathBuf;
 use std::rc::Rc;
