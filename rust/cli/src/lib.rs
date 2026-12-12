@@ -57,14 +57,18 @@ fn dispatch(command: &str, rest: &[String]) -> i32 {
             Ok(()) => 0,
             Err(message) => die(&message),
         },
+        "owner" => match updater::owner::owner(rest) {
+            Ok(()) => 0,
+            Err(message) => die(&message),
+        },
         "-h" | "--help" | "help" | "" => {
             print!("{USAGE}");
             0
         }
         // Commands the Go binary wires but this slice does not port yet.
-        "update" | "reset" | "owner" | "rollback" | "boot-guard" | "boot-menu" | "snapshots"
-        | "status" | "deploy" | "recovery" | "plugin" | "doctor" | "verify" | "debug"
-        | "keyring" | "security-key" | "keyboard" | "import" => die(&format!(
+        "update" | "reset" | "rollback" | "boot-guard" | "boot-menu" | "snapshots" | "status"
+        | "deploy" | "recovery" | "plugin" | "doctor" | "verify" | "debug" | "keyring"
+        | "security-key" | "keyboard" | "import" => die(&format!(
             "the {command} command is not yet ported to the Rust CLI"
         )),
         other => die(&format!("unknown command: {other}")),

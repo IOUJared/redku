@@ -93,7 +93,7 @@ fn split_after_newline(body: &[u8]) -> Vec<&[u8]> {
 
 // generatedSeed: base files seeded once on a fresh install, then never
 // clobbered or pruned by an update. The machine owns them after first boot.
-fn generated_seed_set() -> &'static HashSet<String> {
+pub(crate) fn generated_seed_set() -> &'static HashSet<String> {
     static SEED: OnceLock<HashSet<String>> = OnceLock::new();
     SEED.get_or_init(|| {
         let mut seed: HashSet<String> = [
@@ -123,7 +123,7 @@ fn generated_seed_set() -> &'static HashSet<String> {
 
 // nvim is seeded like ghostty: Redku lays its LazyVim starting point once,
 // then the config is the user's.
-fn is_seed(rel: &str) -> bool {
+pub(crate) fn is_seed(rel: &str) -> bool {
     generated_seed_set().contains(rel) || rel.starts_with("nvim/")
 }
 
@@ -441,7 +441,7 @@ fn join_str(root: &str, rel: &str) -> String {
 }
 
 /// The quickshell tree is the shell itself; a stale fork there breaks it.
-fn forkable(rel: &str) -> bool {
+pub(crate) fn forkable(rel: &str) -> bool {
     !rel.starts_with("quickshell/") && !sys::is_live_owned_config(rel)
 }
 
@@ -451,7 +451,7 @@ fn hash_bytes(body: &[u8]) -> String {
 
 /// Every regular file under `root`, slash-separated relative paths,
 /// sorted. Mirrors Go's `walkRel`.
-fn walk_rel(root: &str) -> Result<Vec<String>, String> {
+pub(crate) fn walk_rel(root: &str) -> Result<Vec<String>, String> {
     let root_path = Path::new(root);
     let mut rels = Vec::new();
     walk_rel_into(root_path, root_path, &mut rels)?;
@@ -508,7 +508,7 @@ fn parent_rel(rel: &str) -> String {
 
 /// Manifest lines are "path<TAB>sha256"; an older line without a hash
 /// still prunes, it just cannot tell a hand edit apart.
-fn read_manifest(path: &str) -> Vec<String> {
+pub(crate) fn read_manifest(path: &str) -> Vec<String> {
     let Ok(body) = fs::read_to_string(path) else {
         return Vec::new();
     };

@@ -351,6 +351,18 @@ fn user_dirs_pictures(path: &std::path::Path) -> Option<String> {
     None
 }
 
+/// `filepath.Base`: the last path element (`"/"` → `"/"`, `""` → `"."`).
+pub(crate) fn path_base(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return if path.starts_with('/') { "/" } else { "." };
+    }
+    match trimmed.rfind('/') {
+        Some(i) => &trimmed[i + 1..],
+        None => trimmed,
+    }
+}
+
 /// Lexical `filepath.Clean`: collapses `.`/`..`/duplicate separators.
 pub(crate) fn path_clean(path: &str) -> String {
     let absolute = path.starts_with('/');

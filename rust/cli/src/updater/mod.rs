@@ -11,6 +11,7 @@
 
 pub mod account_seed;
 pub mod materialize;
+pub mod owner;
 
 use std::path::PathBuf;
 use std::rc::Rc;
