@@ -21,7 +21,7 @@ license=('GPL-3.0-or-later' 'MIT')
 # satisfied; `redku-desktop-hyprland` is the variant the Hyprland login entry
 # would otherwise ask for.
 provides=('redku-desktop-hyprland' 'redku-desktop-compositor')
-makedepends=('go' 'rust' 'cmake' 'ninja')
+makedepends=('rust' 'cmake' 'ninja')
 depends=(
   # compositor, its session helpers and its portal
   'hyprland'
@@ -104,23 +104,11 @@ build() {
   local out="$srcdir/out" qml="$srcdir/qml"
   mkdir -p "$out" "$qml"
 
-  # Go helper: the CLI is not ported yet. CGO is off so the binary does not
-  # pick up a glibc floor above the one the rest of the package has; PIE and
-  # stripped symbols match the Arch hardening flags. The vendor tree makes
-  # the build offline.
-  local -a gobuild=(go build -trimpath -buildmode=pie -ldflags='-s -w')
-  (
-    cd "$_repo/ryoku/cli"
-    export CGO_ENABLED=0
-    "${gobuild[@]}" -mod=vendor -o "$out/redku" .
-  )
-
-  # Rust programs (the rewrite/rust-gpui ports that passed their parity
-  # gates): the hub backend, the shell daemon, the wm provider, the
-  # palette bridge, the GPUI Hub window and the host service. The vendored
-  # tree under rust/vendor (wired by rust/.cargo/config.toml) makes the
-  # build offline; the target dir stays in $srcdir so the checkout stays
-  # clean.
+  # Rust programs: every Go program has passed its parity gate and cut
+  # over (the Go tree is frozen as the parity spec), so the package builds
+  # only from rust/. The vendored tree under rust/vendor (wired by
+  # rust/.cargo/config.toml) makes the build offline; the target dir stays
+  # in $srcdir so the checkout stays clean.
   (
     cd "$_repo/rust"
     # makepkg's `lto` option injects -flto=auto into CFLAGS/CXXFLAGS/
@@ -131,10 +119,10 @@ build() {
     export CARGO_NET_OFFLINE=true
     export CARGO_TARGET_DIR="$srcdir/cargo-target"
     cargo build --release --locked --offline \
-      -p redku-hub-backend -p redku-shell -p redku-wm-hyprland \
+      -p redku -p redku-hub-backend -p redku-shell -p redku-wm-hyprland \
       -p redku-palette-bridge -p redku-hub-ui -p redku-host
     local bin
-    for bin in redku-hub redku-shell redku-wm-hyprland \
+    for bin in redku redku-hub redku-shell redku-wm-hyprland \
       redku-palette-bridge redku-hub-ui redku-host; do
       install -Dm755 "$CARGO_TARGET_DIR/release/$bin" "$out/$bin"
       strip "$out/$bin"
@@ -148,7 +136,6 @@ build() {
 }
 
 check() {
-  ( cd "$_repo/ryoku/cli" && go test -count=1 ./... )
   (
     cd "$_repo/rust"
     unset CFLAGS CXXFLAGS LDFLAGS

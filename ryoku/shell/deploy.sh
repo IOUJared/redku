@@ -542,10 +542,9 @@ if [[ $package_manager == xbps ]]; then
   converge_void_packages
 fi
 
-# Building the desktop from a checkout needs the Go toolchain (cmake/ninja and
-# makepkg below self-gate; go is the one hard requirement). A packaged box that
-# was switched to a checkout channel without it would otherwise die here with a
-# bare "go: command not found"; name the problem and the fix.
+# The shipped programs are Rust now, but an app may still carry a Go
+# helper; name the missing toolchain instead of a bare "go: command not
+# found" when one is present.
 if ! command -v go >/dev/null 2>&1; then
   printf '  the Go toolchain is required to build the desktop from a checkout, but go is not installed.\n' >&2
   case "$package_manager" in
@@ -650,8 +649,8 @@ say "installed $bindir/redku-hub"
 install -m755 "$repo_root/rust/target/release/redku-hub-ui" "$bindir/redku-hub-ui"
 say "installed $bindir/redku-hub-ui"
 piece cli "the redku command"
-build_go "$here/../cli" redku
-build_go "$here/../cli" redku-host ./cmd/ryoku-host
+build_rust redku
+build_rust redku-host
 # An app may carry Go helper(s): a subdir with a go.mod builds to a bin named
 # for the module. They compile with the CLI piece because they are command-line
 # helpers rather than part of the app surface.
@@ -667,7 +666,7 @@ for appdir in "$here"/../apps/*/; do
   done
 done
 piece_end
-install -m755 "$here/../cli/redku" "$bindir/redku"
+install -m755 "$repo_root/rust/target/release/redku" "$bindir/redku"
 # every system helper the package ships to /usr/bin, by the same globs, so a new
 # hardware or container helper reaches a checkout the moment it lands.
 for s in "$here/../../system/hardware"/*/redku-* "$here/../../system/containers"/redku-*; do
@@ -705,7 +704,7 @@ if command -v sudo >/dev/null 2>&1; then
     fi
     _priv_install "$@"
   }
-  _priv_install "$here/../cli/redku-host" /usr/bin/redku-host 755
+  _priv_install "$repo_root/rust/target/release/redku-host" /usr/bin/redku-host 755
   # `redku-host svc` and the doctor read the manifest redku-desktop ships; a
   # Fedora checkout box has no such package. Void lays it with its runit tree.
   if [[ $package_manager == dnf ]]; then

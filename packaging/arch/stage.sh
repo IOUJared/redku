@@ -74,8 +74,8 @@ install_glob() {
 }
 
 # --------------------------------------------------------------------------- #
-# Compiled programs. The CLI is Go; the host service, daemon, hub backend,
-# wm provider, palette bridge and GPUI Hub are the Rust ports. The two
+# Compiled programs. Every shipped program is a Rust port now (the CLI
+# cut over last); the Go tree is frozen as the parity spec. The two
 # native QML plugins arrive prebuilt in the qml dir.
 # --------------------------------------------------------------------------- #
 

@@ -1,10 +1,10 @@
 name: Go unit tests
 
-# Build + test gates for the Go modules that remain. Only the CLI still
-# ships (redku + redku-host); ryoku/wm is vendored into it. The shell IPC
-# daemon and Hub backend are frozen since their Rust replacements cut over
-# (AGENTS.md, "Rust rewrite") but stay tested as the parity spec. Packaging,
-# installer and app-backend jobs were removed with the trees they covered.
+# Build + test gates for the Go modules. Every shipped program is a Rust
+# port now (the CLI cut over last, 2026-12-11); the Go trees stay as the
+# parity spec the Rust tests mirror, so they keep building and testing
+# here even though nothing ships from them. Packaging, installer and
+# app-backend jobs were removed with the trees they covered.
 
 on:
   pull_request:

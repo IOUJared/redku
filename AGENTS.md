@@ -264,7 +264,16 @@ remaining Go binary (`redku`). The vendored `rust/vendor` tree (wired by
 `rust/.cargo/config.toml`, `Cargo.lock` committed) makes the build offline;
 `makepkg` unsets `CFLAGS`/`CXXFLAGS`/`LDFLAGS` in the Rust subshells so the
 `cc` crate's C deps (ring, the wayland backend shim) avoid makepkg's
-`-flto=auto`. The CLI is the last Go still shipped, pending its port.
+`-flto=auto`.
+
+CLI cutover (2026-12-11, `rewrite/rust-gpui`): the `redku` CLI itself is
+ported (`rust/cli/`: dispatcher, updater, doctor with all 122 reconcilers,
+keyboard, keyring, security-key, plugin, importer, recovery, `wm use`)
+and `packaging/arch/PKGBUILD` now builds all seven shipped programs from
+`rust/`: no Go is built or shipped, and `go` left `makedepends`.
+`ryoku/shell/deploy.sh` builds `redku`/`redku-host` with cargo too. The Go
+tree (`ryoku/cli`, `ryoku/wm`, the frozen Go modules) stays as the parity
+spec; its CI unit-test workflow remains as a spec gate, not a ship gate.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,
