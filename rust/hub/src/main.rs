@@ -124,6 +124,7 @@ impl Section {
 
 struct Hub {
     section: Section,
+    advanced: bool,
     bar: Option<Result<backend::BarLayout, String>>,
     key_field: Entity<TextField>,
     value_field: Entity<TextField>,
@@ -157,8 +158,12 @@ impl Hub {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Hub {
         let key_field = cx.new(|cx| TextField::new(cx, "config key (e.g. section)"));
         let value_field = cx.new(|cx| TextField::new(cx, "value"));
+        let advanced = backend::config_get("advanced")
+            .map(|v| v.trim() == "1")
+            .unwrap_or(false);
         let mut hub = Hub {
             section: Section::Keybinds,
+            advanced,
             bar: None,
             key_field,
             value_field,
@@ -395,6 +400,58 @@ impl Hub {
                     .child(section.label()),
             );
         }
+        // Advanced switch at the foot (QML advToggle): reveals adv
+        // schema rows on schema pages; persists via hub config.
+        let advanced = self.advanced;
+        rail = rail.child(div().flex_1());
+        rail = rail.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(if advanced { 0xe6e9f0ff } else { 0x9aa5ceff }))
+                        .child("Advanced"),
+                )
+                .child(
+                    div()
+                        .id("hub-advanced-toggle")
+                        .w(px(40.))
+                        .h(px(22.))
+                        .rounded_full()
+                        .cursor_pointer()
+                        .bg(rgba(if advanced { 0x7aa2f7ff } else { 0x2e3444ff }))
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(3.))
+                                .left(px(if advanced { 21. } else { 3. }))
+                                .size(px(16.))
+                                .rounded_full()
+                                .bg(rgba(0xffffffff)),
+                        )
+                        .on_click(cx.listener(|this, _event, _window, cx| {
+                            this.advanced = !this.advanced;
+                            let value = if this.advanced { "1" } else { "0" };
+                            let _ = backend::config_set("advanced", value);
+                            if let Some(page) = &this.window_manager {
+                                let advanced = this.advanced;
+                                page.update(cx, |page, cx| page.set_advanced(advanced, cx));
+                            }
+                            if let Some(page) = &this.animations {
+                                let advanced = this.advanced;
+                                page.update(cx, |page, cx| page.set_advanced(advanced, cx));
+                            }
+                            cx.notify();
+                        })),
+                ),
+        );
         rail
     }
 

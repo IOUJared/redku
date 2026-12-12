@@ -9,9 +9,9 @@
 //! `redku wm use <name> --keep-previous` detached.
 //!
 //! Slice deviations from the QML pages (deliberate):
-//! - Provider rows are not caps/`adv`-gated (only their `when` gates are
-//!   honored); bracket keys (`...items[leaf=x].bezier`) are skipped — the
-//!   bespoke animation editors own them.
+//! - Bracket keys (`...items[leaf=x].bezier`) are skipped in the
+//!   generic provider renderer — the bespoke animation editors own them.
+//!   Caps/dead-key/adv gating matches QML's capsSchema filter.
 //! - The compositor switch always keeps the previous compositor (no
 //!   keep/remove choice) and never opens a terminal; an install that needs
 //!   privilege from a detached spawn will fail in the background.
@@ -32,7 +32,7 @@ use gpui::{
     div, prelude::*, px, rgba, Bounds, Context, Entity, FontWeight, MouseButton, Pixels, Render,
     ScrollHandle, Window,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::backend;
 use crate::text_field::TextField;
@@ -197,6 +197,35 @@ fn passes_when(draft: &Value, row: &Value) -> bool {
                 }
         })
     })
+}
+
+/// (caps, deadKeys) from one settings snapshot frame (the
+/// QML Settings singleton's caps/deadKeys properties).
+fn caps_from_frame(frame: &Value) -> (Value, Vec<String>) {
+    let caps = frame.get("caps").cloned().unwrap_or_else(|| json!({}));
+    let dead_keys = frame
+        .get("deadKeys")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    (caps, dead_keys)
+}
+
+fn load_gate_snapshot() -> (Value, Vec<String>) {
+    match backend::daemon_subscribe_snapshot("settings") {
+        Ok(frame) => caps_from_frame(&frame),
+        Err(_) => (json!({}), Vec::new()),
+    }
+}
+
+fn load_advanced() -> bool {
+    backend::config_get("advanced")
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false)
 }
 
 fn load_store() -> (Value, Option<String>) {
@@ -833,6 +862,88 @@ fn seg_options(row: &Value) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// Whether the host gate (Host.supports) backs `name`: the
+/// `redku-host capabilities` entry must say supported.
+fn host_supports(host_caps: &Value, name: &str) -> bool {
+    host_caps
+        .get(name)
+        .and_then(|cap| cap.get("supported"))
+        .and_then(|v| v.as_bool())
+        == Some(true)
+}
+
+/// The four QML capsSchema gates' inputs, bundled.
+struct Gate<'a> {
+    caps: &'a Value,
+    dead_keys: &'a [String],
+    host_caps: &'a Value,
+    advanced: bool,
+}
+
+/// QML capsSchema gate (SchemaPage.qml): compositor caps, host
+/// caps, the layoutdemo illustration's tiledLayout need, dead
+/// keys nothing would write, and adv rows behind Advanced mode.
+fn row_visible(row: &Value, gate: &Gate) -> bool {
+    let Gate {
+        caps,
+        dead_keys,
+        host_caps,
+        advanced,
+    } = gate;
+    let caps = *caps;
+    let host_caps = *host_caps;
+    if row.get("adv").and_then(|v| v.as_bool()) == Some(true) && !advanced {
+        return false;
+    }
+    if let Some(cap) = row.get("caps").and_then(|v| v.as_str()) {
+        if caps.get(cap).and_then(|v| v.as_bool()) != Some(true) {
+            return false;
+        }
+    }
+    match row.get("hostCaps") {
+        Some(Value::String(name)) => {
+            if !host_supports(host_caps, name) {
+                return false;
+            }
+        }
+        Some(Value::Array(names)) => {
+            for name in names {
+                if let Some(name) = name.as_str() {
+                    if !host_supports(host_caps, name) {
+                        return false;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    if row.get("ctl").and_then(|v| v.as_str()) == Some("layoutdemo")
+        && caps.get("tiledLayout").and_then(|v| v.as_bool()) != Some(true)
+    {
+        return false;
+    }
+    if let Some(key) = row.get("key").and_then(|v| v.as_str()) {
+        if dead_keys.iter().any(|dead| dead == key) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Loads `redku-host capabilities` (the Host.qml gate source).
+fn load_host_caps() -> Value {
+    match std::process::Command::new("redku-host")
+        .arg("capabilities")
+        .stdin(std::process::Stdio::null())
+        .output()
+    {
+        Ok(out) if out.status.success() => {
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|_| json!({}))
+        }
+        _ => json!({}),
+    }
+}
+
 /// Provider rows grouped by their declared `group`, in first-appearance
 /// order (the QML sheet's section headings).
 fn grouped_provider_sections<T: PageStore + 'static>(
@@ -840,10 +951,14 @@ fn grouped_provider_sections<T: PageStore + 'static>(
     draft: &Value,
     rows: &[Value],
     text_fields: &[(String, Entity<TextField>, bool)],
+    gate: &Gate,
 ) -> Vec<gpui::AnyElement> {
     let mut order: Vec<String> = Vec::new();
     let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
     for row in rows {
+        if !row_visible(row, gate) {
+            continue;
+        }
         let group = row
             .get("group")
             .and_then(|v| v.as_str())
@@ -969,6 +1084,10 @@ pub struct WindowManagerPage {
     switch_done: bool,
     preview_busy: bool,
     last_previewed: Option<String>,
+    caps: Value,
+    dead_keys: Vec<String>,
+    host_caps: Value,
+    advanced: bool,
 }
 
 impl PageStore for WindowManagerPage {
@@ -1084,6 +1203,9 @@ impl WindowManagerPage {
             }
         }
 
+        let (caps, dead_keys) = load_gate_snapshot();
+        let host_caps = load_host_caps();
+        let advanced = load_advanced();
         let store_json = store.to_string();
         let page = WindowManagerPage {
             store,
@@ -1105,11 +1227,26 @@ impl WindowManagerPage {
             switch_done: false,
             preview_busy: false,
             last_previewed: Some(store_json),
+            caps,
+            dead_keys,
+            host_caps,
+            advanced,
         };
         crate::live::poll_ticks(cx, std::time::Duration::from_millis(140), |this, cx| {
             this.tick_preview(cx);
         });
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            let (caps, dead_keys) = caps_from_frame(&frame);
+            this.caps = caps;
+            this.dead_keys = dead_keys;
+            cx.notify();
+        });
         page
+    }
+
+    pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
+        self.advanced = advanced;
+        cx.notify();
     }
 
     fn pull_fields(&mut self, cx: &mut Context<Self>) {
@@ -1816,9 +1953,18 @@ impl Render for WindowManagerPage {
         ));
 
         let provider_fields = self.provider_text_fields.clone();
-        for section in
-            grouped_provider_sections(cx, &self.store, &self.schema_rows.clone(), &provider_fields)
-        {
+        for section in grouped_provider_sections(
+            cx,
+            &self.store,
+            &self.schema_rows.clone(),
+            &provider_fields,
+            &Gate {
+                caps: &self.caps,
+                dead_keys: &self.dead_keys,
+                host_caps: &self.host_caps,
+                advanced: self.advanced,
+            },
+        ) {
             content = content.child(section);
         }
 
@@ -2079,6 +2225,10 @@ pub struct AnimationsPage {
     preset_current: String,
     preview_busy: bool,
     last_previewed: Option<String>,
+    caps: Value,
+    dead_keys: Vec<String>,
+    host_caps: Value,
+    advanced: bool,
 }
 
 impl PageStore for AnimationsPage {
@@ -2187,6 +2337,9 @@ impl AnimationsPage {
             }
         }
 
+        let (caps, dead_keys) = load_gate_snapshot();
+        let host_caps = load_host_caps();
+        let advanced = load_advanced();
         let store_json = store.to_string();
         let page = AnimationsPage {
             store,
@@ -2205,11 +2358,26 @@ impl AnimationsPage {
             preset_current,
             preview_busy: false,
             last_previewed: Some(store_json),
+            caps,
+            dead_keys,
+            host_caps,
+            advanced,
         };
         crate::live::poll_ticks(cx, std::time::Duration::from_millis(140), |this, cx| {
             this.tick_preview(cx);
         });
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            let (caps, dead_keys) = caps_from_frame(&frame);
+            this.caps = caps;
+            this.dead_keys = dead_keys;
+            cx.notify();
+        });
         page
+    }
+
+    pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
+        self.advanced = advanced;
+        cx.notify();
     }
 
     fn pull_fields(&mut self, cx: &mut Context<Self>) {
@@ -3015,6 +3183,12 @@ impl Render for AnimationsPage {
                 &self.store,
                 &self.schema_rows.clone(),
                 &provider_fields,
+                &Gate {
+                    caps: &self.caps,
+                    dead_keys: &self.dead_keys,
+                    host_caps: &self.host_caps,
+                    advanced: self.advanced,
+                },
             );
             if rendered.is_empty() {
                 content = content.child(div().text_size(px(12.)).text_color(faint_c()).child(
@@ -3068,5 +3242,63 @@ impl Render for AnimationsPage {
                     .child(content),
             )
             .child(self.render_action_bar(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_visible_gates() {
+        let caps = json!({"tiledLayout": true, "animations": false});
+        let dead = vec!["wm.hyprland.dead".to_string()];
+        let host_caps = json!({"aur": {"supported": true}, "users": {"supported": false}});
+        let gate = Gate {
+            caps: &caps,
+            dead_keys: &dead,
+            host_caps: &host_caps,
+            advanced: false,
+        };
+        let gate_adv = Gate {
+            advanced: true,
+            ..gate
+        };
+
+        // Ungated row passes.
+        let row = json!({"key": "wm.hyprland.x", "ctl": "sw"});
+        assert!(row_visible(&row, &gate));
+        // Compositor cap present.
+        let row = json!({"key": "wm.hyprland.x", "ctl": "sw", "caps": "tiledLayout"});
+        assert!(row_visible(&row, &gate));
+        // Compositor cap explicitly false hides.
+        let row = json!({"key": "wm.hyprland.anim.x", "ctl": "sw", "caps": "animations"});
+        assert!(!row_visible(&row, &gate));
+        // Cap absent from frame hides (QML supports()).
+        let row = json!({"key": "wm.hyprland.x", "ctl": "sw", "caps": "plugins"});
+        assert!(!row_visible(&row, &gate));
+        // Dead key hides.
+        let row = json!({"key": "wm.hyprland.dead", "ctl": "sw"});
+        assert!(!row_visible(&row, &gate));
+        // Adv row needs Advanced mode.
+        let row = json!({"key": "wm.hyprland.x", "ctl": "sw", "adv": true});
+        assert!(!row_visible(&row, &gate));
+        assert!(row_visible(&row, &gate_adv));
+        // Host caps: string and list forms.
+        let row = json!({"key": "wm.hyprland.x", "ctl": "sw", "hostCaps": "aur"});
+        assert!(row_visible(&row, &gate));
+        let row = json!({"key": "wm.hyprland.x", "ctl": "sw", "hostCaps": ["aur", "users"]});
+        assert!(!row_visible(&row, &gate));
+        // layoutdemo needs tiledLayout.
+        let row = json!({"key": "", "ctl": "layoutdemo"});
+        assert!(row_visible(&row, &gate));
+        let no_tiled = json!({});
+        assert!(!row_visible(
+            &row,
+            &Gate {
+                caps: &no_tiled,
+                ..gate
+            }
+        ));
     }
 }
