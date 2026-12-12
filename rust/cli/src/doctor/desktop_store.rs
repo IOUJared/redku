@@ -190,7 +190,7 @@ pub(crate) fn deep_merge(dst: &mut Map<String, Value>, src: &Map<String, Value>)
 }
 
 /// Atomically replaces a settings store file.
-fn write_store(path: &str, data: &[u8]) -> Result<(), String> {
+pub(crate) fn write_store(path: &str, data: &[u8]) -> Result<(), String> {
     let tmp = format!("{path}.redku-tmp");
     std::fs::write(&tmp, data).map_err(|err| err.to_string())?;
     if let Err(err) = std::fs::rename(&tmp, path) {

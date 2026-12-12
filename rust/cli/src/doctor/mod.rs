@@ -13,18 +13,23 @@
 //! migration ledger.
 
 pub(crate) mod app_roles;
+pub(crate) mod audio_routing;
+pub(crate) mod audio_service;
 pub(crate) mod bar_style;
 pub(crate) mod boot_guard;
 pub(crate) mod bounded_probe;
 pub(crate) mod clickfinger;
 pub(crate) mod conflicting_files;
+pub(crate) mod cursor_theme;
 pub(crate) mod desktop_store;
 pub(crate) mod dev_residue;
 pub(crate) mod dismissals;
 pub(crate) mod explain;
 pub(crate) mod frame_bars_style;
+pub(crate) mod gtk_session;
 pub(crate) mod icon_font;
 pub(crate) mod legacy_knobs;
+pub(crate) mod login_shell;
 pub(crate) mod memory;
 pub(crate) mod multilib;
 pub(crate) mod package_channel;
@@ -49,6 +54,7 @@ pub(crate) mod stale_update_run;
 pub(crate) mod swap_subvolume;
 pub(crate) mod turnstile;
 pub(crate) mod user_context;
+pub(crate) mod zshrc;
 
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -165,6 +171,10 @@ pub(crate) type PortalMainPidFn = Rc<dyn Fn(&str) -> i32>;
 pub(crate) type SessionStartTicksFn = Rc<dyn Fn() -> Option<u64>>;
 /// `portalInterfaceExposed`.
 pub(crate) type PortalInterfaceExposedFn = Rc<dyn Fn(&str) -> (bool, bool)>;
+/// `accountPasswdPath`.
+pub(crate) type AccountPasswdPathFn = Rc<dyn Fn() -> String>;
+/// `zshrcTemplatePath`.
+pub(crate) type ZshrcTemplatePathFn = Rc<dyn Fn() -> String>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -214,6 +224,8 @@ pub(crate) struct Hooks {
     pub portal_main_pid: PortalMainPidFn,
     pub session_start_ticks: SessionStartTicksFn,
     pub portal_interface_exposed: PortalInterfaceExposedFn,
+    pub account_passwd_path: AccountPasswdPathFn,
+    pub zshrc_template_path: ZshrcTemplatePathFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -443,6 +455,8 @@ impl Default for Hooks {
                 let exposed = out.split_whitespace().any(|field| field == iface);
                 (exposed, true)
             }),
+            account_passwd_path: Rc::new(|| "/etc/passwd".to_string()),
+            zshrc_template_path: Rc::new(|| "/usr/share/redku/zsh/zshrc".to_string()),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
                     .ok()
@@ -1045,6 +1059,27 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         Rc::new(portal_session::reconcile_portal_session),
         &mut checks,
     );
+    push(
+        "audio service health",
+        Rc::new(audio_service::reconcile_audio_service),
+        &mut checks,
+    );
+    push(
+        "audio playback routing",
+        Rc::new(audio_routing::reconcile_audio_routing),
+        &mut checks,
+    );
+    // Keyboard layout code/layout/detection land with the keyboard package.
+    push(
+        "cursor theme",
+        Rc::new(cursor_theme::reconcile_cursor_theme),
+        &mut checks,
+    );
+    push(
+        "GTK session theme",
+        Rc::new(gtk_session::reconcile_gtk_session),
+        &mut checks,
+    );
     // dev residue, desktop store, app aliases, clickfinger, cursor
     // keys, session units, portal and audio reconcilers land in the
     // following batches.
@@ -1063,7 +1098,16 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         Rc::new(shell_config::reconcile_shell_config),
         &mut checks,
     );
-    // login shell source and zsh login config land with the session batch.
+    push(
+        "login shell source",
+        Rc::new(login_shell::reconcile_login_shell),
+        &mut checks,
+    );
+    push(
+        "zsh login config",
+        Rc::new(zshrc::reconcile_zshrc),
+        &mut checks,
+    );
     push(
         "shell style knobs",
         Rc::new(legacy_knobs::reconcile_legacy_style_knobs),
