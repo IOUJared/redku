@@ -30,8 +30,10 @@ pub(crate) mod conflicting_files;
 pub(crate) mod cursor_theme;
 pub(crate) mod desktop_store;
 pub(crate) mod dev_residue;
+pub(crate) mod dgpu_panel;
 pub(crate) mod discord_theme;
 pub(crate) mod dismissals;
+pub(crate) mod display_modes;
 pub(crate) mod explain;
 pub(crate) mod failed_services;
 pub(crate) mod fastfetch;
@@ -40,6 +42,7 @@ pub(crate) mod flatpak_remote;
 pub(crate) mod follow_mouse;
 pub(crate) mod frame_bars_style;
 pub(crate) mod ghostty;
+pub(crate) mod gpu_pin;
 pub(crate) mod greeter;
 pub(crate) mod gtk_session;
 pub(crate) mod hermes_agent;
@@ -58,8 +61,10 @@ pub(crate) mod package_channel;
 pub(crate) mod pacman_candy;
 pub(crate) mod pacman_lock;
 pub(crate) mod paths;
+pub(crate) mod phantom_output;
 pub(crate) mod portal_routing;
 pub(crate) mod portal_session;
+pub(crate) mod ppd_amdgpu;
 pub(crate) mod provision;
 pub(crate) mod quickshell;
 pub(crate) mod reconcile_snapshots;
@@ -313,6 +318,13 @@ pub(crate) type FingerprintInstallFn = Rc<dyn Fn() -> i32>;
 pub(crate) type FingerprintInstallAdviceFn = Rc<dyn Fn() -> String>;
 /// `fingerprintFailureAdvice`.
 pub(crate) type FingerprintFailureAdviceFn = Rc<dyn Fn() -> String>;
+/// `gatherDgpuState`.
+pub(crate) type GatherDgpuStateFn = Rc<dyn Fn() -> dgpu_panel::DgpuState>;
+/// `gatherPpdAmdgpu`'s bus read.
+pub(crate) type PpdPowerProfilesStateFn =
+    Rc<dyn Fn() -> (String, std::collections::HashMap<String, bool>, bool)>;
+/// `gatherMonitors`.
+pub(crate) type GatherMonitorsFn = Rc<dyn Fn() -> Vec<redku_wm::protocol::Output>>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -409,6 +421,9 @@ pub(crate) struct Hooks {
     pub fingerprint_install: FingerprintInstallFn,
     pub fingerprint_install_advice: FingerprintInstallAdviceFn,
     pub fingerprint_failure_advice: FingerprintFailureAdviceFn,
+    pub gather_dgpu_state: GatherDgpuStateFn,
+    pub ppd_power_profiles_state: PpdPowerProfilesStateFn,
+    pub gather_monitors: GatherMonitorsFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -869,6 +884,14 @@ impl Default for Hooks {
             }),
             fingerprint_failure_advice: Rc::new(|| {
                 fingerprint::fingerprint_failure_advice(&Hooks::default())
+            }),
+            gather_dgpu_state: Rc::new(dgpu_panel::gather_dgpu_state),
+            ppd_power_profiles_state: Rc::new(ppd_amdgpu::ppd_power_profiles_state),
+            gather_monitors: Rc::new(|| {
+                redku_wm::Client::open()
+                    .state()
+                    .map(|snap| snap.outputs)
+                    .unwrap_or_default()
             }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
@@ -1779,6 +1802,37 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "fingerprint unlock module",
         Rc::new(fingerprint::reconcile_fingerprint_module),
+        &mut checks,
+    );
+    // ASUS Aura, QMK/VIA and display backlight land in the next batch.
+    push(
+        "discrete GPU idle drain",
+        Rc::new(dgpu_panel::reconcile_dgpu_panel),
+        &mut checks,
+    );
+    push(
+        "stale GPU render pin",
+        Rc::new(gpu_pin::reconcile_gpu_pin),
+        &mut checks,
+    );
+    push(
+        "render pin vs panel driver",
+        Rc::new(gpu_pin::reconcile_render_pin_panel),
+        &mut checks,
+    );
+    push(
+        "power profiles vs AMD GPU",
+        Rc::new(ppd_amdgpu::reconcile_ppd_amdgpu),
+        &mut checks,
+    );
+    push(
+        "display resolution",
+        Rc::new(display_modes::reconcile_display_modes),
+        &mut checks,
+    );
+    push(
+        "phantom Wayland output",
+        Rc::new(phantom_output::reconcile_phantom_output),
         &mut checks,
     );
     // keyring unlock policy lands with the internal/keyring port.
