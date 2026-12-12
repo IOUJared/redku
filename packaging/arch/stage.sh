@@ -74,9 +74,9 @@ install_glob() {
 }
 
 # --------------------------------------------------------------------------- #
-# Compiled programs. The CLI pair is Go; the daemon, hub backend, wm
-# provider, palette bridge and GPUI Hub are the Rust ports. The two native
-# QML plugins arrive prebuilt in the qml dir.
+# Compiled programs. The CLI is Go; the host service, daemon, hub backend,
+# wm provider, palette bridge and GPUI Hub are the Rust ports. The two
+# native QML plugins arrive prebuilt in the qml dir.
 # --------------------------------------------------------------------------- #
 
 for prog in redku redku-host redku-shell redku-hub redku-palette-bridge \

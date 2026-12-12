@@ -257,14 +257,14 @@ modals, no i18n. The QML Hub remains the shipped frontend until the
 packaging cutover.
 
 Packaging cutover (2026-12-11, `rewrite/rust-gpui`): `packaging/arch/PKGBUILD`
-now builds five of the seven shipped programs from `rust/` (`redku-hub`,
+now builds six of the seven shipped programs from `rust/` (`redku-hub`,
 `redku-hub-ui`, `redku-shell`, `redku-palette-bridge`,
-`redku-wm-hyprland`), and `stage.sh` installs them beside the two remaining Go
-binaries (`redku`, `redku-host`). The vendored `rust/vendor` tree (wired by
+`redku-wm-hyprland`, `redku-host`), and `stage.sh` installs them beside the
+remaining Go binary (`redku`). The vendored `rust/vendor` tree (wired by
 `rust/.cargo/config.toml`, `Cargo.lock` committed) makes the build offline;
 `makepkg` unsets `CFLAGS`/`CXXFLAGS`/`LDFLAGS` in the Rust subshells so the
 `cc` crate's C deps (ring, the wayland backend shim) avoid makepkg's
-`-flto=auto`. The CLI pair is the last Go still shipped, pending its port.
+`-flto=auto`. The CLI is the last Go still shipped, pending its port.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,
@@ -296,14 +296,10 @@ environment around the launch) is ported, mirroring `app.go`; `inhibit` (exec
 `environment.go`'s `Inhibit` and `envName`; and `transient` (systemd
 `systemd-run` scope/service and runit service directories with `sv` probing)
 mirrors `transient.go`. The
-remaining verbs
-(`svc`, `pkg`,
-`phone`, `users`) die with a "not yet ported"
-message, exit 1, exactly as the `redku` CLI slice does. The crate is NOT yet
-wired into `packaging/arch/PKGBUILD`/`stage.sh`; the shipped Go `redku-host`
-stays until the remaining slices land their parity gates and the cutover
-flips, at which point the detection overrides and snapshot strings are
-already byte-identical.
+remaining verbs have since landed: `svc` and `pkg` with their parity
+harnesses, then `phone` and `users` (the last slice). The crate is wired
+into `packaging/arch/PKGBUILD`/`stage.sh` and the shipped `redku-host` is
+the Rust binary; the Go module is frozen.
 
 <!-- prowl-agent:map -->
 ## Prowl project map

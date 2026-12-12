@@ -104,23 +104,23 @@ build() {
   local out="$srcdir/out" qml="$srcdir/qml"
   mkdir -p "$out" "$qml"
 
-  # Go helpers: the CLI and its host service are not ported yet. CGO is off
-  # so the binaries do not pick up a glibc floor above the one the rest of
-  # the package has; PIE and stripped symbols match the Arch hardening
-  # flags. The vendor trees make the build offline.
+  # Go helper: the CLI is not ported yet. CGO is off so the binary does not
+  # pick up a glibc floor above the one the rest of the package has; PIE and
+  # stripped symbols match the Arch hardening flags. The vendor tree makes
+  # the build offline.
   local -a gobuild=(go build -trimpath -buildmode=pie -ldflags='-s -w')
   (
     cd "$_repo/ryoku/cli"
     export CGO_ENABLED=0
     "${gobuild[@]}" -mod=vendor -o "$out/redku" .
-    "${gobuild[@]}" -mod=vendor -o "$out/redku-host" ./cmd/ryoku-host
   )
 
   # Rust programs (the rewrite/rust-gpui ports that passed their parity
   # gates): the hub backend, the shell daemon, the wm provider, the
-  # palette bridge and the GPUI Hub window. The vendored tree under
-  # rust/vendor (wired by rust/.cargo/config.toml) makes the build
-  # offline; the target dir stays in $srcdir so the checkout stays clean.
+  # palette bridge, the GPUI Hub window and the host service. The vendored
+  # tree under rust/vendor (wired by rust/.cargo/config.toml) makes the
+  # build offline; the target dir stays in $srcdir so the checkout stays
+  # clean.
   (
     cd "$_repo/rust"
     # makepkg's `lto` option injects -flto=auto into CFLAGS/CXXFLAGS/
@@ -132,10 +132,10 @@ build() {
     export CARGO_TARGET_DIR="$srcdir/cargo-target"
     cargo build --release --locked --offline \
       -p redku-hub-backend -p redku-shell -p redku-wm-hyprland \
-      -p redku-palette-bridge -p redku-hub-ui
+      -p redku-palette-bridge -p redku-hub-ui -p redku-host
     local bin
     for bin in redku-hub redku-shell redku-wm-hyprland \
-      redku-palette-bridge redku-hub-ui; do
+      redku-palette-bridge redku-hub-ui redku-host; do
       install -Dm755 "$CARGO_TARGET_DIR/release/$bin" "$out/$bin"
       strip "$out/$bin"
     done
