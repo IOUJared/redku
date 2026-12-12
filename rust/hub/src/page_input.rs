@@ -1,10 +1,12 @@
 //! Input settings page: keyboard layout/variants/options, cursor,
-//! pointer, touchpad, and key repeat, plus the simplified mouse-remap
-//! tab. Mirrors `ryoku/hub/quickshell/pages/InputPage.qml` and its
-//! schema (`schema/InputPage.js`), except where the brief simplifies:
-//! single layout/variant pickers write the whole comma string in the
-//! text fields (the fields themselves preserve comma strings verbatim),
-//! and the mouse tab is a snapshot + capture, not the full remapper UI.
+//! pointer, touchpad, and key repeat, plus the mouse-remap tab.
+//! Mirrors `ryoku/hub/quickshell/pages/InputPage.qml` and its schema
+//! (`schema/InputPage.js`): kb_layout/kb_variant are positional comma
+//! strings edited half-by-half through catalogue pickers, kb_options
+//! is multiplexed across the remap families (Caps, Swap Alt/Super,
+//! Compose, Switch) plus a free-text Extra options field, and Apply
+//! system-wide is gated on the keyboard keys being saved. The mouse
+//! tab drives the daemon's evdev remapper over the shell socket.
 //!
 //! Persistence is the QML Hub's: load the effective store with
 //! `redku-hub desktop get`, mutate it in place, save the whole store
@@ -12,13 +14,17 @@
 //! back into the store on Save; text fields are read verbatim then.
 
 use gpui::{
-    div, prelude::*, px, rgb, rgba, Context, Entity, EntityInputHandler, FontWeight, Render,
-    ScrollHandle, Window,
+    div, prelude::*, px, rgb, rgba, Context, Entity, FontWeight, KeyDownEvent, Render,
+    ScrollHandle, Subscription, Window,
 };
 use serde_json::{json, Value};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
-use crate::{backend, text_field::TextField};
+use crate::{
+    backend,
+    text_field::{Submitted, TextField},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -62,10 +68,33 @@ enum SegInt {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PickKind {
-    Layout,
-    Variant,
+enum CatKind {
+    PrimaryLayout,
+    PrimaryVariant,
+    SecondaryLayout,
+    SecondaryVariant,
     CursorTheme,
+}
+
+impl CatKind {
+    fn hash(self) -> u64 {
+        match self {
+            CatKind::PrimaryLayout => 1,
+            CatKind::PrimaryVariant => 2,
+            CatKind::SecondaryLayout => 3,
+            CatKind::SecondaryVariant => 4,
+            CatKind::CursorTheme => 5,
+        }
+    }
+    fn title(self) -> &'static str {
+        match self {
+            CatKind::PrimaryLayout => "KEYBOARD LAYOUT",
+            CatKind::PrimaryVariant => "LAYOUT STYLE",
+            CatKind::SecondaryLayout => "SECOND LAYOUT",
+            CatKind::SecondaryVariant => "SECOND LAYOUT STYLE",
+            CatKind::CursorTheme => "POINTER THEME",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -78,10 +107,19 @@ pub struct InputPage {
     tab: Tab,
     scroll: ScrollHandle,
     store: Value,
+    committed: Value,
+    kb_options_full: String,
+    keymap_state: String,
+    keymap_clear_at: Option<Instant>,
+    second_variants: Vec<Named>,
+    cat_kind: Option<CatKind>,
+    cat_filter: Entity<TextField>,
+    _cat_filter_sub: Subscription,
+    _cat_submit_sub: Subscription,
+    cat_scroll: ScrollHandle,
     store_loaded: bool,
     load_error: Option<String>,
     save_result: String,
-    keymap_result: String,
     layout_field: Entity<TextField>,
     variant_field: Entity<TextField>,
     options_field: Entity<TextField>,
@@ -219,6 +257,137 @@ fn parse_entries(value: &Value) -> Vec<Named> {
     out
 }
 
+// ── kb_layout / kb_variant / kb_options string model (InputPage.qml) ───────
+
+fn primary_of(text: &str) -> String {
+    text.split(',')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+fn secondary_of(text: &str) -> String {
+    let mut parts = text.split(',');
+    let _ = parts.next();
+    parts.next().unwrap_or_default().trim().to_string()
+}
+
+/// "pv" alone, "pv," or ",sv": the slot of each layout, by position.
+fn join_variants(primary: &str, secondary: &str, has_second: bool) -> String {
+    if !has_second {
+        primary.to_string()
+    } else if !secondary.is_empty() {
+        format!("{primary},{secondary}")
+    } else if !primary.is_empty() {
+        format!("{primary},")
+    } else {
+        String::new()
+    }
+}
+
+fn opt_tokens(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+const CAPS_IDS: &[&str] = &["caps:escape", "ctrl:nocaps", "caps:swapescape", "caps:none"];
+const COMPOSE_IDS: &[&str] = &["compose:ralt", "compose:menu"];
+// grp:caps_toggle is a family member (stripped from Extra) but never
+// offered by the Switch seg: the asymmetry is deliberate.
+const GRP_IDS: &[&str] = &[
+    "grp:alt_shift_toggle",
+    "grp:win_space_toggle",
+    "grp:caps_toggle",
+];
+const SWAP_ID: &str = "altwin:swap_alt_win";
+
+fn known_ids() -> Vec<&'static str> {
+    CAPS_IDS
+        .iter()
+        .copied()
+        .chain(COMPOSE_IDS.iter().copied())
+        .chain(GRP_IDS.iter().copied())
+        .chain(std::iter::once(SWAP_ID))
+        .collect()
+}
+
+/// The first recognised token of a family wins.
+fn pick_from(ids: &[&str], options: &str) -> String {
+    opt_tokens(options)
+        .into_iter()
+        .find(|token| ids.contains(&token.as_str()))
+        .unwrap_or_default()
+}
+
+fn extra_options_str(options: &str) -> String {
+    let known = known_ids();
+    opt_tokens(options)
+        .into_iter()
+        .filter(|token| !known.contains(&token.as_str()))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Rebuild kb_options with one family replaced; "" drops the family.
+fn set_option_str(options: &str, ids: &[&str], value: &str) -> String {
+    let mut out: Vec<String> = opt_tokens(options)
+        .into_iter()
+        .filter(|token| !ids.contains(&token.as_str()))
+        .collect();
+    if !value.is_empty() {
+        out.push(value.to_string());
+    }
+    out.join(",")
+}
+
+/// Extra options edit: known family tokens keep their place, the free
+/// text tokens append.
+fn set_extra_str(options: &str, text: &str) -> String {
+    let known = known_ids();
+    let mut keep: Vec<String> = opt_tokens(options)
+        .into_iter()
+        .filter(|token| known.contains(&token.as_str()))
+        .collect();
+    keep.extend(opt_tokens(text));
+    keep.join(",")
+}
+
+fn tokens_equal(a: &str, b: &str) -> bool {
+    let mut left = opt_tokens(a);
+    let mut right = opt_tokens(b);
+    left.sort();
+    right.sort();
+    left == right
+}
+
+/// Xkb variant names repeat the language ("French (AZERTY)"); inside an
+/// already-chosen layout keep only the qualifier, capitalised.
+fn variant_label(name: &str) -> String {
+    if let Some(open) = name.find('(') {
+        if name.ends_with(')') && open > 0 {
+            let qualifier = name[open + 1..name.len() - 1].trim();
+            if !qualifier.is_empty() {
+                let mut chars = qualifier.chars();
+                if let Some(first) = chars.next() {
+                    return first.to_uppercase().collect::<String>() + chars.as_str();
+                }
+            }
+        }
+    }
+    name.to_string()
+}
+
+fn name_in(list: &[Named], code: &str) -> String {
+    list.iter()
+        .find(|entry| entry.code == code)
+        .map(|entry| entry.name.clone())
+        .unwrap_or_else(|| code.to_string())
+}
+
 fn load_variants(layout: &str) -> Vec<Named> {
     let mut out = vec![Named {
         code: String::new(),
@@ -231,19 +400,6 @@ fn load_variants(layout: &str) -> Vec<Named> {
         out.extend(parse_entries(&value));
     }
     out
-}
-
-fn set_field(
-    field: &Entity<TextField>,
-    text: &str,
-    window: &mut Window,
-    cx: &mut Context<InputPage>,
-) {
-    let text = text.to_string();
-    field.update(cx, |tf, tf_cx| {
-        let end = tf.text.encode_utf16().count();
-        tf.replace_text_in_range(Some(0..end), &text, window, tf_cx);
-    });
 }
 
 fn round2(value: f64) -> f64 {
@@ -329,7 +485,27 @@ impl InputPage {
         };
         let layout_field = make_field(cx, "us", &kb_layout);
         let variant_field = make_field(cx, "Default (empty)", &kb_variant);
-        let options_field = make_field(cx, "e.g. caps:escape,compose:ralt", &kb_options);
+        let options_field = make_field(
+            cx,
+            "raw xkb options, comma separated",
+            &extra_options_str(&kb_options),
+        );
+        let secondary_layout_initial = secondary_of(&kb_layout);
+        let second_variants = if secondary_layout_initial.is_empty() {
+            load_variants("")
+        } else {
+            load_variants(&secondary_layout_initial)
+        };
+        let cat_filter = cx.new(|cx| TextField::new(cx, "Filter\u{2026}"));
+        let cat_filter_sub = cx.observe(&cat_filter, |_this, _entity, cx| {
+            cx.notify();
+        });
+        let cat_submit_sub = cx.subscribe(
+            &cat_filter,
+            |this: &mut Self, _field, _event: &Submitted, cx| {
+                this.pick_first_cat(cx);
+            },
+        );
 
         let mut catalog_note = String::new();
         let layouts = match backend::run_json(&["desktop", "layouts"]) {
@@ -364,13 +540,13 @@ impl InputPage {
             cursor_theme = "DYNAMIC".to_string();
         }
 
+        let committed = store.clone();
         let mut page = InputPage {
             tab: Tab::Keyboard,
             scroll: ScrollHandle::new(),
             store_loaded,
             load_error,
             save_result: String::new(),
-            keymap_result: String::new(),
             layout_field,
             variant_field,
             options_field,
@@ -410,9 +586,31 @@ impl InputPage {
             mouse_text: "No mouse snapshot loaded yet.".to_string(),
             mouse_error: String::new(),
             mouse_result: String::new(),
+            committed,
+            kb_options_full: kb_options.clone(),
+            keymap_state: String::new(),
+            keymap_clear_at: None,
+            second_variants,
+            cat_kind: None,
+            cat_filter,
+            _cat_filter_sub: cat_filter_sub,
+            _cat_submit_sub: cat_submit_sub,
+            cat_scroll: ScrollHandle::new(),
             store,
         };
         page.load_mouse_snapshot();
+        crate::live::poll_ticks(cx, Duration::from_millis(500), |this, cx| {
+            if this.keymap_clear_at.is_some_and(|at| Instant::now() >= at) {
+                this.keymap_clear_at = None;
+                if this.keymap_state == "ok" || this.keymap_state == "err" {
+                    this.keymap_state = String::new();
+                }
+                cx.notify();
+            }
+            if this.cat_kind.is_some() {
+                // keep the ring/filter responsive tick cheap: nothing to do
+            }
+        });
         page
     }
 
@@ -421,7 +619,8 @@ impl InputPage {
     fn sync_store(&mut self, cx: &mut Context<Self>) {
         let layout = self.layout_field.read(cx).text.clone();
         let variant = self.variant_field.read(cx).text.clone();
-        let options = self.options_field.read(cx).text.clone();
+        let options = set_extra_str(&self.kb_options_full, &self.options_field.read(cx).text);
+        self.kb_options_full = options.clone();
         let input = |key: &'static str| ["desktop", "input", key];
         set_path(&mut self.store, &input("kbLayout"), json!(layout));
         set_path(&mut self.store, &input("kbVariant"), json!(variant));
@@ -564,16 +763,42 @@ impl InputPage {
         self.sync_store(cx);
         let payload = serde_json::to_string(&self.store).unwrap_or_default();
         self.save_result = match backend::run(&["desktop", "save", &payload]) {
-            Ok(_) => "Saved. Settings applied live.".to_string(),
+            Ok(_) => {
+                self.committed = self.store.clone();
+                "Saved. Settings applied live.".to_string()
+            }
             Err(err) => format!("Save failed: {err}"),
         };
         cx.notify();
     }
 
+    /// The canonical kb_options the draft would save right now.
+    fn canonical_options(&self, cx: &mut Context<Self>) -> String {
+        set_extra_str(
+            &self.kb_options_full,
+            &self.options_field.read(cx).text.clone(),
+        )
+    }
+
+    /// Keyboard keys saved? (QML kbClean: draft equals committed.)
+    fn kb_clean(&self, cx: &mut Context<Self>) -> bool {
+        let input = |key: &'static str| ["desktop", "input", key];
+        self.layout_field.read(cx).text.clone() == store_str(&self.committed, &input("kbLayout"))
+            && self.variant_field.read(cx).text.clone()
+                == store_str(&self.committed, &input("kbVariant"))
+            && tokens_equal(
+                &self.canonical_options(cx),
+                &store_str(&self.committed, &input("kbOptions")),
+            )
+    }
+
     fn apply_keymap(&mut self, cx: &mut Context<Self>) {
+        if !self.kb_clean(cx) {
+            return;
+        }
         let layout_raw = self.layout_field.read(cx).text.clone();
         let variant = self.variant_field.read(cx).text.clone();
-        let options = self.options_field.read(cx).text.clone();
+        let options = self.canonical_options(cx);
         let joined = layout_raw
             .split(',')
             .map(str::trim)
@@ -588,30 +813,11 @@ impl InputPage {
         let output = Command::new("redku-host")
             .args(["keymap", "apply", &layout, &variant, &options])
             .output();
-        self.keymap_result = match output {
-            Ok(output) => {
-                let mut text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                if !stderr.is_empty() {
-                    if !text.is_empty() {
-                        text.push(' ');
-                    }
-                    text.push_str(&stderr);
-                }
-                if output.status.success() {
-                    if text.is_empty() {
-                        "Applied to the login screen, TTYs, and boot prompt.".to_string()
-                    } else {
-                        format!("Applied: {text}")
-                    }
-                } else if text.is_empty() {
-                    format!("Apply failed: {}", output.status)
-                } else {
-                    format!("Apply failed ({}): {text}", output.status)
-                }
-            }
-            Err(err) => format!("Apply failed: redku-host: {err}"),
+        self.keymap_state = match output {
+            Ok(output) if output.status.success() => "ok".to_string(),
+            _ => "err".to_string(),
         };
+        self.keymap_clear_at = Some(Instant::now() + Duration::from_secs(6));
         cx.notify();
     }
 
@@ -937,89 +1143,376 @@ impl InputPage {
         Self::setting_row(label, desc, row.into_any())
     }
 
-    fn picker_list(
-        &self,
-        cx: &mut Context<Self>,
-        prefix: &'static str,
-        entries: &[Named],
-        selected: &str,
-        kind: PickKind,
-    ) -> gpui::AnyElement {
+    fn set_text(field: &Entity<TextField>, text: &str, cx: &mut Context<Self>) {
+        field.update(cx, |tf, _cx| tf.text = text.to_string());
+    }
+
+    fn refresh_extra_field(&mut self, cx: &mut Context<Self>) {
+        let extra = extra_options_str(&self.kb_options_full);
+        Self::set_text(&self.options_field.clone(), &extra, cx);
+    }
+
+    fn set_family_option(&mut self, cx: &mut Context<Self>, ids: &[&str], value: &str) {
+        self.kb_options_full = set_option_str(&self.kb_options_full, ids, value);
+        self.refresh_extra_field(cx);
+        cx.notify();
+    }
+
+    fn set_caps_option(&mut self, cx: &mut Context<Self>, key: String) {
+        self.set_family_option(cx, CAPS_IDS, &key);
+    }
+
+    fn set_compose_option(&mut self, cx: &mut Context<Self>, key: String) {
+        self.set_family_option(cx, COMPOSE_IDS, &key);
+    }
+
+    fn set_grp_option(&mut self, cx: &mut Context<Self>, key: String) {
+        self.set_family_option(cx, GRP_IDS, &key);
+    }
+
+    /// A second layout nobody can reach locks people out at the login
+    /// screen; only add a switch key when no grp: token is set.
+    fn ensure_switch_key(&mut self, cx: &mut Context<Self>) {
+        if opt_tokens(&self.kb_options_full)
+            .iter()
+            .any(|token| token.starts_with("grp:"))
+        {
+            return;
+        }
+        self.set_family_option(cx, GRP_IDS, "grp:alt_shift_toggle");
+    }
+
+    /// QML setLayouts: swap the comma halves, keep a secondary variant
+    /// only while its layout survives.
+    fn apply_set_layouts(&mut self, cx: &mut Context<Self>, primary: &str, secondary: &str) {
+        let layout_text = self.layout_field.read(cx).text.clone();
+        let variant_text = self.variant_field.read(cx).text.clone();
+        let old_secondary = secondary_of(&layout_text);
+        let layout_value = if secondary.is_empty() {
+            primary.to_string()
+        } else {
+            format!("{primary},{secondary}")
+        };
+        Self::set_text(&self.layout_field.clone(), &layout_value, cx);
+        let secondary_variant = if !secondary.is_empty() && secondary == old_secondary {
+            secondary_of(&variant_text)
+        } else {
+            String::new()
+        };
+        let variant_value = join_variants(
+            &primary_of(&variant_text),
+            &secondary_variant,
+            !secondary.is_empty(),
+        );
+        Self::set_text(&self.variant_field.clone(), &variant_value, cx);
+        if !secondary.is_empty() && old_secondary.is_empty() {
+            self.ensure_switch_key(cx);
+        }
+        cx.notify();
+    }
+
+    fn cat_options(&self) -> Vec<(String, String)> {
+        match self.cat_kind.unwrap_or(CatKind::PrimaryLayout) {
+            CatKind::PrimaryLayout => self
+                .layouts
+                .iter()
+                .map(|e| (e.code.clone(), e.name.clone()))
+                .collect(),
+            CatKind::PrimaryVariant => self
+                .variants
+                .iter()
+                .map(|e| (e.code.clone(), variant_label(&e.name)))
+                .collect(),
+            CatKind::SecondaryLayout => std::iter::once((String::new(), "None".to_string()))
+                .chain(
+                    self.layouts
+                        .iter()
+                        .map(|e| (e.code.clone(), e.name.clone())),
+                )
+                .collect(),
+            CatKind::SecondaryVariant => self
+                .second_variants
+                .iter()
+                .map(|e| (e.code.clone(), variant_label(&e.name)))
+                .collect(),
+            CatKind::CursorTheme => self
+                .cursors
+                .iter()
+                .map(|e| (e.code.clone(), e.name.clone()))
+                .collect(),
+        }
+    }
+
+    fn cat_current(&self, cx: &mut Context<Self>) -> String {
+        match self.cat_kind.unwrap_or(CatKind::PrimaryLayout) {
+            CatKind::PrimaryLayout => primary_of(&self.layout_field.read(cx).text),
+            CatKind::PrimaryVariant => primary_of(&self.variant_field.read(cx).text),
+            CatKind::SecondaryLayout => secondary_of(&self.layout_field.read(cx).text),
+            CatKind::SecondaryVariant => secondary_of(&self.variant_field.read(cx).text),
+            CatKind::CursorTheme => self.cursor_theme.clone(),
+        }
+    }
+
+    fn pick_cat(&mut self, cx: &mut Context<Self>, code: String) {
+        let Some(kind) = self.cat_kind else {
+            return;
+        };
+        self.cat_kind = None;
+        match kind {
+            CatKind::PrimaryLayout => {
+                self.variants = load_variants(&code);
+                let secondary = secondary_of(&self.layout_field.read(cx).text.clone());
+                self.apply_set_layouts(cx, &code, &secondary);
+            }
+            CatKind::PrimaryVariant => {
+                let variant_text = self.variant_field.read(cx).text.clone();
+                let layout_text = self.layout_field.read(cx).text.clone();
+                let value = join_variants(
+                    &code,
+                    &secondary_of(&variant_text),
+                    !secondary_of(&layout_text).is_empty(),
+                );
+                Self::set_text(&self.variant_field.clone(), &value, cx);
+                cx.notify();
+            }
+            CatKind::SecondaryLayout => {
+                self.second_variants = load_variants(&code);
+                let primary = primary_of(&self.layout_field.read(cx).text.clone());
+                self.apply_set_layouts(cx, &primary, &code);
+            }
+            CatKind::SecondaryVariant => {
+                let variant_text = self.variant_field.read(cx).text.clone();
+                let value = join_variants(&primary_of(&variant_text), &code, true);
+                Self::set_text(&self.variant_field.clone(), &value, cx);
+                cx.notify();
+            }
+            CatKind::CursorTheme => {
+                self.cursor_theme = code;
+                cx.notify();
+            }
+        }
+    }
+
+    fn pick_first_cat(&mut self, cx: &mut Context<Self>) {
+        if self.cat_kind.is_none() {
+            return;
+        }
+        let query = self.cat_filter.read(cx).text.to_lowercase();
+        let first = self
+            .cat_options()
+            .into_iter()
+            .find(|(code, label)| {
+                query.is_empty()
+                    || code.to_lowercase().contains(&query)
+                    || label.to_lowercase().contains(&query)
+            })
+            .map(|(code, _label)| code);
+        if let Some(code) = first {
+            self.pick_cat(cx, code);
+        }
+    }
+
+    fn open_cat(&mut self, window: &mut Window, cx: &mut Context<Self>, kind: CatKind) {
+        self.cat_kind = Some(kind);
+        Self::set_text(&self.cat_filter.clone(), "", cx);
+        let handle = self.cat_filter.read(cx).focus_handle();
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    fn close_cat(&mut self, cx: &mut Context<Self>) {
+        self.cat_kind = None;
+        cx.notify();
+    }
+
+    /// The catalogue overlay (QML Picker over the xkb lists).
+    fn cat_overlay(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let kind = self.cat_kind.unwrap_or(CatKind::PrimaryLayout);
+        let options = self.cat_options();
+        let current = self.cat_current(cx);
+        let query = self.cat_filter.read(cx).text.to_lowercase();
+        let shown: Vec<(String, String)> = options
+            .iter()
+            .filter(|(code, label)| {
+                query.is_empty()
+                    || code.to_lowercase().contains(&query)
+                    || label.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect();
+        let shown_count = shown.len();
+        let total = options.len();
         let mut list = div()
+            .id("input-cat-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.cat_scroll)
             .flex()
             .flex_col()
-            .gap_1()
-            .rounded_md()
-            .border_1()
-            .border_color(rgba(0x2a2e3aff))
-            .bg(rgba(0x14161cff))
-            .p_2();
-        if entries.is_empty() {
+            .gap_1();
+        for (index, (code, label)) in shown.iter().enumerate() {
+            let selected = *code == current;
+            let picked = code.clone();
             list = list.child(
                 div()
-                    .text_color(rgba(0x9aa5ceff))
-                    .child("(none available)".to_string()),
-            );
-            return list.into_any();
-        }
-        for (index, entry) in entries.iter().enumerate() {
-            let code = entry.code.clone();
-            let active = entry.code == selected;
-            list = list.child(
-                div()
-                    .id((prefix, index as u64))
-                    .flex()
-                    .gap_3()
-                    .items_center()
+                    .id(("input-cat-pick", index as u64))
+                    .h(px(30.))
                     .px_2()
-                    .py_1()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
                     .rounded_md()
                     .cursor_pointer()
-                    .bg(if active {
-                        rgba(0x7aa2f7ff)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .on_click(cx.listener(move |this, _event, window, cx| {
-                        match kind {
-                            PickKind::Layout => {
-                                set_field(&this.layout_field, &code, window, cx);
-                                this.variants = load_variants(&code);
-                            }
-                            PickKind::Variant => {
-                                set_field(&this.variant_field, &code, window, cx);
-                            }
-                            PickKind::CursorTheme => {
-                                this.cursor_theme = code.clone();
-                            }
-                        }
-                        cx.notify();
+                    .bg(rgba(if selected { 0x7aa2f7ff } else { 0x14161cff }))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.pick_cat(cx, picked.clone());
                     }))
                     .child(
                         div()
-                            .w(px(110.))
-                            .flex_none()
-                            .text_color(if active {
-                                rgba(0x10131aff)
-                            } else {
-                                rgba(0xe6e9f0ff)
-                            })
-                            .child(code_display(&entry.code)),
+                            .truncate()
+                            .text_color(rgba(if selected { 0x10131aff } else { 0xe6e9f0ff }))
+                            .child(label.clone()),
                     )
-                    .child(
+                    .child(if selected {
                         div()
-                            .flex_1()
-                            .whitespace_normal()
-                            .text_color(if active {
-                                rgba(0x10131aff)
-                            } else {
-                                rgba(0x9aa5ceff)
-                            })
-                            .child(entry.name.clone()),
-                    ),
+                            .text_size(px(9.))
+                            .text_color(rgba(0x10131aff))
+                            .child("\u{25cf}")
+                    } else {
+                        div()
+                    }),
             );
         }
-        list.into_any()
+        div()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x000000a6))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| this.close_cat(cx)),
+            )
+            .child(
+                div()
+                    .id("input-cat-card")
+                    .w(px(330.))
+                    .h(px(330.))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded_md()
+                    .bg(rgba(0x21252fff))
+                    .border_1()
+                    .border_color(rgba(0x3b4252ff))
+                    .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .items_center()
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgba(0xe6e9f0ff))
+                                    .child(kind.title().to_string()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_family("monospace")
+                                    .text_color(rgba(0x565f89ff))
+                                    .child(format!("{shown_count} / {total}")),
+                            ),
+                    )
+                    .child(div().child(self.cat_filter.clone()))
+                    .child(list),
+            )
+            .into_any()
+    }
+
+    /// A catalogue PickCell row: label/desc left, PickBar right, dirty edge.
+    #[allow(clippy::too_many_arguments)]
+    fn pick_row(
+        &self,
+        cx: &mut Context<Self>,
+        label: &str,
+        desc: &str,
+        entries: &[Named],
+        current: &str,
+        committed: &str,
+        kind: CatKind,
+    ) -> gpui::AnyElement {
+        let dirty = current != committed;
+        let shown_name = name_in(entries, current);
+        Self::setting_row(
+            label,
+            desc,
+            div()
+                .id(("input-pickbar", kind.hash()))
+                .w(px(340.))
+                .h(px(26.))
+                .px_2()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .rounded_md()
+                .cursor_pointer()
+                .border_1()
+                .border_color(rgba(if dirty { 0xe6e9f0ff } else { 0x3b4252ff }))
+                .text_color(rgba(0xe6e9f0ff))
+                .on_click(cx.listener(move |this, _event, window, cx| {
+                    this.open_cat(window, cx, kind);
+                }))
+                .child(div().truncate().child(shown_name))
+                .child(div().text_color(rgba(0x565f89ff)).child("\u{25be}"))
+                .into_any(),
+        )
+    }
+
+    fn family_chips(
+        &self,
+        cx: &mut Context<Self>,
+        prefix: &'static str,
+        options: &[(&'static str, &'static str)],
+        selected: &str,
+        apply: fn(&mut Self, &mut Context<Self>, String),
+    ) -> gpui::AnyElement {
+        let mut row = div().flex().flex_row().flex_wrap().gap_1().flex_none();
+        for (index, (value, label)) in options.iter().enumerate() {
+            let picked = value.to_string();
+            let active = *value == selected;
+            row = row.child(
+                div()
+                    .id((prefix, index as u64))
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgba(if active { 0x7aa2f7ff } else { 0x3b4252ff }))
+                    .bg(rgba(if active { 0x7aa2f7ff } else { 0x2a2e3aff }))
+                    .text_color(if active {
+                        rgba(0x10131aff)
+                    } else {
+                        rgba(0xe6e9f0ff)
+                    })
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        apply(this, cx, picked.clone());
+                    }))
+                    .child(label.to_string()),
+            );
+        }
+        row.into_any()
     }
 
     fn field_row(label: &str, desc: &str, field: Entity<TextField>) -> gpui::AnyElement {
@@ -1034,71 +1527,201 @@ impl InputPage {
 
     fn render_keyboard(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let layout_text = self.layout_field.read(cx).text.clone();
-        let primary_layout = layout_text
-            .split(',')
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .to_string();
         let variant_text = self.variant_field.read(cx).text.clone();
 
+        let committed_layout = store_str(&self.committed, &["desktop", "input", "kbLayout"]);
+        let committed_variant = store_str(&self.committed, &["desktop", "input", "kbVariant"]);
+        let variants_display: Vec<Named> = self
+            .variants
+            .iter()
+            .map(|e| Named {
+                code: e.code.clone(),
+                name: variant_label(&e.name),
+            })
+            .collect();
+        let second_display: Vec<Named> = self
+            .second_variants
+            .iter()
+            .map(|e| Named {
+                code: e.code.clone(),
+                name: variant_label(&e.name),
+            })
+            .collect();
+        let secondary = secondary_of(&layout_text);
         let mut keyboard_rows: Vec<gpui::AnyElement> = vec![
-            Self::field_row(
-                "Layout",
-                "What your keys type: QWERTY, AZERTY, Dvorak. Comma-separated layouts are saved verbatim.",
-                self.layout_field.clone(),
-            ),
-            div()
-                .text_size(px(12.))
-                .text_color(rgba(0x9aa5ceff))
-                .child("Layout picker".to_string())
-                .into_any(),
-            self.picker_list(cx, "layout", &self.layouts, &primary_layout, PickKind::Layout),
-            Self::field_row(
-                "Style (variant)",
-                "A tweak on the layout, like intl or Colemak. Comma-separated variants are saved verbatim.",
-                self.variant_field.clone(),
-            ),
-            div()
-                .text_size(px(12.))
-                .text_color(rgba(0x9aa5ceff))
-                .child("Variant picker".to_string())
-                .into_any(),
-            self.picker_list(cx, "variant", &self.variants, &variant_text, PickKind::Variant),
-            Self::field_row(
-                "Options",
-                "Raw xkb options, comma separated, saved verbatim (e.g. caps:escape,compose:ralt).",
-                self.options_field.clone(),
-            ),
-            self.toggle_row(
+            self.pick_row(
                 cx,
-                Toggle::Numlock,
-                "Numlock on at login",
-                "Start each session with the keypad typing digits.",
+                "Layout",
+                "What your keys type: QWERTY, AZERTY, Dvorak.",
+                &self.layouts.clone(),
+                &primary_of(&layout_text),
+                &primary_of(&committed_layout),
+                CatKind::PrimaryLayout,
+            ),
+            self.pick_row(
+                cx,
+                "Style",
+                "A tweak on the layout, like intl or Colemak.",
+                &variants_display,
+                &primary_of(&variant_text),
+                &primary_of(&committed_variant),
+                CatKind::PrimaryVariant,
+            ),
+            self.pick_row(
+                cx,
+                "Second layout",
+                "A spare layout kept loaded; a chord switches to it.",
+                &std::iter::once(Named {
+                    code: String::new(),
+                    name: "None".to_string(),
+                })
+                .chain(self.layouts.iter().cloned())
+                .collect::<Vec<_>>(),
+                &secondary,
+                &secondary_of(&committed_layout),
+                CatKind::SecondaryLayout,
+            ),
+        ];
+        if !secondary.is_empty() {
+            keyboard_rows.push(self.pick_row(
+                cx,
+                "Second layout style",
+                "A tweak on the second layout, like Persian (Windows).",
+                &second_display,
+                &secondary_of(&variant_text),
+                &secondary_of(&committed_variant),
+                CatKind::SecondaryVariant,
+            ));
+            let grp_cur = pick_from(GRP_IDS, &self.kb_options_full);
+            let switch_desc = if grp_cur == "grp:win_space_toggle" {
+                "Super+Space takes over the Space key, so Shift+Space and AltGr+Space type a plain space. Alt+Shift keeps them."
+            } else {
+                "The chord that flips between your two layouts."
+            };
+            keyboard_rows.push(Self::setting_row(
+                "Switch layouts",
+                switch_desc,
+                self.family_chips(
+                    cx,
+                    "grp-switch",
+                    &[
+                        ("", "Off"),
+                        ("grp:alt_shift_toggle", "Alt+Shift"),
+                        ("grp:win_space_toggle", "Super+Space"),
+                    ],
+                    &grp_cur,
+                    Self::set_grp_option,
+                ),
+            ));
+        }
+        keyboard_rows.push(self.toggle_row(
+            cx,
+            Toggle::Numlock,
+            "Numlock on at login",
+            "Start each session with the keypad typing digits.",
+        ));
+
+        let full_options = self.kb_options_full.clone();
+        let swap_on = opt_tokens(&full_options)
+            .iter()
+            .any(|token| token == SWAP_ID);
+        let kb_clean = self.kb_clean(cx);
+        let (state_word, state_desc) = match self.keymap_state.as_str() {
+            "ok" => (
+                "APPLIED",
+                "Applied to the login screen, console, and boot prompt.",
+            ),
+            "err" => ("FAILED", "Not applied. Cancelled or failed."),
+            _ => ("READY", "They keep their own keymap until you apply."),
+        };
+        let remap_rows: Vec<gpui::AnyElement> = vec![
+            Self::setting_row(
+                "Caps Lock",
+                "Remap it to Escape, Ctrl, or switch it off.",
+                self.family_chips(
+                    cx,
+                    "caps-map",
+                    &[
+                        ("", "Default"),
+                        ("caps:escape", "Escape"),
+                        ("ctrl:nocaps", "Ctrl"),
+                        ("caps:swapescape", "Swap Esc"),
+                        ("caps:none", "Off"),
+                    ],
+                    &pick_from(CAPS_IDS, &full_options),
+                    Self::set_caps_option,
+                ),
+            ),
+            Self::setting_row(
+                "Swap Alt and Super",
+                "Trade the two keys for macOS-style shortcuts.",
+                div()
+                    .id("swap-alt-super")
+                    .w(px(52.))
+                    .h(px(28.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .px_1()
+                    .bg(rgba(if swap_on { 0x7aa2f7ff } else { 0x2e3444ff }))
+                    .border_1()
+                    .border_color(rgba(0x3b4252ff))
+                    .justify_center()
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        let on = pick_from(&[SWAP_ID], &this.kb_options_full.clone()) == SWAP_ID;
+                        this.set_family_option(
+                            cx,
+                            &[SWAP_ID],
+                            if on { "" } else { SWAP_ID },
+                        );
+                    }))
+                    .child(div().size(px(20.)).rounded_full().bg(rgba(0xffffffff)))
+                    .into_any(),
+            ),
+            Self::setting_row(
+                "Compose key",
+                "Starts a sequence for accents like é and ñ.",
+                self.family_chips(
+                    cx,
+                    "compose-map",
+                    &[
+                        ("", "Off"),
+                        ("compose:ralt", "Right Alt"),
+                        ("compose:menu", "Menu"),
+                    ],
+                    &pick_from(COMPOSE_IDS, &full_options),
+                    Self::set_compose_option,
+                ),
+            ),
+            Self::field_row(
+                "Extra options",
+                "Raw xkb options, comma separated, for power users.",
+                self.options_field.clone(),
             ),
             Self::setting_row(
                 "Apply system-wide",
-                "Run redku-host keymap apply with the field values above: login screen, TTYs, and boot prompt.",
-                Self::action_button(cx, "apply-keymap", "Apply Keymap", false, |this, cx| {
-                    this.apply_keymap(cx);
-                })
-                .into_any(),
+                "Match the login screen, TTYs, and boot prompt too. (Save the keyboard keys first.)",
+                div()
+                    .flex_none()
+                    .child(
+                        Self::action_button(cx, "apply-keymap", "APPLY", false, |this, cx| {
+                            this.apply_keymap(cx);
+                        })
+                        .opacity(if kb_clean { 1.0 } else { 0.45 }),
+                    )
+                    .into_any(),
+            ),
+            Self::setting_row(
+                "Login screen, TTY, and boot",
+                state_desc,
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(0xe6e9f0ff))
+                    .child(state_word.to_string())
+                    .into_any(),
             ),
         ];
-        if !self.keymap_result.is_empty() {
-            let failed = self.keymap_result.contains("failed");
-            keyboard_rows.push(
-                div()
-                    .whitespace_normal()
-                    .text_color(if failed {
-                        rgb(0xe06c75)
-                    } else {
-                        rgba(0x9aa5ceff)
-                    })
-                    .child(self.keymap_result.clone())
-                    .into_any(),
-            );
-        }
         if !self.catalog_note.is_empty() {
             keyboard_rows.push(
                 div()
@@ -1110,12 +1733,22 @@ impl InputPage {
         }
 
         let cursor_rows: Vec<gpui::AnyElement> = vec![
-            self.picker_list(
+            self.pick_row(
                 cx,
-                "cursor-theme",
-                &self.cursors,
-                &self.cursor_theme,
-                PickKind::CursorTheme,
+                "Theme",
+                "The installed pointer set; applies now and to new apps.",
+                &self.cursors.clone(),
+                &self.cursor_theme.clone(),
+                &{
+                    let committed_theme =
+                        store_str(&self.committed, &["desktop", "cursor", "theme"]);
+                    if committed_theme.is_empty() {
+                        "DYNAMIC".to_string()
+                    } else {
+                        committed_theme
+                    }
+                },
+                CatKind::CursorTheme,
             ),
             self.stepper(
                 cx,
@@ -1342,6 +1975,7 @@ impl InputPage {
             .flex_col()
             .gap_5()
             .child(Self::section("KEYBOARD", keyboard_rows))
+            .child(Self::section("KEY REMAPS", remap_rows))
             .child(Self::section("CURSOR", cursor_rows))
             .child(Self::section("POINTER", pointer_rows))
             .child(Self::section("TOUCHPAD", touchpad_rows))
@@ -1513,14 +2147,6 @@ impl InputPage {
     }
 }
 
-fn code_display(code: &str) -> String {
-    if code.is_empty() {
-        "(default)".to_string()
-    } else {
-        code.to_string()
-    }
-}
-
 impl Render for InputPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.tab {
@@ -1529,7 +2155,14 @@ impl Render for InputPage {
         };
         let save_failed =
             self.save_result.contains("failed") || self.save_result.contains("refused");
-        div()
+        let mut root = div()
+            .relative()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                if this.cat_kind.is_some() && event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.close_cat(cx);
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -1614,6 +2247,60 @@ impl Render for InputPage {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(div().p_5().pt_0().flex().flex_col().gap_5().child(content)),
-            )
+            );
+        if self.cat_kind.is_some() {
+            root = root.child(self.cat_overlay(cx));
+        }
+        root
+    }
+}
+
+#[cfg(test)]
+mod kb_model_tests {
+    use super::*;
+
+    #[test]
+    fn layout_variant_slots_mirror_qml() {
+        assert_eq!(primary_of("fr,us"), "fr");
+        assert_eq!(secondary_of("fr,us"), "us");
+        assert_eq!(secondary_of("us"), "");
+        assert_eq!(join_variants("azerty", "", false), "azerty");
+        assert_eq!(join_variants("azerty", "", true), "azerty,");
+        assert_eq!(join_variants("azerty", "winkeys", true), "azerty,winkeys");
+        assert_eq!(join_variants("", "winkeys", true), ",winkeys");
+        assert_eq!(join_variants("", "", true), "");
+    }
+
+    #[test]
+    fn option_families_mirror_qml() {
+        let opts = "caps:escape,compose:ralt,foo:bar,grp:alt_shift_toggle";
+        assert_eq!(pick_from(CAPS_IDS, opts), "caps:escape");
+        assert_eq!(pick_from(COMPOSE_IDS, opts), "compose:ralt");
+        assert_eq!(pick_from(GRP_IDS, opts), "grp:alt_shift_toggle");
+        assert_eq!(pick_from(&[SWAP_ID], opts), "");
+        assert_eq!(extra_options_str(opts), "foo:bar");
+        assert_eq!(extra_options_str("grp:caps_toggle,x:1"), "x:1");
+        assert_eq!(
+            set_option_str(opts, CAPS_IDS, "caps:none"),
+            "compose:ralt,foo:bar,grp:alt_shift_toggle,caps:none"
+        );
+        assert_eq!(
+            set_option_str(opts, CAPS_IDS, ""),
+            "compose:ralt,foo:bar,grp:alt_shift_toggle"
+        );
+        assert_eq!(
+            set_extra_str("caps:escape,old:extra", "new:extra"),
+            "caps:escape,new:extra"
+        );
+        assert!(tokens_equal("a,b,c", "c,a,b"));
+        assert!(!tokens_equal("a,b", "a,c"));
+    }
+
+    #[test]
+    fn variant_label_strips_language_prefix() {
+        assert_eq!(variant_label("French (AZERTY)"), "AZERTY");
+        assert_eq!(variant_label("Persian (Windows)"), "Windows");
+        assert_eq!(variant_label("Colemak"), "Colemak");
+        assert_eq!(variant_label("English (intl.)"), "Intl.");
     }
 }
