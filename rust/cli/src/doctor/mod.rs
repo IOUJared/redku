@@ -13,6 +13,7 @@
 //! migration ledger.
 
 pub(crate) mod account_seed;
+pub(crate) mod alongside;
 pub(crate) mod app_roles;
 pub(crate) mod asus_aura;
 pub(crate) mod audio_routing;
@@ -39,6 +40,7 @@ pub(crate) mod display_modes;
 pub(crate) mod explain;
 pub(crate) mod failed_services;
 pub(crate) mod fastfetch;
+pub(crate) mod fedora_legacy;
 pub(crate) mod fingerprint;
 pub(crate) mod flatpak_remote;
 pub(crate) mod follow_mouse;
@@ -58,6 +60,8 @@ pub(crate) mod keyring_policy;
 pub(crate) mod launcher_duplicates;
 pub(crate) mod launcher_frost;
 pub(crate) mod legacy_knobs;
+pub(crate) mod limine;
+pub(crate) mod limine_tree;
 pub(crate) mod lockscreen;
 pub(crate) mod login_shell;
 pub(crate) mod memory;
@@ -1481,7 +1485,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         });
     };
     if fedora {
-        // reconcile_fedora_legacy_boot lands with the boot batch.
+        push(
+            "earlier Fedora boot-menu leftovers",
+            Rc::new(fedora_legacy::reconcile_fedora_legacy_boot),
+            &mut checks,
+        );
     }
     if !fedora {
         push(
@@ -1506,8 +1514,40 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         &mut checks,
     );
     if !fedora {
-        // The limine block lands with the boot batch; updatedb prune
-        // sits at its tail in Go's order.
+        push(
+            "limine boot menu layout",
+            Rc::new(limine::reconcile_limine_layout),
+            &mut checks,
+        );
+        push(
+            "limine boot entry",
+            Rc::new(limine::reconcile_limine_boot_entry),
+            &mut checks,
+        );
+        push(
+            "alongside boot entry",
+            Rc::new(alongside::reconcile_alongside_boot_entry),
+            &mut checks,
+        );
+        push(
+            "limine UKI boot tree",
+            Rc::new(limine_tree::reconcile_limine_uki_tree),
+            &mut checks,
+        );
+        // installer pacman hook masks, limine kernel boot images,
+        // boot menu dead entries, boot partition headroom, boot
+        // volume writability, initramfs GPU trim and initramfs
+        // console keys land with their modules below.
+        push(
+            "limine autoboot",
+            Rc::new(limine_tree::reconcile_limine_autoboot),
+            &mut checks,
+        );
+        push(
+            "limine snapshot sync",
+            Rc::new(limine_tree::reconcile_limine_os_name),
+            &mut checks,
+        );
         push(
             "updatedb snapshot prune",
             Rc::new(reconcile_snapshots::reconcile_updatedb_prune),
