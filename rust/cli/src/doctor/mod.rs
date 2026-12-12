@@ -35,6 +35,7 @@ pub(crate) mod dismissals;
 pub(crate) mod explain;
 pub(crate) mod failed_services;
 pub(crate) mod fastfetch;
+pub(crate) mod fingerprint;
 pub(crate) mod flatpak_remote;
 pub(crate) mod follow_mouse;
 pub(crate) mod frame_bars_style;
@@ -93,6 +94,8 @@ pub(crate) mod user_context;
 pub(crate) mod user_edits;
 pub(crate) mod vesktop_palette;
 pub(crate) mod width_cycle;
+pub(crate) mod wifi_bssid_pin;
+pub(crate) mod wifi_regdom;
 pub(crate) mod wm_plugins;
 pub(crate) mod zen_policy;
 pub(crate) mod zen_userchrome;
@@ -283,6 +286,33 @@ pub(crate) type TpmNvpcrRuleInstalledFn = Rc<dyn Fn() -> bool>;
 pub(crate) type TpmNvpcrRetriggerFn = Rc<dyn Fn()>;
 /// `tpmNvpcrRerun`.
 pub(crate) type TpmNvpcrRerunFn = Rc<dyn Fn(&str) -> Result<(), String>>;
+/// `wifiRadioPresent`.
+pub(crate) type WifiRadioPresentFn = Rc<dyn Fn() -> bool>;
+/// `wifiRegdom`.
+pub(crate) type WifiRegdomFn = Rc<dyn Fn() -> (String, String, bool)>;
+/// `setWifiRegdom`.
+pub(crate) type SetWifiRegdomFn = Rc<dyn Fn(&str) -> Result<(), String>>;
+/// `wifiRegdomHelperPresent`.
+pub(crate) type WifiRegdomHelperPresentFn = Rc<dyn Fn() -> bool>;
+/// `wifiLocaleCountry`.
+pub(crate) type WifiLocaleCountryFn = Rc<dyn Fn() -> String>;
+/// `listPinnedBssidProfiles`.
+pub(crate) type ListPinnedBssidProfilesFn =
+    Rc<dyn Fn() -> Result<Vec<wifi_bssid_pin::PinnedBssidProfile>, String>>;
+/// `unpinBssidProfile`.
+pub(crate) type UnpinBssidProfileFn = Rc<dyn Fn(&str) -> Result<(), String>>;
+/// `fingerprintModulePath`.
+pub(crate) type FingerprintModulePathFn = Rc<dyn Fn() -> String>;
+/// `fingerprintReaderPresent`.
+pub(crate) type FingerprintReaderPresentFn = Rc<dyn Fn() -> bool>;
+/// `fingerprintProviderAvailable`.
+pub(crate) type FingerprintProviderAvailableFn = Rc<dyn Fn() -> bool>;
+/// `fingerprintInstall`.
+pub(crate) type FingerprintInstallFn = Rc<dyn Fn() -> i32>;
+/// `fingerprintInstallAdvice`.
+pub(crate) type FingerprintInstallAdviceFn = Rc<dyn Fn() -> String>;
+/// `fingerprintFailureAdvice`.
+pub(crate) type FingerprintFailureAdviceFn = Rc<dyn Fn() -> String>;
 /// A reconciler's run function (`func(checkOnly bool) recResult`, plus hooks).
 pub(crate) type ReconcilerRunFn = Rc<dyn Fn(bool, &Hooks) -> RecResult>;
 
@@ -366,6 +396,19 @@ pub(crate) struct Hooks {
     pub tpm_nvpcr_rule_installed: TpmNvpcrRuleInstalledFn,
     pub tpm_nvpcr_retrigger: TpmNvpcrRetriggerFn,
     pub tpm_nvpcr_rerun: TpmNvpcrRerunFn,
+    pub wifi_radio_present: WifiRadioPresentFn,
+    pub wifi_regdom: WifiRegdomFn,
+    pub set_wifi_regdom: SetWifiRegdomFn,
+    pub wifi_regdom_helper_present: WifiRegdomHelperPresentFn,
+    pub wifi_locale_country: WifiLocaleCountryFn,
+    pub list_pinned_bssid_profiles: ListPinnedBssidProfilesFn,
+    pub unpin_bssid_profile: UnpinBssidProfileFn,
+    pub fingerprint_module_path: FingerprintModulePathFn,
+    pub fingerprint_reader_present: FingerprintReaderPresentFn,
+    pub fingerprint_provider_available: FingerprintProviderAvailableFn,
+    pub fingerprint_install: FingerprintInstallFn,
+    pub fingerprint_install_advice: FingerprintInstallAdviceFn,
+    pub fingerprint_failure_advice: FingerprintFailureAdviceFn,
     pub report_package_version: ReportPackageVersionFn,
     pub memory_paths: MemoryPathsFn,
     pub euid: EuidFn,
@@ -805,6 +848,27 @@ impl Default for Hooks {
                     return Ok(());
                 }
                 crate::sys::run_quiet("sudo", &["-n", "systemctl", "restart", unit])
+            }),
+            wifi_radio_present: Rc::new(wifi_regdom::wifi_radio_present),
+            wifi_regdom: Rc::new(wifi_regdom::wifi_regdom),
+            set_wifi_regdom: Rc::new(|country: &str| wifi_regdom::set_wifi_regdom(country)),
+            wifi_regdom_helper_present: Rc::new(wifi_regdom::wifi_regdom_helper_present),
+            wifi_locale_country: Rc::new(wifi_regdom::wifi_locale_country),
+            list_pinned_bssid_profiles: Rc::new(wifi_bssid_pin::list_pinned_bssid_profiles),
+            unpin_bssid_profile: Rc::new(wifi_bssid_pin::unpin_bssid_profile),
+            fingerprint_module_path: Rc::new(|| {
+                "/usr/lib/security/pam_fprintd_grosshack.so".to_string()
+            }),
+            fingerprint_reader_present: Rc::new(fingerprint::fingerprint_reader_present),
+            fingerprint_provider_available: Rc::new(|| {
+                fingerprint::fingerprint_provider_available(&Hooks::default())
+            }),
+            fingerprint_install: Rc::new(|| fingerprint::fingerprint_install(&Hooks::default())),
+            fingerprint_install_advice: Rc::new(|| {
+                fingerprint::fingerprint_install_advice(&Hooks::default())
+            }),
+            fingerprint_failure_advice: Rc::new(|| {
+                fingerprint::fingerprint_failure_advice(&Hooks::default())
             }),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
@@ -1700,6 +1764,21 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "btrfs device health",
         Rc::new(btrfs_health::reconcile_btrfs_health),
+        &mut checks,
+    );
+    push(
+        "wireless regulatory domain",
+        Rc::new(wifi_regdom::reconcile_wifi_regdom),
+        &mut checks,
+    );
+    push(
+        "Wi-Fi access-point pins",
+        Rc::new(wifi_bssid_pin::reconcile_wifi_bssid_pin),
+        &mut checks,
+    );
+    push(
+        "fingerprint unlock module",
+        Rc::new(fingerprint::reconcile_fingerprint_module),
         &mut checks,
     );
     // keyring unlock policy lands with the internal/keyring port.
