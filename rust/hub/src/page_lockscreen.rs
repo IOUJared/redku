@@ -12,13 +12,11 @@
 //! the General page), so nothing here patches `settings.*`.
 //!
 //! Slice deviations from the QML page, following the other GPUI pages:
-//! state loads synchronously in `new` and every action runs to completion
-//! inside its click handler (the sibling pages' established model), so
-//! there is no spinner, no live enroll/verify modal with stage ring or
-//! streaming log, and no 3s auto-disarm timer on the destructive
-//! confirms. Enroll/verify run the same fprintd CLIs and surface the same
-//! result/headline text; the naming step after a successful enroll is
-//! kept. The collapsible settings card stacks its sections vertically
+//! state loads synchronously in `new` and most actions run to completion
+//! inside their click handler (the sibling pages' established model).
+//! Enroll/verify stream into the modal (stage ring, log tail, headline)
+//! like QML, and the fingerprint confirms auto-disarm after 3s. The
+//! collapsible settings card stacks its sections vertically
 //! instead of QML's two inner columns. Skin tiles are list rows with
 //! explicit APPLY SKIN / PREVIEW buttons instead of the masonry grid with
 //! GIF heroes and tile-click apply; the preview path from the backend is
@@ -30,11 +28,14 @@
 //! is set when `lock set` succeeds instead of only while the QML process
 //! still runs (its Exit handler clears it before the prompt resolves).
 
-use std::process::{Command, Stdio};
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    div, prelude::*, px, rgba, ClickEvent, Context, Div, ElementId, Entity, FontWeight, Render,
-    ScrollHandle, Stateful, Window,
+    canvas, div, prelude::*, px, rgba, Bounds, ClickEvent, Context, Div, ElementId, Entity,
+    FontWeight, KeyDownEvent, PathBuilder, Pixels, Point, Render, ScrollHandle, Stateful, Window,
 };
 use serde_json::{json, Map, Value};
 
@@ -271,6 +272,175 @@ fn enroll_finger_name(output: &str) -> Option<String> {
     )
 }
 
+/// The status tokens one output chunk carries (QML fpump's
+/// /(?:Enroll result|Verify result):\s*([a-z0-9-]+)/gi), in order.
+fn parse_result_tokens(chunk: &str) -> Vec<String> {
+    let lower = chunk.to_lowercase();
+    let mut out = Vec::new();
+    let mut rest = lower.as_str();
+    loop {
+        let next_enroll = rest.find("enroll result:");
+        let next_verify = rest.find("verify result:");
+        let (idx, prefix_len) = match (next_enroll, next_verify) {
+            (Some(a), Some(b)) => {
+                if a <= b {
+                    (a, "enroll result:".len())
+                } else {
+                    (b, "verify result:".len())
+                }
+            }
+            (Some(a), None) => (a, "enroll result:".len()),
+            (None, Some(b)) => (b, "verify result:".len()),
+            (None, None) => break,
+        };
+        let after = &rest[idx + prefix_len..];
+        let token: String = after
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        if !token.is_empty() {
+            out.push(token);
+        }
+        rest = &rest[idx + prefix_len..];
+    }
+    out
+}
+
+/// QML fappendTerm: trim, drop "Using device" lines, join with newline.
+fn append_term_text(term: &str, raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return term.to_string();
+    }
+    let kept: Vec<&str> = trimmed
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.to_lowercase().starts_with("using device"))
+        .collect();
+    if kept.is_empty() {
+        return term.to_string();
+    }
+    format!("{term}{}\n", kept.join("\n"))
+}
+
+/// QML ftail: the last two log lines, padded with blanks.
+fn term_tail(term: &str) -> [String; 2] {
+    let lines: Vec<&str> = term.trim().lines().collect();
+    let mut out = [String::new(), String::new()];
+    if lines.len() >= 2 {
+        out[0] = lines[lines.len() - 2].to_string();
+        out[1] = lines[lines.len() - 1].to_string();
+    } else if lines.len() == 1 {
+        out[1] = lines[0].to_string();
+    }
+    out
+}
+
+/// The busctl num-enroll-stages reply (`i 12`), or 0 when unreadable
+/// (QML fstagesProc's /i\s+(\d+)/).
+fn parse_stages_total(output: &str) -> u32 {
+    let tokens: Vec<&str> = output.split_whitespace().collect();
+    for (index, token) in tokens.iter().enumerate() {
+        if *token == "i" {
+            if let Some(next) = tokens.get(index + 1) {
+                return next.parse().unwrap_or(0);
+            }
+        }
+    }
+    0
+}
+
+/// QML fheadline(mode, status): the modal's guidance line.
+fn fp_headline(mode: &str, status: &str) -> String {
+    let retry = [
+        ("retry-scan", "Scan didn't read cleanly — touch again"),
+        (
+            "swipe-too-short",
+            "Too short — hold your finger on the sensor",
+        ),
+        ("too-fast", "Too fast — slow down and press again"),
+        ("finger-not-centered", "Center your finger on the sensor"),
+        ("remove-and-retry", "Lift your finger, then touch again"),
+    ];
+    let prefix = if mode == "enroll" {
+        "enroll-"
+    } else {
+        "verify-"
+    };
+    let s = status.strip_prefix(prefix).unwrap_or(status);
+    if mode == "enroll" {
+        match s {
+            "" => return "Touch the sensor".to_string(),
+            "stage-passed" => return "Stage captured — lift and touch again".to_string(),
+            "completed" => return "Enrolled".to_string(),
+            "data-full" => return "Sensor storage is full".to_string(),
+            "duplicate" => return "That print is already on the sensor".to_string(),
+            "failed" => return "The sensor gave up — try again".to_string(),
+            _ => {}
+        }
+    } else {
+        match s {
+            "" => return "Touch the sensor".to_string(),
+            "match" => return "Match".to_string(),
+            "no-match" => return "No match".to_string(),
+            "failed" | "unknown-error" => return "Verification failed — try again".to_string(),
+            _ => {}
+        }
+    }
+    if s == "disconnected" {
+        return "Sensor disconnected".to_string();
+    }
+    for (key, label) in retry {
+        if s == key {
+            return label.to_string();
+        }
+    }
+    "Touch the sensor".to_string()
+}
+
+/// Messages from the streaming fprintd process thread to the poll tick.
+enum FpMsg {
+    Line(u64, String),
+    Exited(u64, i32, String, String),
+}
+
+/// Spawns the fprintd CLI with piped streams; reader threads forward
+/// lines as they arrive and accumulate the full output, the supervisor
+/// thread reports the exit once both pipes hit EOF.
+fn spawn_fp_process(gen: u64, mut child: Child, tx: mpsc::Sender<FpMsg>) {
+    fn read_stream<R: Read>(stream: R, gen: u64, tx: mpsc::Sender<FpMsg>) -> String {
+        let mut acc = String::new();
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    acc.push_str(&line);
+                    let _ = tx.send(FpMsg::Line(gen, line.clone()));
+                }
+            }
+        }
+        acc
+    }
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let tx_out = tx.clone();
+    let out_handle =
+        stdout.map(|stream| std::thread::spawn(move || read_stream(stream, gen, tx_out)));
+    let tx_err = tx.clone();
+    let err_handle =
+        stderr.map(|stream| std::thread::spawn(move || read_stream(stream, gen, tx_err)));
+    std::thread::spawn(move || {
+        let status = child.wait().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
+        let out_text = out_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+        let err_text = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+        let _ = tx.send(FpMsg::Exited(gen, status, out_text, err_text));
+    });
+}
+
 fn friendly_name(names: &Map<String, Value>, finger: &str) -> String {
     names
         .get(finger)
@@ -308,6 +478,79 @@ fn credential_label(entry: &Value) -> String {
 // ---------------------------------------------------------------------------
 // Shared hand-rolled widgets, styled after main.rs / page_global.rs.
 // ---------------------------------------------------------------------------
+
+/// The fingerprint stage ring (QML FpRing): a full track plus either
+/// the progress sweep or, while the total is unknown/spinning, a
+/// rotating quarter sweep. Angles run clockwise from the top.
+fn fp_ring(spin: bool, frac: f32, spin_deg: f32) -> gpui::AnyElement {
+    fn point_at(center: Point<Pixels>, r: f32, deg: f32) -> Point<Pixels> {
+        let rad = deg.to_radians();
+        Point {
+            x: center.x + px(r * rad.sin()),
+            y: center.y - px(r * rad.cos()),
+        }
+    }
+    canvas(
+        move |_bounds, _window, _cx| (spin, frac, spin_deg),
+        move |bounds: Bounds<Pixels>, state: (bool, f32, f32), window: &mut Window, _cx| {
+            let (spin, frac, spin_deg) = state;
+            let center = Point {
+                x: bounds.origin.x + bounds.size.width / 2.0,
+                y: bounds.origin.y + bounds.size.height / 2.0,
+            };
+            let r = (bounds.size.width.min(bounds.size.height) / 2.0 - px(4.)).max(px(2.));
+            let radius = Point { x: r, y: r };
+            let full = |window: &mut Window| {
+                for start in [0.0f32, 180.0] {
+                    let mut builder = PathBuilder::stroke(px(3.));
+                    builder.move_to(point_at(center, f32::from(r), start));
+                    builder.arc_to(
+                        radius,
+                        px(0.),
+                        false,
+                        true,
+                        point_at(center, f32::from(r), start + 180.0),
+                    );
+                    if let Ok(path) = builder.build() {
+                        window.paint_path(path, rgba(LINE));
+                    }
+                }
+            };
+            full(window);
+            if spin {
+                let mut builder = PathBuilder::stroke(px(3.));
+                builder.move_to(point_at(center, f32::from(r), spin_deg));
+                builder.arc_to(
+                    radius,
+                    px(0.),
+                    false,
+                    true,
+                    point_at(center, f32::from(r), spin_deg + 90.0),
+                );
+                if let Ok(path) = builder.build() {
+                    window.paint_path(path, rgba(TEXT));
+                }
+            } else if frac > 0.0 {
+                let sweep = (frac * 360.0).max(2.0);
+                let mut builder = PathBuilder::stroke(px(3.));
+                builder.move_to(point_at(center, f32::from(r), 0.0));
+                builder.arc_to(
+                    radius,
+                    px(0.),
+                    sweep > 180.0,
+                    true,
+                    point_at(center, f32::from(r), sweep),
+                );
+                if let Ok(path) = builder.build() {
+                    window.paint_path(path, rgba(TEXT));
+                }
+            }
+        },
+    )
+    .w(px(108.))
+    .h(px(108.))
+    .into_any()
+}
 
 fn section_header(title: &str) -> gpui::AnyElement {
     div()
@@ -552,6 +795,23 @@ pub struct LockscreenPage {
     name_field: Entity<TextField>,
     fp_remove_all_armed: bool,
     fp_delete_armed_for: String,
+    fp_armed_at: Option<Instant>,
+    // enroll/verify modal (QML foverlay/fpending/fterm/fstages*)
+    fp_pending: String,
+    fp_overlay: bool,
+    fp_overlay_mode: String,
+    fp_term: String,
+    fp_status: String,
+    fp_stages_passed: u32,
+    fp_stages_total: u32,
+    fp_gen: u64,
+    fp_tx: mpsc::Sender<FpMsg>,
+    fp_rx: std::sync::Arc<std::sync::Mutex<mpsc::Receiver<FpMsg>>>,
+    fp_pid: std::sync::Arc<std::sync::Mutex<Option<u32>>>,
+    fp_verify_close_at: Option<Instant>,
+    fp_stages_tries: u32,
+    fp_stages_next_at: Option<Instant>,
+    fp_spin_start: Option<Instant>,
     // fingerprint PAM integration (redku-host seam)
     pam_module_ok: bool,
     pam_reason: String,
@@ -588,6 +848,7 @@ pub struct LockscreenPage {
 
 impl LockscreenPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let (fp_tx, fp_rx) = mpsc::channel::<FpMsg>();
         let mut page = LockscreenPage {
             skins: Vec::new(),
             active: String::new(),
@@ -617,6 +878,22 @@ impl LockscreenPage {
             name_field: make_field(cx, "e.g. right index", ""),
             fp_remove_all_armed: false,
             fp_delete_armed_for: String::new(),
+            fp_armed_at: None,
+            fp_pending: String::new(),
+            fp_overlay: false,
+            fp_overlay_mode: String::new(),
+            fp_term: String::new(),
+            fp_status: String::new(),
+            fp_stages_passed: 0,
+            fp_stages_total: 0,
+            fp_gen: 0,
+            fp_tx,
+            fp_rx: std::sync::Arc::new(std::sync::Mutex::new(fp_rx)),
+            fp_pid: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            fp_verify_close_at: None,
+            fp_stages_tries: 0,
+            fp_stages_next_at: None,
+            fp_spin_start: None,
             pam_module_ok: false,
             pam_reason: String::new(),
             pam_sudo_on: false,
@@ -653,6 +930,11 @@ impl LockscreenPage {
         page.reload_fingerprint();
         page.reload_security_key();
         page.auth_retry_on = read_qylock_trim(&xdg_qylock_dir(), "auth-retry") == "on";
+        // The enroll/verify stream pump + timers (QML fpump, stagesRetry,
+        // verifyClose, confirmReset all ride this one tick).
+        crate::live::poll_ticks(cx, Duration::from_millis(120), |this, cx| {
+            this.fp_poll_tick(cx);
+        });
         page
     }
 
@@ -1058,68 +1340,271 @@ impl LockscreenPage {
         cx.notify();
     }
 
-    fn enroll_finger(&mut self, cx: &mut Context<Self>) {
-        if !self.fp_daemon || !self.fp_ready {
-            return;
-        }
+    /// Opens the enroll/verify modal and streams the fprintd CLI into
+    /// it (QML fopenOverlay/fstartEnroll/fstartVerify).
+    fn open_fp_overlay(
+        &mut self,
+        cx: &mut Context<Self>,
+        mode: &str,
+        program: &str,
+        args: &[&str],
+    ) {
         self.fp_error = String::new();
         self.fp_result = String::new();
+        self.fp_gen += 1;
+        let gen = self.fp_gen;
+        self.fp_stages_passed = 0;
+        self.fp_stages_total = 0;
+        self.fp_term = String::new();
+        self.fp_status = String::new();
+        self.fp_pending = mode.to_string();
+        self.fp_overlay_mode = mode.to_string();
         self.fp_naming = false;
         self.fp_new_finger = String::new();
-        // Synchronous slice: QML streams this into the enroll modal.
-        let (code, out, err) = run_capture("fprintd-enroll", &[]);
-        let combined = format!("{out}\n{err}");
-        if combined.to_lowercase().contains("enroll-completed") {
-            if let Some(finger) = enroll_finger_name(&combined) {
-                self.fp_new_finger = finger.clone();
-                set_field_text(&self.name_field, cx, &finger.replace('-', " "));
-                self.fp_naming = true;
-                self.fp_result = "Enrollment complete. Name this fingerprint.".to_string();
-                cx.notify();
-                return;
-            }
-            self.fp_result = "Fingerprint enrolled.".to_string();
-        } else if combined.to_lowercase().contains("enroll-data-full") {
-            self.fp_result = "Sensor storage is full.".to_string();
-        } else if [
-            "enroll-duplicate",
-            "enroll-failed",
-            "enroll-disconnected",
-            "enroll-unknown-error",
-        ]
-        .iter()
-        .any(|token| combined.to_lowercase().contains(token))
+        set_field_text(&self.name_field, cx, "");
+        self.fp_verify_close_at = None;
+        self.fp_spin_start = Some(Instant::now());
+        self.fp_overlay = true;
+        match Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
         {
-            self.fp_result = "Enrollment did not finish — try again.".to_string();
-        } else if code != 0 {
-            self.fp_result = "Enrollment stopped.".to_string();
+            Ok(child) => {
+                if let Ok(mut slot) = self.fp_pid.lock() {
+                    *slot = Some(child.id());
+                }
+                spawn_fp_process(gen, child, self.fp_tx.clone());
+            }
+            Err(err) => {
+                self.fp_result = err.to_string();
+                self.fp_pending = String::new();
+            }
         }
+        if mode == "enroll" {
+            self.fp_stages_tries = 0;
+            self.fp_stages_next_at = Some(Instant::now());
+        }
+        cx.notify();
+    }
+
+    /// Abort/close (QML fcloseOverlay): SIGTERM a running scan, drop
+    /// the modal state, refresh the finger list.
+    fn close_fp_overlay(&mut self, cx: &mut Context<Self>) {
+        self.fp_verify_close_at = None;
+        if self.fp_pending == "enroll" || self.fp_pending == "verify" {
+            let pid = self.fp_pid.lock().ok().and_then(|slot| *slot);
+            if let Some(pid) = pid {
+                let _ = Command::new("kill")
+                    .args(["-TERM", &pid.to_string()])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
+        self.fp_gen += 1;
+        self.fp_pending = String::new();
+        self.fp_overlay = false;
+        self.fp_overlay_mode = String::new();
+        self.fp_status = String::new();
+        self.fp_result = String::new();
+        self.fp_term = String::new();
+        self.fp_stages_passed = 0;
+        self.fp_stages_total = 0;
+        self.fp_stages_next_at = None;
+        self.fp_spin_start = None;
+        self.fp_naming = false;
+        self.fp_new_finger = String::new();
+        set_field_text(&self.name_field, cx, "");
         self.reload_fingerprint();
         cx.notify();
     }
 
-    fn verify_finger(&mut self, cx: &mut Context<Self>, finger: String) {
-        if !self.fp_daemon || !self.fp_ready {
+    fn on_fp_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.fp_overlay && event.keystroke.key == "escape" {
+            cx.stop_propagation();
+            self.close_fp_overlay(cx);
+        }
+    }
+
+    /// One pump tick: drain stream lines, fire the stage-total fetch,
+    /// the verify auto-close, and the 3s confirm disarm.
+    fn fp_poll_tick(&mut self, cx: &mut Context<Self>) {
+        let msgs: Vec<FpMsg> = {
+            let rx = self.fp_rx.lock().unwrap();
+            let mut out = Vec::new();
+            while let Ok(msg) = rx.try_recv() {
+                out.push(msg);
+            }
+            out
+        };
+        for msg in msgs {
+            match msg {
+                FpMsg::Line(gen, line) => {
+                    if gen != self.fp_gen {
+                        continue;
+                    }
+                    for token in parse_result_tokens(&line) {
+                        if token == "enroll-stage-passed" {
+                            self.fp_stages_passed += 1;
+                        }
+                        self.fp_status = token;
+                    }
+                    self.fp_term = append_term_text(&self.fp_term, &line);
+                    cx.notify();
+                }
+                FpMsg::Exited(gen, code, out, err) => {
+                    if gen == self.fp_gen {
+                        self.fp_handle_exited(cx, code, &out, &err);
+                    }
+                }
+            }
+        }
+        // stagesRetry: fetch num-enroll-stages, up to 4 tries total.
+        if self.fp_pending == "enroll"
+            && self.fp_stages_total == 0
+            && self.fp_stages_tries < 4
+            && self
+                .fp_stages_next_at
+                .is_some_and(|at| Instant::now() >= at)
+        {
+            self.fp_stages_tries += 1;
+            self.fp_stages_next_at = Some(Instant::now() + Duration::from_millis(1500));
+            let gen = self.fp_gen;
+            backend::spawn_work(
+                cx,
+                || {
+                    let (_code, out, _err) = run_capture(
+                        "busctl",
+                        &[
+                            "call",
+                            "net.reactivated.Fprint",
+                            "/net/reactivated/Fprint/Device/0",
+                            "org.freedesktop.DBus.Properties",
+                            "Get",
+                            "ss",
+                            "net.reactivated.Fprint.Device",
+                            "num-enroll-stages",
+                        ],
+                    );
+                    parse_stages_total(&out)
+                },
+                move |this, cx, total| {
+                    if gen == this.fp_gen && total > 0 {
+                        this.fp_stages_total = total;
+                        this.fp_stages_next_at = None;
+                    }
+                    cx.notify();
+                },
+            );
+        }
+        // verifyClose: a match closes the modal after 1.4s.
+        if self
+            .fp_verify_close_at
+            .is_some_and(|at| Instant::now() >= at)
+        {
+            self.close_fp_overlay(cx);
             return;
         }
-        self.fp_error = String::new();
-        self.fp_result = String::new();
-        let args: Vec<String> = if finger.is_empty() {
-            vec!["fprintd-verify".to_string()]
-        } else {
-            vec!["fprintd-verify".to_string(), "-f".to_string(), finger]
-        };
-        let (code, out, err) = run_capture_vec(&args[0], &args[1..]);
-        let combined = format!("{out}\n{err}").to_lowercase();
-        // fprintd-verify can exit 0 while printing no-match; trust the token.
-        self.fp_result = if !combined.contains("verify-no-match")
-            && (code == 0 || combined.contains("verify-match"))
+        // confirmReset: destructive confirms disarm after 3s.
+        if self
+            .fp_armed_at
+            .is_some_and(|at| at.elapsed() >= Duration::from_secs(3))
+            && (self.fp_remove_all_armed || !self.fp_delete_armed_for.is_empty())
         {
-            "Fingerprint verified.".to_string()
-        } else {
-            "No match.".to_string()
-        };
+            self.fp_remove_all_armed = false;
+            self.fp_delete_armed_for = String::new();
+            self.fp_armed_at = None;
+            cx.notify();
+        }
+        // Keep the stage ring spinning while a scan runs.
+        if self.fp_overlay && !self.fp_pending.is_empty() {
+            cx.notify();
+        }
+    }
+
+    fn fp_handle_exited(&mut self, cx: &mut Context<Self>, code: i32, out: &str, err: &str) {
+        let combined = format!("{out}\n{err}");
+        let mode = self.fp_overlay_mode.clone();
+        if mode == "enroll" {
+            let marker = if code == 0 { "DONE" } else { "EXIT" };
+            self.fp_term = append_term_text(
+                &self.fp_term,
+                &format!(
+                    "\n--- {marker}{} ---\n",
+                    if code == 0 {
+                        String::new()
+                    } else {
+                        format!(" {code}")
+                    }
+                ),
+            );
+            self.fp_pending = String::new();
+            self.fp_stages_next_at = None;
+            let lower = combined.to_lowercase();
+            if lower.contains("enroll-completed") {
+                if let Some(finger) = enroll_finger_name(&combined) {
+                    self.fp_new_finger = finger.clone();
+                    set_field_text(&self.name_field, cx, &finger.replace('-', " "));
+                    self.fp_naming = true;
+                    self.fp_result = "Enrollment complete. Name this fingerprint.".to_string();
+                    cx.notify();
+                    return;
+                }
+                self.fp_result = "Fingerprint enrolled.".to_string();
+            } else if lower.contains("enroll-data-full") {
+                self.fp_result = "Sensor storage is full.".to_string();
+            } else if [
+                "enroll-duplicate",
+                "enroll-failed",
+                "enroll-disconnected",
+                "enroll-unknown-error",
+            ]
+            .iter()
+            .any(|token| lower.contains(token))
+            {
+                self.fp_result = "Enrollment did not finish — try again.".to_string();
+            } else if code != 0 {
+                self.fp_result = "Enrollment stopped.".to_string();
+            }
+            self.reload_fingerprint();
+        } else if mode == "verify" {
+            let marker = if code == 0 { "MATCH" } else { "NO MATCH" };
+            self.fp_term = append_term_text(&self.fp_term, &format!("\n--- {marker} ---\n"));
+            self.fp_pending = String::new();
+            let lower = combined.to_lowercase();
+            // Exit 0 with a no-match print still means no match.
+            if !lower.contains("verify-no-match") && (code == 0 || lower.contains("verify-match")) {
+                self.fp_status = "verify-match".to_string();
+                self.fp_result = "Fingerprint verified.".to_string();
+                self.fp_verify_close_at = Some(Instant::now() + Duration::from_millis(1400));
+            } else {
+                self.fp_status = "verify-no-match".to_string();
+                self.fp_result = "No match.".to_string();
+            }
+        }
         cx.notify();
+    }
+
+    fn enroll_finger(&mut self, cx: &mut Context<Self>) {
+        if !self.fp_pending.is_empty() || !self.fp_daemon || !self.fp_ready {
+            return;
+        }
+        self.open_fp_overlay(cx, "enroll", "fprintd-enroll", &[]);
+    }
+
+    fn verify_finger(&mut self, cx: &mut Context<Self>, finger: String) {
+        if !self.fp_pending.is_empty() || !self.fp_daemon || !self.fp_ready {
+            return;
+        }
+        if finger.is_empty() {
+            self.open_fp_overlay(cx, "verify", "fprintd-verify", &[]);
+        } else {
+            self.open_fp_overlay(cx, "verify", "fprintd-verify", &["-f", &finger]);
+        }
     }
 
     fn delete_finger(&mut self, cx: &mut Context<Self>, finger: String) {
@@ -1146,6 +1631,7 @@ impl LockscreenPage {
         }
         self.fp_remove_all_armed = false;
         self.fp_delete_armed_for = String::new();
+        self.fp_armed_at = None;
         self.reload_fingerprint();
         cx.notify();
     }
@@ -1157,10 +1643,7 @@ impl LockscreenPage {
                 .insert(self.fp_new_finger.clone(), json!(draft.trim()));
             self.write_fingerprint_names();
         }
-        self.fp_naming = false;
-        self.fp_new_finger = String::new();
-        self.reload_fingerprint();
-        cx.notify();
+        self.close_fp_overlay(cx);
     }
 
     fn skip_finger_name(&mut self, cx: &mut Context<Self>) {
@@ -1171,10 +1654,7 @@ impl LockscreenPage {
             );
             self.write_fingerprint_names();
         }
-        self.fp_naming = false;
-        self.fp_new_finger = String::new();
-        self.reload_fingerprint();
-        cx.notify();
+        self.close_fp_overlay(cx);
     }
 
     fn fingerprint_status_line(&self) -> String {
@@ -1700,6 +2180,7 @@ impl LockscreenPage {
                         } else {
                             this.fp_remove_all_armed = false;
                             this.fp_delete_armed_for = delete_finger.clone();
+                            this.fp_armed_at = Some(Instant::now());
                             cx.notify();
                         }
                     }),
@@ -1737,6 +2218,7 @@ impl LockscreenPage {
                 } else {
                     this.fp_delete_armed_for = String::new();
                     this.fp_remove_all_armed = true;
+                    this.fp_armed_at = Some(Instant::now());
                     cx.notify();
                 }
             }),
@@ -1750,33 +2232,6 @@ impl LockscreenPage {
                 .child(remove_all),
         );
 
-        if self.fp_naming {
-            let draft_empty = field_text(&self.name_field, cx).trim().is_empty();
-            card = card
-                .child(self.dim_text("Enrolled. Name it so the list stays readable."))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(div().flex_1().child(self.name_field.clone()))
-                        .child(small_button(
-                            "lock-fp-name-skip".to_string(),
-                            "SKIP",
-                            false,
-                            !draft_empty,
-                            cx.listener(|this, _ev, _w, cx| this.skip_finger_name(cx)),
-                        ))
-                        .child(small_button(
-                            "lock-fp-name-save".to_string(),
-                            "SAVE",
-                            true,
-                            draft_empty,
-                            cx.listener(|this, _ev, _w, cx| this.save_finger_name(cx)),
-                        )),
-                );
-        }
         if !self.fp_result.is_empty() {
             card = card.child(
                 div()
@@ -1789,6 +2244,278 @@ impl LockscreenPage {
             card = card.child(error_line(&self.fp_error.clone()));
         }
         card.into_any()
+    }
+
+    /// The enroll/verify modal (QML fplate): stage ring, headline,
+    /// two-line log tail, footer with abort/save/skip. The ring is a
+    /// canvas arc: full track, progress sweep while the stage total
+    /// is known, a rotating 90-degree sweep while it is not.
+    fn render_fp_overlay(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let busy = self.fp_pending == "enroll" || self.fp_pending == "verify";
+        let naming = self.fp_naming;
+        let mode = self.fp_overlay_mode.clone();
+        let headline = fp_headline(&mode, &self.fp_status);
+        let subline = if mode == "enroll" {
+            if self.fp_status.is_empty() {
+                "Each pass fills the ring — keep touching until it closes".to_string()
+            } else if !self.fp_device_name.is_empty() {
+                self.fp_device_name.clone()
+            } else {
+                String::new()
+            }
+        } else if self.fp_pending == "verify" && !self.fp_fingers.is_empty() {
+            if self.fp_fingers.len() == 1 {
+                "Comparing against one enrolled finger".to_string()
+            } else {
+                format!(
+                    "Comparing against {} enrolled fingers",
+                    self.fp_fingers.len()
+                )
+            }
+        } else {
+            String::new()
+        };
+        let completed = mode == "enroll" && self.fp_status == "enroll-completed";
+        let match_win = self.fp_status == "verify-match";
+        let spin = (mode == "enroll" && self.fp_stages_total == 0 && self.fp_pending == "enroll")
+            || (mode == "verify" && self.fp_pending == "verify");
+        let frac = if self.fp_stages_total > 0 {
+            (self.fp_stages_passed as f32 / self.fp_stages_total as f32).min(1.0)
+        } else {
+            0.0
+        };
+        let spin_deg = self
+            .fp_spin_start
+            .map(|start| (start.elapsed().as_millis() % 1100) as f32 * 360.0 / 1100.0)
+            .unwrap_or(0.0);
+
+        let ring = fp_ring(spin, frac, spin_deg);
+        let center_glyph: gpui::AnyElement = if mode == "verify" && self.fp_pending != "verify" {
+            div()
+                .text_size(px(40.))
+                .text_color(rgba(TEXT))
+                .child(if match_win { "\u{2713}" } else { "\u{2715}" })
+                .into_any()
+        } else if completed {
+            div()
+                .text_size(px(40.))
+                .text_color(rgba(TEXT))
+                .child("\u{2713}")
+                .into_any()
+        } else if mode == "enroll" && self.fp_stages_total > 0 {
+            div()
+                .text_size(px(16.))
+                .font_family("monospace")
+                .text_color(rgba(TEXT))
+                .child(format!(
+                    "{}/{}",
+                    self.fp_stages_passed, self.fp_stages_total
+                ))
+                .into_any()
+        } else {
+            div().into_any()
+        };
+        let ring_block = div()
+            .relative()
+            .w(px(108.))
+            .h(px(108.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                if completed || (mode == "verify" && self.fp_pending != "verify") {
+                    div().into_any()
+                } else {
+                    ring
+                },
+            )
+            .child(center_glyph);
+
+        let mut body = div().flex().flex_col().items_center().gap_2().flex_1();
+        if naming {
+            body = body
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(DIM))
+                        .child("Enrolled. Name it so the list stays readable."),
+                )
+                .child(div().w_full().child(self.name_field.clone()));
+        } else {
+            body = body
+                .child(ring_block)
+                .child(
+                    div()
+                        .w(px(300.))
+                        .text_center()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(TEXT))
+                        .child(headline),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(DIM))
+                        .child(subline),
+                );
+        }
+
+        let tail = term_tail(&self.fp_term);
+        let draft_empty = field_text(&self.name_field, cx).trim().is_empty();
+        let footer_word = if busy {
+            if self.fp_pending == "enroll" {
+                "Enrolling".to_string()
+            } else {
+                "Verifying".to_string()
+            }
+        } else {
+            self.fp_result.clone()
+        };
+        let mut actions = div().flex().flex_row().gap_2().items_center();
+        if naming {
+            actions = actions
+                .child(small_button(
+                    "lock-fp-name-skip".to_string(),
+                    "SKIP",
+                    false,
+                    !draft_empty,
+                    cx.listener(|this, _ev, _w, cx| this.skip_finger_name(cx)),
+                ))
+                .child(small_button(
+                    "lock-fp-name-save".to_string(),
+                    "SAVE",
+                    true,
+                    draft_empty,
+                    cx.listener(|this, _ev, _w, cx| this.save_finger_name(cx)),
+                ));
+        } else {
+            actions = actions.child(small_button(
+                "lock-fp-overlay-close".to_string(),
+                if busy { "ABORT" } else { "CLOSE" },
+                false,
+                false,
+                cx.listener(|this, _ev, _w, cx| this.close_fp_overlay(cx)),
+            ));
+        }
+
+        let eyebrow = if naming {
+            "NAME THIS PRINT"
+        } else if mode == "enroll" {
+            "ENROLLMENT"
+        } else {
+            "VERIFY"
+        };
+        div()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x000000a6))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _ev, _w, cx| {
+                    // Outside click dismisses only when nothing runs and
+                    // no naming step is showing (QML scrim gate).
+                    let busy = this.fp_pending == "enroll" || this.fp_pending == "verify";
+                    if !busy && !this.fp_naming {
+                        this.close_fp_overlay(cx);
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .id("lock-fp-plate")
+                    .w(px(420.))
+                    .h(px(368.))
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .p_5()
+                    .rounded_md()
+                    .bg(rgba(PANEL))
+                    .border_1()
+                    .border_color(rgba(FIELD_BORDER))
+                    .on_mouse_down(gpui::MouseButton::Left, |_ev, _w, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgba(FAINT))
+                                    .child(eyebrow.to_string()),
+                            )
+                            .child(small_button(
+                                "lock-fp-close".to_string(),
+                                "\u{2715}",
+                                false,
+                                false,
+                                cx.listener(|this, _ev, _w, cx| this.close_fp_overlay(cx)),
+                            )),
+                    )
+                    .child(body)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().h(px(1.)).bg(rgba(LINE)))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .font_family("monospace")
+                                    .text_color(rgba(FAINT))
+                                    .truncate()
+                                    .child(tail[0].clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .font_family("monospace")
+                                    .text_color(rgba(FAINT))
+                                    .truncate()
+                                    .child(if tail[1].is_empty() {
+                                        " ".to_string()
+                                    } else {
+                                        tail[1].clone()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(if busy {
+                                div()
+                                    .size(px(6.))
+                                    .rounded_full()
+                                    .bg(rgba(ACCENT))
+                                    .into_any()
+                            } else {
+                                div().into_any()
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(11.))
+                                    .font_family("monospace")
+                                    .text_color(rgba(DIM))
+                                    .truncate()
+                                    .child(footer_word),
+                            )
+                            .child(actions),
+                    ),
+            )
+            .into_any()
     }
 
     fn render_security_key_section(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -2299,8 +3026,12 @@ impl Render for LockscreenPage {
             .child(self.render_settings_card(cx))
             .child(self.render_gallery(cx));
 
-        div()
+        let mut root = div()
             .id("lockscreen-root")
+            .relative()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                this.on_fp_key(event, cx);
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -2315,7 +3046,11 @@ impl Render for LockscreenPage {
                     .px_5()
                     .py_4()
                     .child(content),
-            )
+            );
+        if self.fp_overlay {
+            root = root.child(self.render_fp_overlay(cx));
+        }
+        root
     }
 }
 
@@ -2401,5 +3136,65 @@ mod tests {
         let fallback = skin_from_value(&json!({"slug": "x/y"})).expect("skin");
         assert_eq!(fallback.name, "x/y");
         assert!(skin_from_value(&json!({"name": "no slug"})).is_none());
+    }
+    #[test]
+    fn result_tokens_parse_like_fpump() {
+        assert_eq!(
+            parse_result_tokens("Enroll result: enroll-stage-passed"),
+            vec!["enroll-stage-passed".to_string()]
+        );
+        assert_eq!(
+            parse_result_tokens("Verify result: verify-no-match\nEnroll result: enroll-completed"),
+            vec![
+                "verify-no-match".to_string(),
+                "enroll-completed".to_string()
+            ]
+        );
+        assert!(parse_result_tokens("Using device /x").is_empty());
+        assert!(parse_result_tokens("Enroll result:").is_empty());
+    }
+
+    #[test]
+    fn term_append_and_tail_mirror_qml() {
+        let mut term = append_term_text(
+            "",
+            "Using device /net/reactivated/Fprint/Device/0\nEnroll result: enroll-stage-passed\n",
+        );
+        assert_eq!(term, "Enroll result: enroll-stage-passed\n");
+        term = append_term_text(&term, "  \nsecond line  \n");
+        assert_eq!(
+            term_tail(&term),
+            [
+                "Enroll result: enroll-stage-passed".to_string(),
+                "second line".to_string()
+            ]
+        );
+        assert_eq!(term_tail(""), [String::new(), String::new()]);
+        assert_eq!(term_tail("only"), [String::new(), "only".to_string()]);
+    }
+
+    #[test]
+    fn stages_total_and_headlines_mirror_qml() {
+        assert_eq!(parse_stages_total("v i 12\n"), 12);
+        assert_eq!(parse_stages_total("garbage"), 0);
+        assert_eq!(fp_headline("enroll", ""), "Touch the sensor");
+        assert_eq!(
+            fp_headline("enroll", "enroll-stage-passed"),
+            "Stage captured — lift and touch again"
+        );
+        assert_eq!(fp_headline("enroll", "enroll-completed"), "Enrolled");
+        assert_eq!(fp_headline("verify", "verify-match"), "Match");
+        assert_eq!(
+            fp_headline("verify", "verify-unknown-error"),
+            "Verification failed — try again"
+        );
+        assert_eq!(
+            fp_headline("enroll", "enroll-retry-scan"),
+            "Scan didn't read cleanly — touch again"
+        );
+        assert_eq!(
+            fp_headline("verify", "verify-disconnected"),
+            "Sensor disconnected"
+        );
     }
 }
