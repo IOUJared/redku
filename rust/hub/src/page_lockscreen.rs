@@ -34,8 +34,9 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    canvas, div, prelude::*, px, rgba, Bounds, ClickEvent, Context, Div, ElementId, Entity,
-    FontWeight, KeyDownEvent, PathBuilder, Pixels, Point, Render, ScrollHandle, Stateful, Window,
+    canvas, div, img, prelude::*, px, rgba, Bounds, ClickEvent, Context, Div, ElementId, Entity,
+    FontWeight, KeyDownEvent, ObjectFit, PathBuilder, Pixels, Point, Render, ScrollHandle,
+    Stateful, Subscription, Window,
 };
 use serde_json::{json, Map, Value};
 
@@ -702,6 +703,200 @@ struct Skin {
     active: bool,
 }
 
+/// Gallery column count by page width (QML `cols`).
+fn cols_for_width(width: f32) -> usize {
+    if width >= 1320.0 {
+        4
+    } else if width >= 980.0 {
+        3
+    } else if width >= 640.0 {
+        2
+    } else {
+        1
+    }
+}
+
+/// Greedy masonry grouping (QML buildColumns): each tile drops into
+/// the shortest column, height estimated from blurb length.
+fn build_columns(skins: &[Skin], cols: usize) -> Vec<Vec<Skin>> {
+    let cols = cols.max(1);
+    let mut columns: Vec<Vec<Skin>> = vec![Vec::new(); cols];
+    let mut heights = vec![0u32; cols];
+    for skin in skins {
+        let est = 300 + (skin.blurb.len() as u32).div_ceil(30) * 16;
+        let mut min = 0usize;
+        for j in 1..cols {
+            if heights[j] < heights[min] {
+                min = j;
+            }
+        }
+        columns[min].push(skin.clone());
+        heights[min] += est + 16;
+    }
+    columns
+}
+
+/// The gallery filter haystack (QML `shown`): name, theme, slug,
+/// summary, blurb and tags all match the query.
+fn skin_matches_query(skin: &Skin, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    let hay = format!(
+        "{} {} {} {} {} {}",
+        skin.name,
+        skin.theme,
+        skin.slug,
+        skin.summary,
+        skin.blurb,
+        skin.tags.join(" ")
+    )
+    .to_lowercase();
+    hay.contains(&q)
+}
+
+/// The backend preview value as a filesystem path (`file://` URLs and
+/// plain paths both occur).
+fn skin_preview_path(preview: &str) -> Option<std::path::PathBuf> {
+    let raw = preview.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = raw.strip_prefix("file://").unwrap_or(raw);
+    let path = path.replace("%20", " ");
+    Some(std::path::PathBuf::from(path))
+}
+
+/// Messages from the streaming `lock set` process.
+enum SkinMsg {
+    Line(String),
+    Exited(i32, String),
+}
+
+/// Runs `redku-hub lock set <slug>` with piped stdout lines forwarded
+/// and stderr accumulated for the exit report.
+fn spawn_lock_set(tx: mpsc::Sender<SkinMsg>, slug: &str) {
+    let spawned = Command::new(backend::hub_bin())
+        .args(["lock", "set", slug])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(_) => {
+            let _ = tx.send(SkinMsg::Exited(1, "could not start lock set".to_string()));
+            return;
+        }
+    };
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let tx_out = tx.clone();
+    let out_handle = stdout.map(|stream| {
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let _ = tx_out.send(SkinMsg::Line(line.clone()));
+                    }
+                }
+            }
+        })
+    });
+    let err_handle = stderr.map(|stream| {
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stream);
+            let mut acc = String::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => acc.push_str(&String::from_utf8_lossy(&buf[..n])),
+                }
+            }
+            acc
+        })
+    });
+    std::thread::spawn(move || {
+        let status = child.wait().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
+        if let Some(handle) = out_handle {
+            let _ = handle.join();
+        }
+        let err_text = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+        let _ = tx.send(SkinMsg::Exited(status, err_text));
+    });
+}
+
+/// Records a container's painted bounds each frame (the page_gpu
+/// BoundsRecorder pattern), for the gallery column count.
+struct WidthRecorder {
+    inner: gpui::Stateful<gpui::Div>,
+    cell: std::rc::Rc<std::cell::RefCell<f32>>,
+}
+
+impl gpui::Element for WidthRecorder {
+    type RequestLayoutState = <gpui::Stateful<gpui::Div> as gpui::Element>::RequestLayoutState;
+    type PrepaintState = <gpui::Stateful<gpui::Div> as gpui::Element>::PrepaintState;
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> (gpui::LayoutId, Self::RequestLayoutState) {
+        self.inner.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Self::PrepaintState {
+        *self.cell.borrow_mut() = f32::from(bounds.size.width);
+        self.inner
+            .prepaint(id, inspector_id, bounds, request_layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) {
+        self.inner.paint(
+            id,
+            inspector_id,
+            bounds,
+            request_layout,
+            prepaint,
+            window,
+            cx,
+        );
+    }
+}
+
 fn skin_from_value(value: &Value) -> Option<Skin> {
     let slug = value.get("slug")?.as_str()?.to_string();
     let name = value
@@ -842,6 +1037,16 @@ pub struct LockscreenPage {
     sk_error: String,
     sk_pending: String,
     sk_pending_target: String,
+    sk_enroll_polls: u32,
+    sk_enroll_next_at: Option<Instant>,
+    // skin apply stream (QML actProc)
+    skin_tx: mpsc::Sender<SkinMsg>,
+    skin_rx: std::sync::Arc<std::sync::Mutex<mpsc::Receiver<SkinMsg>>>,
+    // gallery filter (QML rail query; page-local until the GPUI hub
+    // grows a rail search) + measured width for the column count
+    skin_query: Entity<TextField>,
+    _skin_query_sub: Subscription,
+    gallery_width: std::rc::Rc<std::cell::RefCell<f32>>,
 
     scroll: ScrollHandle,
 }
@@ -849,6 +1054,11 @@ pub struct LockscreenPage {
 impl LockscreenPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let (fp_tx, fp_rx) = mpsc::channel::<FpMsg>();
+        let (skin_tx, skin_rx) = mpsc::channel::<SkinMsg>();
+        let skin_query = make_field(cx, "Filter\u{2026}", "");
+        let skin_query_sub = cx.observe(&skin_query, |_this, _entity, cx| {
+            cx.notify();
+        });
         let mut page = LockscreenPage {
             skins: Vec::new(),
             active: String::new(),
@@ -921,6 +1131,13 @@ impl LockscreenPage {
             sk_error: String::new(),
             sk_pending: String::new(),
             sk_pending_target: String::new(),
+            sk_enroll_polls: 0,
+            sk_enroll_next_at: None,
+            skin_tx,
+            skin_rx: std::sync::Arc::new(std::sync::Mutex::new(skin_rx)),
+            skin_query,
+            _skin_query_sub: skin_query_sub,
+            gallery_width: std::rc::Rc::new(std::cell::RefCell::new(0.0)),
             scroll: ScrollHandle::new(),
         };
         // QML Component.onCompleted: reload(); kreload(); freload();
@@ -985,22 +1202,11 @@ impl LockscreenPage {
         }
         self.error = String::new();
         self.pending_slug = slug.clone();
-        // `redku-hub lock set <slug>`; QML watches for the
-        // "session-applied" stdout line mid-run, the synchronous capture
-        // sees it in the collected output instead.
-        match backend::run(&["lock", "set", &slug]) {
-            Ok(out) => {
-                if out.contains("session-applied") {
-                    self.active = slug.clone();
-                    self.greeter_pending = true;
-                }
-            }
-            Err(err) => {
-                self.error = format!("Couldn't switch skin: {err}");
-            }
-        }
-        self.pending_slug = String::new();
-        self.reload_skins();
+        self.greeter_pending = false;
+        // Streams `lock set`: the session-applied line raises
+        // greeter_pending while the sign-in prompt runs; the exit
+        // clears it and reloads (QML actProc).
+        spawn_lock_set(self.skin_tx.clone(), &slug);
         cx.notify();
     }
 
@@ -1520,6 +1726,64 @@ impl LockscreenPage {
             self.fp_armed_at = None;
             cx.notify();
         }
+        // Skin apply stream (actProc): session-applied raises the
+        // greeter flag until the process exits.
+        let skin_msgs: Vec<SkinMsg> = {
+            let rx = self.skin_rx.lock().unwrap();
+            let mut out = Vec::new();
+            while let Ok(msg) = rx.try_recv() {
+                out.push(msg);
+            }
+            out
+        };
+        for msg in skin_msgs {
+            match msg {
+                SkinMsg::Line(line) => {
+                    if line.trim() == "session-applied" && !self.pending_slug.is_empty() {
+                        self.active = self.pending_slug.clone();
+                        self.greeter_pending = true;
+                        cx.notify();
+                    }
+                }
+                SkinMsg::Exited(code, err_text) => {
+                    if code != 0 {
+                        let err = err_text.trim();
+                        self.error = format!(
+                            "Couldn't switch skin: {}",
+                            if err.is_empty() {
+                                format!("exit {code}")
+                            } else {
+                                err.to_string()
+                            }
+                        );
+                    }
+                    self.pending_slug = String::new();
+                    self.greeter_pending = false;
+                    self.reload_skins();
+                    cx.notify();
+                }
+            }
+        }
+        // skEnrollRefresh: poll enrollment every 2.5s, up to 24 polls.
+        if self
+            .sk_enroll_next_at
+            .is_some_and(|at| Instant::now() >= at)
+        {
+            self.sk_enroll_polls += 1;
+            backend::spawn_work(
+                cx,
+                || run_capture("redku", &["security-key", "status", "--json"]),
+                |this, cx, (code, out, _err)| {
+                    this.apply_sk_status(code, &out);
+                    if this.sk_enrolled || this.sk_enroll_polls >= 24 {
+                        this.sk_enroll_next_at = None;
+                    } else {
+                        this.sk_enroll_next_at = Some(Instant::now() + Duration::from_millis(2500));
+                    }
+                    cx.notify();
+                },
+            );
+        }
         // Keep the stage ring spinning while a scan runs.
         if self.fp_overlay && !self.fp_pending.is_empty() {
             cx.notify();
@@ -1687,11 +1951,15 @@ impl LockscreenPage {
 
     fn reload_security_key(&mut self) {
         let (code, out, _err) = run_capture("redku", &["security-key", "status", "--json"]);
+        self.apply_sk_status(code, &out);
+    }
+
+    fn apply_sk_status(&mut self, code: i32, out: &str) {
         if code != 0 {
             self.sk_error = "Couldn't read the security-key status.".to_string();
             return;
         }
-        match serde_json::from_str::<Value>(&out) {
+        match serde_json::from_str::<Value>(out) {
             Ok(o) => {
                 let bool_of = |key: &str| o.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
                 self.sk_supported = bool_of("supported");
@@ -1802,20 +2070,16 @@ impl LockscreenPage {
         if !self.sk_pending.is_empty() {
             return;
         }
-        // QML Spawn.runApp terminal wrapper, verbatim shape.
+        // QML Spawn.runApp terminal wrapper, verbatim shape. The
+        // 2.5s poll below (skEnrollRefresh) watches enrollment land.
         self.sk_error =
             "Finish security-key setup in the terminal window, then return here.".to_string();
         let script = "exec \"${TERMINAL:-kitty}\" --class=dev.ryoku.passkey -e sh -c 'redku security-key enroll; printf \"\\n── press enter to close ──\\n\"; read _'";
         if let Err(err) = spawn_detached("sh", &["-c", script]) {
             self.sk_error = err;
         }
-        // No QML-style poll loop in the synchronous slice; one refresh now,
-        // RETRY SECURITY KEY covers the finished setup.
-        self.reload_security_key();
-        if self.sk_error.is_empty() {
-            self.sk_error =
-                "Finish security-key setup in the terminal window, then return here.".to_string();
-        }
+        self.sk_enroll_polls = 0;
+        self.sk_enroll_next_at = Some(Instant::now() + Duration::from_millis(2500));
         cx.notify();
     }
 
@@ -2815,10 +3079,35 @@ impl LockscreenPage {
                 ),
         );
         if self.sett_open {
-            card = card
-                .child(self.render_keyring_section(cx))
-                .child(self.render_fingerprint_section(cx))
-                .child(self.render_security_key_section(cx));
+            // QML's two inner columns: keyring + fingerprint left
+            // (about 56%), security key right.
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_4()
+                    .items_start()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .child(self.render_keyring_section(cx))
+                            .child(div().h(px(1.)).bg(rgba(LINE)))
+                            .child(self.render_fingerprint_section(cx)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .child(self.render_security_key_section(cx)),
+                    ),
+            );
         }
         card.into_any()
     }
@@ -2830,24 +3119,104 @@ impl LockscreenPage {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let active = skin.slug == self.active;
-        let busy = self.pending_slug == skin.slug;
+        let busy = self.pending_slug == skin.slug && !self.greeter_pending;
+        let ordinal = self
+            .skins
+            .iter()
+            .position(|row| row.slug == skin.slug)
+            .map(|pos| pos + 1)
+            .unwrap_or(index + 1);
+        let slug_apply = skin.slug.clone();
+        let slug_preview = skin.slug.clone();
+
+        // 16:9 preview hero with the animated skin thumbnail.
+        let mut hero = div()
+            .relative()
+            .w_full()
+            .aspect_ratio(16.0 / 9.0)
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(if active { ACCENT } else { LINE }))
+            .overflow_hidden()
+            .bg(rgba(if active { PANEL } else { BG }));
+        match skin_preview_path(&skin.preview) {
+            Some(path) => {
+                hero = hero.child(
+                    img(path)
+                        .id(("lock-gif", ordinal as u64))
+                        .w_full()
+                        .h_full()
+                        .object_fit(ObjectFit::Cover),
+                );
+            }
+            None => {
+                hero = hero.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(11.))
+                        .text_color(rgba(FAINT))
+                        .child("no preview"),
+                );
+            }
+        }
+        if busy {
+            hero = hero.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba(0x00000099))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(TEXT))
+                    .child("Applying\u{2026}"),
+            );
+        }
+        hero = hero.child(
+            div()
+                .id(("lock-skin-preview", ordinal as u64))
+                .absolute()
+                .left(px(8.))
+                .bottom(px(8.))
+                .px_2()
+                .py_0()
+                .rounded_md()
+                .cursor_pointer()
+                .border_1()
+                .border_color(rgba(FIELD_BORDER))
+                .bg(rgba(PANEL))
+                .text_size(px(11.))
+                .text_color(rgba(TEXT))
+                .on_click(cx.listener(move |this, _ev, _w, cx| {
+                    cx.stop_propagation();
+                    this.preview_skin(cx, slug_preview.clone());
+                }))
+                .child("\u{25b6} Preview"),
+        );
+
         let mut body = div()
+            .id(("lock-skin-tile", ordinal as u64))
+            .relative()
             .flex()
             .flex_col()
             .gap_1()
             .p_3()
             .rounded_md()
+            .cursor_pointer()
             .border_1()
             .border_color(rgba(if active { ACCENT } else { LINE }))
-            .bg(rgba(if active { PANEL } else { BG }));
+            .bg(rgba(if active { PANEL } else { BG }))
+            .on_click(cx.listener(move |this, _ev, _w, cx| {
+                this.apply_skin(cx, slug_apply.clone());
+            }))
+            .child(hero);
 
-        let badge = if busy {
-            "APPLYING"
-        } else if active {
-            "ACTIVE"
-        } else {
-            ""
-        };
         let mut head = div()
             .flex()
             .flex_row()
@@ -2856,8 +3225,9 @@ impl LockscreenPage {
             .child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgba(FAINT))
-                    .child(format!("{:02}", index + 1)),
+                    .font_family("monospace")
+                    .text_color(rgba(if active { ACCENT } else { FAINT }))
+                    .child(format!("{ordinal:02}")),
             )
             .child(
                 div()
@@ -2865,14 +3235,8 @@ impl LockscreenPage {
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgba(TEXT))
                     .child(skin.name.clone()),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgba(DIM))
-                    .child(skin.slug.clone()),
             );
-        if !badge.is_empty() {
+        if busy || active {
             head = head.child(
                 div()
                     .flex()
@@ -2884,8 +3248,8 @@ impl LockscreenPage {
                         div()
                             .text_size(px(10.))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgba(ACCENT))
-                            .child(badge.to_string()),
+                            .text_color(rgba(if busy { TEXT } else { ACCENT }))
+                            .child(if busy { "APPLYING" } else { "ACTIVE" }),
                     ),
             );
         }
@@ -2893,19 +3257,16 @@ impl LockscreenPage {
         if !skin.tags.is_empty() {
             body = body.child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(10.))
                     .text_color(rgba(FAINT))
-                    .child(skin.tags.join("  ·  ")),
+                    .child(skin.tags.join("  \u{00b7}  ").to_uppercase()),
             );
-        }
-        if !skin.theme.is_empty() {
-            body = body.child(self.dim_text(&skin.theme));
         }
         if !skin.summary.is_empty() {
             body = body.child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgba(TEXT))
+                    .text_color(rgba(DIM))
                     .child(skin.summary.clone()),
             );
         }
@@ -2917,48 +3278,20 @@ impl LockscreenPage {
                     .child(skin.blurb.clone()),
             );
         }
-        if !skin.preview.is_empty() {
-            body = body.child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgba(FAINT))
-                    .child(skin.preview.clone()),
-            );
-        }
-
-        let slug_preview = skin.slug.clone();
-        let slug_apply = skin.slug.clone();
-        let mut actions = div().flex().flex_row().gap_2().pt_1();
-        actions = actions.child(small_button(
-            format!("lock-skin-preview-{index}"),
-            "PREVIEW",
-            false,
-            busy,
-            cx.listener(move |this, _ev, _w, cx| {
-                if this.pending_slug != slug_preview {
-                    this.preview_skin(cx, slug_preview.clone());
-                }
-            }),
-        ));
-        if !active {
-            actions = actions.child(small_button(
-                format!("lock-skin-apply-{index}"),
-                if busy { "APPLYING…" } else { "APPLY SKIN" },
-                true,
-                busy || !self.pending_slug.is_empty(),
-                cx.listener(move |this, _ev, _w, cx| this.apply_skin(cx, slug_apply.clone())),
-            ));
-        }
-        body = body.child(actions);
         body.into_any()
     }
 
     fn render_gallery(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let mut gallery = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(section_header("LOCK SKINS"));
+        let mut gallery = div().flex().flex_col().gap_2().child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(section_header("LOCK SKINS"))
+                .child(div().flex_1())
+                .child(div().w(px(220.)).child(self.skin_query.clone())),
+        );
         if self.load_failed {
             gallery = gallery
                 .child(self.dim_text("Couldn't read the lock skins list. Try again."))
@@ -2977,10 +3310,46 @@ impl LockscreenPage {
             ));
             return gallery.into_any();
         }
-        let skins = self.skins.clone();
-        for (index, skin) in skins.iter().enumerate() {
-            gallery = gallery.child(self.render_skin_tile(index, skin, cx));
+        let query = field_text(&self.skin_query, cx);
+        let shown: Vec<Skin> = self
+            .skins
+            .iter()
+            .filter(|skin| skin_matches_query(skin, &query))
+            .cloned()
+            .collect();
+        if shown.is_empty() {
+            gallery = gallery.child(self.dim_text("No skins match your search."));
+            return gallery.into_any();
         }
+        let measured = *self.gallery_width.borrow();
+        let cols = if measured > 0.0 {
+            cols_for_width(measured)
+        } else {
+            3
+        };
+        let grouped = build_columns(&shown, cols);
+        let mut masonry = div()
+            .id("lock-masonry")
+            .flex()
+            .flex_row()
+            .gap_3()
+            .items_start();
+        for column in &grouped {
+            let mut col = div().flex_1().min_w_0().flex().flex_col().gap_3();
+            for skin in column {
+                let index = self
+                    .skins
+                    .iter()
+                    .position(|row| row.slug == skin.slug)
+                    .unwrap_or(0);
+                col = col.child(self.render_skin_tile(index, skin, cx));
+            }
+            masonry = masonry.child(col);
+        }
+        gallery = gallery.child(WidthRecorder {
+            inner: masonry,
+            cell: self.gallery_width.clone(),
+        });
         gallery.into_any()
     }
 }
@@ -3196,5 +3565,55 @@ mod tests {
             fp_headline("verify", "verify-disconnected"),
             "Sensor disconnected"
         );
+    }
+    #[test]
+    fn gallery_cols_and_masonry_mirror_qml() {
+        assert_eq!(cols_for_width(1400.0), 4);
+        assert_eq!(cols_for_width(1320.0), 4);
+        assert_eq!(cols_for_width(1000.0), 3);
+        assert_eq!(cols_for_width(700.0), 2);
+        assert_eq!(cols_for_width(300.0), 1);
+        let mk = |slug: &str, blurb_len: usize| Skin {
+            slug: slug.to_string(),
+            name: slug.to_string(),
+            blurb: "x".repeat(blurb_len),
+            ..Skin::default()
+        };
+        let skins = vec![mk("a", 0), mk("b", 300), mk("c", 0), mk("d", 0)];
+        let cols = build_columns(&skins, 2);
+        assert_eq!(cols.len(), 2);
+        // b's tall estimate balances d into column 1 beside it.
+        let slugs =
+            |col: &Vec<Skin>| -> Vec<String> { col.iter().map(|s| s.slug.clone()).collect() };
+        assert_eq!(slugs(&cols[0]), vec!["a".to_string(), "c".to_string()]);
+        assert_eq!(slugs(&cols[1]), vec!["b".to_string(), "d".to_string()]);
+        assert_eq!(build_columns(&skins, 1).len(), 1);
+    }
+
+    #[test]
+    fn skin_query_and_preview_path_mirror_qml() {
+        let skin = Skin {
+            slug: "clockwork/orbital".to_string(),
+            name: "Orbital".to_string(),
+            theme: "Clockwork".to_string(),
+            summary: "rings".to_string(),
+            blurb: "spacey".to_string(),
+            tags: vec!["minimal".to_string()],
+            ..Skin::default()
+        };
+        assert!(skin_matches_query(&skin, ""));
+        assert!(skin_matches_query(&skin, "ORBital"));
+        assert!(skin_matches_query(&skin, "minimal"));
+        assert!(skin_matches_query(&skin, "spacey"));
+        assert!(!skin_matches_query(&skin, "neon"));
+        assert_eq!(
+            skin_preview_path("file:///tmp/my%20orbital.gif"),
+            Some(std::path::PathBuf::from("/tmp/my orbital.gif"))
+        );
+        assert_eq!(
+            skin_preview_path("/tmp/plain.gif"),
+            Some(std::path::PathBuf::from("/tmp/plain.gif"))
+        );
+        assert_eq!(skin_preview_path(""), None);
     }
 }
