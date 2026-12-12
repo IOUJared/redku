@@ -23,10 +23,8 @@
 //! an editor, so here they get rows of their own (Segmented position,
 //! slider/stepper/text edge gap) editing the same fields inside the
 //! same whole-object patch; patches are synchronous daemon round trips
-//! (`daemon_call` acks inline) instead of QML's async send with a
-//! pending/disabled-editor state, so the "SAVING…" footer state never
-//! renders; and state loads once from a snapshot in `new` (no live
-//! `Settings.revision` subscription), like the other GPUI pages.
+//! state loads once from a snapshot in `new` (no live
+//! `Settings.revision` subscription yet), like the other GPUI pages.
 
 use std::collections::HashSet;
 
@@ -669,29 +667,36 @@ impl ControlsPage {
         self.retry = candidate.clone();
         self.write_error.clear();
         self.write_pending = true;
-        let result = backend::daemon_call(
-            "settings.patch",
-            Some(&json!({"path": "controls", "value": candidate})),
-        );
-        self.write_pending = false;
-        match result {
-            Ok(_) => {
-                self.confirmed = normalize_controls(Some(&self.retry));
-                self.config = self.confirmed.clone();
-                self.write_error.clear();
-                self.sync_edge_gap_field(cx);
-            }
-            Err(err) => {
-                self.config = self.confirmed.clone();
-                self.write_error = if err.is_empty() {
-                    "The shell daemon rejected the change.".to_string()
-                } else {
-                    err
-                };
-                self.sync_edge_gap_field(cx);
-            }
-        }
         cx.notify();
+        // Async send like QML's: the editor sits in its pending
+        // (SAVING…) state until the daemon acks, and further
+        // patches are refused meanwhile (see the guard above).
+        backend::spawn_daemon_call(
+            cx,
+            "settings.patch".to_string(),
+            Some(json!({"path": "controls", "value": candidate})),
+            |this, cx, result| {
+                this.write_pending = false;
+                match result {
+                    Ok(_) => {
+                        this.confirmed = normalize_controls(Some(&this.retry.clone()));
+                        this.config = this.confirmed.clone();
+                        this.write_error.clear();
+                        this.sync_edge_gap_field(cx);
+                    }
+                    Err(err) => {
+                        this.config = this.confirmed.clone();
+                        this.write_error = if err.is_empty() {
+                            "The shell daemon rejected the change.".to_string()
+                        } else {
+                            err
+                        };
+                        this.sync_edge_gap_field(cx);
+                    }
+                }
+                cx.notify();
+            },
+        );
     }
 
     fn set_section_visible(&mut self, cx: &mut Context<Self>, id: &str, visible: bool) {
