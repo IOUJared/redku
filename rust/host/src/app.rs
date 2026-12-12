@@ -104,6 +104,16 @@ pub struct Config {
     pub phone_state_path: String,
     pub phone_copr_dir: String,
     pub kernel_modules_dir: String,
+    /// The password source for the `users` verb; `None` means process stdin,
+    /// mirroring Go's `Config.Stdin` defaulting to `os.Stdin`.
+    pub stdin: Option<Box<dyn std::io::Read>>,
+    /// `/etc/skel`: the skeleton directory `users add` copies into a new
+    /// Btrfs home subvolume.
+    pub skeleton_dir: String,
+    /// Today's date (`YYYY-MM-DD`) for `users delete --keep-files` archive
+    /// names; empty computes it from the system clock, mirroring Go's
+    /// `Config.Now` defaulting to `time.Now` (only the date is ever read).
+    pub today: String,
 }
 
 impl Config {
@@ -148,6 +158,9 @@ impl Config {
             phone_state_path: String::new(),
             phone_copr_dir: String::new(),
             kernel_modules_dir: String::new(),
+            stdin: None,
+            skeleton_dir: String::new(),
+            today: String::new(),
         }
     }
 }
@@ -193,6 +206,9 @@ pub struct App {
     phone_state_path: String,
     phone_copr_dir: String,
     kernel_modules_dir: String,
+    stdin: Box<dyn std::io::Read>,
+    skeleton_dir: String,
+    today: String,
 }
 
 impl App {
@@ -262,6 +278,13 @@ impl App {
             phone_state_path: defaulted(cfg.phone_state_path, "/var/lib/redku/phone-packages"),
             phone_copr_dir: defaulted(cfg.phone_copr_dir, "/etc/yum.repos.d"),
             kernel_modules_dir: defaulted(cfg.kernel_modules_dir, "/usr/lib/modules"),
+            stdin: cfg.stdin.unwrap_or_else(|| Box::new(std::io::stdin())),
+            skeleton_dir: defaulted(cfg.skeleton_dir, "/etc/skel"),
+            today: if cfg.today.is_empty() {
+                today_string()
+            } else {
+                cfg.today
+            },
         }
     }
 
@@ -420,6 +443,23 @@ impl App {
         &self.kernel_modules_dir
     }
 
+    /// Reads the skeleton directory `users add` populates new homes from.
+    pub fn skeleton_dir(&self) -> &str {
+        &self.skeleton_dir
+    }
+
+    /// Today's date as `YYYY-MM-DD`, mirroring Go's
+    /// `a.cfg.Now().Format("2006-01-02")`.
+    pub fn today(&self) -> &str {
+        &self.today
+    }
+
+    /// The app's stdin reader, mirroring Go's `a.cfg.Stdin`: the `users` verb
+    /// reads passwords from it one line at a time.
+    pub fn stdin(&mut self) -> &mut dyn std::io::Read {
+        &mut *self.stdin
+    }
+
     /// The `$HOME` directory, mirroring Go's `home`: the configured getenv's
     /// `HOME`, else the process `$HOME`. Go falls back to `os.UserHomeDir`,
     /// which on Linux also reads `$HOME`, so an unset `$HOME` yields "" here.
@@ -544,6 +584,22 @@ impl App {
             &Command::new(name, args)
                 .with_env(env.to_vec())
                 .with_detached(append_path.to_string()),
+        )
+    }
+
+    /// Runs a command with stdout and stderr discarded and the given stdin
+    /// wiring, mirroring Go's `Command{Stdout: io.Discard, Stderr: io.Discard,
+    /// Stdin: ...}` as the users verb's `usersRun` builds it.
+    pub fn run_discarding(
+        &mut self,
+        name: &str,
+        args: &[&str],
+        stdin: crate::runner::Stdin,
+    ) -> Result {
+        self.runner.run(
+            &Command::new(name, args)
+                .with_io(Io::Discard)
+                .with_stdin(stdin),
         )
     }
 
@@ -744,6 +800,28 @@ impl App {
     /// Re-points the kernel modules directory.
     pub(crate) fn set_kernel_modules_dir(&mut self, path: String) {
         self.kernel_modules_dir = path;
+    }
+
+    /// Re-points the home root, mirroring a Go test setting
+    /// `app.cfg.HomeRoot` directly.
+    pub(crate) fn set_home_root(&mut self, path: String) {
+        self.home_root = path;
+    }
+
+    /// Re-points the skeleton directory.
+    pub(crate) fn set_skeleton_dir(&mut self, path: String) {
+        self.skeleton_dir = path;
+    }
+
+    /// Pins today's date, mirroring a Go test pinning `app.cfg.Now`.
+    pub(crate) fn set_today(&mut self, date: String) {
+        self.today = date;
+    }
+
+    /// Replaces the stdin reader, mirroring a Go test setting
+    /// `app.cfg.Stdin` directly.
+    pub(crate) fn set_stdin(&mut self, reader: Box<dyn std::io::Read>) {
+        self.stdin = reader;
     }
 }
 
@@ -986,6 +1064,28 @@ fn geteuid() -> u32 {
 fn getuid() -> u32 {
     // SAFETY: getuid(2) is async-signal-safe and infallible.
     unsafe { libc::getuid() }
+}
+
+/// Today's date as `YYYY-MM-DD` from the system clock, mirroring Go's
+/// `time.Now().Format("2006-01-02")` (local time in Go; the users verb only
+/// needs the calendar day for archive names). Civil-from-days conversion.
+fn today_string() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// `value` when non-empty, else `fallback`, mirroring Go's `if x == ""` fill.

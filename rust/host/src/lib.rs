@@ -6,11 +6,10 @@
 //! `ryoku/cli/internal/host` (`command.go`, `host.go`, `detect.go`,
 //! `snapshots.go`, `repo.go`, `power.go`, `network.go`, `initramfs.go`,
 //! `system.go`, `auth.go`, `session.go`, `capabilities.go`, `users.go`)
-//! verb for verb.
-//!
-//! Verbs the Go binary wires but this slice does not port yet die with a
-//! clear "not yet ported" message; the shipped Go `redku-host` still provides
-//! them until each lands its parity gate and the packaging cutover flips.
+//! verb for verb. Later slices ported the remaining verbs (`app`,
+//! `inhibit`, `transient`, `pkg`, `svc`, `phone`, `users`), so the Rust
+//! binary now wires every verb the Go binary does; the shipped Go
+//! `redku-host` still provides them until the packaging cutover flips.
 
 pub mod advice;
 pub mod app;
@@ -168,11 +167,7 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "transient" => transient::transient_verb(app, args),
         "pkg" => package::package_verb(app, args),
         "svc" => service::svc_verb(app, args),
-        // Verbs the Go binary wires but this slice does not port yet.
-        "users" => app.failf(
-            &format!("the {verb} command is not yet ported to the Rust host"),
-            &[],
-        ),
+        "users" => users::users_verb(app, args),
         "phone" => phone::phone_verb(app, args),
         _ => {
             app.write_stderr(USAGE);
@@ -229,18 +224,6 @@ mod tests {
         assert_eq!(dispatch(&mut app, &["bogus".to_string()]), EXIT_USAGE);
         assert_eq!(stdout.text(), "");
         assert_eq!(stderr.text(), USAGE);
-    }
-
-    #[test]
-    fn unported_verbs_exit_1_with_a_clear_message() {
-        let verb = "users";
-        let (mut app, _, stderr) = test_app(FakeRunner::new(), &[]);
-        assert_eq!(dispatch(&mut app, &[verb.to_string()]), 1, "{verb}");
-        assert_eq!(
-            stderr.text(),
-            format!("redku-host: the {verb} command is not yet ported to the Rust host\n"),
-            "{verb}"
-        );
     }
 
     #[test]

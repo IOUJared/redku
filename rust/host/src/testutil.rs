@@ -198,6 +198,9 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         phone_state_path: String::new(),
         phone_copr_dir: String::new(),
         kernel_modules_dir: String::new(),
+        stdin: None,
+        skeleton_dir: String::new(),
+        today: String::new(),
     });
     (app, stdout, stderr)
 }

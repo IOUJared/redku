@@ -18,6 +18,19 @@ pub enum Io {
     Discard,
 }
 
+/// How a command's stdin is wired, mirroring the three `Command.Stdin`
+/// shapes Go builds: the app's stdin passed through (`run`/`query`/`probe`
+/// and the users verb's `usersQuery`), a nil reader (the users verb's
+/// `usersRun` with no input, which Go connects to the null device), or an
+/// explicit byte pipe (the password fed to `chpasswd`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Stdin {
+    #[default]
+    Inherit,
+    Null,
+    Pipe(Vec<u8>),
+}
+
 /// One command to run: the program, its arguments, its stdio wiring, and
 /// whether it replaces this process. Mirrors Go's `Command` (`Name`, `Args`,
 /// `Replace`, `Env`, `Detached`, `AppendPath`, plus the `Stdout`/`Stderr` the
@@ -37,6 +50,8 @@ pub struct Command {
     /// discard both, mirroring Go's `Command.AppendPath`.
     pub append_path: String,
     pub io: Io,
+    /// How the child's stdin is fed, mirroring Go's `Command.Stdin`.
+    pub stdin: Stdin,
     pub replace: bool,
 }
 
@@ -49,6 +64,7 @@ impl Command {
             detached: false,
             append_path: String::new(),
             io: Io::Inherit,
+            stdin: Stdin::Inherit,
             replace: false,
         }
     }
@@ -56,6 +72,13 @@ impl Command {
     /// Sets the stdio wiring; [`Command::new`] starts as [`Io::Inherit`].
     pub fn with_io(mut self, io: Io) -> Command {
         self.io = io;
+        self
+    }
+
+    /// Sets how the child's stdin is fed; [`Command::new`] starts as
+    /// [`Stdin::Inherit`].
+    pub fn with_stdin(mut self, stdin: Stdin) -> Command {
+        self.stdin = stdin;
         self
     }
 
@@ -159,6 +182,25 @@ impl Runner for ExecRunner {
                 cmd.env(key, value);
             }
         }
+        match &command.stdin {
+            Stdin::Inherit => {}
+            Stdin::Null => {
+                cmd.stdin(Stdio::null());
+            }
+            Stdin::Pipe(bytes) => {
+                cmd.stdin(Stdio::piped());
+                match command.io {
+                    Io::Capture => {
+                        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+                    }
+                    Io::Discard => {
+                        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+                    }
+                    Io::Inherit => {}
+                }
+                return run_with_piped_stdin(cmd, bytes, command.io == Io::Capture);
+            }
+        }
         match command.io {
             // Go's `query` runs `cmd.Output()`, which captures stdout and
             // stderr into one buffer. Consumers (xbps-query, timedatectl) write
@@ -236,6 +278,57 @@ impl Runner for ExecRunner {
     fn alive(&self, pid: i32) -> bool {
         // SAFETY: kill(2) with sig 0 only probes, never signals.
         unsafe { libc::kill(pid, 0) == 0 }
+    }
+}
+
+/// Runs a spawned command whose stdin is fed `bytes`, mirroring Go's
+/// `Command{Stdin: reader}`: the bytes are written from a writer thread so a
+/// child filling its stdout pipe cannot deadlock against a blocked write.
+/// Exit-code folding matches the `Io` paths in [`Runner::run`].
+fn run_with_piped_stdin(mut cmd: std::process::Command, bytes: &[u8], capture: bool) -> Result {
+    use std::io::Write as _;
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(_) => {
+            return Result {
+                code: crate::exit::EXIT_FAILURE,
+                ..Result::default()
+            };
+        }
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let bytes = bytes.to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        });
+    }
+    if capture {
+        match child.wait_with_output() {
+            Ok(output) => {
+                let mut combined = String::from_utf8_lossy(&output.stdout).into_owned();
+                combined.push_str(&String::from_utf8_lossy(&output.stderr));
+                Result {
+                    code: output.status.code().unwrap_or(-1),
+                    output: combined,
+                    ..Result::default()
+                }
+            }
+            Err(_) => Result {
+                code: crate::exit::EXIT_FAILURE,
+                ..Result::default()
+            },
+        }
+    } else {
+        match child.wait() {
+            Ok(status) => Result {
+                code: status.code().unwrap_or(-1),
+                ..Result::default()
+            },
+            Err(_) => Result {
+                code: crate::exit::EXIT_FAILURE,
+                ..Result::default()
+            },
+        }
     }
 }
 
