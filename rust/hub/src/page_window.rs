@@ -9,8 +9,6 @@
 //! `redku wm use <name> --keep-previous` detached.
 //!
 //! Slice deviations from the QML pages (deliberate):
-//! - Preview is a manual button; the QML 140 ms throttled live preview is
-//!   not wired.
 //! - Provider rows are not caps/`adv`-gated (only their `when` gates are
 //!   honored); bracket keys (`...items[leaf=x].bezier`) are skipped — the
 //!   bespoke animation editors own them.
@@ -235,6 +233,41 @@ trait PageStore {
     fn draft_mut(&mut self) -> &mut Value;
     fn active_drag(&self) -> Option<&str>;
     fn set_active_drag(&mut self, key: Option<String>);
+
+    fn pull_fields(&mut self, cx: &mut Context<Self>)
+    where
+        Self: Sized;
+    fn preview_busy(&self) -> bool;
+    fn set_preview_busy(&mut self, busy: bool);
+    fn last_previewed(&self) -> Option<&String>;
+    fn set_last_previewed(&mut self, json: Option<String>);
+
+    /// QML's 140 ms throttled live preview (Hub.qml
+    /// hyprPreviewThrottle): when the draft moved since the last
+    /// preview, push it to the compositor in the background.
+    /// Silent — failures surface on the manual Preview button.
+    fn tick_preview(&mut self, cx: &mut Context<Self>)
+    where
+        Self: Sized + 'static,
+    {
+        if self.preview_busy() {
+            return;
+        }
+        self.pull_fields(cx);
+        let json = self.draft().to_string();
+        if self.last_previewed() == Some(&json) {
+            return;
+        }
+        self.set_last_previewed(Some(json.clone()));
+        self.set_preview_busy(true);
+        backend::spawn_work(
+            cx,
+            move || backend::run(&["desktop", "preview", &json]),
+            |this, _cx, _result| {
+                this.set_preview_busy(false);
+            },
+        );
+    }
 
     fn set_value(&mut self, cx: &mut Context<Self>, key: &str, value: Value)
     where
@@ -934,6 +967,8 @@ pub struct WindowManagerPage {
     switch_error: Option<String>,
     switch_armed: bool,
     switch_done: bool,
+    preview_busy: bool,
+    last_previewed: Option<String>,
 }
 
 impl PageStore for WindowManagerPage {
@@ -948,6 +983,21 @@ impl PageStore for WindowManagerPage {
     }
     fn set_active_drag(&mut self, key: Option<String>) {
         self.active_drag = key;
+    }
+    fn preview_busy(&self) -> bool {
+        self.preview_busy
+    }
+    fn set_preview_busy(&mut self, busy: bool) {
+        self.preview_busy = busy;
+    }
+    fn last_previewed(&self) -> Option<&String> {
+        self.last_previewed.as_ref()
+    }
+    fn set_last_previewed(&mut self, json: Option<String>) {
+        self.last_previewed = json;
+    }
+    fn pull_fields(&mut self, cx: &mut Context<Self>) {
+        WindowManagerPage::pull_fields(self, cx);
     }
 }
 
@@ -1034,7 +1084,8 @@ impl WindowManagerPage {
             }
         }
 
-        WindowManagerPage {
+        let store_json = store.to_string();
+        let page = WindowManagerPage {
             store,
             committed,
             load_error,
@@ -1052,7 +1103,13 @@ impl WindowManagerPage {
             switch_error: None,
             switch_armed: false,
             switch_done: false,
-        }
+            preview_busy: false,
+            last_previewed: Some(store_json),
+        };
+        crate::live::poll_ticks(cx, std::time::Duration::from_millis(140), |this, cx| {
+            this.tick_preview(cx);
+        });
+        page
     }
 
     fn pull_fields(&mut self, cx: &mut Context<Self>) {
@@ -2020,6 +2077,8 @@ pub struct AnimationsPage {
     curve_fields: [Entity<TextField>; 4],
     preset_field: Entity<TextField>,
     preset_current: String,
+    preview_busy: bool,
+    last_previewed: Option<String>,
 }
 
 impl PageStore for AnimationsPage {
@@ -2034,6 +2093,21 @@ impl PageStore for AnimationsPage {
     }
     fn set_active_drag(&mut self, key: Option<String>) {
         self.active_drag = key;
+    }
+    fn preview_busy(&self) -> bool {
+        self.preview_busy
+    }
+    fn set_preview_busy(&mut self, busy: bool) {
+        self.preview_busy = busy;
+    }
+    fn last_previewed(&self) -> Option<&String> {
+        self.last_previewed.as_ref()
+    }
+    fn set_last_previewed(&mut self, json: Option<String>) {
+        self.last_previewed = json;
+    }
+    fn pull_fields(&mut self, cx: &mut Context<Self>) {
+        AnimationsPage::pull_fields(self, cx);
     }
 }
 
@@ -2113,7 +2187,8 @@ impl AnimationsPage {
             }
         }
 
-        AnimationsPage {
+        let store_json = store.to_string();
+        let page = AnimationsPage {
             store,
             committed,
             load_error,
@@ -2128,7 +2203,13 @@ impl AnimationsPage {
             curve_fields,
             preset_field,
             preset_current,
-        }
+            preview_busy: false,
+            last_previewed: Some(store_json),
+        };
+        crate::live::poll_ticks(cx, std::time::Duration::from_millis(140), |this, cx| {
+            this.tick_preview(cx);
+        });
+        page
     }
 
     fn pull_fields(&mut self, cx: &mut Context<Self>) {
