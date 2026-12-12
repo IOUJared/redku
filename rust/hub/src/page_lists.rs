@@ -22,21 +22,21 @@
 //! programmatically, so a freshly loaded field shows its insertion
 //! cursor at offset 0 until the user moves it.
 //!
-//! Other slice deviations from the QML pages: the WindowRules action catalogue is
-//! an inline expanding chip panel (ids from the daemon settings
-//! snapshot, QML fallback list when unavailable) rather than the Picker
-//! overlay; the Session cards stack vertically instead of side by side;
-//! capability gating (`modelsKey`), i18n, and the AppOverrides
-//! open-window picker are not ported in this slice.
+//! The WindowRules action catalogue and the AppOverrides open-window
+//! picker use the shared Picker overlay (330px card, filter, count,
+//! Enter-first/Esc-dismiss); the Session cards sit side by side with
+//! `modelsKey` gating. Remaining slice deviations: LayerRules always
+//! uses the bespoke Hyprland editor (the provider-schema stand-down is
+//! not ported), and i18n is not yet applied to these pages.
 
 use gpui::{
-    div, prelude::*, px, rgba, Bounds, Context, Div, ElementId, Entity, FontWeight, Pixels, Render,
-    ScrollHandle, Stateful, Window,
+    div, prelude::*, px, rgba, Bounds, Context, Div, ElementId, Entity, FontWeight, KeyDownEvent,
+    Pixels, Render, ScrollHandle, Stateful, Subscription, Window,
 };
 use serde_json::{json, Map, Value};
 
 use crate::backend;
-use crate::text_field::TextField;
+use crate::text_field::{Submitted, TextField};
 
 // Palette matching main.rs sidebar/page styling.
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -281,6 +281,182 @@ fn card_header(title: &str, count: usize, noun: &str) -> gpui::AnyElement {
                     "{count} {noun}{}",
                     if count == 1 { "" } else { "S" }
                 )),
+        )
+        .into_any()
+}
+
+/// The Picker overlay's filtering (Picker.qml `shown`): the needle
+/// matches the raw key or its display label, case-insensitively.
+fn picker_shown(options: &[(String, String)], query: &str) -> Vec<(String, String)> {
+    let needle = query.to_lowercase();
+    options
+        .iter()
+        .filter(|(key, label)| {
+            needle.is_empty()
+                || key.to_lowercase().contains(&needle)
+                || label.to_lowercase().contains(&needle)
+        })
+        .cloned()
+        .collect()
+}
+
+/// The open-window classes from a `wm` topic frame (AppOverridesPage.qml
+/// `openClasses`): app ids, deduped, sorted.
+fn dedup_open_classes(frame: &Value) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<String> = frame
+        .get("windows")
+        .and_then(|value| value.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.get("appId").and_then(|v| v.as_str()))
+                .filter(|class| !class.is_empty())
+                .filter(|class| seen.insert((*class).to_string()))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
+/// The Picker foot bar (PickBar.qml): the closed catalogue cell showing
+/// the current label and a chevron.
+fn pick_bar(id: impl Into<ElementId>, label: &str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(26.))
+        .px_2()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(rgba(FIELD_BORDER))
+        .text_color(rgba(TEXT))
+        .child(div().truncate().child(label.to_string()))
+        .child(div().text_color(rgba(FAINT)).child("\u{25be}"))
+}
+
+/// The shared catalogue overlay (Picker.qml): a 330px card with the
+/// title + shown/total count, a filter field, and the option rows.
+/// Clicking the scrim dismisses; Enter-to-pick-first and Escape are
+/// wired by the owning page (Submitted subscription / key handler).
+#[allow(clippy::too_many_arguments)]
+fn picker_overlay<E>(
+    cx: &mut Context<E>,
+    scroll: &ScrollHandle,
+    filter: &Entity<TextField>,
+    id_prefix: &'static str,
+    title: &str,
+    options: &[(String, String)],
+    current: &str,
+    on_pick: impl Fn(&mut E, &mut Context<E>, String) + 'static,
+    on_dismiss: impl Fn(&mut E, &mut Context<E>) + 'static,
+) -> gpui::AnyElement
+where
+    E: 'static,
+{
+    let on_pick = std::rc::Rc::new(on_pick);
+    let shown = picker_shown(options, &field_text(filter, cx));
+    let total = options.len();
+    let shown_count = shown.len();
+    let mut list = div()
+        .id((id_prefix, 0u64))
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .flex()
+        .flex_col()
+        .gap_1();
+    for (index, (key, label)) in shown.iter().enumerate() {
+        let selected = key == current;
+        let picked = key.clone();
+        let on_pick = on_pick.clone();
+        list = list.child(
+            div()
+                .id((id_prefix, index as u64 + 1))
+                .h(px(30.))
+                .px_2()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .rounded_md()
+                .cursor_pointer()
+                .bg(rgba(if selected { ACCENT } else { CHIP_BG }))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_pick(this, cx, picked.clone());
+                }))
+                .child(
+                    div()
+                        .truncate()
+                        .text_color(rgba(if selected { ON_ACCENT } else { TEXT }))
+                        .child(label.clone()),
+                )
+                .child(if selected {
+                    div()
+                        .text_size(px(9.))
+                        .text_color(rgba(ON_ACCENT))
+                        .child("\u{25cf}")
+                } else {
+                    div()
+                }),
+        );
+    }
+    div()
+        .absolute()
+        .inset_0()
+        .bg(rgba(0x000000a6))
+        .flex()
+        .items_center()
+        .justify_center()
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _event, _window, cx| on_dismiss(this, cx)),
+        )
+        .child(
+            div()
+                .id((id_prefix, 999u64))
+                .w(px(330.))
+                .h(px(330.))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .rounded_md()
+                .bg(rgba(0x21252fff))
+                .border_1()
+                .border_color(rgba(FIELD_BORDER))
+                .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                    cx.stop_propagation();
+                })
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgba(TEXT))
+                                .child(title.to_uppercase()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .font_family("monospace")
+                                .text_color(rgba(FAINT))
+                                .child(format!("{shown_count} / {total}")),
+                        ),
+                )
+                .child(div().child(filter.clone()))
+                .child(list),
         )
         .into_any()
 }
@@ -862,10 +1038,24 @@ pub struct WindowRulesPage {
     rows: Vec<RuleRow>,
     action_keys: Vec<String>,
     picker_row: Option<usize>,
+    picker_scroll: ScrollHandle,
+    picker_filter: Entity<TextField>,
+    _picker_filter_sub: Subscription,
+    _picker_submit_sub: Subscription,
 }
 
 impl WindowRulesPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let picker_filter = cx.new(|cx| TextField::new(cx, "Filter\u{2026}"));
+        let picker_filter_sub = cx.observe(&picker_filter, |_this, _entity, cx| {
+            cx.notify();
+        });
+        let picker_submit_sub = cx.subscribe(
+            &picker_filter,
+            |this: &mut Self, _field, _event: &Submitted, cx| {
+                this.pick_first_picker(cx);
+            },
+        );
         let mut page = WindowRulesPage {
             store: json!({}),
             loaded: false,
@@ -889,8 +1079,30 @@ impl WindowRulesPage {
                 .filter(|keys| !keys.is_empty())
                 .unwrap_or_else(|| FALLBACK_ACTIONS.iter().map(|key| key.to_string()).collect()),
             picker_row: None,
+            picker_scroll: ScrollHandle::new(),
+            picker_filter,
+            _picker_filter_sub: picker_filter_sub,
+            _picker_submit_sub: picker_submit_sub,
         };
         page.reload(cx);
+        // The action catalogue follows the live settings frame (QML's
+        // Settings.windowRuleActions); the snapshot above only seeds it.
+        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+            if let Some(keys) = frame
+                .get("windowRuleActions")
+                .and_then(|v| v.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect::<Vec<_>>()
+                })
+                .filter(|keys| !keys.is_empty())
+            {
+                this.action_keys = keys;
+                cx.notify();
+            }
+        });
         page
     }
 
@@ -990,14 +1202,44 @@ impl WindowRulesPage {
         cx.notify();
     }
 
-    fn toggle_picker(&mut self, cx: &mut Context<Self>, index: usize) {
+    /// Opens the action Picker for a row (QML `openPicker`): clears the
+    /// filter and focuses it.
+    fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>, index: usize) {
         self.sync_row(cx, index);
-        self.picker_row = if self.picker_row == Some(index) {
-            None
-        } else {
-            Some(index)
-        };
+        self.picker_row = Some(index);
+        set_field_text(&self.picker_filter.clone(), cx, "");
+        let handle = self.picker_filter.read(cx).focus_handle();
+        window.focus(&handle, cx);
         cx.notify();
+    }
+
+    fn close_picker(&mut self, cx: &mut Context<Self>) {
+        self.picker_row = None;
+        cx.notify();
+    }
+
+    /// Enter takes the top match (Picker.qml `Keys.onReturnPressed`).
+    fn pick_first_picker(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.picker_row else {
+            return;
+        };
+        let options: Vec<(String, String)> = self
+            .action_keys
+            .iter()
+            .map(|key| (key.clone(), action_label(key)))
+            .collect();
+        let shown = picker_shown(&options, &field_text(&self.picker_filter, cx));
+        if let Some((key, _label)) = shown.into_iter().next() {
+            self.set_action(cx, index, &key);
+        }
+    }
+
+    fn on_picker_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.picker_row.is_some() && event.keystroke.key == "escape" {
+            cx.stop_propagation();
+            self.picker_row = None;
+            cx.notify();
+        }
     }
 
     fn add_rule(&mut self, cx: &mut Context<Self>) {
@@ -1114,13 +1356,18 @@ impl WindowRulesPage {
                     )),
             );
 
-        let mut action_row = div().flex().gap_2().items_center().child(
-            ghost_button(
-                ("wr-action", index as u64 * 32),
-                &format!("{} ▾", action_label(&action)),
-            )
-            .on_click(cx.listener(move |this, _event, _window, cx| this.toggle_picker(cx, index))),
-        );
+        let mut action_row =
+            div()
+                .flex()
+                .gap_2()
+                .items_center()
+                .child(div().flex_1().min_w_0().child(
+                    pick_bar(("wr-action", index as u64 * 32), &action_label(&action)).on_click(
+                        cx.listener(move |this, _event, window, cx| {
+                            this.open_picker(window, cx, index);
+                        }),
+                    ),
+                ));
         match kind {
             ValueKind::Text(_) => {
                 if let Some(field) = &row.value_field {
@@ -1157,23 +1404,6 @@ impl WindowRulesPage {
         }
         card = card.child(action_row);
 
-        if self.picker_row == Some(index) {
-            let mut panel = div().flex().flex_wrap().gap_1();
-            for (option_index, key) in self.action_keys.iter().enumerate() {
-                let key = key.clone();
-                panel = panel.child(
-                    chip(
-                        ("wr-picker", index as u64 * 64 + option_index as u64),
-                        &action_label(&key),
-                        key == action,
-                    )
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        this.set_action(cx, index, &key);
-                    })),
-                );
-            }
-            card = card.child(panel);
-        }
         card
     }
 }
@@ -1190,7 +1420,11 @@ impl Render for WindowRulesPage {
             list = list.child(self.rule_view(index, cx));
         }
 
-        div()
+        let mut root = div()
+            .relative()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                this.on_picker_key(event, cx);
+            }))
             .flex()
             .flex_col()
             .size_full()
@@ -1239,7 +1473,35 @@ impl Render for WindowRulesPage {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(list),
-            )
+            );
+        if self.picker_row.is_some() {
+            let current = self
+                .picker_row
+                .and_then(|index| self.rows.get(index))
+                .map(|row| str_field(&row.raw, "action"))
+                .unwrap_or_default();
+            let options: Vec<(String, String)> = self
+                .action_keys
+                .iter()
+                .map(|key| (key.clone(), action_label(key)))
+                .collect();
+            root = root.child(picker_overlay(
+                cx,
+                &self.picker_scroll,
+                &self.picker_filter,
+                "wr-picker",
+                "Action",
+                &options,
+                &current,
+                |this: &mut Self, cx, key: String| {
+                    if let Some(index) = this.picker_row {
+                        this.set_action(cx, index, &key);
+                    }
+                },
+                |this: &mut Self, cx| this.close_picker(cx),
+            ));
+        }
+        root
     }
 }
 
@@ -1371,10 +1633,29 @@ pub struct AppOverridesPage {
     notice_error: bool,
     scroll: ScrollHandle,
     rows: Vec<OvRow>,
+    open_classes: Vec<String>,
+    picker_open: bool,
+    picker_scroll: ScrollHandle,
+    picker_filter: Entity<TextField>,
+    _picker_filter_sub: Subscription,
+    _picker_submit_sub: Subscription,
 }
 
 impl AppOverridesPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let picker_filter = cx.new(|cx| TextField::new(cx, "Filter\u{2026}"));
+        let picker_filter_sub = cx.observe(&picker_filter, |_this, _entity, cx| {
+            cx.notify();
+        });
+        let picker_submit_sub = cx.subscribe(
+            &picker_filter,
+            |this: &mut Self, _field, _event: &Submitted, cx| {
+                this.pick_first_picker(cx);
+            },
+        );
+        let open_classes = backend::daemon_subscribe_snapshot("wm")
+            .map(|frame| dedup_open_classes(&frame))
+            .unwrap_or_default();
         let mut page = AppOverridesPage {
             store: json!({}),
             loaded: false,
@@ -1382,8 +1663,23 @@ impl AppOverridesPage {
             notice_error: false,
             scroll: ScrollHandle::new(),
             rows: Vec::new(),
+            open_classes,
+            picker_open: false,
+            picker_scroll: ScrollHandle::new(),
+            picker_filter,
+            _picker_filter_sub: picker_filter_sub,
+            _picker_submit_sub: picker_submit_sub,
         };
         page.reload(cx);
+        // Open windows stream on the `wm` topic (QML Settings.windows);
+        // the snapshot above only seeds the FROM WINDOW button.
+        crate::live::subscribe_topic(cx, "wm", |this, cx, frame| {
+            let classes = dedup_open_classes(&frame);
+            if classes != this.open_classes {
+                this.open_classes = classes;
+                cx.notify();
+            }
+        });
         page
     }
 
@@ -1402,6 +1698,7 @@ impl AppOverridesPage {
                 self.store = store;
                 self.loaded = true;
                 self.notice_error = false;
+                self.picker_open = false;
                 self.rows = object_rows(&self.store, "desktop.appOverrides")
                     .into_iter()
                     .map(|raw| Self::new_row(cx, raw))
@@ -1501,6 +1798,61 @@ impl AppOverridesPage {
         }
         self.rows.push(Self::new_row(cx, raw));
         cx.notify();
+    }
+
+    /// FROM WINDOW pick: appends a seeded record for the chosen class
+    /// (QML `addApp(k)` from the Picker).
+    fn add_app_with_class(&mut self, cx: &mut Context<Self>, class: &str) {
+        self.sync_all(cx);
+        let mut raw = Map::new();
+        raw.insert("class".to_string(), json!(class));
+        raw.insert("title".to_string(), json!(""));
+        raw.insert("opacity".to_string(), json!(-1));
+        raw.insert("rounding".to_string(), json!(-1));
+        raw.insert("borderSize".to_string(), json!(-1));
+        for (key, _) in EFFECT_FIELDS {
+            raw.insert(key.to_string(), json!("inherit"));
+        }
+        self.rows.push(Self::new_row(cx, raw));
+        self.picker_open = false;
+        cx.notify();
+    }
+
+    fn open_window_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker_open = true;
+        set_field_text(&self.picker_filter.clone(), cx, "");
+        let handle = self.picker_filter.read(cx).focus_handle();
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    fn close_window_picker(&mut self, cx: &mut Context<Self>) {
+        self.picker_open = false;
+        cx.notify();
+    }
+
+    /// Enter takes the top match (Picker.qml `Keys.onReturnPressed`).
+    fn pick_first_picker(&mut self, cx: &mut Context<Self>) {
+        if !self.picker_open {
+            return;
+        }
+        let options: Vec<(String, String)> = self
+            .open_classes
+            .iter()
+            .map(|class| (class.clone(), class.clone()))
+            .collect();
+        let shown = picker_shown(&options, &field_text(&self.picker_filter, cx));
+        if let Some((class, _label)) = shown.into_iter().next() {
+            self.add_app_with_class(cx, &class);
+        }
+    }
+
+    fn on_picker_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.picker_open && event.keystroke.key == "escape" {
+            cx.stop_propagation();
+            self.picker_open = false;
+            cx.notify();
+        }
     }
 
     fn remove_app(&mut self, cx: &mut Context<Self>, index: usize) {
@@ -1799,14 +2151,18 @@ impl Render for AppOverridesPage {
         let mut list = div().flex().flex_col().gap_3();
         if self.rows.is_empty() {
             list = list.child(empty_line(
-                "No app overrides yet. Add one to give it its own opacity, corners, blur, and more.",
+                "No app overrides yet. Add one, or pick an open window, to give it its own opacity, corners, blur, and more.",
             ));
         }
         for index in 0..self.rows.len() {
             list = list.child(self.app_view(index, cx));
         }
 
-        div()
+        let mut root = div()
+            .relative()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                this.on_picker_key(event, cx);
+            }))
             .flex()
             .flex_col()
             .size_full()
@@ -1833,6 +2189,15 @@ impl Render for AppOverridesPage {
                                 if self.rows.len() == 1 { "" } else { "S" }
                             )),
                     )
+                    .child(if self.open_classes.is_empty() {
+                        div().into_any()
+                    } else {
+                        ghost_button("ov-from-window", "FROM WINDOW")
+                            .on_click(cx.listener(|this, _event, window, cx| {
+                                this.open_window_picker(window, cx);
+                            }))
+                            .into_any()
+                    })
                     .child(
                         ghost_button("ov-clear", "CLEAR ALL")
                             .on_click(cx.listener(|this, _event, _window, cx| this.clear_all(cx))),
@@ -1855,7 +2220,28 @@ impl Render for AppOverridesPage {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(list),
-            )
+            );
+        if self.picker_open {
+            let options: Vec<(String, String)> = self
+                .open_classes
+                .iter()
+                .map(|class| (class.clone(), class.clone()))
+                .collect();
+            root = root.child(picker_overlay(
+                cx,
+                &self.picker_scroll,
+                &self.picker_filter,
+                "ov-window-picker",
+                "Open Windows",
+                &options,
+                "",
+                |this: &mut Self, cx, class: String| {
+                    this.add_app_with_class(cx, &class);
+                },
+                |this: &mut Self, cx| this.close_window_picker(cx),
+            ));
+        }
+        root
     }
 }
 
@@ -2143,5 +2529,65 @@ impl Render for LayerRulesPage {
                     .track_scroll(&self.scroll)
                     .child(list),
             )
+    }
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use super::*;
+
+    #[test]
+    fn picker_shown_matches_key_or_label_case_insensitively() {
+        let options = vec![
+            ("float".to_string(), "Float".to_string()),
+            ("noblur".to_string(), "No blur".to_string()),
+            (
+                "suppressevent".to_string(),
+                "Ignore app request".to_string(),
+            ),
+        ];
+        assert_eq!(picker_shown(&options, "").len(), 3);
+        // label match ("Ignore app request")
+        let shown = picker_shown(&options, "ignore");
+        assert_eq!(
+            shown,
+            vec![(
+                "suppressevent".to_string(),
+                "Ignore app request".to_string()
+            )]
+        );
+        // key match, case-insensitive
+        let shown = picker_shown(&options, "NOBLUR");
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, "noblur");
+        // label-only fragment
+        let shown = picker_shown(&options, "blur");
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, "noblur");
+        assert!(picker_shown(&options, "zzz").is_empty());
+    }
+
+    #[test]
+    fn dedup_open_classes_unique_sorted_nonempty() {
+        let frame = json!({
+            "windows": [
+                {"appId": "kitty"},
+                {"appId": "firefox"},
+                {"appId": "kitty"},
+                {"appId": ""},
+                {"title": "no app id"},
+                {"appId": "code"},
+            ]
+        });
+        assert_eq!(
+            dedup_open_classes(&frame),
+            vec![
+                "code".to_string(),
+                "firefox".to_string(),
+                "kitty".to_string()
+            ]
+        );
+        assert!(dedup_open_classes(&json!({})).is_empty());
+        assert!(dedup_open_classes(&json!({"windows": []})).is_empty());
     }
 }
