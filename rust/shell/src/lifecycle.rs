@@ -138,10 +138,69 @@ pub struct Component {
 
 /// One consolidated instance renders every surface in-process, replacing
 /// the old per-surface configs. Always-on.
-pub const COMPONENTS: &[Component] = &[Component {
-    name: "shell",
-    persistent: true,
-}];
+pub const COMPONENTS: &[Component] = &[
+    Component {
+        name: "shell",
+        persistent: true,
+    },
+    // GPUI shell surfaces (redku-shell-ui): supervises beside the QS
+    // shell and owns the OSD until the QS OSD stands down via env.
+    Component {
+        name: "shell-ui",
+        persistent: true,
+    },
+];
+
+pub const SHELL_UI_BIN: &str = "redku-shell-ui";
+/// Set to 1 in the QS shell's environment when the GPUI OSD owns
+/// feedback, so the QML OSD stands down (Config.styleOwnsFeedback).
+pub const SHELL_UI_OSD_ENV: &str = "REDKU_SHELL_UI_OSD";
+
+/// Resolves the GPUI shell-ui binary: $REDKU_SHELL_UI_BIN, else a
+/// sibling of the running daemon binary, else PATH.
+pub fn shell_ui_binary() -> Option<PathBuf> {
+    shell_ui_binary_in(
+        std::env::var_os("REDKU_SHELL_UI_BIN").map(PathBuf::from),
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+        std::env::var_os("PATH"),
+    )
+}
+
+fn shell_ui_binary_in(
+    override_path: Option<PathBuf>,
+    exe_dir: Option<PathBuf>,
+    path_var: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let usable = |candidate: &Path| {
+        std::fs::metadata(candidate)
+            .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    };
+    if let Some(path) = override_path {
+        if usable(&path) {
+            return Some(path);
+        }
+    }
+    if let Some(dir) = exe_dir {
+        let sibling = dir.join(SHELL_UI_BIN);
+        if usable(&sibling) {
+            return Some(sibling);
+        }
+    }
+    let path_var = path_var?;
+    crate::lifecycle::control::find_executable_on_path(
+        SHELL_UI_BIN,
+        std::env::split_paths(&path_var),
+    )
+}
+
+/// The GPUI OSD owns feedback when shell-ui will actually run.
+pub fn shell_ui_enabled() -> bool {
+    !component_disabled("shell-ui") && shell_ui_binary().is_some()
+}
 
 /// Pulls the "disabledComponents" array from a performance.json body.
 /// `shell` is never returned: it is the whole desktop.
@@ -207,6 +266,10 @@ pub fn qs_env() -> Vec<String> {
     }
     if std::env::var_os(GC_TIME_LIMIT_ENV).is_none() {
         env.push(format!("{GC_TIME_LIMIT_ENV}=0"));
+    }
+    if shell_ui_enabled() {
+        env.retain(|entry| !entry.starts_with(&format!("{SHELL_UI_OSD_ENV}=")));
+        env.push(format!("{SHELL_UI_OSD_ENV}=1"));
     }
     env
 }
@@ -520,8 +583,20 @@ async fn supervise(daemon: Arc<Daemon>, name: String) {
         // Never start a second copy of a surface.
         reap_strays(&daemon).await;
 
-        let mut cmd = tokio::process::Command::new("qs");
-        cmd.args(actions::qs_select(&name));
+        let mut cmd = if name == "shell-ui" {
+            match shell_ui_binary() {
+                Some(bin) => tokio::process::Command::new(bin),
+                None => {
+                    sleep_or_quit(&daemon, backoff).await;
+                    backoff = cap_dur(backoff * 2, Duration::from_secs(30));
+                    continue;
+                }
+            }
+        } else {
+            let mut cmd = tokio::process::Command::new("qs");
+            cmd.args(actions::qs_select(&name));
+            cmd
+        };
         for entry in qs_env() {
             if let Some((key, value)) = entry.split_once('=') {
                 cmd.env(key, value);
@@ -2000,6 +2075,96 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn shell_ui_binary_resolution_order() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = temp_dir("shell-ui-bin");
+        let mk_bin = |dir: &Path| {
+            std::fs::create_dir_all(dir).unwrap();
+            let path = dir.join(SHELL_UI_BIN);
+            std::fs::write(&path, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let override_bin = mk_bin(&base.join("override"));
+        let sibling_bin = mk_bin(&base.join("sibling"));
+        let path_bin = mk_bin(&base.join("pathbin"));
+        let path_var = path_bin.parent().unwrap().as_os_str().to_owned();
+        // override wins over sibling and PATH
+        assert_eq!(
+            shell_ui_binary_in(
+                Some(override_bin.clone()),
+                Some(base.join("sibling")),
+                Some(path_var.clone())
+            ),
+            Some(override_bin)
+        );
+        // sibling wins over PATH
+        assert_eq!(
+            shell_ui_binary_in(None, Some(base.join("sibling")), Some(path_var.clone())),
+            Some(sibling_bin.clone())
+        );
+        // PATH fallback
+        assert_eq!(
+            shell_ui_binary_in(None, Some(base.join("nowhere")), Some(path_var)),
+            Some(path_bin)
+        );
+        // nothing anywhere
+        assert_eq!(
+            shell_ui_binary_in(
+                None,
+                Some(base.join("nowhere")),
+                Some(std::ffi::OsString::new())
+            ),
+            None
+        );
+        // non-executable override falls through
+        let plain = base.join("plain");
+        std::fs::write(&plain, "x").unwrap();
+        assert_eq!(
+            shell_ui_binary_in(
+                Some(plain),
+                Some(base.join("sibling")),
+                Some(std::ffi::OsString::new())
+            ),
+            Some(sibling_bin)
+        );
+    }
+
+    #[test]
+    fn qs_env_sets_osd_flag_when_shell_ui_enabled() {
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = env_guard();
+        let saved: Vec<(&str, Option<std::ffi::OsString>)> =
+            ["HOME", "XDG_CONFIG_HOME", "REDKU_SHELL_UI_BIN", "PATH"]
+                .iter()
+                .map(|key| (*key, std::env::var_os(key)))
+                .collect();
+        let home = temp_dir("shell-ui-env");
+        let bin = home.join(SHELL_UI_BIN);
+        std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", home.join("cfg"));
+        std::env::set_var("REDKU_SHELL_UI_BIN", &bin);
+        let want = "REDKU_SHELL_UI_OSD=1".to_string();
+        let n = qs_env().iter().filter(|e| *e == &want).count();
+        assert_eq!(n, 1);
+        // without a resolvable binary the flag stays unset (QML keeps OSD)
+        std::env::remove_var("REDKU_SHELL_UI_BIN");
+        std::env::set_var("PATH", "");
+        let absent = !qs_env()
+            .iter()
+            .any(|e| e.starts_with("REDKU_SHELL_UI_OSD="));
+        for (key, old) in saved {
+            match old {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+        assert!(absent);
     }
 
     // --- daemon_test.go: qsEnv ---

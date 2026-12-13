@@ -239,8 +239,10 @@ impl OsdState {
         self.publish_full();
     }
 
-    /// The QML preview IPC: flash the volume OSD now.
+    /// The QML preview IPC: flash the volume OSD now (reading the
+    /// sink back first so the flash shows the live level).
     pub fn publish_preview(&self) {
+        self.refresh_audio();
         *self.preview_seq.lock().unwrap() += 1;
         self.publish_full();
     }

@@ -30,7 +30,7 @@ PanelWindow {
     }
 
     screen: modelData
-    visible: feed.flashing || win.prog > 0.01
+    visible: (feed.flashing || win.prog > 0.01) && !Config.styleOwnsFeedback
     color: "transparent"
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0

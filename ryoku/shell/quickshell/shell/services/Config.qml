@@ -63,10 +63,12 @@ Singleton {
 
     // The shipped bar draws no notification banners and no volume/brightness
     // OSD of its own, so the shell's resident ones always paint, and no shipped
-    // style takes a desktop shortcut for itself.
+    // style takes a desktop shortcut for itself. The exception is feedback:
+    // when the daemon launches the GPUI shell-ui OSD beside this shell it
+    // sets REDKU_SHELL_UI_OSD=1 and the QML OSD stands down.
     readonly property bool styleOwnsBanners: false
     readonly property bool styleOwnsNotificationSound: false
-    readonly property bool styleOwnsFeedback: false
+    readonly property bool styleOwnsFeedback: Quickshell.env("REDKU_SHELL_UI_OSD") === "1"
     readonly property int styleNotificationMs: 0
 
     function styleOwns(surface) {

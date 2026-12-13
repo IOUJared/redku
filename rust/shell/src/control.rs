@@ -175,7 +175,10 @@ pub fn daemon_shell_ipc(daemon: &Daemon, func: &str, args: &[String]) -> String 
 pub const GPUI_HUB_BIN: &str = "redku-hub-ui";
 
 /// First executable `name` on `paths`, if any.
-fn find_executable_on_path(name: &str, paths: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+pub(crate) fn find_executable_on_path(
+    name: &str,
+    paths: impl Iterator<Item = PathBuf>,
+) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     for dir in paths {
         let candidate = dir.join(name);
@@ -188,8 +191,7 @@ fn find_executable_on_path(name: &str, paths: impl Iterator<Item = PathBuf>) -> 
     None
 }
 
-/// `redku-hub-ui` on PATH: the GPUI Hub is the shipped frontend when the
-/// binary is installed; the QS Hub below remains the fallback.
+/// `redku-hub-ui` on PATH: the GPUI Hub is the only frontend.
 pub fn gpui_hub_path() -> Option<PathBuf> {
     let path_var = std::env::var_os("PATH")?;
     find_executable_on_path(GPUI_HUB_BIN, std::env::split_paths(&path_var))

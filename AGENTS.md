@@ -283,9 +283,13 @@ per output). The daemon `osd` topic now carries volume/mic/preview
 sequences (read back via wpctl after its own audio verbs; the QML
 shell ignores the extra keys and keeps reading PipeWire), and
 `redku-shell osd preview|volume|mic` republishes on request. The
-binary is built and installed by PKGBUILD/stage/deploy but not yet
-launched by the daemon: the Quickshell shell remains the shipped
-shell frontend until each surface passes its gate. Known slice
+daemon supervises `redku-shell-ui` as the `shell-ui` component
+beside the QS shell (binary resolved via $REDKU_SHELL_UI_BIN, daemon
+sibling, or PATH; disable via performance.json `disabledComponents`),
+and sets `REDKU_SHELL_UI_OSD=1` in the QS environment so the QML OSD
+stands down; without a resolvable binary the env stays unset and
+QML keeps owning the OSD. The Quickshell shell remains shipped until
+each remaining surface passes its gate. Known slice
 deviations (documented in the crate header): text-glyph icons, unit
 UI scale, surfaces keep their input region while transparent, and
 external volume changes appear only on daemon republishes.
