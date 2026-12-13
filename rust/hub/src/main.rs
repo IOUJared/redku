@@ -26,7 +26,10 @@ mod page_performance;
 mod page_profile;
 mod page_users;
 mod page_window;
-mod text_field;
+
+/// The shared GPUI text field, re-exported so `crate::text_field::`
+/// paths keep working across the hub pages.
+pub(crate) use redku_text_field as text_field;
 
 use gpui::{
     actions, div, prelude::*, px, rgb, rgba, size, white, App, Bounds, Context, Entity, FontWeight,

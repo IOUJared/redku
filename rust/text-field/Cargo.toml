@@ -1,0 +1,9 @@
+[package]
+name = "redku-text-field"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared GPUI single-line text field (hub + shell-ui)"
+
+[dependencies]
+gpui = "=0.3.0"

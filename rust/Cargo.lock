@@ -4480,6 +4480,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "redku-i18n",
+ "redku-text-field",
  "serde",
  "serde_json",
 ]
@@ -4519,6 +4520,13 @@ dependencies = [
  "redku-i18n",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "redku-text-field"
+version = "0.1.0"
+dependencies = [
+ "gpui",
 ]
 
 [[package]]
