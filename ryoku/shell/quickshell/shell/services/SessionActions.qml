@@ -18,6 +18,18 @@ Singleton {
     readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     // action is one of "lock" | "suspend" | "logout" | "reboot" | "shutdown".
+    // Ask the GPUI shell-ui to confirm a session action (used when
+    // it owns feedback; the daemon republishes on the confirm-ui
+    // topic). Falls back to a direct run only if the call fails to
+    // queue, matching the fire-and-forget shape of run().
+    function requestConfirm(action, mon) {
+        ctl.queued += "call confirm.request " + JSON.stringify({ action: action, monitor: mon || "" }) + "\n";
+        if (ctl.connected)
+            ctl.flushQueued();
+        else
+            ctl.connected = true;
+    }
+
     function run(action) {
         if (action === "lock" || action === "suspend") {
             Quickshell.execDetached(["redku-shell", action]);

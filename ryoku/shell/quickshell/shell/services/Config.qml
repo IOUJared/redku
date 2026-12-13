@@ -72,6 +72,9 @@ Singleton {
     // Same stand-down for the clipboard surface when the GPUI
     // shell-ui owns it (daemon sets REDKU_SHELL_UI_CLIPBOARD=1).
     readonly property bool styleOwnsClipboard: Quickshell.env("REDKU_SHELL_UI_CLIPBOARD") === "1"
+    // Same stand-down for the session-confirm dialog when the GPUI
+    // shell-ui owns it (daemon sets REDKU_SHELL_UI_CONFIRM=1).
+    readonly property bool styleOwnsConfirm: Quickshell.env("REDKU_SHELL_UI_CONFIRM") === "1"
     readonly property int styleNotificationMs: 0
 
     function styleOwns(surface) {

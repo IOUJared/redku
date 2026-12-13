@@ -72,7 +72,12 @@ Scope {
         case "lock": Quickshell.execDetached(["redku-shell", "lock"]); break;
         case "logout":
         case "reboot":
-        case "shutdown": ShellState.askSessionAction(id, root.modelData ? root.modelData.name : ""); break;
+        case "shutdown":
+            if (Config.styleOwnsConfirm)
+                SessionActions.requestConfirm(id, root.modelData ? root.modelData.name : "");
+            else
+                ShellState.askSessionAction(id, root.modelData ? root.modelData.name : "");
+            break;
         case "screenshot": Spawn.run(["redku-cmd-ryoshot"]); break;
         case "color-picker": Quickshell.execDetached(["redku-cmd-color-picker"]); break;
         case "app-launcher": if (root.state) root.state.launcherOpen = !root.state.launcherOpen; break;

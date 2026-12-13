@@ -272,6 +272,8 @@ pub fn qs_env() -> Vec<String> {
         env.push(format!("{SHELL_UI_OSD_ENV}=1"));
         env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_CLIPBOARD="));
         env.push("REDKU_SHELL_UI_CLIPBOARD=1".to_string());
+        env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_CONFIRM="));
+        env.push("REDKU_SHELL_UI_CONFIRM=1".to_string());
     }
     env
 }

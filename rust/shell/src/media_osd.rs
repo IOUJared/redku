@@ -145,6 +145,8 @@ pub fn backlight_device() -> String {
 
 pub struct OsdState {
     topic: std::sync::Arc<StateTopic>,
+    confirm_topic: Mutex<Option<std::sync::Arc<StateTopic>>>,
+    confirm_seq: Mutex<u64>,
     seq: Mutex<i64>,
     brightness: Mutex<f64>,
     vol_seq: Mutex<i64>,
@@ -182,6 +184,8 @@ impl OsdState {
     pub fn new(topic: std::sync::Arc<StateTopic>) -> OsdState {
         OsdState {
             topic,
+            confirm_topic: Mutex::new(None),
+            confirm_seq: Mutex::new(0),
             seq: Mutex::new(0),
             brightness: Mutex::new(0.0),
             vol_seq: Mutex::new(0),
@@ -237,6 +241,37 @@ impl OsdState {
             *self.mic_seq.lock().unwrap() += 1;
         }
         self.publish_full();
+    }
+
+    pub fn set_confirm_topic(&self, topic: std::sync::Arc<StateTopic>) {
+        *self.confirm_topic.lock().unwrap() = Some(topic);
+    }
+
+    pub fn confirm_frames(
+        &self,
+        action: &str,
+        monitor: &str,
+    ) -> (serde_json::Value, serde_json::Value) {
+        let seq = {
+            let mut guard = self.confirm_seq.lock().unwrap();
+            *guard += 1;
+            *guard
+        };
+        (
+            json!({"action": action, "monitor": monitor, "seq": seq}),
+            json!({"action": "idle", "seq": seq}),
+        )
+    }
+
+    /// A session-action confirmation request for the GPUI shell-ui:
+    /// the request frame, then an idle frame clearing the retained
+    /// toggle so (re)subscribes do not replay it.
+    pub fn publish_confirm(&self, action: &str, monitor: &str) {
+        let (request, idle) = self.confirm_frames(action, monitor);
+        if let Some(topic) = self.confirm_topic.lock().unwrap().as_ref() {
+            topic.publish_json(&request);
+            topic.publish_json(&idle);
+        }
     }
 
     /// The QML preview IPC: flash the volume OSD now (reading the
@@ -311,6 +346,23 @@ impl OsdState {
 pub fn register_osd(daemon: &Daemon) {
     let topic = daemon.register_topic("osd");
     let state = std::sync::Arc::new(OsdState::new(topic));
+    state.set_confirm_topic(daemon.register_event_topic("confirm-ui"));
+    let confirm_state = std::sync::Arc::clone(&state);
+    daemon.register_call("confirm.request", move |args: serde_json::Value| {
+        let action = args
+            .get("action")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if !matches!(action, "logout" | "reboot" | "shutdown") {
+            return Err(format!("unknown confirm action: {action}"));
+        }
+        let monitor = args
+            .get("monitor")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        confirm_state.publish_confirm(action, monitor);
+        Ok(serde_json::Value::Null)
+    });
     if let Ok(mut slot) = daemon.osd_state.lock() {
         *slot = Some(std::sync::Arc::clone(&state));
     }
@@ -453,5 +505,17 @@ mod tests {
         assert_eq!(frame["previewSeq"], json!(1));
         assert_eq!(frame["mic"]["requestSeq"], json!(1));
         assert!(frame.get("volume").is_some());
+    }
+    #[test]
+    fn confirm_frames_carry_seq_and_idle() {
+        let topic = std::sync::Arc::new(StateTopic::new());
+        let state = OsdState::new(topic);
+        let (one, idle_one) = state.confirm_frames("shutdown", "DP-1");
+        let (two, _idle_two) = state.confirm_frames("logout", "");
+        assert_eq!(one["action"], json!("shutdown"));
+        assert_eq!(one["monitor"], json!("DP-1"));
+        assert_eq!(idle_one["action"], json!("idle"));
+        assert_eq!(one["seq"], idle_one["seq"]);
+        assert_ne!(one["seq"], two["seq"]);
     }
 }

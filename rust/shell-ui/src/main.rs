@@ -232,7 +232,7 @@ fn daemon_call_blocking(method: &str, args: &Value) -> Result<Value, String> {
     Ok(doc.get("result").cloned().unwrap_or(Value::Null))
 }
 
-fn spawn_clip_call<E>(cx: &mut Context<E>, method: &str, args: Value)
+fn spawn_daemon_call<E>(cx: &mut Context<E>, method: &str, args: Value)
 where
     E: 'static,
 {
@@ -280,6 +280,11 @@ struct Shared {
     clip_layout: ClipLayout,
     focused_output: String,
     wm_outputs: Vec<(String, f32, f32)>,
+    // session-confirm requests (daemon `confirm-ui` topic)
+    confirm_pending: Option<(String, String)>,
+    confirm_open: bool,
+    confirm_handle: Option<gpui::AnyWindowHandle>,
+    confirm_seq_seen: Option<u64>,
 }
 
 impl Shared {
@@ -372,6 +377,25 @@ impl Shared {
             }
             self.preview_seq = Some(preview);
         }
+    }
+
+    fn apply_confirm_frame(&mut self, frame: &Value) {
+        let action = frame.get("action").and_then(Value::as_str).unwrap_or("");
+        if !matches!(action, "logout" | "reboot" | "shutdown") {
+            return;
+        }
+        if let Some(seq) = frame.get("seq").and_then(Value::as_u64) {
+            if self.confirm_seq_seen == Some(seq) {
+                return;
+            }
+            self.confirm_seq_seen = Some(seq);
+        }
+        let monitor = frame
+            .get("monitor")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        self.confirm_pending = Some((action.to_string(), monitor));
     }
 
     fn apply_clipboard_frame(&mut self, frame: &Value) {
@@ -578,10 +602,12 @@ struct OsdView {
     wm_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     clip_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     clip_ui_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+    confirm_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     top: bool,
 }
 
 impl OsdView {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         cx: &mut Context<Self>,
         shared: Rc<RefCell<Shared>>,
@@ -589,6 +615,7 @@ impl OsdView {
         wm_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         clip_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         clip_ui_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+        confirm_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         top: bool,
     ) -> Self {
         let view_shared = shared.clone();
@@ -610,13 +637,14 @@ impl OsdView {
             wm_rx,
             clip_rx,
             clip_ui_rx,
+            confirm_rx,
             top,
         }
     }
 
     fn poll(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let (quit, toggle) = {
+        let (quit, toggle, confirm) = {
             let mut shared = self.shared.borrow_mut();
             if let Ok(rx) = self.osd_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
@@ -646,12 +674,23 @@ impl OsdView {
                     }
                 }
             }
+            if let Ok(rx) = self.confirm_rx.lock() {
+                while let Ok(frame) = rx.try_recv() {
+                    if frame != Value::Null {
+                        shared.apply_confirm_frame(&frame);
+                    }
+                }
+            }
             shared.tick(now);
             let toggle = std::mem::take(&mut shared.clip_toggle_pending);
-            (shared.quit_requested, toggle)
+            let confirm = shared.confirm_pending.take();
+            (shared.quit_requested, toggle, confirm)
         };
         if toggle {
             self.toggle_clipboard(cx);
+        }
+        if let Some((action, monitor)) = confirm {
+            self.open_confirm(cx, &action, &monitor);
         }
         if quit {
             std::process::exit(0);
@@ -736,6 +775,94 @@ impl OsdView {
             if opened.await.is_err() {
                 cx.update(|_cx| {
                     shared_err.borrow_mut().clip_open = false;
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Opens the session-confirm dialog for a daemon request,
+    /// replacing any dialog already open (QML askSessionAction
+    /// rebinds the same way).
+    fn open_confirm(&mut self, cx: &mut Context<Self>, action: &str, monitor: &str) {
+        let (already_open, old_handle, focused, outputs) = {
+            let shared = self.shared.borrow();
+            (
+                shared.confirm_open,
+                shared.confirm_handle,
+                shared.focused_output.clone(),
+                shared.wm_outputs.clone(),
+            )
+        };
+        if already_open {
+            if let Some(handle) = old_handle {
+                let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+            }
+            self.shared.borrow_mut().confirm_handle = None;
+        }
+        let displays = cx.displays();
+        let target_name = if monitor.is_empty() {
+            focused.as_str()
+        } else {
+            monitor
+        };
+        let target_xy = outputs
+            .iter()
+            .find(|(name, _x, _y)| name == target_name)
+            .map(|(_name, x, y)| (*x, *y));
+        let display = displays
+            .iter()
+            .find(|d| {
+                target_xy.is_some_and(|(x, y)| {
+                    let origin = d.bounds().origin;
+                    (f32::from(origin.x) - x).abs() < 1.0 && (f32::from(origin.y) - y).abs() < 1.0
+                })
+            })
+            .or_else(|| displays.first());
+        let Some(display) = display else {
+            self.shared.borrow_mut().confirm_open = false;
+            return;
+        };
+        let display_id = display.id();
+        let bounds = display.bounds();
+        self.shared.borrow_mut().confirm_open = true;
+        let shared = self.shared.clone();
+        let shared_for_handle = self.shared.clone();
+        let action_owned = action.to_string();
+        let size = bounds.size;
+        let opened = cx.open_window(
+            WindowOptions {
+                titlebar: None,
+                focus: true,
+                show: true,
+                display_id: Some(display_id),
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_background: WindowBackgroundAppearance::Transparent,
+                kind: WindowKind::LayerShell(LayerShellOptions {
+                    namespace: "redku-dialog".to_string(),
+                    layer: Layer::Top,
+                    anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                    exclusive_zone: Some(px(0.)),
+                    exclusive_edge: None,
+                    margin: None,
+                    keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                }),
+                app_id: Some("redku-shell-ui".to_string()),
+                ..Default::default()
+            },
+            move |window, cx| {
+                shared_for_handle.borrow_mut().confirm_handle = Some(window.window_handle());
+                cx.new(|cx| ConfirmView::new(window, cx, shared, action_owned, size))
+            },
+        );
+        let shared_err = self.shared.clone();
+        cx.spawn(async move |_this: gpui::WeakEntity<Self>, cx| {
+            if opened.await.is_err() {
+                cx.update(|_cx| {
+                    let mut shared = shared_err.borrow_mut();
+                    if shared.confirm_handle.is_none() {
+                        shared.confirm_open = false;
+                    }
                 });
             }
         })
@@ -945,10 +1072,13 @@ fn main() {
     spawn_subscribe("wm", wm_tx);
     spawn_subscribe("clipboard", clip_tx);
     spawn_subscribe("clipboard-ui", clip_ui_tx);
+    let (confirm_tx, confirm_rx) = mpsc::channel::<Value>();
+    spawn_subscribe("confirm-ui", confirm_tx);
     let osd_rx = Rc::new(std::sync::Mutex::new(osd_rx));
     let wm_rx = Rc::new(std::sync::Mutex::new(wm_rx));
     let clip_rx = Rc::new(std::sync::Mutex::new(clip_rx));
     let clip_ui_rx = Rc::new(std::sync::Mutex::new(clip_ui_rx));
+    let confirm_rx = Rc::new(std::sync::Mutex::new(confirm_rx));
     if let Some(settings) = snapshot_first_frame("settings") {
         if let Some(clip) = settings.get("clipboard") {
             shared.borrow_mut().clip_layout = parse_clip_layout(clip);
@@ -993,6 +1123,7 @@ fn main() {
                 let wm_rx = wm_rx.clone();
                 let clip_rx = clip_rx.clone();
                 let clip_ui_rx = clip_ui_rx.clone();
+                let confirm_rx = confirm_rx.clone();
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -1018,7 +1149,9 @@ fn main() {
                     },
                     move |_window, cx| {
                         cx.new(|cx| {
-                            OsdView::new(cx, shared, osd_rx, wm_rx, clip_rx, clip_ui_rx, top)
+                            OsdView::new(
+                                cx, shared, osd_rx, wm_rx, clip_rx, clip_ui_rx, confirm_rx, top,
+                            )
                         })
                     },
                 )
@@ -1242,7 +1375,7 @@ impl ClipboardView {
             return;
         };
         let id = entry.id;
-        spawn_clip_call(cx, "clipboard.copy", serde_json::json!({"entry": id}));
+        spawn_daemon_call(cx, "clipboard.copy", serde_json::json!({"entry": id}));
         self.close(cx);
     }
 
@@ -1255,7 +1388,7 @@ impl ClipboardView {
         let Some(entry) = items.get(index) else {
             return;
         };
-        spawn_clip_call(
+        spawn_daemon_call(
             cx,
             "clipboard.star",
             serde_json::json!({"entry": entry.id, "starred": !entry.starred}),
@@ -1271,7 +1404,7 @@ impl ClipboardView {
         let Some(entry) = items.get(index) else {
             return;
         };
-        spawn_clip_call(
+        spawn_daemon_call(
             cx,
             "clipboard.delete",
             serde_json::json!({"entry": entry.id}),
@@ -1279,12 +1412,12 @@ impl ClipboardView {
     }
 
     fn copy_entry(&mut self, cx: &mut Context<Self>, id: u64) {
-        spawn_clip_call(cx, "clipboard.copy", serde_json::json!({"entry": id}));
+        spawn_daemon_call(cx, "clipboard.copy", serde_json::json!({"entry": id}));
         self.close(cx);
     }
 
     fn star_entry(&mut self, cx: &mut Context<Self>, entry: &ClipEntryData) {
-        spawn_clip_call(
+        spawn_daemon_call(
             cx,
             "clipboard.star",
             serde_json::json!({"entry": entry.id, "starred": !entry.starred}),
@@ -1292,7 +1425,7 @@ impl ClipboardView {
     }
 
     fn delete_entry(&mut self, cx: &mut Context<Self>, id: u64) {
-        spawn_clip_call(cx, "clipboard.delete", serde_json::json!({"entry": id}));
+        spawn_daemon_call(cx, "clipboard.delete", serde_json::json!({"entry": id}));
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
@@ -1713,6 +1846,267 @@ impl Render for ClipboardView {
     }
 }
 
+// ── session-confirm dialog ──────────────────────────────────────────────────
+
+fn session_copy(action: &str) -> (&'static str, &'static str, &'static str) {
+    // (message, positive label, icon glyph) — ShellState.sessionCopy.
+    match action {
+        "reboot" => ("Are you sure you want to reboot?", "Reboot", "\u{21bb}"),
+        "shutdown" => (
+            "Are you sure you want to shut down?",
+            "Shutdown",
+            "\u{23fb}",
+        ),
+        _ => ("Are you sure you want to log out?", "Logout", "\u{23cf}"),
+    }
+}
+
+struct ConfirmView {
+    shared: Rc<RefCell<Shared>>,
+    action: String,
+    focused_confirm: bool,
+    focus: FocusHandle,
+    display_size: Size<Pixels>,
+}
+
+impl ConfirmView {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        shared: Rc<RefCell<Shared>>,
+        action: String,
+        display_size: Size<Pixels>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        ConfirmView {
+            shared,
+            action,
+            focused_confirm: true,
+            focus,
+            display_size,
+        }
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        let handle = {
+            let mut shared = self.shared.borrow_mut();
+            shared.confirm_open = false;
+            shared.confirm_handle.take()
+        };
+        if let Some(handle) = handle {
+            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+        }
+        cx.notify();
+    }
+
+    fn activate(&mut self, cx: &mut Context<Self>, confirm: bool) {
+        if confirm {
+            let action = self.action.clone();
+            spawn_daemon_call(cx, &format!("session.{action}"), serde_json::json!({}));
+        }
+        self.close(cx);
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        match event.keystroke.key.as_str() {
+            "escape" => {
+                cx.stop_propagation();
+                self.activate(cx, false);
+            }
+            "enter" | "return" => {
+                cx.stop_propagation();
+                let confirm = self.focused_confirm;
+                self.activate(cx, confirm);
+            }
+            "tab" => {
+                cx.stop_propagation();
+                self.focused_confirm = !self.focused_confirm;
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    fn button(
+        &self,
+        cx: &mut Context<Self>,
+        id: &'static str,
+        label: &str,
+        focused: bool,
+        bone: bool,
+        confirm: bool,
+    ) -> gpui::AnyElement {
+        let bg = if bone { TEXT } else { SURFACE_BG };
+        let ink = if bone { 0x10131aff } else { TEXT };
+        div()
+            .id(id)
+            .min_w(px(96.))
+            .h(px(32.))
+            .px_4()
+            .rounded_md()
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_1()
+            .border_color(rgba(if focused {
+                SURFACE_LINE
+            } else if bone {
+                TEXT
+            } else {
+                SURFACE_LINE
+            }))
+            .bg(rgba(bg))
+            .text_size(px(11.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(rgba(ink))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                this.activate(cx, confirm);
+            }))
+            .child(label.to_uppercase())
+            .into_any()
+    }
+}
+
+impl Render for ConfirmView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (message, positive, glyph) = session_copy(&self.action);
+        let card_w = 512.0f32.min(f32::from(self.display_size.width) - 32.0);
+        div()
+            .id("confirm-root")
+            .relative()
+            .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                this.on_key(event, cx);
+            }))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| {
+                    // Outside the card: QML passes the press through
+                    // (mask is the card only); GPUI surfaces capture
+                    // it, so it cancels instead.
+                    this.activate(cx, false);
+                }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id("confirm-card")
+                            .w(px(card_w))
+                            .p_5()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(rgba(SURFACE_LINE))
+                            .bg(rgba(0x21252fff))
+                            .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                                cx.stop_propagation();
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(rgba(DIM))
+                                            .child("\u{5353}\u{4e0a}"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(rgba(DIM))
+                                            .child(t("Desktop").to_uppercase()),
+                                    )
+                                    .child(div().flex_1().h(px(1.)).bg(rgba(SURFACE_LINE))),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .size(px(48.))
+                                            .flex_none()
+                                            .rounded_md()
+                                            .border_1()
+                                            .border_color(rgba(SURFACE_LINE))
+                                            .bg(rgba(0x14161cff))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .text_size(px(22.))
+                                            .text_color(rgba(TEXT))
+                                            .child(glyph),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .text_size(px(20.))
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(rgba(TEXT))
+                                                    .truncate()
+                                                    .child(t(positive)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.))
+                                                    .text_color(rgba(DIM))
+                                                    .whitespace_normal()
+                                                    .child(t(message)),
+                                            ),
+                                    ),
+                            )
+                            .child(div().w_full().h(px(1.)).bg(rgba(SURFACE_LINE)))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_2()
+                                    .justify_end()
+                                    .child(self.button(
+                                        cx,
+                                        "confirm-cancel",
+                                        t("Cancel"),
+                                        !self.focused_confirm,
+                                        false,
+                                        false,
+                                    ))
+                                    .child(self.button(
+                                        cx,
+                                        "confirm-ok",
+                                        t(positive),
+                                        self.focused_confirm,
+                                        true,
+                                        true,
+                                    )),
+                            ),
+                    ),
+            )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1829,5 +2223,29 @@ mod tests {
         assert_eq!(clamp_selection(Some(2), &[10, 20, 30], &[10]), Some(0));
         assert_eq!(clamp_selection(Some(0), &[10], &[]), None);
         assert_eq!(clamp_selection(None, &[], &[1, 2]), None);
+    }
+    #[test]
+    fn confirm_frame_dedupes_and_validates() {
+        let mut shared = Shared::default();
+        shared.apply_confirm_frame(&json!({"action": "shutdown", "monitor": "DP-1", "seq": 7}));
+        assert_eq!(
+            shared.confirm_pending,
+            Some(("shutdown".to_string(), "DP-1".to_string()))
+        );
+        shared.confirm_pending = None;
+        // replay of the same seq is ignored
+        shared.apply_confirm_frame(&json!({"action": "shutdown", "monitor": "DP-1", "seq": 7}));
+        assert_eq!(shared.confirm_pending, None);
+        // idle frames never queue
+        shared.apply_confirm_frame(&json!({"action": "idle", "seq": 8}));
+        assert_eq!(shared.confirm_pending, None);
+        // unknown actions ignored
+        shared.apply_confirm_frame(&json!({"action": "explode", "seq": 9}));
+        assert_eq!(shared.confirm_pending, None);
+        shared.apply_confirm_frame(&json!({"action": "logout", "seq": 10}));
+        assert_eq!(
+            shared.confirm_pending,
+            Some(("logout".to_string(), String::new()))
+        );
     }
 }

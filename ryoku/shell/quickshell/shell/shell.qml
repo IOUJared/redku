@@ -638,7 +638,12 @@ ShellRoot {
         function pluginPopout(mon: string, id: string): void { ShellState.requestSurface("plugin:" + id, mon, undefined); }
         function bar(mon: string, id: string): void { ShellState.requestSurface(id, mon, undefined); }
         function closeAllMenus(mon: string): void { ShellState.closeSurface("", mon); }
-        function sessionConfirm(mon: string, action: string): void { ShellState.askSessionAction(action, mon); }
+        function sessionConfirm(mon: string, action: string): void {
+            if (Config.styleOwnsConfirm)
+                SessionActions.requestConfirm(action, mon);
+            else
+                ShellState.askSessionAction(action, mon);
+        }
     }
 
     IpcHandler {
