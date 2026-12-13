@@ -607,21 +607,18 @@ pub async fn start_notifications(daemon: &Daemon) -> Option<Arc<NotifShared>> {
             let retry_conn = conn.clone();
             tokio::spawn(async move {
                 loop {
-                    tokio::time::sleep(std::time::Duration::from_secs(10));
-                    match retry_conn
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                    if let Ok(zbus::fdo::RequestNameReply::PrimaryOwner) = retry_conn
                         .request_name_with_flags(
                             NOTIF_NAME,
                             zbus::fdo::RequestNameFlags::DoNotQueue.into(),
                         )
                         .await
                     {
-                        Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {
-                            retry_shared.install_connection(retry_conn);
-                            retry_shared.publish();
-                            eprintln!("redku-shell: notifications name acquired");
-                            break;
-                        }
-                        _ => {}
+                        retry_shared.install_connection(retry_conn);
+                        retry_shared.publish();
+                        eprintln!("redku-shell: notifications name acquired");
+                        break;
                     }
                 }
             });

@@ -1951,8 +1951,6 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
 
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
     #[tokio::test]
     async fn blocking_system_connection_works_inside_runtime() {
         // Regression: zbus blocking cannot start its runtime on a tokio
@@ -1963,9 +1961,7 @@ mod tests {
     }
 
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::settings::test_support::env_lock()
     }
 
     struct FakeState {

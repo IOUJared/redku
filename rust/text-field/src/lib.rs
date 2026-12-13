@@ -59,6 +59,16 @@ impl TextField {
         self.password = on;
     }
 
+    /// Programmatic text replacement keeping cursor/marked valid
+    /// (cursor lands at the end, any marked range drops). Prefer
+    /// this over assigning `text` directly, which leaves the cursor
+    /// pointing past the new contents.
+    pub fn set_text(&mut self, text: String) {
+        self.text = text;
+        self.cursor = self.text.len();
+        self.marked = None;
+    }
+
     fn submit(&mut self, _: &Submit, _window: &mut Window, cx: &mut Context<Self>) {
         cx.emit(Submitted(self.text.clone()));
     }
@@ -89,15 +99,21 @@ impl TextField {
     }
 
     fn clamp_cursor(&mut self) {
-        if self.cursor > self.text.len() {
-            self.cursor = self.text.len();
-        }
-        while self.cursor > 0 && !self.text.is_char_boundary(self.cursor) {
-            self.cursor -= 1;
+        self.cursor = clamped_byte_pos(&self.text, self.cursor);
+    }
+
+    /// Restores cursor/marked invariants after a caller assigned
+    /// `text` directly: a stale cursor beyond the new contents used
+    /// to panic the next keystroke's replace_range.
+    fn sanitize(&mut self) {
+        self.clamp_cursor();
+        if let Some(marked) = self.marked.take() {
+            self.marked = Some(clamp_marked(&self.text, marked));
         }
     }
 
     fn backspace(&mut self, _: &Backspace, _window: &mut Window, cx: &mut Context<Self>) {
+        self.sanitize();
         if self.cursor > 0 {
             let prev = self.text[..self.cursor]
                 .char_indices()
@@ -112,6 +128,7 @@ impl TextField {
     }
 
     fn delete(&mut self, _: &Delete, _window: &mut Window, cx: &mut Context<Self>) {
+        self.sanitize();
         if self.cursor < self.text.len() {
             let next = self.text[self.cursor..]
                 .char_indices()
@@ -124,6 +141,7 @@ impl TextField {
     }
 
     fn left(&mut self, _: &Left, _window: &mut Window, cx: &mut Context<Self>) {
+        self.sanitize();
         if self.cursor > 0 {
             self.cursor = self.text[..self.cursor]
                 .char_indices()
@@ -135,6 +153,7 @@ impl TextField {
     }
 
     fn right(&mut self, _: &Right, _window: &mut Window, cx: &mut Context<Self>) {
+        self.sanitize();
         if self.cursor < self.text.len() {
             self.cursor = self.text[self.cursor..]
                 .char_indices()
@@ -160,6 +179,22 @@ impl TextField {
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify();
     }
+}
+
+/// Clamps a byte position into `text` at a char boundary.
+fn clamped_byte_pos(text: &str, pos: usize) -> usize {
+    let mut pos = pos.min(text.len());
+    while pos > 0 && !text.is_char_boundary(pos) {
+        pos -= 1;
+    }
+    pos
+}
+
+/// Clamps a marked range into `text` (see TextField::sanitize).
+fn clamp_marked(text: &str, marked: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    let start = clamped_byte_pos(text, marked.start);
+    let end = clamped_byte_pos(text, marked.end).max(start);
+    start..end
 }
 
 /// Renders a password field's contents: one bullet per char,
@@ -362,6 +397,7 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.sanitize();
         let (start, end) = match range {
             Some(range_utf16) => (
                 self.utf16_to_byte(range_utf16.start),
@@ -369,6 +405,7 @@ impl EntityInputHandler for TextField {
             ),
             None => (self.cursor, self.cursor),
         };
+        let start = start.min(self.text.len());
         let end = end.max(start).min(self.text.len());
         self.text.replace_range(start..end, new_text);
         self.cursor = start + new_text.len();
@@ -422,7 +459,7 @@ impl EntityInputHandler for TextField {
 
 #[cfg(test)]
 mod tests {
-    use super::mask_text;
+    use super::{clamp_marked, clamped_byte_pos, mask_text};
 
     #[test]
     fn mask_text_cases() {
@@ -437,5 +474,22 @@ mod tests {
         assert_eq!(mask_text("", 0, false), "");
         // Multibyte chars count once.
         assert_eq!(mask_text("päss", 6, false), "••••");
+    }
+
+    #[test]
+    fn clamp_positions_after_external_text_assignment() {
+        // Regression: callers assigning `text` directly (Escape-clear)
+        // left the cursor past the new end; the next keystroke's
+        // replace_range panicked and took the surface down.
+        assert_eq!(clamped_byte_pos("", 9), 0);
+        assert_eq!(clamped_byte_pos("abc", 9), 3);
+        assert_eq!(clamped_byte_pos("abc", 2), 2);
+        // Mid-char positions walk back to the boundary ("ä" is 2 bytes).
+        assert_eq!(clamped_byte_pos("ä", 1), 0);
+        assert_eq!(clamped_byte_pos("ä", 2), 2);
+
+        assert_eq!(clamp_marked("", 5..9), 0..0);
+        assert_eq!(clamp_marked("abcd", 2..99), 2..4);
+        assert_eq!(clamp_marked("abcd", 3..1), 3..3);
     }
 }

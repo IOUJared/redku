@@ -80,7 +80,12 @@ Scope {
             break;
         case "screenshot": Spawn.run(["redku-cmd-ryoshot"]); break;
         case "color-picker": Quickshell.execDetached(["redku-cmd-color-picker"]); break;
-        case "app-launcher": if (root.state) root.state.launcherOpen = !root.state.launcherOpen; break;
+        case "app-launcher":
+            if (Config.styleOwnsLauncher)
+                Quickshell.execDetached(["redku-shell", "launcher"]);
+            else if (root.state)
+                root.state.launcherOpen = !root.state.launcherOpen;
+            break;
         default: return;
         }
     }

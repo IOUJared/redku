@@ -78,6 +78,10 @@ Singleton {
     // Same stand-down for notifications when the daemon owns the
     // org.freedesktop.Notifications name (REDKU_SHELL_UI_NOTIFICATIONS=1).
     readonly property bool styleOwnsNotifications: Quickshell.env("REDKU_SHELL_UI_NOTIFICATIONS") === "1"
+    // Same stand-down for the launcher when the GPUI shell-ui owns it
+    // (REDKU_SHELL_UI_LAUNCHER=1): the toggle entry points forward the
+    // request to the daemon verb, which publishes to the GPUI surface.
+    readonly property bool styleOwnsLauncher: Quickshell.env("REDKU_SHELL_UI_LAUNCHER") === "1"
     readonly property int styleNotificationMs: 0
 
     function styleOwns(surface) {

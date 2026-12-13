@@ -124,6 +124,26 @@ fn lock_session_via(daemon: &Daemon) -> String {
     }
 }
 
+/// Publishes a launcher toggle on the `launcher-ui` event topic for
+/// the GPUI shell-ui. The seq keeps repeat toggles from being
+/// suppressed as byte-identical frames, and the trailing idle frame
+/// clears the retained toggle so a (re)subscribe cannot replay it
+/// (the clipboard toggle contract).
+fn publish_launcher_toggle(daemon: &Daemon) {
+    let topic = daemon
+        .topics
+        .get("launcher-ui")
+        .unwrap_or_else(|| daemon.register_event_topic("launcher-ui"));
+    static TOGGLE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TOGGLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    topic.publish_json(&json!({
+        "action": "toggle",
+        "seq": seq,
+        "monitor": daemon.active_monitor()
+    }));
+    topic.publish_json(&json!({"action": "idle", "seq": seq}));
+}
+
 pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
     let fields: Vec<String> = line.split_whitespace().map(|s| s.to_string()).collect();
     if fields.is_empty() {
@@ -135,6 +155,12 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
         "menu" => {
             if args.len() == 1 && args[0] == "close" {
                 return control::menu_close(daemon);
+            }
+            if args.len() == 1 && args[0] == "app-launcher" && lifecycle::shell_ui_enabled() {
+                // The GPUI shell-ui owns the launcher surface: toggle
+                // it over its topic instead of routing to the QS shell.
+                publish_launcher_toggle(daemon);
+                return "ok".to_string();
             }
             if args.len() == 1
                 && (args[0] == "app-launcher"
@@ -201,6 +227,12 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
             // Clear the retained frame so a (re)subscribe does not
             // replay the toggle and spuriously flip the surface.
             topic.publish_json(&json!({"action": "idle", "seq": seq}));
+            return "ok".to_string();
+        }
+        "launcher" if lifecycle::shell_ui_enabled() => {
+            // The GPUI shell-ui owns the launcher surface (see the
+            // menu app-launcher arm above).
+            publish_launcher_toggle(daemon);
             return "ok".to_string();
         }
         _ => Some(cmd.clone()),
@@ -514,14 +546,11 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    // Env-mutating tests in this crate serialize on one lock per module;
-    // these dispatch cases that touch XDG_* take the local one.
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
+    // Env-mutating tests in this crate serialize on the one shared
+    // lock in settings::test_support (per-module locks raced each
+    // other through process-global env).
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::settings::test_support::env_lock()
     }
 
     type RecordedCalls = Arc<Mutex<Vec<(String, Vec<String>)>>>;
@@ -750,9 +779,10 @@ mod tests {
                 "ok".to_string()
             }));
         });
+        // The launcher verbs are covered by
+        // launcher_verbs_toggle_shell_ui_when_enabled: with shell-ui
+        // enabled they publish a topic toggle instead of routing here.
         for (verb, id) in [
-            ("launcher", "launcher"),
-            ("menu app-launcher", "launcher"),
             ("menu theme", "theme"),
             ("menu theme#gallery", "theme#gallery"),
             ("quicksettings", "settings"),
@@ -766,6 +796,131 @@ mod tests {
             assert_eq!(seen[0].0, "openSurface");
             assert_eq!(seen[0].1[1], id, "{verb}");
         }
+    }
+
+    /// Serves one subscription on a socketpair and returns the client end
+    /// (mirrors wmclient's test helper).
+    fn serve_on_pair(
+        daemon: &Daemon,
+        topic_name: &str,
+    ) -> tokio::io::BufReader<tokio::net::unix::OwnedReadHalf> {
+        use tokio::io::BufReader;
+        let topic = daemon.topic(topic_name).expect("topic registered");
+        let (client, server) = tokio::net::UnixStream::pair().expect("socketpair");
+        let (read_half, write_half) = server.into_split();
+        let (client_read, client_write) = client.into_split();
+        std::mem::forget(client_write);
+        tokio::spawn(crate::topics::serve_subscription(
+            topic,
+            write_half,
+            read_half,
+            daemon.quit_receiver(),
+        ));
+        BufReader::new(client_read)
+    }
+
+    async fn next_topic_frame(
+        reader: &mut tokio::io::BufReader<tokio::net::unix::OwnedReadHalf>,
+    ) -> Value {
+        use tokio::io::AsyncBufReadExt;
+        let mut line = String::new();
+        tokio::time::timeout(Duration::from_secs(2), reader.read_line(&mut line))
+            .await
+            .expect("frame timed out")
+            .expect("read frame");
+        serde_json::from_str(line.trim()).expect("frame is json")
+    }
+
+    // The env guard intentionally spans the awaits: dispatch reads
+    // the process env it publishes the toggle under.
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test]
+    async fn launcher_verbs_toggle_shell_ui_when_enabled() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = env_guard();
+        let saved: Vec<(&str, Option<std::ffi::OsString>)> =
+            ["HOME", "XDG_CONFIG_HOME", "REDKU_SHELL_UI_BIN", "PATH"]
+                .iter()
+                .map(|key| (*key, std::env::var_os(key)))
+                .collect();
+        let home =
+            std::env::temp_dir().join(format!("redku-launcher-dispatch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("cfg")).expect("temp cfg");
+        let bin = home.join("redku-shell-ui");
+        std::fs::write(&bin, "#!/bin/sh\n").expect("temp bin");
+        std::fs::set_permissions(&bin, Permissions::from_mode(0o755)).expect("chmod bin");
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", home.join("cfg"));
+        std::env::set_var("PATH", "");
+        std::env::remove_var("REDKU_SHELL_UI_BIN");
+
+        let daemon = Daemon::new_shared();
+        let calls: RecordedCalls = Arc::new(Mutex::new(Vec::new()));
+        let recorded = calls.clone();
+        daemon.install_hooks(move |hooks| {
+            hooks.shell_ipc = Some(Arc::new(move |func: &str, args: &[String]| {
+                recorded
+                    .lock()
+                    .unwrap()
+                    .push((func.to_string(), args.to_vec()));
+                "ok".to_string()
+            }));
+        });
+
+        // Disabled (no resolvable shell-ui binary): the verbs route to
+        // the QS shell over IPC, as before.
+        assert_eq!(dispatch_verb(&daemon, "launcher").await, "ok");
+        assert_eq!(dispatch_verb(&daemon, "menu app-launcher").await, "ok");
+        {
+            let seen = calls.lock().unwrap();
+            assert_eq!(seen.len(), 2, "{seen:?}");
+            assert!(seen.iter().all(|(func, args)| func == "openSurface"
+                && args.get(1).map(String::as_str) == Some("launcher")));
+        }
+
+        // Enabled: both verbs publish toggle+idle on launcher-ui and
+        // never reach the QS IPC.
+        std::env::set_var("REDKU_SHELL_UI_BIN", &bin);
+        daemon.register_event_topic("launcher-ui");
+        let mut reader = serve_on_pair(&daemon, "launcher-ui");
+        // The serving task subscribes asynchronously; publishing before
+        // it registers would leave only the trailing idle frame for the
+        // replay. Wait for the subscription to land.
+        {
+            let topic = daemon.topic("launcher-ui").expect("topic registered");
+            for _ in 0..200 {
+                if topic.subscriber_count() > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(topic.subscriber_count() > 0, "subscriber never registered");
+        }
+        assert_eq!(dispatch_verb(&daemon, "launcher").await, "ok");
+        let toggle = next_topic_frame(&mut reader).await;
+        assert_eq!(toggle["action"], json!("toggle"));
+        let idle = next_topic_frame(&mut reader).await;
+        assert_eq!(idle["action"], json!("idle"));
+        assert_eq!(idle["seq"], toggle["seq"]);
+        assert_eq!(dispatch_verb(&daemon, "menu app-launcher").await, "ok");
+        let toggle2 = next_topic_frame(&mut reader).await;
+        assert_eq!(toggle2["action"], json!("toggle"));
+        assert!(
+            toggle2["seq"].as_u64().unwrap_or(0) > toggle["seq"].as_u64().unwrap_or(0),
+            "repeat toggles must carry a fresh seq: {toggle} -> {toggle2}"
+        );
+        let _ = next_topic_frame(&mut reader).await; // trailing idle
+        assert_eq!(calls.lock().unwrap().len(), 2, "no QS IPC while enabled");
+
+        for (key, old) in saved {
+            match old {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[tokio::test]

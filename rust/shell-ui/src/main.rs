@@ -565,6 +565,7 @@ struct Shared {
     // clipboard surface state (daemon `clipboard` topic + toggle topic)
     entries: Vec<ClipEntryData>,
     clip_toggle_pending: bool,
+    clip_close_pending: bool,
     clip_open: bool,
     clip_handle: Option<gpui::AnyWindowHandle>,
     clip_layout: ClipLayout,
@@ -575,6 +576,15 @@ struct Shared {
     confirm_open: bool,
     confirm_handle: Option<gpui::AnyWindowHandle>,
     confirm_seq_seen: Option<u64>,
+    // launcher surface (daemon `launcher-ui` toggle topic; window
+    // and capability state rides the `wm` topic for the providers)
+    launcher_toggle_pending: bool,
+    launcher_close_pending: bool,
+    launcher_open: bool,
+    launcher_handle: Option<gpui::AnyWindowHandle>,
+    wm_windows: Vec<WinData>,
+    wm_special_workspaces: std::collections::HashSet<String>,
+    wm_caps: HashMap<String, bool>,
 }
 
 impl Shared {
@@ -782,6 +792,12 @@ impl Shared {
         }
     }
 
+    fn apply_launcher_ui_frame(&mut self, frame: &Value) {
+        if frame.get("action").and_then(Value::as_str) == Some("toggle") {
+            self.launcher_toggle_pending = true;
+        }
+    }
+
     fn apply_wm_frame(&mut self, frame: &Value, now: Instant) {
         if let Some(focused) = frame.get("focusedOutput").and_then(Value::as_str) {
             self.focused_output = focused.to_string();
@@ -795,6 +811,49 @@ impl Shared {
                     let y = output.get("y").and_then(Value::as_i64)? as f32;
                     Some((name, x, y))
                 })
+                .collect();
+        }
+        if let Some(windows) = frame.get("windows").and_then(Value::as_array) {
+            self.wm_windows = windows
+                .iter()
+                .filter_map(|window| {
+                    let id = window.get("id").and_then(Value::as_str)?;
+                    if id.is_empty() {
+                        return None;
+                    }
+                    Some(WinData {
+                        id: id.to_string(),
+                        title: window
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        app_id: window
+                            .get("appId")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        workspace: window
+                            .get("workspace")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                    })
+                })
+                .collect();
+        }
+        if let Some(workspaces) = frame.get("workspaces").and_then(Value::as_array) {
+            self.wm_special_workspaces = workspaces
+                .iter()
+                .filter(|ws| ws.get("special").and_then(Value::as_bool) == Some(true))
+                .filter_map(|ws| ws.get("id").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect();
+        }
+        if let Some(caps) = frame.get("caps").and_then(Value::as_object) {
+            self.wm_caps = caps
+                .iter()
+                .filter_map(|(name, value)| value.as_bool().map(|flag| (name.clone(), flag)))
                 .collect();
         }
         let Some(layout) = frame.get("keyboardLayout").and_then(Value::as_str) else {
@@ -991,7 +1050,974 @@ fn snapshot_first_frame(topic: &str) -> Option<Value> {
     serde_json::from_str(line.trim()).ok()
 }
 
+// ── launcher providers (apps / windows / calculator / actions) ─────────────
+//
+// Slice 1 of the QML launcher port: the four core providers, the
+// dispatcher's prefix routing and fan-out merge, and the frecency
+// store. Deviations from the hero variant: no modes (all/image/file/
+// recent tabs), no action shelf (secondary actions incl. desktop
+// actions), no frost/window-rail chrome — a plain centred palette.
+// The remaining providers (find, recent, media, web, ...) land with
+// their surfaces.
+
+/// One open window from the `wm` topic (providers/windows).
+#[derive(Debug, Clone, Default)]
+struct WinData {
+    id: String,
+    title: String,
+    app_id: String,
+    workspace: String,
+}
+
+/// One parsed XDG desktop entry (providers/apps).
+#[derive(Debug, Clone, Default)]
+struct DesktopApp {
+    id: String,
+    name: String,
+    generic_name: String,
+    icon_name: String,
+    categories: Vec<String>,
+    keywords: Vec<String>,
+    argv: Vec<String>,
+    terminal: bool,
+    cwd: String,
+}
+
+/// Desktop-entry Exec tokenization: whitespace splits honoring double
+/// quotes and backslash escapes, then field codes are stripped
+/// (%f/%F/%u/%U/%i/%k dropped, %c = the entry name, %% = %).
+fn split_exec(exec: &str, app_name: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let mut has_token = false;
+    for ch in exec.chars() {
+        if escaped {
+            cur.push(ch);
+            escaped = false;
+            has_token = true;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '"' => {
+                in_quotes = !in_quotes;
+                has_token = true;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if has_token {
+                    tokens.push(std::mem::take(&mut cur));
+                    has_token = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                has_token = true;
+            }
+        }
+    }
+    if has_token {
+        tokens.push(cur);
+    }
+    tokens
+        .iter()
+        .filter_map(|token| {
+            let cleaned = strip_field_codes(token, app_name);
+            (!cleaned.is_empty()).then_some(cleaned)
+        })
+        .collect()
+}
+
+fn strip_field_codes(token: &str, app_name: &str) -> String {
+    let mut out = String::new();
+    let mut chars = token.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '%' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('c') => out.push_str(app_name),
+            Some('%') => out.push('%'),
+            Some('f' | 'F' | 'u' | 'U' | 'i' | 'k') => {}
+            Some(other) => {
+                out.push('%');
+                out.push(other);
+            }
+            None => out.push('%'),
+        }
+    }
+    out
+}
+
+/// Parses one .desktop file; None for non-applications and for
+/// NoDisplay/Hidden entries (the QS DesktopEntries filter).
+fn parse_desktop_entry(text: &str, id: &str) -> Option<DesktopApp> {
+    let mut app = DesktopApp {
+        id: id.to_string(),
+        ..Default::default()
+    };
+    let mut exec_raw = String::new();
+    let mut localized_name: Option<String> = None;
+    let mut in_entry = false;
+    let mut seen_entry = false;
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            seen_entry = seen_entry || in_entry;
+            continue;
+        }
+        if !in_entry {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        match key {
+            "Type" => {
+                if !value.is_empty() && value != "Application" {
+                    return None;
+                }
+            }
+            "Name" => app.name = value.to_string(),
+            "GenericName" => app.generic_name = value.to_string(),
+            "Icon" => app.icon_name = value.to_string(),
+            "Categories" => {
+                app.categories = value
+                    .split([';', ','])
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
+            "Keywords" => {
+                app.keywords = value
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
+            "Exec" => exec_raw = value.to_string(),
+            "Terminal" => app.terminal = value.eq_ignore_ascii_case("true"),
+            "Path" => app.cwd = value.to_string(),
+            "NoDisplay" | "Hidden" => {
+                if value.eq_ignore_ascii_case("true") {
+                    return None;
+                }
+            }
+            _ if key.starts_with("Name[") && localized_name.is_none() => {
+                localized_name = Some(value.to_string());
+            }
+            _ => {}
+        }
+    }
+    if !seen_entry {
+        return None;
+    }
+    if app.name.is_empty() {
+        app.name = localized_name.unwrap_or_else(|| id.trim_end_matches(".desktop").to_string());
+    }
+    app.argv = split_exec(&exec_raw, &app.name);
+    Some(app)
+}
+
+/// Scans `applications/` under each data dir (first dir wins per
+/// desktop id), the way QS DesktopEntries builds its list.
+fn desktop_apps_in(dirs: &[std::path::PathBuf]) -> Vec<DesktopApp> {
+    fn walk(
+        dir: &std::path::Path,
+        root: &std::path::Path,
+        seen: &mut std::collections::HashSet<String>,
+        apps: &mut Vec<DesktopApp>,
+    ) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, root, seen, apps);
+                continue;
+            }
+            if path.extension().map(|ext| ext != "desktop").unwrap_or(true) {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('/', "-");
+            if !seen.insert(rel.clone()) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if let Some(app) = parse_desktop_entry(&text, &rel) {
+                apps.push(app);
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut apps = Vec::new();
+    for base in dirs {
+        let root = base.join("applications");
+        walk(&root, &root, &mut seen, &mut apps);
+    }
+    apps.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    apps
+}
+
+fn load_desktop_apps() -> Vec<DesktopApp> {
+    desktop_apps_in(&default_icon_dirs())
+}
+
+/// The subtitle category label key (Apps.qml mapCategory order).
+fn app_category_key(categories: &[String]) -> &'static str {
+    const ORDER: &[(&str, &str)] = &[
+        ("TerminalEmulator", "Terminal"),
+        ("WebBrowser", "Browser"),
+        ("InstantMessaging", "Chat"),
+        ("Audio", "Media"),
+        ("AudioVideo", "Media"),
+        ("Video", "Media"),
+        ("Game", "Game"),
+        ("Development", "Dev"),
+        ("Graphics", "Graphics"),
+        ("Office", "Office"),
+        ("Settings", "System"),
+        ("System", "System"),
+        ("Utility", "Tool"),
+        ("Network", "Net"),
+    ];
+    for (category, label) in ORDER {
+        if categories.iter().any(|entry| entry == category) {
+            return label;
+        }
+    }
+    "App"
+}
+
+fn subsequence(needle: &str, haystack: &str) -> bool {
+    let mut wanted = needle.chars();
+    let mut next = wanted.next();
+    for ch in haystack.chars() {
+        if Some(ch) == next {
+            next = wanted.next();
+            if next.is_none() {
+                return true;
+            }
+        }
+    }
+    next.is_none()
+}
+
+/// fuzzy.js score(): 0 name prefix, 1 substring in any field,
+/// 2 subsequence in any field, 99 no match. `q` is trimmed lowercase.
+fn fuzzy_best(name: &str, fields: &[String], q: &str) -> u8 {
+    let name_lower = name.to_lowercase();
+    if !q.is_empty() && name_lower.starts_with(q) {
+        return 0;
+    }
+    let mut best = 99u8;
+    for field in std::iter::once(name_lower.as_str()).chain(fields.iter().map(String::as_str)) {
+        let lowered = field.to_lowercase();
+        if lowered.contains(q) {
+            best = best.min(1);
+            continue;
+        }
+        if subsequence(q, &lowered) {
+            best = best.min(2);
+        }
+    }
+    best
+}
+
+/// Apps.qml query(): Fuzzy.rank with the frecency map as tiebreak.
+fn rank_apps(
+    apps: &[DesktopApp],
+    hidden: &std::collections::HashSet<String>,
+    usage: &HashMap<String, i64>,
+    query: &str,
+) -> Vec<usize> {
+    let uses = |index: usize| usage.get(&apps[index].id).copied().unwrap_or(0);
+    let by_render = |a: &usize, b: &usize| {
+        uses(*b)
+            .cmp(&uses(*a))
+            .then_with(|| {
+                apps[*a]
+                    .name
+                    .to_lowercase()
+                    .cmp(&apps[*b].name.to_lowercase())
+            })
+            .then_with(|| apps[*a].id.cmp(&apps[*b].id))
+    };
+    let visible: Vec<usize> = apps
+        .iter()
+        .enumerate()
+        .filter(|(_index, app)| !hidden.contains(&app.id))
+        .map(|(index, _app)| index)
+        .collect();
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        let mut ranked = visible;
+        ranked.sort_by(by_render);
+        return ranked;
+    }
+    let mut scored: Vec<(u8, usize)> = visible
+        .iter()
+        .filter_map(|&index| {
+            let app = &apps[index];
+            let mut fields = vec![app.generic_name.clone()];
+            fields.extend(app.keywords.iter().cloned());
+            let tier = fuzzy_best(&app.name, &fields, &q);
+            (tier < 99).then_some((tier, index))
+        })
+        .collect();
+    scored.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| by_render(&a.1, &b.1)));
+    scored.into_iter().map(|(_tier, index)| index).collect()
+}
+
+/// dispatch.js looksNumeric: conservative digit/math head test.
+fn looks_numeric(text: &str) -> bool {
+    let s = text.trim_start();
+    let Some(first) = s.chars().next() else {
+        return false;
+    };
+    let second = s.chars().nth(1);
+    if first.is_ascii_digit() {
+        return true;
+    }
+    if first == '.' && second.is_some_and(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    if first == '(' {
+        return true;
+    }
+    if first == '+' || first == '-' {
+        return match second {
+            Some(c) if c.is_ascii_digit() || c == '(' => true,
+            Some('.') => s[2..].chars().next().is_some_and(|c| c.is_ascii_digit()),
+            _ => false,
+        };
+    }
+    const TOKENS: &[&str] = &[
+        "factorial",
+        "radians",
+        "degrees",
+        "hypot",
+        "floor",
+        "round",
+        "asin",
+        "acos",
+        "atan",
+        "sqrt",
+        "sin",
+        "cos",
+        "tan",
+        "log2",
+        "log10",
+        "log",
+        "ln",
+        "exp",
+        "abs",
+        "ceil",
+        "pow",
+        "tau",
+        "pi",
+        "e",
+    ];
+    for token in TOKENS {
+        if let Some(rest) = s.strip_prefix(token) {
+            return match rest.chars().next() {
+                None => true,
+                Some('(') => true,
+                Some(c) => !(c.is_ascii_alphanumeric() || c == '_'),
+            };
+        }
+    }
+    false
+}
+
+/// Prefix routing (dispatch.js routePrefix, slice-1 prefix set).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LaunchRoute {
+    Fanout,
+    Calc,
+    Actions,
+}
+
+fn route_launcher_query(text: &str) -> (LaunchRoute, String) {
+    for (prefix, route) in [("=", LaunchRoute::Calc), ("/", LaunchRoute::Actions)] {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            return (route, rest.trim_start().to_string());
+        }
+    }
+    (LaunchRoute::Fanout, text.to_string())
+}
+
+/// One merged result row (the dispatcher-normalized shape).
+#[derive(Debug, Clone)]
+struct LaunchRow {
+    title: String,
+    subtitle: String,
+    icon_name: String,
+    badge: String,
+    score: i32,
+    kind: LaunchKind,
+}
+
+#[derive(Debug, Clone)]
+enum LaunchKind {
+    App(DesktopApp),
+    Window(String),
+    Calc(String),
+    Action(&'static str),
+}
+
+impl LaunchRow {
+    fn key(&self) -> String {
+        match &self.kind {
+            LaunchKind::App(app) => format!("app:{}", app.id),
+            LaunchKind::Window(address) => format!("window:{address}"),
+            LaunchKind::Calc(result) => format!("calc:{result}"),
+            LaunchKind::Action(id) => format!("action:{id}"),
+        }
+    }
+}
+
+/// providers/actions catalog.js, verbatim (exec argv run detached).
+struct ActionEntry {
+    id: &'static str,
+    name: &'static str,
+    category: &'static str,
+    caps: Option<&'static str>,
+    exec: &'static [&'static str],
+}
+
+const ACTION_CATALOG: &[ActionEntry] = &[
+    ActionEntry {
+        id: "lock-screen",
+        name: "Lock Screen",
+        category: "System",
+        caps: None,
+        exec: &["redku-shell", "lock"],
+    },
+    ActionEntry {
+        id: "open-clipboard",
+        name: "Clipboard History",
+        category: "System",
+        caps: None,
+        exec: &["redku-shell", "clipboard"],
+    },
+    ActionEntry {
+        id: "open-sysinfo",
+        name: "System Info",
+        category: "System",
+        caps: None,
+        exec: &["redku-shell", "quicksettings"],
+    },
+    ActionEntry {
+        id: "open-toolkit",
+        name: "Control Deck",
+        category: "System",
+        caps: None,
+        exec: &["redku-shell", "quicksettings"],
+    },
+    ActionEntry {
+        id: "toggle-caffeine",
+        name: "Keep Awake",
+        category: "System",
+        caps: None,
+        exec: &["redku-cmd-caffeine"],
+    },
+    ActionEntry {
+        id: "toggle-game-mode",
+        name: "Game Mode",
+        category: "System",
+        caps: Some("liveConfigEval"),
+        exec: &["redku-cmd-game-mode"],
+    },
+    ActionEntry {
+        id: "mirror-displays",
+        name: "Mirror Displays",
+        category: "System",
+        caps: Some("outputMirror"),
+        exec: &["redku-monitor", "toggle"],
+    },
+    ActionEntry {
+        id: "pick-wallpaper",
+        name: "Wallpaper Picker",
+        category: "Appearance",
+        caps: None,
+        exec: &["redku-shell", "wallpaper"],
+    },
+    ActionEntry {
+        id: "toggle-nightlight",
+        name: "Night Light",
+        category: "Appearance",
+        caps: Some("nightLight"),
+        exec: &["redku-cmd-nightlight"],
+    },
+    ActionEntry {
+        id: "screenshot",
+        name: "Screenshot",
+        category: "Tools",
+        caps: None,
+        exec: &["redku-cmd-ryoshot"],
+    },
+    ActionEntry {
+        id: "screen-record",
+        name: "Screen Record",
+        category: "Tools",
+        caps: None,
+        exec: &["redku-shell", "record"],
+    },
+    ActionEntry {
+        id: "color-picker",
+        name: "Color Picker",
+        category: "Tools",
+        caps: None,
+        exec: &["redku-cmd-color-picker"],
+    },
+    ActionEntry {
+        id: "ocr",
+        name: "OCR Text Grab",
+        category: "Tools",
+        caps: None,
+        exec: &["redku-cmd-ocr"],
+    },
+    ActionEntry {
+        id: "qr-scan",
+        name: "Scan QR Code",
+        category: "Tools",
+        caps: None,
+        exec: &["redku-cmd-qr-scan"],
+    },
+    ActionEntry {
+        id: "google-lens",
+        name: "Google Lens",
+        category: "Tools",
+        caps: None,
+        exec: &["redku-cmd-google-lens"],
+    },
+    ActionEntry {
+        id: "media-play-pause",
+        name: "Play / Pause",
+        category: "Media",
+        caps: None,
+        exec: &["playerctl", "play-pause"],
+    },
+    ActionEntry {
+        id: "media-next",
+        name: "Next Track",
+        category: "Media",
+        caps: None,
+        exec: &["playerctl", "next"],
+    },
+    ActionEntry {
+        id: "media-previous",
+        name: "Previous Track",
+        category: "Media",
+        caps: None,
+        exec: &["playerctl", "previous"],
+    },
+    ActionEntry {
+        id: "recognize-music",
+        name: "Recognize Music",
+        category: "Media",
+        caps: None,
+        exec: &["redku-cmd-songrec"],
+    },
+    ActionEntry {
+        id: "open-settings",
+        name: "Redku Settings",
+        category: "Settings",
+        caps: None,
+        exec: &["sh", "-c", "flock -n -o /tmp/redku-hub.lock qs -c hub"],
+    },
+    ActionEntry {
+        id: "keybind-legend",
+        name: "Keybind Reference",
+        category: "Settings",
+        caps: None,
+        exec: &["sh", "-c", "flock -n -o /tmp/redku-keys.lock qs -c keys"],
+    },
+    ActionEntry {
+        id: "reload-shell",
+        name: "Reload Shell",
+        category: "Settings",
+        caps: None,
+        exec: &["redku-shell", "reload"],
+    },
+];
+
+fn calc_row(expr: &str, result: &str) -> LaunchRow {
+    LaunchRow {
+        title: result.to_string(),
+        subtitle: expr.to_string(),
+        icon_name: String::new(),
+        badge: "Calc".to_string(),
+        score: -10,
+        kind: LaunchKind::Calc(result.to_string()),
+    }
+}
+
+fn action_row(entry: &'static ActionEntry) -> LaunchRow {
+    LaunchRow {
+        title: t(entry.name).to_string(),
+        subtitle: entry.category.to_string(),
+        icon_name: String::new(),
+        badge: entry.category.to_string(),
+        score: 0,
+        kind: LaunchKind::Action(entry.id),
+    }
+}
+
+/// The dispatcher merge: prefix routes to one provider, unprefixed
+/// fans out across apps (+windows, +calc when numeric), sorted by
+/// (score, emission order), window rows hidden when any app row is
+/// present, capped at Metrics.maxResults (40).
+#[allow(clippy::too_many_arguments)]
+fn build_launcher_results(
+    query: &str,
+    apps: &[DesktopApp],
+    hidden: &std::collections::HashSet<String>,
+    usage: &HashMap<String, i64>,
+    windows: &[WinData],
+    special_workspaces: &std::collections::HashSet<String>,
+    caps: &HashMap<String, bool>,
+    calc_cached: Option<&(String, String)>,
+) -> Vec<LaunchRow> {
+    const MAX_RESULTS: usize = 40;
+    let (route, routed) = route_launcher_query(query);
+    match route {
+        LaunchRoute::Calc => {
+            let expr = routed.trim();
+            if expr.is_empty() {
+                return Vec::new();
+            }
+            return match calc_cached {
+                Some((cached_expr, result)) if cached_expr == expr && !result.is_empty() => {
+                    vec![calc_row(expr, result)]
+                }
+                _ => Vec::new(),
+            };
+        }
+        LaunchRoute::Actions => {
+            let q = routed.trim().to_lowercase();
+            let mut rows = Vec::new();
+            for entry in ACTION_CATALOG {
+                if let Some(cap) = entry.caps {
+                    if !caps.get(cap).copied().unwrap_or(false) {
+                        continue;
+                    }
+                }
+                if q.is_empty() || fuzzy_best(entry.name, &[entry.category.to_string()], &q) < 99 {
+                    rows.push(action_row(entry));
+                }
+            }
+            rows.truncate(MAX_RESULTS);
+            return rows;
+        }
+        LaunchRoute::Fanout => {}
+    }
+
+    let mut decorated: Vec<(usize, LaunchRow)> = Vec::new();
+    let mut order = 0usize;
+    let mut has_app = false;
+    for index in rank_apps(apps, hidden, usage, query) {
+        let app = &apps[index];
+        has_app = true;
+        let subtitle = if !app.generic_name.is_empty() {
+            app.generic_name.clone()
+        } else {
+            t(app_category_key(&app.categories)).to_string()
+        };
+        decorated.push((
+            order,
+            LaunchRow {
+                title: app.name.clone(),
+                subtitle,
+                icon_name: app.icon_name.clone(),
+                badge: "App".to_string(),
+                score: 0,
+                kind: LaunchKind::App(app.clone()),
+            },
+        ));
+        order += 1;
+    }
+    if !has_app {
+        let q = query.trim().to_lowercase();
+        for window in windows {
+            if window.id.is_empty() || special_workspaces.contains(&window.workspace) {
+                continue;
+            }
+            let title = if !window.title.is_empty() {
+                window.title.clone()
+            } else if !window.app_id.is_empty() {
+                window.app_id.clone()
+            } else {
+                t("Window").to_string()
+            };
+            if !q.is_empty() && fuzzy_best(&title, std::slice::from_ref(&window.app_id), &q) >= 99 {
+                continue;
+            }
+            decorated.push((
+                order,
+                LaunchRow {
+                    title,
+                    subtitle: window.app_id.clone(),
+                    icon_name: window.app_id.clone(),
+                    badge: "Window".to_string(),
+                    score: 5,
+                    kind: LaunchKind::Window(window.id.clone()),
+                },
+            ));
+            order += 1;
+        }
+    }
+    if looks_numeric(query) {
+        let expr = query.trim();
+        if let Some((cached_expr, result)) = calc_cached {
+            if cached_expr == expr && !result.is_empty() {
+                decorated.push((order, calc_row(expr, result)));
+            }
+        }
+    }
+    decorated.sort_by(|a, b| a.1.score.cmp(&b.1.score).then_with(|| a.0.cmp(&b.0)));
+    decorated.truncate(MAX_RESULTS);
+    decorated.into_iter().map(|(_order, row)| row).collect()
+}
+
+/// calc.js parseResult: drop a leading "=" or approximate sign.
+fn parse_calc_result(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let stripped = trimmed
+        .strip_prefix('=')
+        .or_else(|| trimmed.strip_prefix('\u{2248}'))
+        .unwrap_or(trimmed)
+        .trim();
+    (!stripped.is_empty()).then(|| stripped.to_string())
+}
+
+fn run_calc(expr: &str) -> Option<String> {
+    let out = std::process::Command::new("redku-cmd-calc")
+        .arg(expr)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_calc_result(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn state_home() -> std::path::PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
+        std::path::PathBuf::from(xdg)
+    } else if let Ok(home) = std::env::var("HOME") {
+        std::path::PathBuf::from(home).join(".local/state")
+    } else {
+        std::path::PathBuf::from(".local/state")
+    }
+}
+
+fn launcher_usage_path() -> std::path::PathBuf {
+    state_home().join("redku/launcher-usage.json")
+}
+
+fn parse_usage(text: &str) -> HashMap<String, i64> {
+    let mut usage = HashMap::new();
+    if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(text) {
+        for (id, count) in map {
+            if let Some(count) = count.as_i64() {
+                usage.insert(id, count);
+            }
+        }
+    }
+    usage
+}
+
+fn load_usage() -> HashMap<String, i64> {
+    std::fs::read_to_string(launcher_usage_path())
+        .map(|text| parse_usage(&text))
+        .unwrap_or_default()
+}
+
+/// Frecency.bump: increment and persist the flat {id: count} map.
+fn bump_usage(usage: &mut HashMap<String, i64>, id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    *usage.entry(id.to_string()).or_insert(0) += 1;
+    let path = launcher_usage_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let body = serde_json::to_string(usage).unwrap_or_else(|_| "{}".to_string());
+    let _ = std::fs::write(&path, body);
+}
+
+fn launcher_config_path() -> std::path::PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        std::path::PathBuf::from(xdg)
+    } else if let Ok(home) = std::env::var("HOME") {
+        std::path::PathBuf::from(home).join(".config")
+    } else {
+        std::path::PathBuf::from(".config")
+    }
+    .join("redku/launcher.json")
+}
+
+fn parse_hidden_apps(text: &str) -> std::collections::HashSet<String> {
+    let mut hidden = std::collections::HashSet::new();
+    if let Ok(doc) = serde_json::from_str::<Value>(text) {
+        if let Some(items) = doc.get("hiddenApps").and_then(Value::as_array) {
+            for item in items {
+                if let Some(id) = item.as_str() {
+                    hidden.insert(id.to_string());
+                }
+            }
+        }
+    }
+    hidden
+}
+
+fn load_hidden_apps() -> std::collections::HashSet<String> {
+    std::fs::read_to_string(launcher_config_path())
+        .map(|text| parse_hidden_apps(&text))
+        .unwrap_or_default()
+}
+
+/// Detached spawn with the Quickshell crash handles scrubbed
+/// (Spawn.qml semantics), so children never inherit them.
+fn spawn_detached(argv: &[String], cwd: &str) -> std::io::Result<()> {
+    let Some((program, args)) = argv.split_first() else {
+        return Ok(());
+    };
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if !cwd.is_empty() {
+        cmd.current_dir(cwd);
+    }
+    for var in [
+        "__QUICKSHELL_CRASH_INFO_FD",
+        "__QUICKSHELL_CRASH_DUMP_PID",
+        "__QUICKSHELL_CRASH_DUMP_FD",
+        "__QUICKSHELL_CRASH_LOG_FD",
+        "__QUICKSHELL_CRASH_SIGNAL",
+    ] {
+        cmd.env_remove(var);
+    }
+    cmd.spawn().map(|_| ())
+}
+
+/// AppLaunch.run via redku-host app (Spawn.runApp), falling back to a
+/// direct spawn when the host helper is unavailable.
+fn launch_desktop_app(app: &DesktopApp) {
+    let target: Vec<String> = if app.argv.is_empty() {
+        vec!["gtk-launch".to_string(), app.id.clone()]
+    } else if app.terminal {
+        let mut wrapped = vec![
+            "redku-app".to_string(),
+            "terminal".to_string(),
+            "--".to_string(),
+        ];
+        wrapped.extend(app.argv.iter().cloned());
+        wrapped
+    } else {
+        app.argv.clone()
+    };
+    let mut hosted = vec!["redku-host".to_string(), "app".to_string()];
+    if !app.cwd.is_empty() {
+        hosted.push("--cwd".to_string());
+        hosted.push(app.cwd.clone());
+    }
+    if !app.id.is_empty() {
+        hosted.push("--label".to_string());
+        hosted.push(app.id.clone());
+    }
+    hosted.push("--".to_string());
+    hosted.extend(target.iter().cloned());
+    if spawn_detached(&hosted, "").is_err() {
+        let _ = spawn_detached(&target, &app.cwd);
+    }
+}
+
+/// Calc copy action: wl-copy on its own thread (the daemon's
+/// clipboard setter path, minus the history bookkeeping).
+fn copy_text_detached(text: &str) {
+    let text = text.to_string();
+    std::thread::spawn(move || {
+        use std::io::Write;
+        let Ok(mut child) = std::process::Command::new("wl-copy")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        else {
+            return;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        let _ = child.wait();
+    });
+}
+
+/// Window focus after the close lands (Windows.qml focusDelay).
+fn focus_window_delayed(address: &str) {
+    let address = address.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = daemon_call_blocking(
+            "wm.act",
+            &serde_json::json!({"action": "window.focus", "args": [address]}),
+        );
+    });
+}
+
 // ── views ───────────────────────────────────────────────────────────────────
+
+/// Picks the GPUI display matching a daemon output name (by bounds
+/// origin — `cx.displays()` order is unstable), falling back to the
+/// first display.
+fn pick_display(
+    displays: &[std::rc::Rc<dyn gpui::PlatformDisplay>],
+    outputs: &[(String, f32, f32)],
+    preferred_name: &str,
+) -> Option<(gpui::DisplayId, Bounds<Pixels>)> {
+    let target = outputs
+        .iter()
+        .find(|(name, _x, _y)| name == preferred_name)
+        .map(|(_name, x, y)| (*x, *y));
+    let display = displays
+        .iter()
+        .find(|d| {
+            target.is_some_and(|(x, y)| {
+                let origin = d.bounds().origin;
+                (f32::from(origin.x) - x).abs() < 1.0 && (f32::from(origin.y) - y).abs() < 1.0
+            })
+        })
+        .or_else(|| displays.first())?;
+    Some((display.id(), display.bounds()))
+}
 
 struct OsdView {
     shared: Rc<RefCell<Shared>>,
@@ -1002,6 +2028,7 @@ struct OsdView {
     confirm_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     notif_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     settings_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+    launcher_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     top: bool,
 }
 
@@ -1017,6 +2044,7 @@ impl OsdView {
         confirm_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         notif_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         settings_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+        launcher_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         top: bool,
     ) -> Self {
         let view_shared = shared.clone();
@@ -1041,13 +2069,23 @@ impl OsdView {
             confirm_rx,
             notif_rx,
             settings_rx,
+            launcher_rx,
             top,
         }
     }
 
     fn poll(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let (quit, toggle, confirm, chime, expire_close) = {
+        let (
+            quit,
+            toggle,
+            clip_close,
+            launcher_toggle,
+            launcher_close,
+            confirm,
+            chime,
+            expire_close,
+        ) = {
             let mut shared = self.shared.borrow_mut();
             if let Ok(rx) = self.osd_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
@@ -1098,15 +2136,45 @@ impl OsdView {
                     }
                 }
             }
+            if let Ok(rx) = self.launcher_rx.lock() {
+                while let Ok(frame) = rx.try_recv() {
+                    if frame != Value::Null {
+                        shared.apply_launcher_ui_frame(&frame);
+                    }
+                }
+            }
             shared.tick(now);
             let toggle = std::mem::take(&mut shared.clip_toggle_pending);
+            let clip_close = std::mem::take(&mut shared.clip_close_pending);
+            let launcher_toggle = std::mem::take(&mut shared.launcher_toggle_pending);
+            let launcher_close = std::mem::take(&mut shared.launcher_close_pending);
             let confirm = shared.confirm_pending.take();
             let chime = shared.pending_chime.take();
             let expire_close = std::mem::take(&mut shared.pending_expire_close);
-            (shared.quit_requested, toggle, confirm, chime, expire_close)
+            (
+                shared.quit_requested,
+                toggle,
+                clip_close,
+                launcher_toggle,
+                launcher_close,
+                confirm,
+                chime,
+                expire_close,
+            )
         };
+        // View-requested closes land here, where handle.update works
+        // (it fails from inside the closing view's own handlers).
+        if clip_close {
+            self.remove_clip_window(cx);
+        }
+        if launcher_close {
+            self.remove_launcher_window(cx);
+        }
         if toggle {
             self.toggle_clipboard(cx);
+        }
+        if launcher_toggle {
+            self.toggle_launcher(cx);
         }
         if let Some((action, monitor)) = confirm {
             self.open_confirm(cx, &action, &monitor);
@@ -1126,6 +2194,24 @@ impl OsdView {
             std::process::exit(0);
         }
         cx.notify();
+    }
+
+    /// Drops the clipboard window the view asked to close (its own
+    /// handlers cannot: handle.update reports "window not found"
+    /// from inside the closing view's update).
+    fn remove_clip_window(&mut self, cx: &mut Context<Self>) {
+        let handle = self.shared.borrow_mut().clip_handle.take();
+        if let Some(handle) = handle {
+            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+        }
+    }
+
+    /// Drops the launcher window (see remove_clip_window).
+    fn remove_launcher_window(&mut self, cx: &mut Context<Self>) {
+        let handle = self.shared.borrow_mut().launcher_handle.take();
+        if let Some(handle) = handle {
+            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+        }
     }
 
     /// Opens the clipboard surface on the focused output, or closes
@@ -1169,6 +2255,9 @@ impl OsdView {
         };
         let display_id = display.id();
         let bounds = display.bounds();
+        // A view-close may still be in flight; drop its window first
+        // so its handle cannot be orphaned by the overwrite below.
+        self.remove_clip_window(cx);
         self.shared.borrow_mut().clip_open = true;
         let shared = self.shared.clone();
         let shared_for_handle = self.shared.clone();
@@ -1205,6 +2294,76 @@ impl OsdView {
             if opened.await.is_err() {
                 cx.update(|_cx| {
                     shared_err.borrow_mut().clip_open = false;
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Opens the launcher on the focused output, or closes it when
+    /// already open (daemon `launcher` / `menu app-launcher` verbs
+    /// publish the toggle when shell-ui owns the surface).
+    fn toggle_launcher(&mut self, cx: &mut Context<Self>) {
+        let (is_open, handle, focused, outputs) = {
+            let shared = self.shared.borrow();
+            (
+                shared.launcher_open,
+                shared.launcher_handle,
+                shared.focused_output.clone(),
+                shared.wm_outputs.clone(),
+            )
+        };
+        if is_open {
+            if let Some(handle) = handle {
+                let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+            }
+            let mut shared = self.shared.borrow_mut();
+            shared.launcher_open = false;
+            shared.launcher_handle = None;
+            return;
+        }
+        let displays = cx.displays();
+        let Some((display_id, bounds)) = pick_display(&displays, &outputs, &focused) else {
+            return;
+        };
+        self.remove_launcher_window(cx);
+        self.shared.borrow_mut().launcher_open = true;
+        let shared = self.shared.clone();
+        let shared_for_handle = self.shared.clone();
+        let size = bounds.size;
+        let opened = cx.open_window(
+            WindowOptions {
+                titlebar: None,
+                focus: true,
+                show: true,
+                display_id: Some(display_id),
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_background: WindowBackgroundAppearance::Transparent,
+                kind: WindowKind::LayerShell(LayerShellOptions {
+                    namespace: "launcher".to_string(),
+                    layer: Layer::Overlay,
+                    anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                    exclusive_zone: Some(px(0.)),
+                    exclusive_edge: None,
+                    margin: None,
+                    keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                }),
+                app_id: Some("redku-shell-ui".to_string()),
+                ..Default::default()
+            },
+            move |window, cx| {
+                shared_for_handle.borrow_mut().launcher_handle = Some(window.window_handle());
+                cx.new(|cx| LauncherView::new(window, cx, shared, size))
+            },
+        );
+        let shared_err = self.shared.clone();
+        cx.spawn(async move |_this: gpui::WeakEntity<Self>, cx| {
+            if opened.await.is_err() {
+                cx.update(|_cx| {
+                    let mut shared = shared_err.borrow_mut();
+                    if shared.launcher_handle.is_none() {
+                        shared.launcher_open = false;
+                    }
                 });
             }
         })
@@ -1720,6 +2879,8 @@ fn main() {
     spawn_subscribe("settings", settings_tx);
     let (confirm_tx, confirm_rx) = mpsc::channel::<Value>();
     spawn_subscribe("confirm-ui", confirm_tx);
+    let (launcher_tx, launcher_rx) = mpsc::channel::<Value>();
+    spawn_subscribe("launcher-ui", launcher_tx);
     let osd_rx = Rc::new(std::sync::Mutex::new(osd_rx));
     let wm_rx = Rc::new(std::sync::Mutex::new(wm_rx));
     let clip_rx = Rc::new(std::sync::Mutex::new(clip_rx));
@@ -1727,6 +2888,7 @@ fn main() {
     let notif_rx = Rc::new(std::sync::Mutex::new(notif_rx));
     let settings_rx = Rc::new(std::sync::Mutex::new(settings_rx));
     let confirm_rx = Rc::new(std::sync::Mutex::new(confirm_rx));
+    let launcher_rx = Rc::new(std::sync::Mutex::new(launcher_rx));
     if let Some(settings) = snapshot_first_frame("settings") {
         if let Some(clip) = settings.get("clipboard") {
             shared.borrow_mut().clip_layout = parse_clip_layout(clip);
@@ -1774,6 +2936,7 @@ fn main() {
                 let confirm_rx = confirm_rx.clone();
                 let notif_rx = notif_rx.clone();
                 let settings_rx = settings_rx.clone();
+                let launcher_rx = launcher_rx.clone();
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -1809,6 +2972,7 @@ fn main() {
                                 confirm_rx,
                                 notif_rx,
                                 settings_rx,
+                                launcher_rx,
                                 top,
                             )
                         })
@@ -2013,15 +3177,13 @@ impl ClipboardView {
         }
     }
 
-    fn close(&mut self, cx: &mut Context<Self>) {
-        let handle = {
-            let mut shared = self.shared.borrow_mut();
-            shared.clip_open = false;
-            shared.clip_handle.take()
-        };
-        if let Some(handle) = handle {
-            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
-        }
+    fn close(&mut self, _cx: &mut Context<Self>) {
+        // Deferred: removing the window from inside its own key/mouse
+        // handler fails ("window not found"); the OsdView poll drops
+        // the handle on its next tick instead.
+        let mut shared = self.shared.borrow_mut();
+        shared.clip_open = false;
+        shared.clip_close_pending = true;
     }
 
     fn activate_selected(&mut self, cx: &mut Context<Self>) {
@@ -2098,7 +3260,7 @@ impl ClipboardView {
                 } else if !self.query.is_empty() {
                     self.query = String::new();
                     self.search
-                        .update(cx, |field, _cx| field.text = String::new());
+                        .update(cx, |field, _cx| field.set_text(String::new()));
                     self.sel_history = Some(0);
                 } else {
                     self.close(cx);
@@ -2501,6 +3663,593 @@ impl Render for ClipboardView {
                                 ),
                             )),
                     ),
+            )
+    }
+}
+
+// ── launcher surface ────────────────────────────────────────────────────────
+
+/// calc.js/dispatch.js: the expression a query needs evaluated, for
+/// the "=" route and for numeric fan-out queries.
+fn calc_expr_for(query: &str) -> Option<String> {
+    let (route, routed) = route_launcher_query(query);
+    match route {
+        LaunchRoute::Calc => {
+            let expr = routed.trim().to_string();
+            (!expr.is_empty()).then_some(expr)
+        }
+        LaunchRoute::Fanout if looks_numeric(query) => Some(query.trim().to_string()),
+        _ => None,
+    }
+}
+
+fn clamp_named_selection(
+    current: Option<usize>,
+    previous_ids: &[String],
+    new_ids: &[String],
+) -> Option<usize> {
+    if new_ids.is_empty() {
+        return None;
+    }
+    if let Some(index) = current {
+        if let Some(id) = previous_ids.get(index) {
+            if let Some(position) = new_ids.iter().position(|candidate| candidate == id) {
+                return Some(position);
+            }
+        }
+        return Some(index.min(new_ids.len() - 1));
+    }
+    None
+}
+
+struct LauncherView {
+    shared: Rc<RefCell<Shared>>,
+    search: Entity<TextField>,
+    _search_obs: Subscription,
+    _search_submit: Subscription,
+    focus: FocusHandle,
+    query: String,
+    last_query: String,
+    apps: Vec<DesktopApp>,
+    hidden: std::collections::HashSet<String>,
+    usage: HashMap<String, i64>,
+    results: Vec<LaunchRow>,
+    last_sig: String,
+    sel: Option<usize>,
+    last_keys: Vec<String>,
+    scroll: ScrollHandle,
+    display_size: Size<Pixels>,
+    calc_rx: Option<mpsc::Receiver<(u64, Option<String>)>>,
+    calc_pending: Option<(u64, String)>,
+    calc_gen: u64,
+    calc_cached: Option<(String, String)>,
+    opened_at: Instant,
+}
+
+impl LauncherView {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        shared: Rc<RefCell<Shared>>,
+        display_size: Size<Pixels>,
+    ) -> Self {
+        let search = cx.new(|cx| TextField::new(cx, "Search"));
+        let search_obs = cx.observe(&search, |this, _entity, cx| {
+            this.query = this.search.read(cx).text.clone();
+            cx.notify();
+        });
+        let search_submit = cx.subscribe(
+            &search,
+            |this: &mut Self, _field, _event: &Submitted, cx| {
+                this.activate_selected(cx);
+            },
+        );
+        let focus = cx.focus_handle();
+        let view_shared = shared.clone();
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
+            let executor = cx.background_executor().clone();
+            executor.timer(Duration::from_millis(90)).await;
+            if this.update(cx, |view, cx| view.tick_sync(cx)).is_err() {
+                break;
+            }
+            let _ = &view_shared;
+        })
+        .detach();
+        let handle = search.read(cx).focus_handle();
+        window.focus(&handle, cx);
+        let mut view = LauncherView {
+            shared,
+            search,
+            _search_obs: search_obs,
+            _search_submit: search_submit,
+            focus,
+            query: String::new(),
+            last_query: String::new(),
+            apps: load_desktop_apps(),
+            hidden: load_hidden_apps(),
+            usage: load_usage(),
+            results: Vec::new(),
+            last_sig: String::new(),
+            sel: None,
+            last_keys: Vec::new(),
+            scroll: ScrollHandle::new(),
+            display_size,
+            calc_rx: None,
+            calc_pending: None,
+            calc_gen: 0,
+            calc_cached: None,
+            opened_at: Instant::now(),
+        };
+        view.recompute();
+        view
+    }
+
+    fn results_signature(&self) -> String {
+        let shared = self.shared.borrow();
+        let mut sig = self.query.clone();
+        sig.push('\u{1f}');
+        for window in &shared.wm_windows {
+            sig.push_str(&window.id);
+            sig.push(':');
+            sig.push_str(&window.title);
+            sig.push('\u{1e}');
+        }
+        for cap in ["liveConfigEval", "outputMirror", "nightLight"] {
+            if shared.wm_caps.get(cap).copied().unwrap_or(false) {
+                sig.push_str(cap);
+            }
+        }
+        if let Some((expr, result)) = &self.calc_cached {
+            sig.push_str(expr);
+            sig.push_str(result);
+        }
+        sig
+    }
+
+    fn recompute(&mut self) {
+        self.last_sig = self.results_signature();
+        let (windows, special, caps) = {
+            let shared = self.shared.borrow();
+            (
+                shared.wm_windows.clone(),
+                shared.wm_special_workspaces.clone(),
+                shared.wm_caps.clone(),
+            )
+        };
+        self.results = build_launcher_results(
+            &self.query,
+            &self.apps,
+            &self.hidden,
+            &self.usage,
+            &windows,
+            &special,
+            &caps,
+            self.calc_cached.as_ref(),
+        );
+        if self.query != self.last_query {
+            self.last_query = self.query.clone();
+            self.sel = if self.results.is_empty() {
+                None
+            } else {
+                Some(0)
+            };
+        }
+        if self.sel.is_none() && !self.results.is_empty() {
+            self.sel = Some(0);
+        }
+        let keys: Vec<String> = self.results.iter().map(LaunchRow::key).collect();
+        self.sel = clamp_named_selection(self.sel, &self.last_keys, &keys);
+        self.last_keys = keys;
+    }
+
+    fn tick_sync(&mut self, cx: &mut Context<Self>) {
+        // Drain a landed calculator result (generation-guarded).
+        if let Some(rx) = self.calc_rx.take() {
+            match rx.try_recv() {
+                Ok((generation, result)) => {
+                    if self
+                        .calc_pending
+                        .as_ref()
+                        .map(|(pending_gen, _expr)| *pending_gen)
+                        == Some(generation)
+                    {
+                        let expr = self
+                            .calc_pending
+                            .take()
+                            .map(|(_gen, expr)| expr)
+                            .unwrap_or_default();
+                        self.calc_cached = result.map(|value| (expr, value));
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => self.calc_rx = Some(rx),
+                Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+        // Schedule evaluation for the current expression (debounced
+        // by the 90 ms tick, one in flight at a time).
+        if let Some(expr) = calc_expr_for(&self.query) {
+            let cached_ok = self
+                .calc_cached
+                .as_ref()
+                .is_some_and(|(cached, _result)| cached == &expr);
+            let pending_ok = self
+                .calc_pending
+                .as_ref()
+                .is_some_and(|(_gen, pending)| pending == &expr);
+            if !cached_ok && !pending_ok && self.calc_rx.is_none() {
+                self.calc_gen += 1;
+                let generation = self.calc_gen;
+                let (tx, rx) = mpsc::channel();
+                let expr_thread = expr.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send((generation, run_calc(&expr_thread)));
+                });
+                self.calc_rx = Some(rx);
+                self.calc_pending = Some((generation, expr));
+            }
+        }
+        if self.results_signature() != self.last_sig {
+            self.recompute();
+        }
+        cx.notify();
+    }
+
+    fn move_selection(&mut self, delta: i64) {
+        if self.results.is_empty() {
+            self.sel = None;
+            return;
+        }
+        let next = match self.sel {
+            None => {
+                if delta > 0 {
+                    0usize
+                } else {
+                    self.results.len() - 1
+                }
+            }
+            Some(current) => {
+                (current as i64 + delta).clamp(0, self.results.len() as i64 - 1) as usize
+            }
+        };
+        self.sel = Some(next);
+        self.scroll.scroll_to_item(next);
+    }
+
+    fn close(&mut self, _cx: &mut Context<Self>) {
+        // Deferred for the same reason as ClipboardView::close.
+        let mut shared = self.shared.borrow_mut();
+        shared.launcher_open = false;
+        shared.launcher_close_pending = true;
+    }
+
+    fn activate_selected(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.sel {
+            self.activate_at(index, cx);
+        }
+    }
+
+    fn activate_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(row) = self.results.get(index).cloned() else {
+            return;
+        };
+        match &row.kind {
+            LaunchKind::App(app) => {
+                bump_usage(&mut self.usage, &app.id);
+                let app = app.clone();
+                launch_desktop_app(&app);
+                self.close(cx);
+            }
+            LaunchKind::Window(address) => {
+                let address = address.clone();
+                self.close(cx);
+                focus_window_delayed(&address);
+            }
+            LaunchKind::Calc(result) => {
+                let result = result.clone();
+                copy_text_detached(&result);
+                self.close(cx);
+            }
+            LaunchKind::Action(id) => {
+                if let Some(entry) = ACTION_CATALOG.iter().find(|entry| entry.id == *id) {
+                    let argv: Vec<String> = entry.exec.iter().map(|arg| arg.to_string()).collect();
+                    let _ = spawn_detached(&argv, "");
+                }
+                self.close(cx);
+            }
+        }
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let modifiers = &event.keystroke.modifiers;
+        match key {
+            "escape" => {
+                cx.stop_propagation();
+                if !self.query.is_empty() {
+                    self.query = String::new();
+                    self.search
+                        .update(cx, |field, _cx| field.set_text(String::new()));
+                    self.sel = if self.results.is_empty() {
+                        None
+                    } else {
+                        Some(0)
+                    };
+                } else {
+                    self.close(cx);
+                    return;
+                }
+            }
+            "down" => {
+                cx.stop_propagation();
+                self.move_selection(1);
+            }
+            "up" => {
+                cx.stop_propagation();
+                self.move_selection(-1);
+            }
+            "pagedown" => {
+                cx.stop_propagation();
+                self.move_selection(5);
+            }
+            "pageup" => {
+                cx.stop_propagation();
+                self.move_selection(-5);
+            }
+            "home" => {
+                cx.stop_propagation();
+                self.sel = if self.results.is_empty() {
+                    None
+                } else {
+                    Some(0)
+                };
+            }
+            "end" => {
+                cx.stop_propagation();
+                self.sel = if self.results.is_empty() {
+                    None
+                } else {
+                    Some(self.results.len() - 1)
+                };
+            }
+            "n" | "j" if modifiers.control => {
+                cx.stop_propagation();
+                self.move_selection(1);
+            }
+            "p" | "k" if modifiers.control => {
+                cx.stop_propagation();
+                self.move_selection(-1);
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    fn row_view(
+        &self,
+        cx: &mut Context<Self>,
+        row: &LaunchRow,
+        index: usize,
+        selected: bool,
+    ) -> gpui::AnyElement {
+        let mut icon_box = div()
+            .flex_none()
+            .w(px(28.))
+            .h(px(28.))
+            .rounded_md()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(13.))
+            .text_color(rgba(ACCENT));
+        let icon_path = if row.icon_name.is_empty() {
+            None
+        } else {
+            icon_path_for(&row.icon_name, &default_icon_dirs())
+        };
+        if let Some(path) = icon_path {
+            icon_box = icon_box.child(
+                img(path)
+                    .id(("launcher-icon", index as u64))
+                    .w(px(26.))
+                    .h(px(26.))
+                    .object_fit(ObjectFit::Contain),
+            );
+        } else {
+            let glyph: String = match &row.kind {
+                LaunchKind::Calc(_) => "=".to_string(),
+                LaunchKind::Window(_) => "\u{25a3}".to_string(),
+                LaunchKind::Action(_) => "\u{203a}".to_string(),
+                LaunchKind::App(_) => row
+                    .title
+                    .chars()
+                    .next()
+                    .map(|ch| ch.to_uppercase().collect::<String>())
+                    .unwrap_or_else(|| "?".to_string()),
+            };
+            icon_box = icon_box.child(glyph);
+        }
+        let mut col = div().flex().flex_col().gap(px(1.)).min_w(px(0.)).flex_1();
+        col = col
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .font_weight(if selected {
+                        FontWeight::BOLD
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(rgba(TEXT))
+                    .truncate()
+                    .child(row.title.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(DIM))
+                    .truncate()
+                    .child(row.subtitle.clone()),
+            );
+        div()
+            .id(("launcher-row", index as u64))
+            .relative()
+            .w_full()
+            .h(px(56.))
+            .px_3()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .rounded_md()
+            .cursor_pointer()
+            .border_1()
+            .border_color(rgba(if selected { ACCENT } else { SURFACE_LINE }))
+            .bg(rgba(if selected { 0x2a2e3aff } else { 0x21252fff }))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                this.activate_at(index, cx);
+            }))
+            .on_mouse_move(cx.listener(move |this, _event, _window, cx| {
+                if this.sel != Some(index) {
+                    this.sel = Some(index);
+                    cx.notify();
+                }
+            }))
+            .child(icon_box)
+            .child(col)
+            .child(
+                div()
+                    .ml_auto()
+                    .flex_none()
+                    .text_size(px(10.))
+                    .text_color(rgba(DIM))
+                    .child(row.badge.clone()),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for LauncherView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let display_w = f32::from(self.display_size.width);
+        let display_h = f32::from(self.display_size.height);
+        let panel_w = (680.0f32).min(display_w * 0.92);
+        let elapsed = self.opened_at.elapsed().as_secs_f32() * 1000.0;
+        let phase = (elapsed / 180.0).clamp(0.0, 1.0);
+        let prog = 1.0 - (1.0 - phase).powi(3);
+        let slide = (1.0 - prog) * 36.0;
+
+        let (route, _routed) = route_launcher_query(&self.query);
+        let route_hint = match route {
+            LaunchRoute::Calc => "= calc",
+            LaunchRoute::Actions => "/ actions",
+            LaunchRoute::Fanout if looks_numeric(&self.query) => "calc +",
+            LaunchRoute::Fanout => "",
+        };
+
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .rounded(px(16.))
+            .border_1()
+            .border_color(rgba(SURFACE_LINE))
+            .bg(rgba(0x21252ff2))
+            .overflow_hidden()
+            .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                cx.stop_propagation();
+            });
+        body = body.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .px_4()
+                .py_3()
+                .child(
+                    div()
+                        .text_size(px(18.))
+                        .text_color(rgba(ACCENT))
+                        .child("\u{2315}"),
+                )
+                .child(div().flex_1().child(self.search.clone()))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgba(DIM))
+                        .child(route_hint.to_string()),
+                ),
+        );
+        body = body.child(div().h(px(1.)).bg(rgba(SURFACE_LINE)));
+        if self.results.is_empty() {
+            let label = if self.calc_pending.is_some() {
+                t("Searching…").to_string()
+            } else {
+                t("No matches").to_string()
+            };
+            body = body.child(
+                div()
+                    .px_4()
+                    .py_8()
+                    .flex()
+                    .justify_center()
+                    .text_size(px(13.))
+                    .text_color(rgba(DIM))
+                    .child(label),
+            );
+        } else {
+            let mut list = div()
+                .id("launcher-results")
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .max_h(px(468.))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll);
+            for (index, row) in self.results.iter().enumerate() {
+                let selected = self.sel == Some(index);
+                list = list.child(self.row_view(cx, row, index, selected));
+            }
+            body = body.child(list);
+        }
+        body = body.child(div().h(px(1.)).bg(rgba(SURFACE_LINE))).child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px_4()
+                .py_2()
+                .text_size(px(11.))
+                .text_color(rgba(DIM))
+                .child(t("↑↓ navigate · ↵ launch · esc close").to_string())
+                .child(format!("{} {}", self.results.len(), t("results"))),
+        );
+
+        div()
+            .id("launcher-root")
+            .relative()
+            .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                this.on_key(event, cx);
+            }))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| {
+                    this.close(cx);
+                }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba(0x0d0f1480))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_start()
+                    .pt(px(display_h * 0.14 - slide))
+                    .child(div().w(px(panel_w)).child(body)),
             )
     }
 }
@@ -3417,5 +5166,299 @@ mod tests {
             Some(parent_status.join("dialog-information.svg"))
         );
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn sample_app(id: &str, name: &str, generic: &str) -> DesktopApp {
+        DesktopApp {
+            id: id.to_string(),
+            name: name.to_string(),
+            generic_name: generic.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn parse_desktop_entry_filters_and_fields() {
+        let text = "[Desktop Entry]\nType=Application\nName=Firefox\nGenericName=Web Browser\nIcon=firefox\nCategories=Network;WebBrowser;\nKeywords=web;browser;\nExec=firefox %U\nTerminal=false\nPath=/home/u\n";
+        let app = parse_desktop_entry(text, "firefox.desktop").expect("valid entry");
+        assert_eq!(app.name, "Firefox");
+        assert_eq!(app.generic_name, "Web Browser");
+        assert_eq!(app.icon_name, "firefox");
+        assert_eq!(app.argv, vec!["firefox"]);
+        assert_eq!(app.cwd, "/home/u");
+        assert_eq!(app_category_key(&app.categories), "Browser");
+
+        for rejected in [
+            "[Desktop Entry]\nName=X\nNoDisplay=true\n",
+            "[Desktop Entry]\nName=X\nHidden=true\n",
+            "[Desktop Entry]\nType=Link\nName=X\n",
+            "[Desktop Action New]\nName=Y\n",
+        ] {
+            assert!(
+                parse_desktop_entry(rejected, "x.desktop").is_none(),
+                "{rejected:?}"
+            );
+        }
+
+        let localized = parse_desktop_entry(
+            "[Desktop Entry]\nName[en_US]=Editor\nExec=ed\n",
+            "ed.desktop",
+        )
+        .expect("localized name fallback");
+        assert_eq!(localized.name, "Editor");
+        assert_eq!(localized.argv, vec!["ed"]);
+    }
+
+    #[test]
+    fn split_exec_strips_field_codes() {
+        let argv = split_exec("foo %f --bar=%u %% %c \"a b\" rest", "My App");
+        assert_eq!(argv, vec!["foo", "--bar=", "%", "My App", "a b", "rest"]);
+    }
+
+    #[test]
+    fn desktop_apps_in_dedups_first_dir_wins() {
+        let base = std::env::temp_dir().join("redku-launcher-scan-test");
+        let _ = std::fs::remove_dir_all(&base);
+        let first = base.join("one/applications");
+        let second = base.join("two/applications");
+        let second_sub = second.join("sub");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second_sub).unwrap();
+        std::fs::write(
+            first.join("foo.desktop"),
+            "[Desktop Entry]\nName=First\nExec=one\n",
+        )
+        .unwrap();
+        std::fs::write(
+            second.join("foo.desktop"),
+            "[Desktop Entry]\nName=Second\nExec=two\n",
+        )
+        .unwrap();
+        std::fs::write(
+            second_sub.join("baz.desktop"),
+            "[Desktop Entry]\nName=Baz\nExec=baz\nNoDisplay=true\n",
+        )
+        .unwrap();
+        let dirs = vec![base.join("one"), base.join("two")];
+        let apps = desktop_apps_in(&dirs);
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].id, "foo.desktop");
+        assert_eq!(apps[0].name, "First");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rank_apps_tiers_usage_and_hidden() {
+        let apps = vec![
+            sample_app("firefox.desktop", "Firefox", "Web Browser"),
+            sample_app("org.gnome.Files.desktop", "Files", "File Manager"),
+            sample_app("firetools.desktop", "Fire Tools", ""),
+        ];
+        let mut usage = HashMap::new();
+        usage.insert("firefox.desktop".to_string(), 5);
+        usage.insert("org.gnome.Files.desktop".to_string(), 9);
+        let hidden = std::collections::HashSet::new();
+
+        // Empty query: usage first, then name.
+        let ranked = rank_apps(&apps, &hidden, &usage, "");
+        assert_eq!(ranked[0], 1, "Files has the highest usage");
+        assert_eq!(ranked[1], 0);
+
+        // Prefix tier beats the usage tiebreak order.
+        let ranked = rank_apps(&apps, &hidden, &usage, "fire");
+        assert_eq!(ranked, vec![0, 2]);
+
+        // Subsequence tier still matches.
+        let ranked = rank_apps(&apps, &hidden, &usage, "ffox");
+        assert_eq!(ranked, vec![0]);
+
+        // Generic name is a searchable field.
+        let ranked = rank_apps(&apps, &hidden, &usage, "browser");
+        assert_eq!(ranked, vec![0]);
+
+        let mut hidden = std::collections::HashSet::new();
+        hidden.insert("firefox.desktop".to_string());
+        let ranked = rank_apps(&apps, &hidden, &usage, "fire");
+        assert_eq!(ranked, vec![2]);
+    }
+
+    #[test]
+    fn routing_and_numeric_guards() {
+        assert_eq!(
+            route_launcher_query("= 1+2"),
+            (LaunchRoute::Calc, "1+2".to_string())
+        );
+        assert_eq!(
+            route_launcher_query("/lock"),
+            (LaunchRoute::Actions, "lock".to_string())
+        );
+        assert_eq!(
+            route_launcher_query("fire"),
+            (LaunchRoute::Fanout, "fire".to_string())
+        );
+
+        for numeric in ["2+2", ".5", "-3", "(1", "sqrt(4)", "pi*2", "log2(8)", "+.5"] {
+            assert!(looks_numeric(numeric), "{numeric} should look numeric");
+        }
+        for not_numeric in ["route66", "sine", "expert", "", "firefox"] {
+            assert!(!looks_numeric(not_numeric), "{not_numeric} must not");
+        }
+
+        assert_eq!(calc_expr_for("=1+2").as_deref(), Some("1+2"));
+        assert_eq!(calc_expr_for("1+2").as_deref(), Some("1+2"));
+        assert_eq!(calc_expr_for("fire"), None);
+        assert_eq!(calc_expr_for("/"), None);
+        assert_eq!(calc_expr_for("="), None);
+    }
+
+    #[test]
+    fn build_results_fanout_merges_and_hides_windows() {
+        let apps = vec![sample_app("firefox.desktop", "Firefox", "Web Browser")];
+        let windows = vec![WinData {
+            id: "0x1".to_string(),
+            title: "GitHub — Firefox".to_string(),
+            app_id: "firefox".to_string(),
+            workspace: "1".to_string(),
+        }];
+        let hidden = std::collections::HashSet::new();
+        let special = std::collections::HashSet::new();
+        let usage = HashMap::new();
+        let caps = HashMap::new();
+
+        // App row present: the duplicate window row is hidden.
+        let rows = build_launcher_results(
+            "fire", &apps, &hidden, &usage, &windows, &special, &caps, None,
+        );
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(rows[0].kind, LaunchKind::App(_)));
+
+        // App hidden by config: the window row surfaces instead.
+        let mut hidden = std::collections::HashSet::new();
+        hidden.insert("firefox.desktop".to_string());
+        let rows = build_launcher_results(
+            "fire", &apps, &hidden, &usage, &windows, &special, &caps, None,
+        );
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(&rows[0].kind, LaunchKind::Window(addr) if addr == "0x1"));
+
+        // Windows on special workspaces never surface.
+        let mut special = std::collections::HashSet::new();
+        special.insert("1".to_string());
+        let rows = build_launcher_results(
+            "fire", &apps, &hidden, &usage, &windows, &special, &caps, None,
+        );
+        assert!(rows.is_empty());
+
+        // A settled calc result outranks everything in the fan-out.
+        let calc = ("2+2".to_string(), "4".to_string());
+        let rows = build_launcher_results(
+            "2+2",
+            &apps,
+            &hidden,
+            &usage,
+            &windows,
+            &std::collections::HashSet::new(),
+            &caps,
+            Some(&calc),
+        );
+        assert!(!rows.is_empty());
+        assert!(matches!(&rows[0].kind, LaunchKind::Calc(result) if result == "4"));
+        assert_eq!(rows[0].score, -10);
+    }
+
+    #[test]
+    fn build_results_routes_calc_and_actions() {
+        let apps: Vec<DesktopApp> = Vec::new();
+        let windows: Vec<WinData> = Vec::new();
+        let hidden = std::collections::HashSet::new();
+        let special = std::collections::HashSet::new();
+        let usage = HashMap::new();
+
+        let calc = ("1+2".to_string(), "3".to_string());
+        let rows = build_launcher_results(
+            "=1+2",
+            &apps,
+            &hidden,
+            &usage,
+            &windows,
+            &special,
+            &HashMap::new(),
+            Some(&calc),
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "3");
+        assert_eq!(rows[0].subtitle, "1+2");
+
+        // Unsettled calc shows nothing yet.
+        let rows = build_launcher_results(
+            "=1+2",
+            &apps,
+            &hidden,
+            &usage,
+            &windows,
+            &special,
+            &HashMap::new(),
+            None,
+        );
+        assert!(rows.is_empty());
+
+        // Caps-gated actions hide without the capability.
+        let rows = build_launcher_results(
+            "/game",
+            &apps,
+            &hidden,
+            &usage,
+            &windows,
+            &special,
+            &HashMap::new(),
+            None,
+        );
+        assert!(rows.is_empty(), "game mode needs liveConfigEval");
+        let mut caps = HashMap::new();
+        caps.insert("liveConfigEval".to_string(), true);
+        let rows = build_launcher_results(
+            "/game", &apps, &hidden, &usage, &windows, &special, &caps, None,
+        );
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(&rows[0].kind, LaunchKind::Action(id) if *id == "toggle-game-mode"));
+    }
+
+    #[test]
+    fn parse_calc_result_strips_prefixes() {
+        assert_eq!(parse_calc_result("= 42\n").as_deref(), Some("42"));
+        assert_eq!(parse_calc_result("\u{2248} 3.14").as_deref(), Some("3.14"));
+        assert_eq!(parse_calc_result("7"), Some("7".to_string()));
+        assert_eq!(parse_calc_result(""), None);
+        assert_eq!(parse_calc_result("  \n"), None);
+    }
+
+    #[test]
+    fn usage_and_hidden_parsing() {
+        let usage = parse_usage("{\"a.desktop\": 3, \"b.desktop\": 1, \"bad\": \"x\"}");
+        assert_eq!(usage.get("a.desktop"), Some(&3));
+        assert_eq!(usage.get("b.desktop"), Some(&1));
+        assert!(!usage.contains_key("bad"));
+        assert!(parse_usage("not json").is_empty());
+
+        let hidden = parse_hidden_apps("{\"hiddenApps\": [\"x.desktop\", 4]}");
+        assert!(hidden.contains("x.desktop"));
+        assert_eq!(hidden.len(), 1);
+    }
+
+    #[test]
+    fn action_catalog_is_well_formed() {
+        let mut seen = std::collections::HashSet::new();
+        for entry in ACTION_CATALOG {
+            assert!(seen.insert(entry.id), "duplicate action id {}", entry.id);
+            assert!(!entry.name.is_empty(), "{} missing name", entry.id);
+            assert!(!entry.exec.is_empty(), "{} has empty exec", entry.id);
+            assert!(
+                ["System", "Appearance", "Tools", "Media", "Settings"].contains(&entry.category),
+                "{} has unknown category {}",
+                entry.id,
+                entry.category
+            );
+        }
+        assert_eq!(ACTION_CATALOG.len(), 22);
     }
 }

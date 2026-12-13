@@ -274,6 +274,8 @@ pub fn qs_env() -> Vec<String> {
         env.push("REDKU_SHELL_UI_CLIPBOARD=1".to_string());
         env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_CONFIRM="));
         env.push("REDKU_SHELL_UI_CONFIRM=1".to_string());
+        env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_LAUNCHER="));
+        env.push("REDKU_SHELL_UI_LAUNCHER=1".to_string());
         if crate::dbus_services::notifications::notifications_daemon_enabled() {
             env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_NOTIFICATIONS="));
             env.push("REDKU_SHELL_UI_NOTIFICATIONS=1".to_string());
@@ -2070,12 +2072,8 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
 
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::settings::test_support::env_lock()
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
@@ -2166,12 +2164,18 @@ mod tests {
         assert!(qs_env()
             .iter()
             .any(|e| e == "REDKU_SHELL_UI_NOTIFICATIONS=1"));
+        // the launcher flag folds into the same gate (QS stands its
+        // launcher down and forwards the toggle to the daemon verb)
+        assert!(qs_env().iter().any(|e| e == "REDKU_SHELL_UI_LAUNCHER=1"));
         // without a resolvable binary the flag stays unset (QML keeps OSD)
         std::env::remove_var("REDKU_SHELL_UI_BIN");
         std::env::set_var("PATH", "");
         let absent = !qs_env()
             .iter()
-            .any(|e| e.starts_with("REDKU_SHELL_UI_OSD="));
+            .any(|e| e.starts_with("REDKU_SHELL_UI_OSD="))
+            && !qs_env()
+                .iter()
+                .any(|e| e.starts_with("REDKU_SHELL_UI_LAUNCHER="));
         for (key, old) in saved {
             match old {
                 Some(value) => std::env::set_var(key, value),

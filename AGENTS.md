@@ -304,6 +304,23 @@ whenever shell-ui runs (background retry when another server such
 as dunst already holds it), and REDKU_SHELL_UI_NOTIFICATIONS stands
 both QS servers down (the resident Notifs singleton and the QSbar
 panel's legacy store, which the bar slice rewires to the topic).
+The GPUI launcher followed (shell-ui centred palette with the
+apps/windows/calculator/actions providers ported: XDG desktop-entry
+scan, fuzzy tiers with the frecency tiebreak persisted to
+launcher-usage.json, wm-topic window rows hidden behind app rows,
+`=`/numeric calc via redku-cmd-calc, `/` actions from the QML
+catalog; daemon `launcher`/`menu app-launcher` verbs publish a
+`launcher-ui` toggle when shell-ui is enabled, and
+REDKU_SHELL_UI_LAUNCHER stands the QML launcher down, with the
+global-shortcut and bar entry points forwarding to the daemon verb).
+Slice deviations (crate header): no hero modes, action shelf, or
+remaining providers (find/recent/media/web) yet. The slice also
+fixed two latent bugs: TextField cursor/marked invariants now
+survive programmatic text assignment (sanitize + set_text; a stale
+cursor panicked the next keystroke), and view-requested window
+closes are deferred to the OsdView poll (handle.update fails from
+inside the closing view's own handlers; the clipboard surface had
+the same latent Escape-close bug).
 The daemon notification server landed next:
 with `REDKU_NOTIFICATIONS_DAEMON=1` in its environment it owns
 `org.freedesktop.Notifications` (zbus), tracks records in memory,

@@ -199,7 +199,7 @@ ShellRoot {
                 }
                 Launcher {
                     screen: perScreen.modelData
-                    active: launcherLoader.showNow
+                    active: launcherLoader.showNow && !Config.styleOwnsLauncher
                     onRequestClose: if (perScreen.st) perScreen.st.launcherOpen = false
                 }
             }
@@ -433,6 +433,15 @@ ShellRoot {
         function onSurfaceRequested(id, mon, ctx) {
             switch (id) {
             case "launcher":
+                // The global-shortcut press lands here; when the GPUI
+                // shell-ui owns the launcher, forward it to the daemon
+                // verb (which publishes the toggle) instead of toggling
+                // the QML surface.
+                if (Config.styleOwnsLauncher)
+                    Spawn.run(["redku-shell", "launcher"]);
+                else
+                    root.toggleSurface(id);
+                break;
             case "clipboard":
             case "settings":
             case "cheatsheet":
@@ -611,6 +620,10 @@ ShellRoot {
         // An empty monitor means "wherever focus is": the daemon sends "" when
         // its focused-output cache is cold.
         function openSurface(mon: string, id: string): void {
+            if (id === "launcher" && Config.styleOwnsLauncher) {
+                Spawn.run(["redku-shell", "launcher"]);
+                return;
+            }
             if (id === "launcher" || id === "clipboard" || id === "settings") {
                 root.toggleSurface(id);
                 return;
