@@ -26,9 +26,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, img, layer_shell::*, prelude::*, px, rgba, App, Bounds, Context, Entity, FocusHandle,
-    FontWeight, KeyBinding, KeyDownEvent, ObjectFit, Pixels, Render, ScrollHandle, Size,
-    Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    div, img, layer_shell::*, prelude::*, px, rgba, uniform_list, App, Bounds, Context, Entity,
+    FocusHandle, FontWeight, KeyBinding, KeyDownEvent, ObjectFit, Pixels, Render, ScrollHandle,
+    ScrollStrategy, Size, Subscription, UniformListScrollHandle, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
 use gpui_platform::application;
 use serde_json::Value;
@@ -47,6 +48,8 @@ const TRACK: u32 = 0x2e3444ff;
 const ACCENT: u32 = 0x7aa2f7ff;
 const TEXT: u32 = 0xe6e9f0ff;
 const ERR: u32 = 0xe06c75ff;
+
+type IconWarmRx = Rc<std::sync::Mutex<mpsc::Receiver<(String, Option<std::path::PathBuf>)>>>;
 
 fn with_alpha(base: u32, alpha: f32) -> u32 {
     (base & 0xffffff00) | ((alpha.clamp(0.0, 1.0) * 255.0) as u32)
@@ -585,6 +588,11 @@ struct Shared {
     wm_windows: Vec<WinData>,
     wm_special_workspaces: std::collections::HashSet<String>,
     wm_caps: HashMap<String, bool>,
+    // Icon name -> resolved path (None = miss). Resolution reads
+    // theme files and stats many candidates; per-render resolution
+    // cost ~200 ms on a 40-row launcher open, so memoize for the
+    // process lifetime.
+    icon_cache: HashMap<String, Option<std::path::PathBuf>>,
 }
 
 impl Shared {
@@ -870,6 +878,19 @@ impl Shared {
         }
         self.layout = layout.to_string();
         self.layout_seen = true;
+    }
+
+    /// Resolves (and memoizes) an icon name to a file path.
+    fn icon_for(&mut self, name: &str) -> Option<std::path::PathBuf> {
+        if name.is_empty() {
+            return None;
+        }
+        if let Some(hit) = self.icon_cache.get(name) {
+            return hit.clone();
+        }
+        let resolved = icon_path_for(name, &default_icon_dirs());
+        self.icon_cache.insert(name.to_string(), resolved.clone());
+        resolved
     }
 
     /// True while time-based visuals are in flight (OSD fade,
@@ -2043,6 +2064,7 @@ struct OsdView {
     notif_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     settings_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     launcher_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+    icon_warm_rx: IconWarmRx,
     top: bool,
 }
 
@@ -2059,6 +2081,7 @@ impl OsdView {
         notif_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         settings_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         launcher_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+        icon_warm_rx: IconWarmRx,
         top: bool,
     ) -> Self {
         let view_shared = shared.clone();
@@ -2086,6 +2109,7 @@ impl OsdView {
             notif_rx,
             settings_rx,
             launcher_rx,
+            icon_warm_rx,
             top,
         }
     }
@@ -2167,6 +2191,12 @@ impl OsdView {
                         drained = true;
                         shared.apply_launcher_ui_frame(&frame);
                     }
+                }
+            }
+            if let Ok(rx) = self.icon_warm_rx.lock() {
+                while let Ok((name, path)) = rx.try_recv() {
+                    shared.icon_cache.entry(name).or_insert(path);
+                    drained = true;
                 }
             }
             shared.tick(now);
@@ -2926,6 +2956,28 @@ fn main() {
     spawn_subscribe("confirm-ui", confirm_tx);
     let (launcher_tx, launcher_rx) = mpsc::channel::<Value>();
     spawn_subscribe("launcher-ui", launcher_tx);
+    // Pre-resolve the icons the empty-query ranking shows first, so
+    // the first launcher open never pays resolution cost.
+    let (warm_tx, warm_rx) = mpsc::channel::<(String, Option<std::path::PathBuf>)>();
+    std::thread::spawn(move || {
+        let apps = load_desktop_apps();
+        let usage = load_usage();
+        let hidden = std::collections::HashSet::new();
+        let dirs = default_icon_dirs();
+        let mut seen = std::collections::HashSet::new();
+        for index in rank_apps(&apps, &hidden, &usage, "").into_iter().take(64) {
+            let name = &apps[index].icon_name;
+            if name.is_empty() || !seen.insert(name.clone()) {
+                continue;
+            }
+            if warm_tx
+                .send((name.clone(), icon_path_for(name, &dirs)))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
     let osd_rx = Rc::new(std::sync::Mutex::new(osd_rx));
     let wm_rx = Rc::new(std::sync::Mutex::new(wm_rx));
     let clip_rx = Rc::new(std::sync::Mutex::new(clip_rx));
@@ -2934,6 +2986,7 @@ fn main() {
     let settings_rx = Rc::new(std::sync::Mutex::new(settings_rx));
     let confirm_rx = Rc::new(std::sync::Mutex::new(confirm_rx));
     let launcher_rx = Rc::new(std::sync::Mutex::new(launcher_rx));
+    let icon_warm_rx = Rc::new(std::sync::Mutex::new(warm_rx));
     if let Some(settings) = snapshot_first_frame("settings") {
         if let Some(clip) = settings.get("clipboard") {
             shared.borrow_mut().clip_layout = parse_clip_layout(clip);
@@ -2982,6 +3035,7 @@ fn main() {
                 let notif_rx = notif_rx.clone();
                 let settings_rx = settings_rx.clone();
                 let launcher_rx = launcher_rx.clone();
+                let icon_warm_rx = icon_warm_rx.clone();
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -3018,6 +3072,7 @@ fn main() {
                                 notif_rx,
                                 settings_rx,
                                 launcher_rx,
+                                icon_warm_rx,
                                 top,
                             )
                         })
@@ -3026,6 +3081,57 @@ fn main() {
                 .detach_and_log_err(cx);
                 opened += 1;
             }
+        }
+        // Warm-up: the first focused-surface window in a fresh
+        // process pays ~100 ms of pipeline/glyph/image cold-start.
+        // Build (never show) one launcher window at startup and drop
+        // it shortly after, so the first real open is instant.
+        if let Some(display) = displays.first() {
+            let bounds = display.bounds();
+            let display_id = display.id();
+            let warm_shared = shared.clone();
+            let slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> = Rc::new(RefCell::new(None));
+            let slot2 = slot.clone();
+            let warm_size = bounds.size;
+            cx.open_window(
+                WindowOptions {
+                    titlebar: None,
+                    focus: false,
+                    show: false,
+                    display_id: Some(display_id),
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_background: WindowBackgroundAppearance::Transparent,
+                    kind: WindowKind::LayerShell(LayerShellOptions {
+                        namespace: "launcher".to_string(),
+                        layer: Layer::Overlay,
+                        anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                        exclusive_zone: Some(px(0.)),
+                        exclusive_edge: None,
+                        margin: None,
+                        keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                    }),
+                    app_id: Some("redku-shell-ui".to_string()),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    *slot2.borrow_mut() = Some(window.window_handle());
+                    cx.new(|cx| LauncherView::new(window, cx, warm_shared, warm_size))
+                },
+            )
+            .detach_and_log_err(cx);
+            cx.spawn(async move |cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1500))
+                    .await;
+                if let Some(handle) = *slot.borrow() {
+                    cx.update(|cx| {
+                        let _ = handle.update(cx, |_view, window, _cx| {
+                            window.remove_window();
+                        });
+                    });
+                }
+            })
+            .detach();
         }
         if let Some(spec) = preview {
             let mut state = shared.borrow_mut();
@@ -3765,7 +3871,7 @@ struct LauncherView {
     last_sig: String,
     sel: Option<usize>,
     last_keys: Vec<String>,
-    scroll: ScrollHandle,
+    scroll: UniformListScrollHandle,
     display_size: Size<Pixels>,
     calc_rx: Option<mpsc::Receiver<(u64, Option<String>)>>,
     calc_pending: Option<(u64, String)>,
@@ -3820,7 +3926,7 @@ impl LauncherView {
             last_sig: String::new(),
             sel: None,
             last_keys: Vec::new(),
-            scroll: ScrollHandle::new(),
+            scroll: UniformListScrollHandle::new(),
             display_size,
             calc_rx: None,
             calc_pending: None,
@@ -3960,7 +4066,7 @@ impl LauncherView {
             }
         };
         self.sel = Some(next);
-        self.scroll.scroll_to_item(next);
+        self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
     }
 
     fn close(&mut self, _cx: &mut Context<Self>) {
@@ -4089,11 +4195,7 @@ impl LauncherView {
             .justify_center()
             .text_size(px(13.))
             .text_color(rgba(ACCENT));
-        let icon_path = if row.icon_name.is_empty() {
-            None
-        } else {
-            icon_path_for(&row.icon_name, &default_icon_dirs())
-        };
+        let icon_path = self.shared.borrow_mut().icon_for(&row.icon_name);
         if let Some(path) = icon_path {
             icon_box = icon_box.child(
                 img(path)
@@ -4247,20 +4349,39 @@ impl Render for LauncherView {
                     .child(label),
             );
         } else {
-            let mut list = div()
-                .id("launcher-results")
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .max_h(px(468.))
-                .overflow_y_scroll()
-                .track_scroll(&self.scroll);
-            for (index, row) in self.results.iter().enumerate() {
-                let selected = self.sel == Some(index);
-                list = list.child(self.row_view(cx, row, index, selected));
-            }
-            body = body.child(list);
+            // Virtualized: only viewport rows build (and resolve /
+            // decode icons), keeping first paint off the full list.
+            let results = Rc::new(self.results.clone());
+            let sel = self.sel;
+            let list_h = (results.len() as f32 * 60.0).min(452.0);
+            body = body.child(
+                div().p_2().child(
+                    uniform_list(
+                        "launcher-results",
+                        results.len(),
+                        cx.processor(
+                            move |this: &mut Self,
+                                  range: std::ops::Range<usize>,
+                                  _window: &mut Window,
+                                  cx: &mut Context<Self>| {
+                                range
+                                    .map(|index| {
+                                        let row = &results[index];
+                                        div().h(px(60.)).child(this.row_view(
+                                            cx,
+                                            row,
+                                            index,
+                                            sel == Some(index),
+                                        ))
+                                    })
+                                    .collect::<Vec<_>>()
+                            },
+                        ),
+                    )
+                    .track_scroll(&self.scroll)
+                    .h(px(list_h)),
+                ),
+            );
         }
         body = body.child(div().h(px(1.)).bg(rgba(SURFACE_LINE))).child(
             div()
@@ -4788,7 +4909,7 @@ impl NotifPopupView {
             } else {
                 record.image_path.as_str()
             };
-            let resolved_icon = icon_path_for(icon_name, &default_icon_dirs());
+            let resolved_icon = self.shared.borrow_mut().icon_for(icon_name);
             if resolved_icon.is_none() {
                 col = col.child(
                     div()
@@ -5550,5 +5671,19 @@ mod tests {
         assert!(!shared.animation_active(), "settled popup card");
         shared.popups[0].leaving_since = Some(Instant::now());
         assert!(shared.animation_active(), "leaving transition");
+    }
+
+    #[test]
+    fn icon_cache_memoizes_resolution() {
+        let mut shared = Shared::default();
+        assert_eq!(shared.icon_for(""), None);
+        shared.icon_cache.insert(
+            "probe-icon".to_string(),
+            Some(std::path::PathBuf::from("/probe/icon.png")),
+        );
+        assert_eq!(
+            shared.icon_for("probe-icon"),
+            Some(std::path::PathBuf::from("/probe/icon.png"))
+        );
     }
 }
