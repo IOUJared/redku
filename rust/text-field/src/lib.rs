@@ -6,10 +6,11 @@
 //! window positioning is a refinement, not part of the input contract.
 
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
 use gpui::{
     actions, div, prelude::*, px, rgba, App, Bounds, Context, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, Pixels, UTF16Selection, Window,
+    FocusHandle, Focusable, Pixels, Subscription, UTF16Selection, Window,
 };
 
 actions!(
@@ -32,6 +33,19 @@ pub struct TextField {
     marked: Option<Range<usize>>,
     placeholder: String,
     password: bool,
+    // Caret blink: visible for BLINK_HALF_MS, hidden for the next,
+    // phase reset by focus gain and every edit. blink_gen scopes
+    // the notify loop to the current focus session.
+    blink_since: Instant,
+    blink_gen: u64,
+    focus_subs: Vec<Subscription>,
+}
+
+/// Half-period of the caret blink (visible 530 ms, hidden 530 ms).
+const BLINK_HALF_MS: u128 = 530;
+
+fn blink_visible(now: Instant, since: Instant) -> bool {
+    (now.duration_since(since).as_millis() / BLINK_HALF_MS).is_multiple_of(2)
 }
 
 impl TextField {
@@ -43,6 +57,9 @@ impl TextField {
             marked: None,
             placeholder: placeholder.to_string(),
             password: false,
+            blink_since: Instant::now(),
+            blink_gen: 0,
+            focus_subs: Vec::new(),
         }
     }
 
@@ -67,6 +84,47 @@ impl TextField {
         self.text = text;
         self.cursor = self.text.len();
         self.marked = None;
+        self.blink_since = Instant::now();
+    }
+
+    /// Registers the caret-blink focus listeners (once, from
+    /// prepaint where a Window is available): focus gain starts a
+    /// notify loop that re-renders at blink cadence while focused;
+    /// focus loss (or the next gain) invalidates it via blink_gen.
+    fn register_blink_listeners(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus_subs.is_empty() {
+            return;
+        }
+        let handle = self.focus_handle.clone();
+        let sub = cx.on_focus(&handle, window, |this, _window, cx| {
+            this.blink_since = Instant::now();
+            this.blink_gen += 1;
+            let gen = this.blink_gen;
+            cx.spawn(async move |this, cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(265))
+                    .await;
+                let alive = this
+                    .update(cx, |this, cx| {
+                        if this.blink_gen != gen {
+                            return false;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !alive {
+                    break;
+                }
+            })
+            .detach();
+        });
+        self.focus_subs.push(sub);
+        let handle = self.focus_handle.clone();
+        let sub = cx.on_focus_out(&handle, window, |this, _event, _window, _cx| {
+            this.blink_gen += 1;
+        });
+        self.focus_subs.push(sub);
     }
 
     fn submit(&mut self, _: &Submit, _window: &mut Window, cx: &mut Context<Self>) {
@@ -114,6 +172,7 @@ impl TextField {
 
     fn backspace(&mut self, _: &Backspace, _window: &mut Window, cx: &mut Context<Self>) {
         self.sanitize();
+        self.blink_since = Instant::now();
         if self.cursor > 0 {
             let prev = self.text[..self.cursor]
                 .char_indices()
@@ -129,6 +188,7 @@ impl TextField {
 
     fn delete(&mut self, _: &Delete, _window: &mut Window, cx: &mut Context<Self>) {
         self.sanitize();
+        self.blink_since = Instant::now();
         if self.cursor < self.text.len() {
             let next = self.text[self.cursor..]
                 .char_indices()
@@ -142,6 +202,7 @@ impl TextField {
 
     fn left(&mut self, _: &Left, _window: &mut Window, cx: &mut Context<Self>) {
         self.sanitize();
+        self.blink_since = Instant::now();
         if self.cursor > 0 {
             self.cursor = self.text[..self.cursor]
                 .char_indices()
@@ -154,6 +215,7 @@ impl TextField {
 
     fn right(&mut self, _: &Right, _window: &mut Window, cx: &mut Context<Self>) {
         self.sanitize();
+        self.blink_since = Instant::now();
         if self.cursor < self.text.len() {
             self.cursor = self.text[self.cursor..]
                 .char_indices()
@@ -165,11 +227,13 @@ impl TextField {
     }
 
     fn home(&mut self, _: &Home, _window: &mut Window, cx: &mut Context<Self>) {
+        self.blink_since = Instant::now();
         self.cursor = 0;
         cx.notify();
     }
 
     fn end(&mut self, _: &End, _window: &mut Window, cx: &mut Context<Self>) {
+        self.blink_since = Instant::now();
         self.cursor = self.text.len();
         cx.notify();
     }
@@ -222,20 +286,41 @@ impl Focusable for TextField {
 }
 
 impl Render for TextField {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focused = _window.focused(cx).as_ref() == Some(&self.focus_handle);
-        let shown = if self.text.is_empty() {
-            self.placeholder.clone()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let focused = window.focused(cx).as_ref() == Some(&self.focus_handle);
+        let (display, caret_at, dimmed) = if self.text.is_empty() {
+            (self.placeholder.clone(), 0usize, true)
         } else if self.password {
-            mask_text(&self.text, self.cursor, focused)
-        } else if focused {
-            let mut shown = self.text.clone();
-            shown.insert(self.cursor, '\u{258f}');
-            shown
+            let masked = mask_text(&self.text, self.cursor, false);
+            let byte_pos = self.text[..self.cursor.min(self.text.len())]
+                .chars()
+                .count()
+                * '\u{2022}'.len_utf8();
+            (masked, byte_pos, false)
         } else {
-            self.text.clone()
+            (self.text.clone(), self.cursor, false)
         };
-        let dimmed = self.text.is_empty();
+        // The caret is a full-block span at the cursor whose color
+        // blinks (accent <-> field background): occupying layout
+        // space either way, so the text never shifts as it blinks.
+        let content: gpui::AnyElement = if focused {
+            let at = caret_at.min(display.len());
+            let (before, after) = display.split_at(at);
+            let caret_color = if blink_visible(Instant::now(), self.blink_since) {
+                rgba(0x7aa2f7ff)
+            } else {
+                rgba(0x1a1d24ff)
+            };
+            div()
+                .flex()
+                .flex_row()
+                .child(before.to_string())
+                .child(div().text_color(caret_color).child("\u{2588}"))
+                .child(after.to_string())
+                .into_any_element()
+        } else {
+            div().child(display).into_any_element()
+        };
         let inner = div()
             .id("text-field")
             .track_focus(&self.focus_handle)
@@ -269,7 +354,7 @@ impl Render for TextField {
             } else {
                 rgba(0xe6e9f0ff)
             })
-            .child(shown);
+            .child(content);
         TextFieldElement {
             field: cx.entity().clone(),
             inner,
@@ -317,6 +402,10 @@ impl gpui::Element for TextFieldElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
+        if self.field.read(cx).focus_subs.is_empty() {
+            self.field
+                .update(cx, |field, cx| field.register_blink_listeners(window, cx));
+        }
         self.inner
             .prepaint(id, inspector_id, bounds, request_layout, window, cx)
     }
@@ -398,6 +487,7 @@ impl EntityInputHandler for TextField {
         cx: &mut Context<Self>,
     ) {
         self.sanitize();
+        self.blink_since = Instant::now();
         let (start, end) = match range {
             Some(range_utf16) => (
                 self.utf16_to_byte(range_utf16.start),
@@ -490,6 +580,21 @@ mod tests {
 
         assert_eq!(clamp_marked("", 5..9), 0..0);
         assert_eq!(clamp_marked("abcd", 2..99), 2..4);
-        assert_eq!(clamp_marked("abcd", 3..1), 3..3);
+        assert_eq!(
+            clamp_marked("abcd", std::ops::Range { start: 3, end: 1 }),
+            3..3
+        );
+    }
+
+    #[test]
+    fn blink_visible_alternates_every_half_period() {
+        use super::blink_visible;
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        assert!(blink_visible(t0, t0));
+        assert!(blink_visible(t0 + Duration::from_millis(529), t0));
+        assert!(!blink_visible(t0 + Duration::from_millis(530), t0));
+        assert!(!blink_visible(t0 + Duration::from_millis(1059), t0));
+        assert!(blink_visible(t0 + Duration::from_millis(1060), t0));
     }
 }
