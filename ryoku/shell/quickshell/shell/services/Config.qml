@@ -82,6 +82,10 @@ Singleton {
     // (REDKU_SHELL_UI_LAUNCHER=1): the toggle entry points forward the
     // request to the daemon verb, which publishes to the GPUI surface.
     readonly property bool styleOwnsLauncher: Quickshell.env("REDKU_SHELL_UI_LAUNCHER") === "1"
+    // Same stand-down for the power menu when the GPUI shell-ui owns
+    // it (REDKU_SHELL_UI_POWER=1): Super+Escape forwards to the
+    // daemon `power` verb instead of opening the Hub here.
+    readonly property bool styleOwnsPower: Quickshell.env("REDKU_SHELL_UI_POWER") === "1"
     readonly property int styleNotificationMs: 0
 
     function styleOwns(surface) {

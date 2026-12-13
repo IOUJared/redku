@@ -8,7 +8,9 @@
 //! daemon socket: `osd` topic frames (brightness/volume/mic/preview
 //! sequences) and `wm` topic frames (keyboardLayout). Each source
 //! arms after a 700 ms startup grace so login-time initial values do
-//! not flash; accepted triggers hold for 1000 ms.
+//! not flash; accepted triggers hold for 1000 ms. The power menu
+//! (Super+Escape via the daemon `power` verb) reuses the confirm
+//! dialog for destructive actions.
 //!
 //! Not launched by the daemon yet: run it directly, or with
 //! `--preview volume|mic|brightness|keyboard` to flash once and exit
@@ -576,6 +578,7 @@ struct Shared {
     wm_outputs: Vec<(String, f32, f32)>,
     // session-confirm requests (daemon `confirm-ui` topic)
     confirm_pending: Option<(String, String)>,
+    confirm_close_pending: bool,
     confirm_open: bool,
     confirm_handle: Option<gpui::AnyWindowHandle>,
     confirm_seq_seen: Option<u64>,
@@ -588,6 +591,12 @@ struct Shared {
     wm_windows: Vec<WinData>,
     wm_special_workspaces: std::collections::HashSet<String>,
     wm_caps: HashMap<String, bool>,
+    // power menu (daemon `power-ui` toggle topic)
+    power_toggle_pending: bool,
+    power_close_pending: bool,
+    power_open: bool,
+    power_handle: Option<gpui::AnyWindowHandle>,
+    power_monitor: String,
     // Icon name -> resolved path (None = miss). Resolution reads
     // theme files and stats many candidates; per-render resolution
     // cost ~200 ms on a 40-row launcher open, so memoize for the
@@ -803,6 +812,15 @@ impl Shared {
     fn apply_launcher_ui_frame(&mut self, frame: &Value) {
         if frame.get("action").and_then(Value::as_str) == Some("toggle") {
             self.launcher_toggle_pending = true;
+        }
+    }
+
+    fn apply_power_ui_frame(&mut self, frame: &Value) {
+        if frame.get("action").and_then(Value::as_str) == Some("toggle") {
+            if let Some(monitor) = frame.get("monitor").and_then(Value::as_str) {
+                self.power_monitor = monitor.to_string();
+            }
+            self.power_toggle_pending = true;
         }
     }
 
@@ -2065,6 +2083,7 @@ struct OsdView {
     settings_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     launcher_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     icon_warm_rx: IconWarmRx,
+    power_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     top: bool,
 }
 
@@ -2082,6 +2101,7 @@ impl OsdView {
         settings_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         launcher_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         icon_warm_rx: IconWarmRx,
+        power_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         top: bool,
     ) -> Self {
         let view_shared = shared.clone();
@@ -2110,6 +2130,7 @@ impl OsdView {
             settings_rx,
             launcher_rx,
             icon_warm_rx,
+            power_rx,
             top,
         }
     }
@@ -2126,6 +2147,9 @@ impl OsdView {
             confirm,
             chime,
             expire_close,
+            power_toggle,
+            power_close,
+            confirm_close,
         ) = {
             let mut shared = self.shared.borrow_mut();
             let mut drained = false;
@@ -2193,6 +2217,14 @@ impl OsdView {
                     }
                 }
             }
+            if let Ok(rx) = self.power_rx.lock() {
+                while let Ok(frame) = rx.try_recv() {
+                    if frame != Value::Null {
+                        drained = true;
+                        shared.apply_power_ui_frame(&frame);
+                    }
+                }
+            }
             if let Ok(rx) = self.icon_warm_rx.lock() {
                 while let Ok((name, path)) = rx.try_recv() {
                     shared.icon_cache.entry(name).or_insert(path);
@@ -2204,6 +2236,9 @@ impl OsdView {
             let clip_close = std::mem::take(&mut shared.clip_close_pending);
             let launcher_toggle = std::mem::take(&mut shared.launcher_toggle_pending);
             let launcher_close = std::mem::take(&mut shared.launcher_close_pending);
+            let power_toggle = std::mem::take(&mut shared.power_toggle_pending);
+            let power_close = std::mem::take(&mut shared.power_close_pending);
+            let confirm_close = std::mem::take(&mut shared.confirm_close_pending);
             let confirm = shared.confirm_pending.take();
             let chime = shared.pending_chime.take();
             let expire_close = std::mem::take(&mut shared.pending_expire_close);
@@ -2212,6 +2247,9 @@ impl OsdView {
                 || clip_close
                 || launcher_toggle
                 || launcher_close
+                || power_toggle
+                || power_close
+                || confirm_close
                 || confirm.is_some()
                 || chime.is_some()
                 || !expire_close.is_empty()
@@ -2226,6 +2264,9 @@ impl OsdView {
                 confirm,
                 chime,
                 expire_close,
+                power_toggle,
+                power_close,
+                confirm_close,
             )
         };
         // View-requested closes land here, where handle.update works
@@ -2236,11 +2277,20 @@ impl OsdView {
         if launcher_close {
             self.remove_launcher_window(cx);
         }
+        if power_close {
+            self.remove_power_window(cx);
+        }
+        if confirm_close {
+            self.remove_confirm_window(cx);
+        }
         if toggle {
             self.toggle_clipboard(cx);
         }
         if launcher_toggle {
             self.toggle_launcher(cx);
+        }
+        if power_toggle {
+            self.toggle_power(cx);
         }
         if let Some((action, monitor)) = confirm {
             self.open_confirm(cx, &action, &monitor);
@@ -2277,6 +2327,22 @@ impl OsdView {
     /// Drops the launcher window (see remove_clip_window).
     fn remove_launcher_window(&mut self, cx: &mut Context<Self>) {
         let handle = self.shared.borrow_mut().launcher_handle.take();
+        if let Some(handle) = handle {
+            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+        }
+    }
+
+    /// Drops the confirm dialog window (see remove_clip_window).
+    fn remove_confirm_window(&mut self, cx: &mut Context<Self>) {
+        let handle = self.shared.borrow_mut().confirm_handle.take();
+        if let Some(handle) = handle {
+            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+        }
+    }
+
+    /// Drops the power menu window (see remove_clip_window).
+    fn remove_power_window(&mut self, cx: &mut Context<Self>) {
+        let handle = self.shared.borrow_mut().power_handle.take();
         if let Some(handle) = handle {
             let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
         }
@@ -2431,6 +2497,75 @@ impl OsdView {
                     let mut shared = shared_err.borrow_mut();
                     if shared.launcher_handle.is_none() {
                         shared.launcher_open = false;
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Opens the power menu on the focused output, or closes it
+    /// when already open (daemon `power` verb, Super+Escape via QS).
+    fn toggle_power(&mut self, cx: &mut Context<Self>) {
+        let (is_open, handle, focused, outputs) = {
+            let shared = self.shared.borrow();
+            (
+                shared.power_open,
+                shared.power_handle,
+                shared.focused_output.clone(),
+                shared.wm_outputs.clone(),
+            )
+        };
+        if is_open {
+            if let Some(handle) = handle {
+                let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+            }
+            let mut shared = self.shared.borrow_mut();
+            shared.power_open = false;
+            shared.power_handle = None;
+            return;
+        }
+        let displays = cx.displays();
+        let Some((display_id, bounds)) = pick_display(&displays, &outputs, &focused) else {
+            return;
+        };
+        self.remove_power_window(cx);
+        self.shared.borrow_mut().power_open = true;
+        let shared = self.shared.clone();
+        let shared_for_handle = self.shared.clone();
+        let size = bounds.size;
+        let opened = cx.open_window(
+            WindowOptions {
+                titlebar: None,
+                focus: true,
+                show: true,
+                display_id: Some(display_id),
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_background: WindowBackgroundAppearance::Transparent,
+                kind: WindowKind::LayerShell(LayerShellOptions {
+                    namespace: "redku-dialog".to_string(),
+                    layer: Layer::Top,
+                    anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                    exclusive_zone: Some(px(0.)),
+                    exclusive_edge: None,
+                    margin: None,
+                    keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                }),
+                app_id: Some("redku-shell-ui".to_string()),
+                ..Default::default()
+            },
+            move |window, cx| {
+                shared_for_handle.borrow_mut().power_handle = Some(window.window_handle());
+                cx.new(|cx| PowerMenuView::new(window, cx, shared, size))
+            },
+        );
+        let shared_err = self.shared.clone();
+        cx.spawn(async move |_this: gpui::WeakEntity<Self>, cx| {
+            if opened.await.is_err() {
+                cx.update(|_cx| {
+                    let mut shared = shared_err.borrow_mut();
+                    if shared.power_handle.is_none() {
+                        shared.power_open = false;
                     }
                 });
             }
@@ -2956,6 +3091,8 @@ fn main() {
     spawn_subscribe("confirm-ui", confirm_tx);
     let (launcher_tx, launcher_rx) = mpsc::channel::<Value>();
     spawn_subscribe("launcher-ui", launcher_tx);
+    let (power_tx, power_rx) = mpsc::channel::<Value>();
+    spawn_subscribe("power-ui", power_tx);
     // Pre-resolve the icons the empty-query ranking shows first, so
     // the first launcher open never pays resolution cost.
     let (warm_tx, warm_rx) = mpsc::channel::<(String, Option<std::path::PathBuf>)>();
@@ -2986,6 +3123,7 @@ fn main() {
     let settings_rx = Rc::new(std::sync::Mutex::new(settings_rx));
     let confirm_rx = Rc::new(std::sync::Mutex::new(confirm_rx));
     let launcher_rx = Rc::new(std::sync::Mutex::new(launcher_rx));
+    let power_rx = Rc::new(std::sync::Mutex::new(power_rx));
     let icon_warm_rx = Rc::new(std::sync::Mutex::new(warm_rx));
     if let Some(settings) = snapshot_first_frame("settings") {
         if let Some(clip) = settings.get("clipboard") {
@@ -3036,6 +3174,7 @@ fn main() {
                 let settings_rx = settings_rx.clone();
                 let launcher_rx = launcher_rx.clone();
                 let icon_warm_rx = icon_warm_rx.clone();
+                let power_rx = power_rx.clone();
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -3073,6 +3212,7 @@ fn main() {
                                 settings_rx,
                                 launcher_rx,
                                 icon_warm_rx,
+                                power_rx,
                                 top,
                             )
                         })
@@ -4469,13 +4609,12 @@ impl ConfirmView {
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
-        let handle = {
+        // Deferred like the other surfaces: handle.update fails
+        // from inside this view's own key/mouse handlers.
+        {
             let mut shared = self.shared.borrow_mut();
             shared.confirm_open = false;
-            shared.confirm_handle.take()
-        };
-        if let Some(handle) = handle {
-            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+            shared.confirm_close_pending = true;
         }
         cx.notify();
     }
@@ -4688,6 +4827,236 @@ impl Render for ConfirmView {
 }
 
 // ── notification popups ─────────────────────────────────────────────────────
+
+// ── power menu ──────────────────────────────────────────────────────────────
+
+/// (id, label, glyph). Destructive items (logout/reboot/shutdown)
+/// route through the existing confirm dialog via the daemon's
+/// `confirm.request` call; lock runs the daemon lock verb directly.
+const POWER_ITEMS: &[(&str, &str, &str)] = &[
+    ("lock", "Lock", "\u{1f512}"),
+    ("logout", "Log Out", "\u{23cf}"),
+    ("reboot", "Restart", "\u{21bb}"),
+    ("shutdown", "Shut Down", "\u{23fb}"),
+    ("cancel", "Cancel", "\u{2715}"),
+];
+const POWER_DEFAULT_SEL: usize = 3; // Shut Down
+
+struct PowerMenuView {
+    shared: Rc<RefCell<Shared>>,
+    focus: FocusHandle,
+    sel: usize,
+    display_size: Size<Pixels>,
+}
+
+impl PowerMenuView {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        shared: Rc<RefCell<Shared>>,
+        display_size: Size<Pixels>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        PowerMenuView {
+            shared,
+            focus,
+            sel: POWER_DEFAULT_SEL,
+            display_size,
+        }
+    }
+
+    fn close(&mut self) {
+        let mut shared = self.shared.borrow_mut();
+        shared.power_open = false;
+        shared.power_close_pending = true;
+    }
+
+    fn activate(&mut self, cx: &mut Context<Self>, index: usize) {
+        let Some(&(action, _label, _glyph)) = POWER_ITEMS.get(index) else {
+            return;
+        };
+        match action {
+            "lock" => {
+                let _ = spawn_detached(&["redku-shell".to_string(), "lock".to_string()], "");
+            }
+            "cancel" => {}
+            _ => {
+                let monitor = self.shared.borrow().power_monitor.clone();
+                spawn_daemon_call(
+                    cx,
+                    "confirm.request",
+                    serde_json::json!({"action": action, "monitor": monitor}),
+                );
+            }
+        }
+        self.close();
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let len = POWER_ITEMS.len() as i64;
+        match event.keystroke.key.as_str() {
+            "escape" => {
+                cx.stop_propagation();
+                self.close();
+                return;
+            }
+            "enter" | "return" => {
+                cx.stop_propagation();
+                let sel = self.sel;
+                self.activate(cx, sel);
+                return;
+            }
+            "down" | "j" => {
+                cx.stop_propagation();
+                self.sel = (self.sel as i64 + 1).clamp(0, len - 1) as usize;
+            }
+            "up" | "k" => {
+                cx.stop_propagation();
+                self.sel = (self.sel as i64 - 1).clamp(0, len - 1) as usize;
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+}
+
+impl Render for PowerMenuView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let card_w = 420.0f32.min(f32::from(self.display_size.width) - 32.0);
+        let mut list = div().flex().flex_col().gap_1();
+        for (index, (_id, label, glyph)) in POWER_ITEMS.iter().enumerate() {
+            let selected = self.sel == index;
+            list = list.child(
+                div()
+                    .id(("power-item", index as u64))
+                    .h(px(52.))
+                    .px_4()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgba(if selected { ACCENT } else { SURFACE_LINE }))
+                    .bg(rgba(if selected { 0x2a2e3a } else { 0x21252fff }))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.activate(cx, index);
+                    }))
+                    .on_mouse_move(cx.listener(move |this, _event, _window, cx| {
+                        if this.sel != index {
+                            this.sel = index;
+                            cx.notify();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .w(px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(16.))
+                            .text_color(rgba(ACCENT))
+                            .child(glyph.to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(if selected {
+                                FontWeight::BOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(rgba(TEXT))
+                            .child(label.to_string()),
+                    ),
+            );
+        }
+        div()
+            .id("power-root")
+            .relative()
+            .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                this.on_key(event, cx);
+            }))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _event, _window, _cx| {
+                    this.close();
+                }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba(0x0d0f1480))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .w(px(card_w))
+                            .rounded(px(16.))
+                            .border_1()
+                            .border_color(rgba(SURFACE_LINE))
+                            .bg(rgba(0x21252ff2))
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
+                            .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                                cx.stop_propagation();
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .px_5()
+                                    .pt_4()
+                                    .pb_3()
+                                    .child(
+                                        div()
+                                            .text_size(px(20.))
+                                            .text_color(rgba(ACCENT))
+                                            .child("\u{23fb}"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_size(px(16.))
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(rgba(TEXT))
+                                                    .child(t("Power").to_string()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.))
+                                                    .text_color(rgba(DIM))
+                                                    .child(t("Choose an action").to_string()),
+                                            ),
+                                    ),
+                            )
+                            .child(div().h(px(1.)).bg(rgba(SURFACE_LINE)))
+                            .child(div().p_3().child(list))
+                            .child(div().h(px(1.)).bg(rgba(SURFACE_LINE)))
+                            .child(
+                                div()
+                                    .px_4()
+                                    .py_2()
+                                    .text_size(px(11.))
+                                    .text_color(rgba(DIM))
+                                    .child(t("↑↓ navigate · ↵ select · esc cancel").to_string()),
+                            ),
+                    ),
+            )
+    }
+}
 
 struct NotifPopupView {
     shared: Rc<RefCell<Shared>>,
@@ -5685,5 +6054,17 @@ mod tests {
             shared.icon_for("probe-icon"),
             Some(std::path::PathBuf::from("/probe/icon.png"))
         );
+    }
+
+    #[test]
+    fn power_items_are_well_formed() {
+        let mut seen = std::collections::HashSet::new();
+        for (id, label, _glyph) in POWER_ITEMS {
+            assert!(seen.insert(*id), "duplicate power item {id}");
+            assert!(!label.is_empty());
+        }
+        assert_eq!(POWER_ITEMS[POWER_DEFAULT_SEL].0, "shutdown");
+        assert!(POWER_ITEMS.iter().any(|(id, _, _)| *id == "lock"));
+        assert!(POWER_ITEMS.iter().any(|(id, _, _)| *id == "cancel"));
     }
 }

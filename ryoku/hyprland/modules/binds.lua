@@ -118,7 +118,7 @@ hl.bind(K(mod .. " + J"),         hl.dsp.exec_cmd("ryotunes"))                  
 hl.bind(K(mod .. " + Space"),     hl.dsp.global("redku:launcher"))                 -- open the app launcher
 hl.bind(K(mod .. " + K"),         hl.dsp.exec_cmd("redku-shell cheatsheet"))          -- Kit, or the bar style's own cheatsheet
 hl.bind(K(mod .. " + L"),         hl.dsp.exec_cmd("redku-shell lock"))             -- lock the screen
-hl.bind(K(mod .. " + Escape"),    hl.dsp.global("redku:quicksettings"), { dont_inhibit = true }) -- quick settings: power, logout, restart, shutdown, wifi
+hl.bind(K(mod .. " + Escape"),    hl.dsp.global("redku:power"), { dont_inhibit = true }) -- power menu: lock, logout, restart, shutdown (falls back to the Hub when shell-ui is off)
 hl.bind(K(mod .. " + W"),         hl.dsp.exec_cmd("redku-shell wallpaper"))     -- wallpaper picker: the bar's image picker; hyprpaper paints the still
 hl.bind(K(mod .. " + V"),         hl.dsp.global("redku:clipboard")) -- clipboard (sidebar deep link)
 hl.bind(K(mod .. " + Tab"),       hl.dsp.global("redku:overview")) -- workspace overview (expo: live previews, drag windows between workspaces, cycle)

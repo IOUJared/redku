@@ -276,6 +276,8 @@ pub fn qs_env() -> Vec<String> {
         env.push("REDKU_SHELL_UI_CONFIRM=1".to_string());
         env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_LAUNCHER="));
         env.push("REDKU_SHELL_UI_LAUNCHER=1".to_string());
+        env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_POWER="));
+        env.push("REDKU_SHELL_UI_POWER=1".to_string());
         if crate::dbus_services::notifications::notifications_daemon_enabled() {
             env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_NOTIFICATIONS="));
             env.push("REDKU_SHELL_UI_NOTIFICATIONS=1".to_string());
@@ -2167,6 +2169,7 @@ mod tests {
         // the launcher flag folds into the same gate (QS stands its
         // launcher down and forwards the toggle to the daemon verb)
         assert!(qs_env().iter().any(|e| e == "REDKU_SHELL_UI_LAUNCHER=1"));
+        assert!(qs_env().iter().any(|e| e == "REDKU_SHELL_UI_POWER=1"));
         // without a resolvable binary the flag stays unset (QML keeps OSD)
         std::env::remove_var("REDKU_SHELL_UI_BIN");
         std::env::set_var("PATH", "");
@@ -2175,7 +2178,10 @@ mod tests {
             .any(|e| e.starts_with("REDKU_SHELL_UI_OSD="))
             && !qs_env()
                 .iter()
-                .any(|e| e.starts_with("REDKU_SHELL_UI_LAUNCHER="));
+                .any(|e| e.starts_with("REDKU_SHELL_UI_LAUNCHER="))
+            && !qs_env()
+                .iter()
+                .any(|e| e.starts_with("REDKU_SHELL_UI_POWER="));
         for (key, old) in saved {
             match old {
                 Some(value) => std::env::set_var(key, value),

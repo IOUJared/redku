@@ -321,6 +321,14 @@ cursor panicked the next keystroke), and view-requested window
 closes are deferred to the OsdView poll (handle.update fails from
 inside the closing view's own handlers; the clipboard surface had
 the same latent Escape-close bug).
+The GPUI power menu followed (shell-ui card with Lock / Log Out /
+Restart / Shut Down / Cancel, Shut Down preselected; Super+Escape
+rebound from `redku:quicksettings` to `redku:power`, forwarded by QS
+to the daemon `power` verb's `power-ui` toggle when shell-ui owns
+it, Hub fallback otherwise; destructive items route through the
+existing confirm dialog via `confirm.request`, Lock runs the daemon
+lock verb). The confirm dialog's own close had the same deferred-
+close bug and now uses the poll-dropped pattern too.
 The daemon notification server landed next:
 with `REDKU_NOTIFICATIONS_DAEMON=1` in its environment it owns
 `org.freedesktop.Notifications` (zbus), tracks records in memory,

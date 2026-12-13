@@ -27,6 +27,9 @@ pub fn clip_copy(daemon: &Daemon, cmd: &str) -> String {
 const SURFACE_COMMANDS: &[(&str, &str)] = &[
     ("bar-toggle", "barToggle"),
     ("launcher", "launcher"),
+    // Fallback when shell-ui is off: the QS quicksettings surface
+    // (the Hub), matching the pre-power-menu Super+Escape behavior.
+    ("power", "settings"),
     ("overview", "overview"),
     ("clipboard", "clipboard"),
     ("quicksettings", "settings"),
@@ -144,6 +147,24 @@ fn publish_launcher_toggle(daemon: &Daemon) {
     topic.publish_json(&json!({"action": "idle", "seq": seq}));
 }
 
+/// Publishes a power-menu toggle on the `power-ui` event topic for
+/// the GPUI shell-ui (same seq + trailing-idle contract as the
+/// launcher toggle).
+fn publish_power_toggle(daemon: &Daemon) {
+    let topic = daemon
+        .topics
+        .get("power-ui")
+        .unwrap_or_else(|| daemon.register_event_topic("power-ui"));
+    static TOGGLE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TOGGLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    topic.publish_json(&json!({
+        "action": "toggle",
+        "seq": seq,
+        "monitor": daemon.active_monitor()
+    }));
+    topic.publish_json(&json!({"action": "idle", "seq": seq}));
+}
+
 pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
     let fields: Vec<String> = line.split_whitespace().map(|s| s.to_string()).collect();
     if fields.is_empty() {
@@ -233,6 +254,12 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
             // The GPUI shell-ui owns the launcher surface (see the
             // menu app-launcher arm above).
             publish_launcher_toggle(daemon);
+            return "ok".to_string();
+        }
+        "power" if lifecycle::shell_ui_enabled() => {
+            // The GPUI shell-ui owns the power menu; its destructive
+            // items still route through the confirm dialog.
+            publish_power_toggle(daemon);
             return "ok".to_string();
         }
         _ => Some(cmd.clone()),
@@ -913,6 +940,82 @@ mod tests {
         );
         let _ = next_topic_frame(&mut reader).await; // trailing idle
         assert_eq!(calls.lock().unwrap().len(), 2, "no QS IPC while enabled");
+
+        for (key, old) in saved {
+            match old {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test]
+    async fn power_verb_toggles_shell_ui_when_enabled() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let _guard = env_guard();
+        let saved: Vec<(&str, Option<std::ffi::OsString>)> =
+            ["HOME", "XDG_CONFIG_HOME", "REDKU_SHELL_UI_BIN", "PATH"]
+                .iter()
+                .map(|key| (*key, std::env::var_os(key)))
+                .collect();
+        let home =
+            std::env::temp_dir().join(format!("redku-power-dispatch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("cfg")).expect("temp cfg");
+        let bin = home.join("redku-shell-ui");
+        std::fs::write(&bin, "#!/bin/sh\n").expect("temp bin");
+        std::fs::set_permissions(&bin, Permissions::from_mode(0o755)).expect("chmod bin");
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", home.join("cfg"));
+        std::env::set_var("PATH", "");
+        std::env::remove_var("REDKU_SHELL_UI_BIN");
+
+        let daemon = Daemon::new_shared();
+        let calls: RecordedCalls = Arc::new(Mutex::new(Vec::new()));
+        let recorded = calls.clone();
+        daemon.install_hooks(move |hooks| {
+            hooks.shell_ipc = Some(Arc::new(move |func: &str, args: &[String]| {
+                recorded
+                    .lock()
+                    .unwrap()
+                    .push((func.to_string(), args.to_vec()));
+                "ok".to_string()
+            }));
+        });
+
+        // Disabled: routes to the QS settings surface (the Hub).
+        assert_eq!(dispatch_verb(&daemon, "power").await, "ok");
+        {
+            let seen = calls.lock().unwrap();
+            assert_eq!(seen.len(), 1, "{seen:?}");
+            assert_eq!(seen[0].0, "openSurface");
+            assert_eq!(seen[0].1[1], "settings");
+        }
+
+        // Enabled: publishes toggle+idle on power-ui, no QS IPC.
+        std::env::set_var("REDKU_SHELL_UI_BIN", &bin);
+        daemon.register_event_topic("power-ui");
+        let mut reader = serve_on_pair(&daemon, "power-ui");
+        {
+            let topic = daemon.topic("power-ui").expect("topic registered");
+            for _ in 0..200 {
+                if topic.subscriber_count() > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(topic.subscriber_count() > 0, "subscriber never registered");
+        }
+        assert_eq!(dispatch_verb(&daemon, "power").await, "ok");
+        let toggle = next_topic_frame(&mut reader).await;
+        assert_eq!(toggle["action"], json!("toggle"));
+        let idle = next_topic_frame(&mut reader).await;
+        assert_eq!(idle["action"], json!("idle"));
+        assert_eq!(idle["seq"], toggle["seq"]);
+        assert_eq!(calls.lock().unwrap().len(), 1, "no QS IPC while enabled");
 
         for (key, old) in saved {
             match old {

@@ -432,6 +432,15 @@ ShellRoot {
         target: ShellState
         function onSurfaceRequested(id, mon, ctx) {
             switch (id) {
+            case "power":
+                // Super+Escape lands here; the GPUI power menu owns
+                // it when shell-ui runs, otherwise fall back to the
+                // Hub (the old quicksettings behavior).
+                if (Config.styleOwnsPower)
+                    Spawn.run(["redku-shell", "power"]);
+                else
+                    root.toggleSurface("quicksettings");
+                break;
             case "launcher":
                 // The global-shortcut press lands here; when the GPUI
                 // shell-ui owns the launcher, forward it to the daemon
@@ -474,6 +483,11 @@ ShellRoot {
         name: "overview"
         description: I18n.tr("Toggle the workspace overview on the active monitor")
         onPressed: root.toggleSurface("overview")
+    }
+    CustomShortcut {
+        name: "power"
+        description: I18n.tr("Open the power menu on the active monitor")
+        onPressed: ShellState.requestSurfaceActive("power", undefined)
     }
     // --- Root machinery (ported from the reference pill root) --------------
 
