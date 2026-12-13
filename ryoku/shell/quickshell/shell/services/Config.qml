@@ -69,6 +69,9 @@ Singleton {
     readonly property bool styleOwnsBanners: false
     readonly property bool styleOwnsNotificationSound: false
     readonly property bool styleOwnsFeedback: Quickshell.env("REDKU_SHELL_UI_OSD") === "1"
+    // Same stand-down for the clipboard surface when the GPUI
+    // shell-ui owns it (daemon sets REDKU_SHELL_UI_CLIPBOARD=1).
+    readonly property bool styleOwnsClipboard: Quickshell.env("REDKU_SHELL_UI_CLIPBOARD") === "1"
     readonly property int styleNotificationMs: 0
 
     function styleOwns(surface) {

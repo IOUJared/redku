@@ -289,7 +289,13 @@ sibling, or PATH; disable via performance.json `disabledComponents`),
 and sets `REDKU_SHELL_UI_OSD=1` in the QS environment so the QML OSD
 stands down; without a resolvable binary the env stays unset and
 QML keeps owning the OSD. The Quickshell shell remains shipped until
-each remaining surface passes its gate. Known slice
+each remaining surface passes its gate. The clipboard surface
+followed the same shape: dynamic per-output layer window opened by
+the daemon `clipboard` toggle publish on the `clipboard-ui` topic
+when shell-ui is enabled (QS routing otherwise), history/starred
+panes from the daemon clipboard topic, fuzzy search, and copy/star/
+delete over the daemon calls; `REDKU_SHELL_UI_CLIPBOARD=1` stands
+the QML surface down. Known slice
 deviations (documented in the crate header): text-glyph icons, unit
 UI scale, surfaces keep their input region while transparent, and
 external volume changes appear only on daemon republishes.

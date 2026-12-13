@@ -26,19 +26,22 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, layer_shell::*, prelude::*, px, rgba, App, Bounds, Context, Render, Size, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    div, img, layer_shell::*, prelude::*, px, rgba, App, Bounds, Context, Entity, FocusHandle,
+    FontWeight, KeyBinding, KeyDownEvent, ObjectFit, Pixels, Render, ScrollHandle, Size,
+    Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
 use gpui_platform::application;
 use serde_json::Value;
 
 use redku_i18n::t;
+use redku_text_field::{Submitted, TextField};
 
 const SHOW_MS: u128 = 1000;
 const ARM_MS: u128 = 700;
 const ANIM_MS: f32 = 180.0;
 
 const SURFACE_BG: u32 = 0x21252fff;
+const DIM: u32 = 0x9aa5ceff;
 const SURFACE_LINE: u32 = 0x3b4252ff;
 const TRACK: u32 = 0x2e3444ff;
 const ACCENT: u32 = 0x7aa2f7ff;
@@ -56,6 +59,191 @@ enum OsdKind {
     Mic,
     Brightness,
     Keyboard,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ClipEntryData {
+    id: u64,
+    kind: String,
+    mime: String,
+    size: i64,
+    preview: String,
+    thumb: String,
+    starred: bool,
+}
+
+fn parse_clip_entries(frame: &Value) -> Vec<ClipEntryData> {
+    frame
+        .get("entries")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = item.get("id").and_then(Value::as_u64)?;
+                    Some(ClipEntryData {
+                        id,
+                        kind: item
+                            .get("kind")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        mime: item
+                            .get("mime")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        size: item.get("size").and_then(Value::as_i64).unwrap_or(0),
+                        preview: item
+                            .get("preview")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        thumb: item
+                            .get("thumb")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        starred: item
+                            .get("starred")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Clipboard card geometry from shell.json `clipboard` (QML defaults).
+#[derive(Debug, Clone, Copy)]
+struct ClipLayout {
+    width_pct: f32,
+    height_pct: f32,
+    bottom_pct: f32,
+    panel_radius: f32,
+    pane_radius: f32,
+    card_radius: f32,
+}
+
+impl Default for ClipLayout {
+    fn default() -> Self {
+        ClipLayout {
+            width_pct: 65.0,
+            height_pct: 42.0,
+            bottom_pct: 0.0,
+            panel_radius: 18.0,
+            pane_radius: 12.0,
+            card_radius: 9.0,
+        }
+    }
+}
+
+fn parse_clip_layout(frame: &Value) -> ClipLayout {
+    let clamp = |key: &str, lo: f32, hi: f32, default: f32| {
+        frame
+            .get(key)
+            .and_then(Value::as_f64)
+            .map(|v| (v as f32).clamp(lo, hi))
+            .unwrap_or(default)
+    };
+    ClipLayout {
+        width_pct: clamp("widthPercent", 40.0, 90.0, 65.0),
+        height_pct: clamp("heightPercent", 24.0, 72.0, 42.0),
+        bottom_pct: clamp("bottomPercent", 0.0, 20.0, 0.0),
+        panel_radius: clamp("panelRadius", 0.0, 32.0, 18.0),
+        pane_radius: clamp("paneRadius", 0.0, 32.0, 12.0),
+        card_radius: clamp("cardRadius", 0.0, 32.0, 9.0),
+    }
+}
+
+/// ClipboardCard.humanSize: bytes below 1 KiB, one decimal KB/MB above.
+fn human_size(bytes: i64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1048576 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / 1048576.0)
+    }
+}
+
+/// The launcher fuzzy tiers for one clipboard entry (fuzzy.js score):
+/// 0 prefix, 1 substring, 2 subsequence, 99 no match.
+fn fuzzy_score_clip(text: &str, mime: &str, kind: &str, query: &str) -> u8 {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return 0;
+    }
+    let name = text.to_lowercase();
+    if name.starts_with(&q) {
+        return 0;
+    }
+    let mut best = 99u8;
+    for field in [name, mime.to_lowercase(), kind.to_lowercase()] {
+        if field.contains(&q) {
+            best = best.min(1);
+            continue;
+        }
+        let mut j = 0;
+        let mut chars = q.chars();
+        let mut needle = chars.next();
+        for ch in field.chars() {
+            if Some(ch) == needle {
+                j += 1;
+                needle = chars.next();
+                if needle.is_none() {
+                    break;
+                }
+            }
+        }
+        if j == q.chars().count() {
+            best = best.min(2);
+        }
+    }
+    best
+}
+
+/// One daemon `call` round trip (the hub backend's daemon_call, inline).
+fn daemon_call_blocking(method: &str, args: &Value) -> Result<Value, String> {
+    use std::io::{BufRead, BufReader, Write};
+    let mut conn = std::os::unix::net::UnixStream::connect(sock_path())
+        .map_err(|_| "the shell daemon is not answering".to_string())?;
+    let _ = conn.set_read_timeout(Some(Duration::from_secs(10)));
+    let line = format!(
+        "call {method} {}",
+        serde_json::to_string(args).map_err(|e| e.to_string())?
+    );
+    conn.write_all(line.as_bytes())
+        .and_then(|_| conn.write_all(b"\n"))
+        .map_err(|e| e.to_string())?;
+    let mut reader = BufReader::new(conn);
+    let mut reply = String::new();
+    reader.read_line(&mut reply).map_err(|e| e.to_string())?;
+    let doc: Value = serde_json::from_str(reply.trim())
+        .map_err(|_| format!("{method}: unreadable daemon reply"))?;
+    if doc.get("ok").and_then(Value::as_bool) != Some(true) {
+        let message = doc
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("the daemon refused the request");
+        return Err(message.to_string());
+    }
+    Ok(doc.get("result").cloned().unwrap_or(Value::Null))
+}
+
+fn spawn_clip_call<E>(cx: &mut Context<E>, method: &str, args: Value)
+where
+    E: 'static,
+{
+    let method = method.to_string();
+    cx.spawn(async move |_this: gpui::WeakEntity<E>, cx| {
+        let _ = cx
+            .background_executor()
+            .spawn(async move { daemon_call_blocking(&method, &args) })
+            .await;
+    })
+    .detach();
 }
 
 /// The shared OSD state behind every output's surfaces. Pure state
@@ -84,6 +272,14 @@ struct Shared {
     preview_mode: bool,
     preview_done: bool,
     quit_requested: bool,
+    // clipboard surface state (daemon `clipboard` topic + toggle topic)
+    entries: Vec<ClipEntryData>,
+    clip_toggle_pending: bool,
+    clip_open: bool,
+    clip_handle: Option<gpui::AnyWindowHandle>,
+    clip_layout: ClipLayout,
+    focused_output: String,
+    wm_outputs: Vec<(String, f32, f32)>,
 }
 
 impl Shared {
@@ -178,7 +374,31 @@ impl Shared {
         }
     }
 
+    fn apply_clipboard_frame(&mut self, frame: &Value) {
+        self.entries = parse_clip_entries(frame);
+    }
+
+    fn apply_clipboard_ui_frame(&mut self, frame: &Value) {
+        if frame.get("action").and_then(Value::as_str) == Some("toggle") {
+            self.clip_toggle_pending = true;
+        }
+    }
+
     fn apply_wm_frame(&mut self, frame: &Value, now: Instant) {
+        if let Some(focused) = frame.get("focusedOutput").and_then(Value::as_str) {
+            self.focused_output = focused.to_string();
+        }
+        if let Some(outputs) = frame.get("outputs").and_then(Value::as_array) {
+            self.wm_outputs = outputs
+                .iter()
+                .filter_map(|output| {
+                    let name = output.get("name").and_then(Value::as_str)?.to_string();
+                    let x = output.get("x").and_then(Value::as_i64)? as f32;
+                    let y = output.get("y").and_then(Value::as_i64)? as f32;
+                    Some((name, x, y))
+                })
+                .collect();
+        }
         let Some(layout) = frame.get("keyboardLayout").and_then(Value::as_str) else {
             return;
         };
@@ -356,6 +576,8 @@ struct OsdView {
     shared: Rc<RefCell<Shared>>,
     osd_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     wm_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+    clip_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+    clip_ui_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     top: bool,
 }
 
@@ -365,6 +587,8 @@ impl OsdView {
         shared: Rc<RefCell<Shared>>,
         osd_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         wm_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+        clip_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+        clip_ui_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         top: bool,
     ) -> Self {
         let view_shared = shared.clone();
@@ -384,14 +608,15 @@ impl OsdView {
             shared,
             osd_rx,
             wm_rx,
+            clip_rx,
+            clip_ui_rx,
             top,
         }
     }
 
     fn poll(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let quit;
-        {
+        let (quit, toggle) = {
             let mut shared = self.shared.borrow_mut();
             if let Ok(rx) = self.osd_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
@@ -407,13 +632,114 @@ impl OsdView {
                     }
                 }
             }
+            if let Ok(rx) = self.clip_rx.lock() {
+                while let Ok(frame) = rx.try_recv() {
+                    if frame != Value::Null {
+                        shared.apply_clipboard_frame(&frame);
+                    }
+                }
+            }
+            if let Ok(rx) = self.clip_ui_rx.lock() {
+                while let Ok(frame) = rx.try_recv() {
+                    if frame != Value::Null {
+                        shared.apply_clipboard_ui_frame(&frame);
+                    }
+                }
+            }
             shared.tick(now);
-            quit = shared.quit_requested;
+            let toggle = std::mem::take(&mut shared.clip_toggle_pending);
+            (shared.quit_requested, toggle)
+        };
+        if toggle {
+            self.toggle_clipboard(cx);
         }
         if quit {
             std::process::exit(0);
         }
         cx.notify();
+    }
+
+    /// Opens the clipboard surface on the focused output, or closes
+    /// it when already open (daemon `clipboard` toggle verb).
+    fn toggle_clipboard(&mut self, cx: &mut Context<Self>) {
+        let (is_open, handle, layout, focused, outputs) = {
+            let shared = self.shared.borrow();
+            (
+                shared.clip_open,
+                shared.clip_handle,
+                shared.clip_layout,
+                shared.focused_output.clone(),
+                shared.wm_outputs.clone(),
+            )
+        };
+        if is_open {
+            if let Some(handle) = handle {
+                let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+            }
+            let mut shared = self.shared.borrow_mut();
+            shared.clip_open = false;
+            shared.clip_handle = None;
+            return;
+        }
+        let displays = cx.displays();
+        let focused_xy = outputs
+            .iter()
+            .find(|(name, _x, _y)| *name == focused)
+            .map(|(_name, x, y)| (*x, *y));
+        let display = displays
+            .iter()
+            .find(|d| {
+                focused_xy.is_some_and(|(x, y)| {
+                    let origin = d.bounds().origin;
+                    (f32::from(origin.x) - x).abs() < 1.0 && (f32::from(origin.y) - y).abs() < 1.0
+                })
+            })
+            .or_else(|| displays.first());
+        let Some(display) = display else {
+            return;
+        };
+        let display_id = display.id();
+        let bounds = display.bounds();
+        self.shared.borrow_mut().clip_open = true;
+        let shared = self.shared.clone();
+        let shared_for_handle = self.shared.clone();
+        let size = bounds.size;
+        let opened = cx.open_window(
+            WindowOptions {
+                titlebar: None,
+                focus: true,
+                show: true,
+                display_id: Some(display_id),
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_background: WindowBackgroundAppearance::Transparent,
+                kind: WindowKind::LayerShell(LayerShellOptions {
+                    namespace: "clipboard".to_string(),
+                    layer: Layer::Overlay,
+                    anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                    exclusive_zone: Some(px(0.)),
+                    exclusive_edge: None,
+                    margin: None,
+                    keyboard_interactivity: KeyboardInteractivity::OnDemand,
+                }),
+                app_id: Some("redku-shell-ui".to_string()),
+                ..Default::default()
+            },
+            move |window, cx| {
+                // Capture the handle synchronously: in an entity
+                // context open_window resolves asynchronously.
+                shared_for_handle.borrow_mut().clip_handle = Some(window.window_handle());
+                cx.new(|cx| ClipboardView::new(window, cx, shared, size, layout))
+            },
+        );
+        let shared_err = self.shared.clone();
+        cx.spawn(async move |_this: gpui::WeakEntity<Self>, cx| {
+            if opened.await.is_err() {
+                cx.update(|_cx| {
+                    shared_err.borrow_mut().clip_open = false;
+                });
+            }
+        })
+        .detach();
     }
 
     fn render_bottom(&self, shared: &Shared) -> gpui::AnyElement {
@@ -613,12 +939,34 @@ fn main() {
     }
     let (osd_tx, osd_rx) = mpsc::channel::<Value>();
     let (wm_tx, wm_rx) = mpsc::channel::<Value>();
+    let (clip_tx, clip_rx) = mpsc::channel::<Value>();
+    let (clip_ui_tx, clip_ui_rx) = mpsc::channel::<Value>();
     spawn_subscribe("osd", osd_tx);
     spawn_subscribe("wm", wm_tx);
+    spawn_subscribe("clipboard", clip_tx);
+    spawn_subscribe("clipboard-ui", clip_ui_tx);
     let osd_rx = Rc::new(std::sync::Mutex::new(osd_rx));
     let wm_rx = Rc::new(std::sync::Mutex::new(wm_rx));
+    let clip_rx = Rc::new(std::sync::Mutex::new(clip_rx));
+    let clip_ui_rx = Rc::new(std::sync::Mutex::new(clip_ui_rx));
+    if let Some(settings) = snapshot_first_frame("settings") {
+        if let Some(clip) = settings.get("clipboard") {
+            shared.borrow_mut().clip_layout = parse_clip_layout(clip);
+        }
+    }
     let preview_flag = preview.is_some();
     application().run(move |cx: &mut App| {
+        cx.bind_keys([
+            KeyBinding::new("backspace", redku_text_field::Backspace, None),
+            KeyBinding::new("delete", redku_text_field::Delete, None),
+            KeyBinding::new("left", redku_text_field::Left, None),
+            KeyBinding::new("right", redku_text_field::Right, None),
+            KeyBinding::new("home", redku_text_field::Home, None),
+            KeyBinding::new("end", redku_text_field::End, None),
+            KeyBinding::new("ctrl-a", redku_text_field::SelectAll, None),
+            KeyBinding::new("cmd-a", redku_text_field::SelectAll, None),
+            KeyBinding::new("enter", redku_text_field::Submit, None),
+        ]);
         let displays = cx.displays();
         let mut opened = 0usize;
         for display in &displays {
@@ -643,6 +991,8 @@ fn main() {
                 let shared = shared.clone();
                 let osd_rx = osd_rx.clone();
                 let wm_rx = wm_rx.clone();
+                let clip_rx = clip_rx.clone();
+                let clip_ui_rx = clip_ui_rx.clone();
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -666,7 +1016,11 @@ fn main() {
                         app_id: Some("redku-shell-ui".to_string()),
                         ..Default::default()
                     },
-                    move |_window, cx| cx.new(|cx| OsdView::new(cx, shared, osd_rx, wm_rx, top)),
+                    move |_window, cx| {
+                        cx.new(|cx| {
+                            OsdView::new(cx, shared, osd_rx, wm_rx, clip_rx, clip_ui_rx, top)
+                        })
+                    },
                 )
                 .detach_and_log_err(cx);
                 opened += 1;
@@ -690,6 +1044,673 @@ fn main() {
             std::process::exit(0);
         }
     });
+}
+
+// ── clipboard surface ───────────────────────────────────────────────────────
+
+struct ClipboardView {
+    shared: Rc<RefCell<Shared>>,
+    search: Entity<TextField>,
+    _search_obs: Subscription,
+    _search_submit: Subscription,
+    focus: FocusHandle,
+    active_pane: u8, // 0 history, 1 starred
+    query: String,
+    last_query: String,
+    sel_history: Option<usize>,
+    sel_starred: Option<usize>,
+    last_hist_ids: Vec<u64>,
+    last_star_ids: Vec<u64>,
+    hist_scroll: ScrollHandle,
+    star_scroll: ScrollHandle,
+    display_size: Size<Pixels>,
+    layout: ClipLayout,
+    opened_at: Instant,
+}
+
+impl ClipboardView {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        shared: Rc<RefCell<Shared>>,
+        display_size: Size<Pixels>,
+        layout: ClipLayout,
+    ) -> Self {
+        let search = cx.new(|cx| TextField::new(cx, "Search"));
+        let search_obs = cx.observe(&search, |this, _entity, cx| {
+            let text = this.search.read(cx).text.clone();
+            if !text.is_empty() {
+                this.active_pane = 0;
+            }
+            this.query = text;
+            cx.notify();
+        });
+        let search_submit = cx.subscribe(
+            &search,
+            |this: &mut Self, _field, _event: &Submitted, cx| {
+                this.activate_selected(cx);
+            },
+        );
+        let focus = cx.focus_handle();
+        let view_shared = shared.clone();
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
+            let executor = cx.background_executor().clone();
+            executor.timer(Duration::from_millis(90)).await;
+            if this.update(cx, |view, cx| view.tick_sync(cx)).is_err() {
+                break;
+            }
+            let _ = &view_shared;
+        })
+        .detach();
+        let handle = search.read(cx).focus_handle();
+        window.focus(&handle, cx);
+        ClipboardView {
+            shared,
+            search,
+            _search_obs: search_obs,
+            _search_submit: search_submit,
+            focus,
+            active_pane: 0,
+            query: String::new(),
+            last_query: String::new(),
+            sel_history: None,
+            sel_starred: None,
+            last_hist_ids: Vec::new(),
+            last_star_ids: Vec::new(),
+            hist_scroll: ScrollHandle::new(),
+            star_scroll: ScrollHandle::new(),
+            display_size,
+            layout,
+            opened_at: Instant::now(),
+        }
+    }
+
+    fn entries(&self) -> Vec<ClipEntryData> {
+        self.shared.borrow().entries.clone()
+    }
+
+    fn history_items(&self, entries: &[ClipEntryData]) -> Vec<ClipEntryData> {
+        let history: Vec<ClipEntryData> = entries.iter().filter(|e| !e.starred).cloned().collect();
+        let q = self.query.trim().to_lowercase();
+        if q.is_empty() {
+            return history;
+        }
+        let mut hits: Vec<(u8, usize, ClipEntryData)> = Vec::new();
+        for (index, entry) in history.iter().enumerate() {
+            let text = if entry.kind == "text" {
+                entry.preview.clone()
+            } else {
+                entry.mime.clone()
+            };
+            let score = fuzzy_score_clip(&text, &entry.mime, &entry.kind, &q);
+            if score < 99 {
+                hits.push((score, index, entry.clone()));
+            }
+        }
+        hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        hits.into_iter().map(|(_s, _i, e)| e).collect()
+    }
+
+    fn starred_items(&self, entries: &[ClipEntryData]) -> Vec<ClipEntryData> {
+        entries.iter().filter(|e| e.starred).cloned().collect()
+    }
+
+    fn tick_sync(&mut self, cx: &mut Context<Self>) {
+        let entries = self.entries();
+        let hist = self.history_items(&entries);
+        let star = self.starred_items(&entries);
+        let hist_ids: Vec<u64> = hist.iter().map(|e| e.id).collect();
+        let star_ids: Vec<u64> = star.iter().map(|e| e.id).collect();
+        if self.query != self.last_query {
+            self.last_query = self.query.clone();
+            self.sel_history = if hist.is_empty() { None } else { Some(0) };
+        }
+        self.sel_history = clamp_selection(self.sel_history, &self.last_hist_ids, &hist_ids);
+        self.sel_starred = clamp_selection(self.sel_starred, &self.last_star_ids, &star_ids);
+        self.last_hist_ids = hist_ids;
+        self.last_star_ids = star_ids;
+        cx.notify();
+    }
+
+    fn current_items(&self, entries: &[ClipEntryData]) -> Vec<ClipEntryData> {
+        if self.active_pane == 0 {
+            self.history_items(entries)
+        } else {
+            self.starred_items(entries)
+        }
+    }
+
+    fn current_selection(&self) -> Option<usize> {
+        if self.active_pane == 0 {
+            self.sel_history
+        } else {
+            self.sel_starred
+        }
+    }
+
+    fn set_current_selection(&mut self, selection: Option<usize>) {
+        if self.active_pane == 0 {
+            self.sel_history = selection;
+        } else {
+            self.sel_starred = selection;
+        }
+    }
+
+    fn move_selection(&mut self, delta: i64) {
+        let entries = self.entries();
+        let items = self.current_items(&entries);
+        if items.is_empty() {
+            self.set_current_selection(None);
+            return;
+        }
+        let next = match self.current_selection() {
+            None => {
+                if delta > 0 {
+                    0usize
+                } else {
+                    items.len() - 1
+                }
+            }
+            Some(current) => (current as i64 + delta).clamp(0, items.len() as i64 - 1) as usize,
+        };
+        self.set_current_selection(Some(next));
+        if self.active_pane == 0 {
+            self.hist_scroll.scroll_to_item(next);
+        } else {
+            self.star_scroll.scroll_to_item(next);
+        }
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        let handle = {
+            let mut shared = self.shared.borrow_mut();
+            shared.clip_open = false;
+            shared.clip_handle.take()
+        };
+        if let Some(handle) = handle {
+            let _ = handle.update(cx, |_view, window, _cx| window.remove_window());
+        }
+    }
+
+    fn activate_selected(&mut self, cx: &mut Context<Self>) {
+        let entries = self.entries();
+        let items = self.current_items(&entries);
+        let Some(index) = self.current_selection() else {
+            return;
+        };
+        let Some(entry) = items.get(index) else {
+            return;
+        };
+        let id = entry.id;
+        spawn_clip_call(cx, "clipboard.copy", serde_json::json!({"entry": id}));
+        self.close(cx);
+    }
+
+    fn star_selected(&mut self, cx: &mut Context<Self>) {
+        let entries = self.entries();
+        let items = self.current_items(&entries);
+        let Some(index) = self.current_selection() else {
+            return;
+        };
+        let Some(entry) = items.get(index) else {
+            return;
+        };
+        spawn_clip_call(
+            cx,
+            "clipboard.star",
+            serde_json::json!({"entry": entry.id, "starred": !entry.starred}),
+        );
+    }
+
+    fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        let entries = self.entries();
+        let items = self.current_items(&entries);
+        let Some(index) = self.current_selection() else {
+            return;
+        };
+        let Some(entry) = items.get(index) else {
+            return;
+        };
+        spawn_clip_call(
+            cx,
+            "clipboard.delete",
+            serde_json::json!({"entry": entry.id}),
+        );
+    }
+
+    fn copy_entry(&mut self, cx: &mut Context<Self>, id: u64) {
+        spawn_clip_call(cx, "clipboard.copy", serde_json::json!({"entry": id}));
+        self.close(cx);
+    }
+
+    fn star_entry(&mut self, cx: &mut Context<Self>, entry: &ClipEntryData) {
+        spawn_clip_call(
+            cx,
+            "clipboard.star",
+            serde_json::json!({"entry": entry.id, "starred": !entry.starred}),
+        );
+    }
+
+    fn delete_entry(&mut self, cx: &mut Context<Self>, id: u64) {
+        spawn_clip_call(cx, "clipboard.delete", serde_json::json!({"entry": id}));
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let modifiers = &event.keystroke.modifiers;
+        match key {
+            "escape" => {
+                cx.stop_propagation();
+                if self.active_pane != 0 {
+                    self.active_pane = 0;
+                } else if !self.query.is_empty() {
+                    self.query = String::new();
+                    self.search
+                        .update(cx, |field, _cx| field.text = String::new());
+                    self.sel_history = Some(0);
+                } else {
+                    self.close(cx);
+                    return;
+                }
+            }
+            "tab" => {
+                cx.stop_propagation();
+                self.active_pane = 1 - self.active_pane;
+            }
+            "down" => {
+                cx.stop_propagation();
+                self.move_selection(1);
+            }
+            "up" => {
+                cx.stop_propagation();
+                self.move_selection(-1);
+            }
+            "pagedown" => {
+                cx.stop_propagation();
+                self.move_selection(5);
+            }
+            "pageup" => {
+                cx.stop_propagation();
+                self.move_selection(-5);
+            }
+            "home" => {
+                cx.stop_propagation();
+                self.set_current_selection(Some(0));
+            }
+            "end" => {
+                let entries = self.entries();
+                let items = self.current_items(&entries);
+                cx.stop_propagation();
+                self.set_current_selection(if items.is_empty() {
+                    None
+                } else {
+                    Some(items.len() - 1)
+                });
+            }
+            "delete" => {
+                cx.stop_propagation();
+                self.delete_selected(cx);
+            }
+            "s" if modifiers.control || modifiers.alt => {
+                cx.stop_propagation();
+                self.star_selected(cx);
+            }
+            "n" | "j" if modifiers.control => {
+                cx.stop_propagation();
+                self.move_selection(1);
+            }
+            "p" | "k" if modifiers.control => {
+                cx.stop_propagation();
+                self.move_selection(-1);
+            }
+            "right" if self.active_pane == 0 && (modifiers.alt || self.query.trim().is_empty()) => {
+                cx.stop_propagation();
+                self.active_pane = 1;
+            }
+            "left" if self.active_pane == 1 || modifiers.alt => {
+                cx.stop_propagation();
+                self.active_pane = 0;
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    fn card_view(
+        &self,
+        cx: &mut Context<Self>,
+        entry: &ClipEntryData,
+        selected: bool,
+    ) -> gpui::AnyElement {
+        let is_image = entry.kind == "image";
+        let is_text = entry.kind == "text";
+        let copy_id = entry.id;
+        let star_entry = entry.clone();
+        let delete_id = entry.id;
+        let mut card = div()
+            .id(("clip-card", entry.id))
+            .relative()
+            .w_full()
+            .rounded(px(self.layout.card_radius))
+            .cursor_pointer()
+            .overflow_hidden()
+            .border_1()
+            .border_color(rgba(if selected {
+                ACCENT
+            } else if entry.starred {
+                DIM
+            } else {
+                SURFACE_LINE
+            }))
+            .bg(rgba(if selected { 0x2a2e3aff } else { 0x21252fff }))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                this.copy_entry(cx, copy_id);
+            }));
+        if is_image {
+            card = card.h(px(150.)).child(if entry.thumb.is_empty() {
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(rgba(DIM))
+                    .child(entry.mime.clone())
+                    .into_any()
+            } else {
+                img(std::path::PathBuf::from(&entry.thumb))
+                    .id(("clip-img", entry.id))
+                    .w_full()
+                    .h_full()
+                    .object_fit(ObjectFit::Cover)
+                    .into_any()
+            });
+        } else {
+            let meta = if is_text {
+                format!("#{}", entry.id)
+            } else {
+                entry.mime.clone()
+            };
+            let mut col = div().flex().flex_col().gap_1().p_3().pr(px(56.));
+            col = col.child(
+                div()
+                    .text_size(px(10.))
+                    .text_color(rgba(DIM))
+                    .truncate()
+                    .child(meta),
+            );
+            if is_text {
+                col = col.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgba(TEXT))
+                        .whitespace_normal()
+                        .child(entry.preview.clone()),
+                );
+            } else {
+                col = col.child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(TEXT))
+                        .child(human_size(entry.size)),
+                );
+            }
+            card = card.child(col);
+        }
+        if selected {
+            card = card.child(
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .top(px(12.))
+                    .w(px(3.))
+                    .h(px(36.))
+                    .rounded_full()
+                    .bg(rgba(ACCENT)),
+            );
+        }
+        card = card.child(
+            div().absolute().top(px(6.)).right(px(34.)).child(
+                div()
+                    .id(("clip-delete", entry.id))
+                    .size(px(24.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(12.))
+                    .text_color(rgba(DIM))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        cx.stop_propagation();
+                        this.delete_entry(cx, delete_id);
+                    }))
+                    .child("\u{2715}"),
+            ),
+        );
+        card = card.child(
+            div().absolute().top(px(6.)).right(px(6.)).child(
+                div()
+                    .id(("clip-star", entry.id))
+                    .size(px(26.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(15.))
+                    .text_color(rgba(if entry.starred { ACCENT } else { DIM }))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        cx.stop_propagation();
+                        this.star_entry(cx, &star_entry);
+                    }))
+                    .child(if entry.starred {
+                        "\u{2605}"
+                    } else {
+                        "\u{2606}"
+                    }),
+            ),
+        );
+        card.into_any()
+    }
+
+    fn pane_view(
+        &self,
+        cx: &mut Context<Self>,
+        starred: bool,
+        items: &[ClipEntryData],
+        selected: Option<usize>,
+        scroll: &ScrollHandle,
+    ) -> gpui::AnyElement {
+        let active = (starred && self.active_pane == 1) || (!starred && self.active_pane == 0);
+        let pane_index: u64 = if starred { 1 } else { 0 };
+        let mut header = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _event, _window, cx| {
+                    this.active_pane = pane_index as u8;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .text_color(rgba(TEXT))
+                    .child(if starred { "\u{2605}" } else { "\u{1f4cb}" }),
+            )
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(TEXT))
+                    .child(if starred {
+                        t("Starred").to_string()
+                    } else {
+                        t("Clipboard").to_string()
+                    }),
+            );
+        if !starred {
+            header = header.child(div().w(px(260.)).max_w(px(260.)).child(self.search.clone()));
+        }
+        if !items.is_empty() {
+            header = header.child(
+                div()
+                    .ml_auto()
+                    .px_2()
+                    .py_0()
+                    .rounded_full()
+                    .bg(rgba(0x2a2e3aff))
+                    .text_size(px(11.))
+                    .text_color(rgba(DIM))
+                    .child(items.len().to_string()),
+            );
+        }
+        let mut pane = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded(px(self.layout.pane_radius))
+            .border_1()
+            .border_color(rgba(if active { ACCENT } else { SURFACE_LINE }))
+            .bg(rgba(0x14161cff))
+            .child(header);
+        if items.is_empty() {
+            let empty_text = if starred {
+                "Tap the star on an item to keep it here."
+            } else if !self.query.trim().is_empty() {
+                "Nothing here matches that search."
+            } else {
+                "Copy something and it lands here."
+            };
+            pane = pane.child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px_4()
+                    .text_size(px(12.))
+                    .text_color(rgba(DIM))
+                    .child(empty_text.to_string()),
+            );
+        } else {
+            pane = pane.child(div().h(px(1.)).bg(rgba(SURFACE_LINE)));
+            let mut list = div()
+                .id(if starred {
+                    "clip-star-list"
+                } else {
+                    "clip-hist-list"
+                })
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(scroll)
+                .flex()
+                .flex_col()
+                .gap_2();
+            for (index, entry) in items.iter().enumerate() {
+                list = list.child(self.card_view(cx, entry, selected == Some(index)));
+            }
+            pane = pane.child(list);
+        }
+        pane.into_any()
+    }
+}
+
+fn clamp_selection(current: Option<usize>, previous_ids: &[u64], new_ids: &[u64]) -> Option<usize> {
+    if new_ids.is_empty() {
+        return None;
+    }
+    if let Some(index) = current {
+        if let Some(id) = previous_ids.get(index) {
+            if let Some(pos) = new_ids.iter().position(|candidate| candidate == id) {
+                return Some(pos);
+            }
+        }
+        return Some(index.min(new_ids.len() - 1));
+    }
+    None
+}
+
+impl Render for ClipboardView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let entries = self.entries();
+        let history = self.history_items(&entries);
+        let starred = self.starred_items(&entries);
+        let display_w = f32::from(self.display_size.width);
+        let display_h = f32::from(self.display_size.height);
+        let body_w = (1100.0f32).min(display_w * self.layout.width_pct / 100.0);
+        let body_h = (display_h * self.layout.height_pct / 100.0).min(body_w * 0.52);
+        let elapsed = self.opened_at.elapsed().as_secs_f32() * 1000.0;
+        let t = (elapsed / 220.0).clamp(0.0, 1.0);
+        let prog = 1.0 - (1.0 - t).powi(3);
+        let slide = (1.0 - prog) * body_h;
+        let bottom_pad = display_h * self.layout.bottom_pct / 100.0 + slide;
+
+        div()
+            .id("clipboard-root")
+            .relative()
+            .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                this.on_key(event, cx);
+            }))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| {
+                    this.close(cx);
+                }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_end()
+                    .pb(px(bottom_pad))
+                    .child(
+                        div()
+                            .id("clipboard-card")
+                            .w(px(body_w))
+                            .h(px(body_h))
+                            .rounded(px(self.layout.panel_radius))
+                            .border_1()
+                            .border_color(rgba(SURFACE_LINE))
+                            .bg(rgba(0x21252ff2))
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .p_4()
+                            .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                                cx.stop_propagation();
+                            })
+                            .child(div().flex_none().w(px(body_w * 0.6 - 18.0)).h_full().child(
+                                self.pane_view(
+                                    cx,
+                                    false,
+                                    &history,
+                                    self.sel_history,
+                                    &self.hist_scroll.clone(),
+                                ),
+                            ))
+                            .child(div().flex_none().w(px(body_w * 0.4 - 18.0)).h_full().child(
+                                self.pane_view(
+                                    cx,
+                                    true,
+                                    &starred,
+                                    self.sel_starred,
+                                    &self.star_scroll.clone(),
+                                ),
+                            )),
+                    ),
+            )
+    }
 }
 
 #[cfg(test)]
@@ -752,5 +1773,61 @@ mod tests {
         assert_eq!(osd_glyph(OsdKind::Volume, 0.9, true), "\u{1f507}");
         assert_eq!(osd_glyph(OsdKind::Brightness, 0.9, false), "\u{2600}");
         assert_eq!(osd_glyph(OsdKind::Brightness, 0.1, false), "\u{1f319}");
+    }
+    #[test]
+    fn clip_entries_parse_and_split() {
+        let frame = json!({"entries": [
+            {"id": 3, "kind": "text", "mime": "text/plain", "size": 42, "preview": "hello world", "starred": true},
+            {"id": 2, "kind": "image", "mime": "image/png", "size": 9000, "thumb": "/tmp/t.png", "thumbW": 320, "starred": false},
+            {"id": 1, "kind": "binary", "mime": "application/pdf", "size": 2048},
+            {"kind": "text"}
+        ]});
+        let entries = parse_clip_entries(&frame);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].preview, "hello world");
+        assert!(entries[0].starred);
+        assert_eq!(entries[1].thumb, "/tmp/t.png");
+        assert_eq!(entries[2].mime, "application/pdf");
+    }
+
+    #[test]
+    fn clip_layout_clamps_like_qml() {
+        let frame = json!({"widthPercent": 200, "heightPercent": 10, "panelRadius": 99});
+        let layout = parse_clip_layout(&frame);
+        assert_eq!(layout.width_pct, 90.0);
+        assert_eq!(layout.height_pct, 24.0);
+        assert_eq!(layout.panel_radius, 32.0);
+        assert_eq!(layout.card_radius, 9.0);
+        let fallback = parse_clip_layout(&json!({}));
+        assert_eq!(fallback.width_pct, 65.0);
+    }
+
+    #[test]
+    fn fuzzy_tiers_and_human_size() {
+        assert_eq!(
+            fuzzy_score_clip("hello world", "text/plain", "text", "hello"),
+            0
+        );
+        assert_eq!(
+            fuzzy_score_clip("hello world", "text/plain", "text", "world"),
+            1
+        );
+        assert_eq!(
+            fuzzy_score_clip("hello world", "text/plain", "text", "hlo"),
+            2
+        );
+        assert_eq!(fuzzy_score_clip("hello", "image/png", "image", "png"), 1);
+        assert_eq!(fuzzy_score_clip("hello", "text/plain", "text", "zzz"), 99);
+        assert_eq!(human_size(512), "512 B");
+        assert_eq!(human_size(2048), "2.0 KB");
+        assert_eq!(human_size(2097152), "2.0 MB");
+    }
+
+    #[test]
+    fn selection_clamps_and_preserves_by_id() {
+        assert_eq!(clamp_selection(Some(1), &[10, 20, 30], &[30, 20]), Some(1));
+        assert_eq!(clamp_selection(Some(2), &[10, 20, 30], &[10]), Some(0));
+        assert_eq!(clamp_selection(Some(0), &[10], &[]), None);
+        assert_eq!(clamp_selection(None, &[], &[1, 2]), None);
     }
 }

@@ -4,7 +4,7 @@
 //! wallpaper, theme removal, gtk reload, record, power profiles, sounds),
 //! falling back to Go's not-ready errors until they do.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::daemon::Daemon;
 use crate::lifecycle::control;
@@ -181,6 +181,27 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
                 }
                 None => "err power profiles unavailable".to_string(),
             };
+        }
+        "clipboard" if lifecycle::shell_ui_enabled() => {
+            // The GPUI shell-ui owns the clipboard surface: toggle it
+            // over its topic instead of routing to the QS shell. The
+            // seq keeps repeat toggles from being suppressed as
+            // byte-identical frames by the topic.
+            let topic = daemon
+                .topics
+                .get("clipboard-ui")
+                .unwrap_or_else(|| daemon.register_event_topic("clipboard-ui"));
+            static TOGGLE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let seq = TOGGLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            topic.publish_json(&json!({
+                "action": "toggle",
+                "seq": seq,
+                "monitor": daemon.active_monitor()
+            }));
+            // Clear the retained frame so a (re)subscribe does not
+            // replay the toggle and spuriously flip the surface.
+            topic.publish_json(&json!({"action": "idle", "seq": seq}));
+            return "ok".to_string();
         }
         _ => Some(cmd.clone()),
     };

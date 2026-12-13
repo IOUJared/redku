@@ -246,7 +246,7 @@ ShellRoot {
                 }
                 ClipboardSurface {
                     screen: perScreen.modelData
-                    active: clipboardLoader.showNow
+                    active: clipboardLoader.showNow && !Config.styleOwnsClipboard
                     onRequestClose: if (perScreen.st) perScreen.st.clipboardOpen = false
                 }
             }

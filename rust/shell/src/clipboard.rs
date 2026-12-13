@@ -1190,6 +1190,8 @@ pub fn register(daemon: &Daemon) {
     let data_dir = state_dir.join("data");
     mkdir_0700(&data_dir);
     let topic = daemon.register_topic("clipboard");
+    // Shell-ui toggle requests (dispatch "clipboard" when enabled).
+    let _ = daemon.register_event_topic("clipboard-ui");
     let state = Arc::new(ClipState::new(Some(topic), cache, state_dir, data_dir));
     state.load();
     set_global_clip(Arc::clone(&state));
