@@ -75,6 +75,9 @@ Singleton {
     // Same stand-down for the session-confirm dialog when the GPUI
     // shell-ui owns it (daemon sets REDKU_SHELL_UI_CONFIRM=1).
     readonly property bool styleOwnsConfirm: Quickshell.env("REDKU_SHELL_UI_CONFIRM") === "1"
+    // Same stand-down for notifications when the daemon owns the
+    // org.freedesktop.Notifications name (REDKU_SHELL_UI_NOTIFICATIONS=1).
+    readonly property bool styleOwnsNotifications: Quickshell.env("REDKU_SHELL_UI_NOTIFICATIONS") === "1"
     readonly property int styleNotificationMs: 0
 
     function styleOwns(surface) {

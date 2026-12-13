@@ -3,6 +3,8 @@
 //! its own submodule file, declared here with `#[path]` so this chunk
 //! owns exactly these files.
 
+#[path = "notifications.rs"]
+pub mod notifications;
 #[path = "polkit.rs"]
 pub mod polkit;
 #[path = "prompter.rs"]
@@ -18,6 +20,7 @@ use crate::daemon::Daemon;
 
 static PROMPTER: OnceLock<Arc<prompter::PrompterInner>> = OnceLock::new();
 static TRAY: OnceLock<Arc<tray::TrayShared>> = OnceLock::new();
+static NOTIFICATIONS: OnceLock<Arc<notifications::NotifShared>> = OnceLock::new();
 
 /// The live keyring prompter, once started. None until `register_services`
 /// brings it up (or when the session bus/name was unavailable).
@@ -32,6 +35,13 @@ pub fn prompter_handle() -> Option<Arc<prompter::PrompterInner>> {
 #[allow(dead_code)]
 pub fn tray_handle() -> Option<Arc<tray::TrayShared>> {
     TRAY.get().cloned()
+}
+
+/// The live notification server state, once started (only when
+/// `REDKU_NOTIFICATIONS_DAEMON=1`; see notifications.rs).
+#[allow(dead_code)]
+pub fn notifications_handle() -> Option<Arc<notifications::NotifShared>> {
+    NOTIFICATIONS.get().cloned()
 }
 
 /// Wires the focused-output provider (the wm watcher's warm cache) into
@@ -67,6 +77,9 @@ pub async fn register_services(daemon: &Daemon) -> Result<(), String> {
     }
     if let Some(prompter) = prompter::start_prompter().await {
         let _ = PROMPTER.set(prompter);
+    }
+    if let Some(notifications) = notifications::start_notifications(daemon).await {
+        let _ = NOTIFICATIONS.set(notifications);
     }
     polkit::start_polkit(daemon);
     Ok(())

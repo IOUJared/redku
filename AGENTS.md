@@ -295,7 +295,14 @@ the daemon `clipboard` toggle publish on the `clipboard-ui` topic
 when shell-ui is enabled (QS routing otherwise), history/starred
 panes from the daemon clipboard topic, fuzzy search, and copy/star/
 delete over the daemon calls; `REDKU_SHELL_UI_CLIPBOARD=1` stands
-the QML surface down. Known slice
+the QML surface down. The daemon notification server landed next:
+with `REDKU_NOTIFICATIONS_DAEMON=1` in its environment it owns
+`org.freedesktop.Notifications` (zbus), tracks records in memory,
+streams `{notifications:[...]}` frames on the `notifications` topic,
+and serves close/clear/invoke/state socket calls; the QS env gains
+`REDKU_SHELL_UI_NOTIFICATIONS=1` only under the same gate, standing
+the QML NotificationServer down via a Loader. The extra env gate
+folds into shell_ui_enabled when the GPUI popups land. Known slice
 deviations (documented in the crate header): text-glyph icons, unit
 UI scale, surfaces keep their input region while transparent, and
 external volume changes appear only on daemon republishes.

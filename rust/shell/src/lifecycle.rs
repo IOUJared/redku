@@ -274,6 +274,10 @@ pub fn qs_env() -> Vec<String> {
         env.push("REDKU_SHELL_UI_CLIPBOARD=1".to_string());
         env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_CONFIRM="));
         env.push("REDKU_SHELL_UI_CONFIRM=1".to_string());
+        if crate::dbus_services::notifications::notifications_daemon_enabled() {
+            env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_NOTIFICATIONS="));
+            env.push("REDKU_SHELL_UI_NOTIFICATIONS=1".to_string());
+        }
     }
     env
 }
@@ -2156,6 +2160,15 @@ mod tests {
         let want = "REDKU_SHELL_UI_OSD=1".to_string();
         let n = qs_env().iter().filter(|e| *e == &want).count();
         assert_eq!(n, 1);
+        // Notifications flag follows the daemon-service env gate.
+        assert!(!qs_env()
+            .iter()
+            .any(|e| e.starts_with("REDKU_SHELL_UI_NOTIFICATIONS=")));
+        std::env::set_var("REDKU_NOTIFICATIONS_DAEMON", "1");
+        assert!(qs_env()
+            .iter()
+            .any(|e| e == "REDKU_SHELL_UI_NOTIFICATIONS=1"));
+        std::env::remove_var("REDKU_NOTIFICATIONS_DAEMON");
         // without a resolvable binary the flag stays unset (QML keeps OSD)
         std::env::remove_var("REDKU_SHELL_UI_BIN");
         std::env::set_var("PATH", "");

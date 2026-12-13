@@ -32,7 +32,7 @@ Singleton {
     property var popupExpireAt: ({})
 
     // Raw server-tracked notifications (the rail's has-notifs dot reads this).
-    readonly property var tracked: server.trackedNotifications.values
+    readonly property var tracked: serverLoader.item ? serverLoader.item.trackedNotifications.values : []
 
     // All screen-local bars acknowledge the same in-memory notification cursor.
     property double seenMs: 0
@@ -236,6 +236,18 @@ Singleton {
         });
     }
 
+    // The daemon owns the name when REDKU_SHELL_UI_NOTIFICATIONS=1;
+    // the Loader then never creates this server (only one process
+    // may hold org.freedesktop.Notifications).
+    Loader {
+        id: serverLoader
+        active: !Config.styleOwnsNotifications
+        sourceComponent: serverComponent
+    }
+
+    Component {
+        id: serverComponent
+
     NotificationServer {
         id: server
         keepOnReload: true
@@ -269,5 +281,6 @@ Singleton {
             }
             root.trimHistory();
         }
+    }
     }
 }
