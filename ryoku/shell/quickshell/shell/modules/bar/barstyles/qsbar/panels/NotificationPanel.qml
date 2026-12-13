@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import Quickshell.Io
 import Quickshell.Services.Notifications
 import Ryoku.Ui.Singletons
+import shell.services
 
 PanelWindow {
     id: notifPanel
@@ -22,7 +23,19 @@ PanelWindow {
     readonly property int gap: 6
 
     // ── native quickshell notification server ──────────────────────────────
-    // Quickshell becomes its own org.freedesktop.Notifications D-Bus provider
+    // Quickshell becomes its own org.freedesktop.Notifications D-Bus provider,
+    // unless the daemon owns the name (REDKU_SHELL_UI_NOTIFICATIONS=1):
+    // only one process may hold it, so the Loader never creates this
+    // server then (the bar panel reads the daemon feed from the bar slice on).
+    Loader {
+        id: serverLoader
+        active: !Config.styleOwnsNotifications
+        sourceComponent: serverComponent
+    }
+
+    Component {
+        id: serverComponent
+
     NotificationServer {
         id: notifServer
         keepOnReload: true       // survive quickshell hot-reloads
@@ -66,6 +79,7 @@ PanelWindow {
 
             notifPanel.saveCache()
         }
+    }
     }
 
     property var recent: []             // [{key,appName,summary,body,firstSeen}]

@@ -1,8 +1,9 @@
 //! Notification server (`org.freedesktop.Notifications`): the daemon
-//! owns the well-known name when `REDKU_NOTIFICATIONS_DAEMON=1` is set
-//! in its environment (the preparatory gate for the GPUI popups
-//! slice; without it the Quickshell shell's NotificationServer keeps
-//! owning the name exactly as before). Tracks notifications in
+//! owns the well-known name whenever the GPUI shell-ui runs (or
+//! `REDKU_NOTIFICATIONS_DAEMON=1` forces it); without either, the
+//! Quickshell shell's NotificationServer keeps owning the name. If
+//! another server (dunst) already holds it, ownership retries in
+//! the background. Tracks notifications in
 //! memory, streams `{notifications:[...]}` frames (newest first) on
 //! the `notifications` topic, and serves close/invoke intents from
 //! the socket calls `notifications.close|clear|invoke|state`.
@@ -547,13 +548,14 @@ where
     }
 }
 
-/// Whether the daemon should own the notification name: only when
-/// explicitly enabled in its environment (the GPUI popups slice
-/// folds this into the shell-ui enabled check at cutover).
+/// Whether the daemon should own the notification name: the
+/// `REDKU_NOTIFICATIONS_DAEMON=1` env override, or whenever the GPUI
+/// shell-ui will run (its popups consume this feed).
 pub fn notifications_daemon_enabled() -> bool {
     std::env::var(NOTIFICATIONS_DAEMON_ENV)
         .map(|v| v == "1")
         .unwrap_or(false)
+        || crate::lifecycle::shell_ui_enabled()
 }
 
 /// Brings the notification server up on the session bus (when
@@ -597,8 +599,38 @@ pub async fn start_notifications(daemon: &Daemon) -> Option<Arc<NotifShared>> {
     {
         Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {}
         Ok(_) => {
-            eprintln!("redku-shell: notifications disabled: {NOTIF_NAME} held elsewhere");
-            return None;
+            // Another server (dunst on some boxes) holds the name:
+            // keep the object served and retry ownership in the
+            // background so it lands cleanly if that holder exits.
+            eprintln!("redku-shell: notifications name held elsewhere; retrying in background");
+            let retry_shared = Arc::clone(&shared);
+            let retry_conn = conn.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(10));
+                    match retry_conn
+                        .request_name_with_flags(
+                            NOTIF_NAME,
+                            zbus::fdo::RequestNameFlags::DoNotQueue.into(),
+                        )
+                        .await
+                    {
+                        Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {
+                            retry_shared.install_connection(retry_conn);
+                            retry_shared.publish();
+                            eprintln!("redku-shell: notifications name acquired");
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            daemon
+                .topics
+                .install("notifications", Arc::clone(&shared.topic));
+            register_notification_calls(daemon, &shared);
+            shared.publish();
+            return Some(shared);
         }
         Err(err) => {
             eprintln!("redku-shell: notifications disabled: {err}");

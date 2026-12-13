@@ -295,7 +295,16 @@ the daemon `clipboard` toggle publish on the `clipboard-ui` topic
 when shell-ui is enabled (QS routing otherwise), history/starred
 panes from the daemon clipboard topic, fuzzy search, and copy/star/
 delete over the daemon calls; `REDKU_SHELL_UI_CLIPBOARD=1` stands
-the QML surface down. The daemon notification server landed next:
+the QML surface down. The GPUI notification popups followed in
+shell-ui (per-output top-corner stack, Notifs.qml popup model
+ported: dedup-then-front, TTL expiry, DND from shell.json, arrival
+chime, compact/expand cards with actions), folding the daemon
+service gate into shell_ui_enabled: the daemon owns the name
+whenever shell-ui runs (background retry when another server such
+as dunst already holds it), and REDKU_SHELL_UI_NOTIFICATIONS stands
+both QS servers down (the resident Notifs singleton and the QSbar
+panel's legacy store, which the bar slice rewires to the topic).
+The daemon notification server landed next:
 with `REDKU_NOTIFICATIONS_DAEMON=1` in its environment it owns
 `org.freedesktop.Notifications` (zbus), tracks records in memory,
 streams `{notifications:[...]}` frames on the `notifications` topic,
