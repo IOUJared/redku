@@ -872,6 +872,20 @@ impl Shared {
         self.layout_seen = true;
     }
 
+    /// True while time-based visuals are in flight (OSD fade,
+    /// popup enter/leave/countdown). Renders request the next
+    /// vsync frame for as long as this holds, so animations pace
+    /// to the output refresh instead of the poll tick.
+    fn animation_active(&self) -> bool {
+        let target = if self.flashing.is_some() { 1.0 } else { 0.0 };
+        if (self.prog - target).abs() > 0.001 {
+            return true;
+        }
+        self.popups
+            .iter()
+            .any(|popup| popup.leaving_since.is_some() || popup.deadline.is_some())
+    }
+
     fn tick(&mut self, now: Instant) {
         // arm timers
         let due: Vec<&'static str> = self
@@ -2050,7 +2064,9 @@ impl OsdView {
         let view_shared = shared.clone();
         cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
             let executor = cx.background_executor().clone();
-            executor.timer(Duration::from_millis(90)).await;
+            // 16 ms state ingress so flashes land within a frame or
+            // two on high-refresh outputs; idle polls skip notify.
+            executor.timer(Duration::from_millis(16)).await;
             let alive = this.update(cx, |view, cx| {
                 view.poll(cx);
             });
@@ -2078,6 +2094,7 @@ impl OsdView {
         let now = Instant::now();
         let (
             quit,
+            dirty,
             toggle,
             clip_close,
             launcher_toggle,
@@ -2087,9 +2104,11 @@ impl OsdView {
             expire_close,
         ) = {
             let mut shared = self.shared.borrow_mut();
+            let mut drained = false;
             if let Ok(rx) = self.osd_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
                     if frame != Value::Null {
+                        drained = true;
                         shared.apply_osd_frame(&frame, now);
                     }
                 }
@@ -2097,6 +2116,7 @@ impl OsdView {
             if let Ok(rx) = self.wm_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
                     if frame != Value::Null {
+                        drained = true;
                         shared.apply_wm_frame(&frame, now);
                     }
                 }
@@ -2104,6 +2124,7 @@ impl OsdView {
             if let Ok(rx) = self.clip_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
                     if frame != Value::Null {
+                        drained = true;
                         shared.apply_clipboard_frame(&frame);
                     }
                 }
@@ -2111,6 +2132,7 @@ impl OsdView {
             if let Ok(rx) = self.clip_ui_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
                     if frame != Value::Null {
+                        drained = true;
                         shared.apply_clipboard_ui_frame(&frame);
                     }
                 }
@@ -2118,6 +2140,7 @@ impl OsdView {
             if let Ok(rx) = self.confirm_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
                     if frame != Value::Null {
+                        drained = true;
                         shared.apply_confirm_frame(&frame);
                     }
                 }
@@ -2125,6 +2148,7 @@ impl OsdView {
             if let Ok(rx) = self.notif_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
                     if frame != Value::Null {
+                        drained = true;
                         shared.apply_notifications_frame(&frame, now);
                     }
                 }
@@ -2132,6 +2156,7 @@ impl OsdView {
             if let Ok(rx) = self.settings_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
                     if frame != Value::Null {
+                        drained = true;
                         shared.apply_settings_frame(&frame);
                     }
                 }
@@ -2139,6 +2164,7 @@ impl OsdView {
             if let Ok(rx) = self.launcher_rx.lock() {
                 while let Ok(frame) = rx.try_recv() {
                     if frame != Value::Null {
+                        drained = true;
                         shared.apply_launcher_ui_frame(&frame);
                     }
                 }
@@ -2151,8 +2177,18 @@ impl OsdView {
             let confirm = shared.confirm_pending.take();
             let chime = shared.pending_chime.take();
             let expire_close = std::mem::take(&mut shared.pending_expire_close);
+            let dirty = drained
+                || toggle
+                || clip_close
+                || launcher_toggle
+                || launcher_close
+                || confirm.is_some()
+                || chime.is_some()
+                || !expire_close.is_empty()
+                || shared.animation_active();
             (
                 shared.quit_requested,
+                dirty,
                 toggle,
                 clip_close,
                 launcher_toggle,
@@ -2193,7 +2229,9 @@ impl OsdView {
         if quit {
             std::process::exit(0);
         }
-        cx.notify();
+        if dirty {
+            cx.notify();
+        }
     }
 
     /// Drops the clipboard window the view asked to close (its own
@@ -2720,8 +2758,15 @@ impl OsdView {
 }
 
 impl Render for OsdView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        // Advance time-based state at frame pace, and keep asking
+        // for the next vsync frame while an animation is in flight
+        // (the compositor paces callbacks per output refresh).
+        self.shared.borrow_mut().tick(Instant::now());
         let shared = self.shared.borrow();
+        if shared.animation_active() {
+            window.request_animation_frame();
+        }
         if self.top {
             self.render_top(&shared)
         } else {
@@ -3591,7 +3636,7 @@ fn clamp_selection(current: Option<usize>, previous_ids: &[u64], new_ids: &[u64]
 }
 
 impl Render for ClipboardView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entries = self.entries();
         let history = self.history_items(&entries);
         let starred = self.starred_items(&entries);
@@ -3601,6 +3646,9 @@ impl Render for ClipboardView {
         let body_h = (display_h * self.layout.height_pct / 100.0).min(body_w * 0.52);
         let elapsed = self.opened_at.elapsed().as_secs_f32() * 1000.0;
         let t = (elapsed / 220.0).clamp(0.0, 1.0);
+        if t < 1.0 {
+            window.request_animation_frame();
+        }
         let prog = 1.0 - (1.0 - t).powi(3);
         let slide = (1.0 - prog) * body_h;
         let bottom_pad = display_h * self.layout.bottom_pct / 100.0 + slide;
@@ -4128,12 +4176,15 @@ impl LauncherView {
 }
 
 impl Render for LauncherView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let display_w = f32::from(self.display_size.width);
         let display_h = f32::from(self.display_size.height);
         let panel_w = (680.0f32).min(display_w * 0.92);
         let elapsed = self.opened_at.elapsed().as_secs_f32() * 1000.0;
         let phase = (elapsed / 180.0).clamp(0.0, 1.0);
+        if phase < 1.0 {
+            window.request_animation_frame();
+        }
         let prog = 1.0 - (1.0 - phase).powi(3);
         let slide = (1.0 - prog) * 36.0;
 
@@ -4868,13 +4919,24 @@ impl NotifPopupView {
 }
 
 impl Render for NotifPopupView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (popups, position) = {
             let shared = self.shared.borrow();
             (shared.popups.clone(), shared.notif_position.clone())
         };
         if popups.is_empty() {
             return div().size_full().into_any();
+        }
+        // Enter/leave transitions and countdown bars are
+        // elapsed-based: keep pace with the output refresh while
+        // any card is animating or counting down.
+        let animating = popups.iter().any(|popup| {
+            popup.leaving_since.is_some()
+                || popup.deadline.is_some()
+                || popup.arrived_at.elapsed() < Duration::from_millis(420)
+        });
+        if animating {
+            window.request_animation_frame();
         }
         let now = Instant::now();
         let ordered: Vec<&PopupEntry> = if position == "BottomRight" {
@@ -5460,5 +5522,33 @@ mod tests {
             );
         }
         assert_eq!(ACTION_CATALOG.len(), 22);
+    }
+
+    #[test]
+    fn animation_active_tracks_prog_and_popups() {
+        let mut shared = Shared::default();
+        assert!(!shared.animation_active(), "idle surface");
+
+        shared.flashing = Some(OsdKind::Volume);
+        assert!(shared.animation_active(), "fading in");
+        shared.prog = 1.0;
+        assert!(!shared.animation_active(), "settled shown");
+        shared.flashing = None;
+        assert!(shared.animation_active(), "fading out");
+        shared.prog = 0.0;
+        assert!(!shared.animation_active());
+
+        shared.popups.push(PopupEntry {
+            record: NotifRecordData::default(),
+            arrived_at: Instant::now(),
+            deadline: Some(Instant::now() + Duration::from_secs(5)),
+            ttl_ms: 5000,
+            leaving_since: None,
+        });
+        assert!(shared.animation_active(), "countdown running");
+        shared.popups[0].deadline = None;
+        assert!(!shared.animation_active(), "settled popup card");
+        shared.popups[0].leaving_since = Some(Instant::now());
+        assert!(shared.animation_active(), "leaving transition");
     }
 }
