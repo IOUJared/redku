@@ -315,7 +315,7 @@ impl Render for TextField {
                 .flex()
                 .flex_row()
                 .child(before.to_string())
-                .child(div().text_color(caret_color).child("\u{2588}"))
+                .child(div().text_color(caret_color).child("\u{258e}"))
                 .child(after.to_string())
                 .into_any_element()
         } else {
