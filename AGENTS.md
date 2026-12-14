@@ -329,6 +329,13 @@ it, Hub fallback otherwise; destructive items route through the
 existing confirm dialog via `confirm.request`, Lock runs the daemon
 lock verb). The confirm dialog's own close had the same deferred-
 close bug and now uses the poll-dropped pattern too.
+The Hub preloads resident: the daemon supervises `redku-hub-ui
+--preload` (the `hub` component) with its window parked on
+`special:hub` by window rule; `hub open` signals show over
+`redku-hub-ui.sock` and summons it to the current workspace (14 ms
+measured, vs ~250 ms cold spawn), `hub close` parks it back with
+window.hide, and the process survives window close under
+`QuitMode::Explicit` (destroyed windows recreate on next open).
 The daemon notification server landed next:
 with `REDKU_NOTIFICATIONS_DAEMON=1` in its environment it owns
 `org.freedesktop.Notifications` (zbus), tracks records in memory,
