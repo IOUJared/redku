@@ -261,3 +261,13 @@ hl.window_rule({
     workspace = "special:sharebar silent",
     no_focus  = true,
 })
+
+-- The Hub UI preloads resident on a special workspace nobody opens
+-- (redku-hub-ui --preload, supervised by the shell daemon): `hub open`
+-- summons it to the current workspace, `hub close` parks it back with
+-- window.hide. "silent" is load-bearing, as with sharebar above.
+hl.window_rule({
+    name      = "park-hub-ui-preload",
+    match     = { class = "^redku-hub-ui$" },
+    workspace = "special:hub silent",
+})

@@ -31,6 +31,14 @@ pub struct WmCache {
 }
 
 impl WmCache {
+    /// Clone of the cached window list (empty on a poisoned lock).
+    pub fn windows_snapshot(&self) -> Vec<redku_wm_protocol::Window> {
+        self.inner
+            .lock()
+            .map(|inner| inner.windows.clone())
+            .unwrap_or_default()
+    }
+
     pub fn active_monitor(&self) -> String {
         self.inner
             .lock()

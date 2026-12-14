@@ -149,6 +149,13 @@ pub const COMPONENTS: &[Component] = &[
         name: "shell-ui",
         persistent: true,
     },
+    // GPUI Hub (redku-hub-ui --preload): resident hidden instance so
+    // the first `hub open` shows instantly instead of paying a cold
+    // process spawn; open/close signal it over its socket.
+    Component {
+        name: "hub",
+        persistent: true,
+    },
 ];
 
 pub const SHELL_UI_BIN: &str = "redku-shell-ui";
@@ -193,6 +200,38 @@ fn shell_ui_binary_in(
     let path_var = path_var?;
     crate::lifecycle::control::find_executable_on_path(
         SHELL_UI_BIN,
+        std::env::split_paths(&path_var),
+    )
+}
+
+/// Resolves the GPUI Hub binary: a sibling of the running daemon
+/// binary, else PATH (the packaged layout puts both in /usr/bin).
+pub fn hub_ui_binary() -> Option<PathBuf> {
+    hub_ui_binary_in(
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(PathBuf::from)),
+        std::env::var_os("PATH"),
+    )
+}
+
+fn hub_ui_binary_in(
+    exe_dir: Option<PathBuf>,
+    path_var: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(dir) = exe_dir {
+        let sibling = dir.join(crate::lifecycle::control::GPUI_HUB_BIN);
+        if std::fs::metadata(&sibling)
+            .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+        {
+            return Some(sibling);
+        }
+    }
+    let path_var = path_var?;
+    crate::lifecycle::control::find_executable_on_path(
+        crate::lifecycle::control::GPUI_HUB_BIN,
         std::env::split_paths(&path_var),
     )
 }
@@ -598,6 +637,19 @@ async fn supervise(daemon: Arc<Daemon>, name: String) {
         let mut cmd = if name == "shell-ui" {
             match shell_ui_binary() {
                 Some(bin) => tokio::process::Command::new(bin),
+                None => {
+                    sleep_or_quit(&daemon, backoff).await;
+                    backoff = cap_dur(backoff * 2, Duration::from_secs(30));
+                    continue;
+                }
+            }
+        } else if name == "hub" {
+            match hub_ui_binary() {
+                Some(bin) => {
+                    let mut cmd = tokio::process::Command::new(bin);
+                    cmd.arg("--preload");
+                    cmd
+                }
                 None => {
                     sleep_or_quit(&daemon, backoff).await;
                     backoff = cap_dur(backoff * 2, Duration::from_secs(30));
@@ -2138,6 +2190,37 @@ mod tests {
                 Some(std::ffi::OsString::new())
             ),
             Some(sibling_bin)
+        );
+    }
+
+    #[test]
+    fn hub_ui_binary_resolution_order() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = temp_dir("hub-ui-bin");
+        let mk_bin = |dir: &Path| {
+            std::fs::create_dir_all(dir).unwrap();
+            let path = dir.join(crate::lifecycle::control::GPUI_HUB_BIN);
+            std::fs::write(&path, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let sibling_bin = mk_bin(&base.join("sibling"));
+        let path_bin = mk_bin(&base.join("pathbin"));
+        let path_var = path_bin.parent().unwrap().as_os_str().to_owned();
+        // sibling wins over PATH
+        assert_eq!(
+            hub_ui_binary_in(Some(base.join("sibling")), Some(path_var.clone())),
+            Some(sibling_bin)
+        );
+        // PATH fallback
+        assert_eq!(
+            hub_ui_binary_in(Some(base.join("nowhere")), Some(path_var)),
+            Some(path_bin)
+        );
+        // nothing anywhere
+        assert_eq!(
+            hub_ui_binary_in(Some(base.join("nowhere")), Some(std::ffi::OsString::new())),
+            None
         );
     }
 

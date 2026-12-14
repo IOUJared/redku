@@ -9,6 +9,16 @@
 //! Config (hub.toml get/set through the backend — the text-entry
 //! proof), and Status. The QML Hub remains the shipped frontend until
 //! a section-for-section cutover.
+//!
+//! `--preload` (spawned by the shell daemon at login as the supervised
+//! `hub` component): the window is built hidden to warm GPUI
+//! pipelines/glyphs, the process stays resident under
+//! `QuitMode::Explicit`, and a small Unix socket
+//! (`$XDG_RUNTIME_DIR/redku-hub-ui.sock`, lines `show`/`hide`/`quit`)
+//! drives show/hide — the window rule parks it on `special:hub`,
+//! the daemon summons it on open and parks it back on close, so the
+//! first `hub open` is near-instant instead of a cold process spawn
+//! (~250 ms measured).
 
 mod backend;
 mod live;
@@ -31,9 +41,14 @@ mod page_window;
 /// paths keep working across the hub pages.
 pub(crate) use redku_text_field as text_field;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::Duration;
+
 use gpui::{
-    actions, div, prelude::*, px, rgb, rgba, size, white, App, Bounds, Context, Entity, FontWeight,
-    KeyBinding, Render, Window, WindowBounds, WindowOptions,
+    actions, div, prelude::*, px, rgb, rgba, size, white, AnyWindowHandle, App, Bounds, Context,
+    Entity, FontWeight, KeyBinding, QuitMode, Render, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use redku_i18n::t;
@@ -633,8 +648,132 @@ impl Render for Hub {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HubCmd {
+    Show,
+    Hide,
+    Quit,
+}
+
+type HubSlot = Rc<RefCell<Option<AnyWindowHandle>>>;
+
+fn hub_sock_path() -> Option<std::path::PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+    Some(std::path::PathBuf::from(runtime).join("redku-hub-ui.sock"))
+}
+
+/// Socket listener thread (preload mode): one command per connection.
+fn hub_socket_loop(tx: mpsc::Sender<HubCmd>) {
+    let Some(path) = hub_sock_path() else {
+        return;
+    };
+    let _ = std::fs::remove_file(&path);
+    let Ok(listener) = std::os::unix::net::UnixListener::bind(&path) else {
+        return;
+    };
+    for conn in listener.incoming() {
+        let Ok(conn) = conn else {
+            continue;
+        };
+        use std::io::{BufRead, BufReader};
+        let mut reader = BufReader::new(conn);
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            continue;
+        }
+        let cmd = match line.trim() {
+            "show" => HubCmd::Show,
+            "hide" => HubCmd::Hide,
+            "quit" => HubCmd::Quit,
+            _ => continue,
+        };
+        if tx.send(cmd).is_err() {
+            return;
+        }
+    }
+}
+
+fn open_hub_window(cx: &mut App, show: bool, slot: &HubSlot, preload: bool) {
+    let bounds = Bounds::centered(None, size(px(1240.), px(880.)), cx);
+    let slot2 = slot.clone();
+    cx.open_window(
+        WindowOptions {
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some("Redku Hub".into()),
+                ..Default::default()
+            }),
+            focus: show,
+            show,
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            app_id: Some("redku-hub-ui".to_string()),
+            ..Default::default()
+        },
+        move |window, cx| {
+            *slot2.borrow_mut() = Some(window.window_handle());
+            if preload {
+                let slot3 = slot2.clone();
+                window.on_window_should_close(cx, move |_window, _cx| {
+                    *slot3.borrow_mut() = None;
+                    true
+                });
+            }
+            cx.new(|cx| Hub::new(window, cx))
+        },
+    )
+    .detach_and_log_err(cx);
+}
+
+/// Preload mode: drain socket commands on a short timer and show,
+/// hide, or quit without process exit. The window rule parks the
+/// warm window on `special:hub` (a `show: false` toplevel still
+/// maps on Wayland); the daemon summons/parks it with wm acts.
+fn start_preload_loop(cx: &mut App, slot: HubSlot) {
+    let (tx, rx) = mpsc::channel::<HubCmd>();
+    std::thread::spawn(move || hub_socket_loop(tx));
+    let rx = Rc::new(std::sync::Mutex::new(rx));
+    cx.spawn(async move |cx| loop {
+        cx.background_executor()
+            .timer(Duration::from_millis(40))
+            .await;
+        let cmds: Vec<HubCmd> = {
+            let rx = rx.lock().unwrap_or_else(|e| e.into_inner());
+            std::iter::from_fn(|| rx.try_recv().ok()).collect()
+        };
+        if cmds.is_empty() {
+            continue;
+        }
+        cx.update(|cx| {
+            for cmd in cmds {
+                match cmd {
+                    HubCmd::Show => {
+                        let existing = *slot.borrow();
+                        match existing {
+                            Some(handle) => {
+                                let _ = handle.update(cx, |_view, window, _cx| {
+                                    window.activate_window();
+                                });
+                            }
+                            None => open_hub_window(cx, true, &slot, true),
+                        }
+                    }
+                    HubCmd::Hide => {
+                        if let Some(handle) = *slot.borrow() {
+                            let _ = handle.update(cx, |_view, window, _cx| {
+                                window.minimize_window();
+                            });
+                        }
+                    }
+                    HubCmd::Quit => cx.quit(),
+                }
+            }
+        });
+    })
+    .detach();
+}
+
 fn main() {
-    application().run(|cx: &mut App| {
+    let preload = std::env::args().any(|arg| arg == "--preload");
+    application().run(move |cx: &mut App| {
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("ctrl-q", Quit, None),
@@ -649,19 +788,13 @@ fn main() {
             KeyBinding::new("cmd-a", text_field::SelectAll, None),
         ]);
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
-        let bounds = Bounds::centered(None, size(px(1240.), px(880.)), cx);
-        cx.open_window(
-            WindowOptions {
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("Redku Hub".into()),
-                    ..Default::default()
-                }),
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                app_id: Some("redku-hub-ui".to_string()),
-                ..Default::default()
-            },
-            |window, cx| cx.new(|cx| Hub::new(window, cx)),
-        )
-        .detach_and_log_err(cx);
+        if preload {
+            cx.set_quit_mode(QuitMode::Explicit);
+        }
+        let slot: HubSlot = Rc::new(RefCell::new(None));
+        open_hub_window(cx, !preload, &slot, preload);
+        if preload {
+            start_preload_loop(cx, slot);
+        }
     });
 }

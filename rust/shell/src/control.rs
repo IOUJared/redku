@@ -227,12 +227,57 @@ fn gpui_hub_pids() -> Vec<u32> {
     pids
 }
 
-/// qs selector for the Hub: by repo path in a checkout, by config name
-/// when deployed.
+/// Socket of the preloaded Hub instance (see hub-ui `--preload`).
+fn hub_sock_path() -> Option<PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+    Some(PathBuf::from(runtime).join("redku-hub-ui.sock"))
+}
+
+/// Sends one command line (`show`/`hide`/`quit`) to the preloaded
+/// Hub instance. False when no preload listener is reachable (a
+/// plain visible instance, or none at all).
+fn hub_signal(cmd: &str) -> bool {
+    use std::io::Write;
+    let Some(path) = hub_sock_path() else {
+        return false;
+    };
+    let Ok(mut conn) = std::os::unix::net::UnixStream::connect(&path) else {
+        return false;
+    };
+    let _ = conn.set_write_timeout(Some(std::time::Duration::from_secs(2)));
+    conn.write_all(cmd.as_bytes()).is_ok() && conn.write_all(b"\n").is_ok()
+}
+
+/// True when a running Hub process was started with `--preload`
+/// (the supervised resident instance; its window starts hidden).
+fn gpui_hub_preload_running() -> bool {
+    gpui_hub_pids().iter().any(|pid| {
+        std::fs::read(format!("/proc/{pid}/cmdline"))
+            .map(|raw| raw.split(|b| *b == 0).any(|arg| arg == b"--preload"))
+            .unwrap_or(false)
+    })
+}
+
+/// The window id of the Hub window in a wm snapshot, if mapped.
+fn hub_window_addr(windows: &[redku_wm_protocol::Window]) -> Option<String> {
+    windows
+        .iter()
+        .find(|window| window.app_id == GPUI_HUB_BIN)
+        .map(|window| window.id.clone())
+}
+
+fn daemon_hub_window_addr(daemon: &Daemon) -> Option<String> {
+    hub_window_addr(&daemon.wm_cache.windows_snapshot())
+}
+
 /// Hub open/close. The GPUI Hub (`redku-hub-ui`) is the only frontend:
-/// open focuses the running instance (app-id) or spawns it detached;
-/// close SIGTERMs it. The section argument has no GPUI nav ipc yet and
-/// is ignored. Fire-and-forget.
+/// with a preloaded resident instance (the supervised `hub`
+/// component, window parked on `special:hub` by rule), open signals
+/// show and summons it to the current workspace, close parks it back
+/// with window.hide; otherwise open focuses the running instance
+/// (app-id) or spawns it detached (then summons), and close SIGTERMs
+/// it. The section argument has no GPUI nav ipc yet and is ignored.
+/// Fire-and-forget.
 pub fn hub(daemon: &Daemon, sub: &str, section: &str) -> String {
     let _ = section;
     match sub {
@@ -243,7 +288,44 @@ pub fn hub(daemon: &Daemon, sub: &str, section: &str) -> String {
             let wmc = std::sync::Arc::clone(&daemon.wmc);
             std::thread::spawn(move || {
                 if !gpui_hub_pids().is_empty() {
-                    let _ = wmc.act(redku_wm_protocol::ACTION_APP_FOCUS, &[GPUI_HUB_BIN]);
+                    if gpui_hub_preload_running() {
+                        // Resident preload parked on special:hub:
+                        // signal show (retry briefly while it
+                        // finishes starting), then summon it here.
+                        let deadline =
+                            std::time::Instant::now() + std::time::Duration::from_secs(5);
+                        loop {
+                            if hub_signal("show") {
+                                break;
+                            }
+                            if std::time::Instant::now() >= deadline {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                        }
+                        // Summon may need retries: after an X-close
+                        // the show signal recreates the window on
+                        // special:hub first, and summon by title
+                        // fails until it maps.
+                        let summon_deadline =
+                            std::time::Instant::now() + std::time::Duration::from_secs(5);
+                        loop {
+                            if wmc
+                                .act(redku_wm_protocol::ACTION_WINDOW_SUMMON, &["Redku Hub"])
+                                .is_ok()
+                            {
+                                break;
+                            }
+                            if std::time::Instant::now() >= summon_deadline {
+                                let _ =
+                                    wmc.act(redku_wm_protocol::ACTION_APP_FOCUS, &[GPUI_HUB_BIN]);
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(200));
+                        }
+                    } else {
+                        let _ = wmc.act(redku_wm_protocol::ACTION_APP_FOCUS, &[GPUI_HUB_BIN]);
+                    }
                     return;
                 }
                 let mut child = match std::process::Command::new(path)
@@ -255,12 +337,52 @@ pub fn hub(daemon: &Daemon, sub: &str, section: &str) -> String {
                     Ok(child) => child,
                     Err(_) => return,
                 };
+                // The window rule parks the fresh window on
+                // special:hub; summon it as soon as it maps.
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                loop {
+                    if wmc
+                        .act(redku_wm_protocol::ACTION_WINDOW_SUMMON, &["Redku Hub"])
+                        .is_ok()
+                    {
+                        break;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
                 let _ = child.wait();
             });
             "ok".to_string()
         }
         "close" => {
+            let daemon_arc = daemon.arc();
             std::thread::spawn(move || {
+                if gpui_hub_preload_running() {
+                    // Resident preload: park the window back on the
+                    // hide workspace; the process stays alive.
+                    let _ = hub_signal("hide");
+                    if let Some(daemon) = daemon_arc {
+                        let wmc = std::sync::Arc::clone(&daemon.wmc);
+                        let deadline =
+                            std::time::Instant::now() + std::time::Duration::from_secs(2);
+                        loop {
+                            match daemon_hub_window_addr(&daemon) {
+                                Some(addr)
+                                    if wmc
+                                        .act(redku_wm_protocol::ACTION_WINDOW_HIDE, &[&addr])
+                                        .is_ok() =>
+                                {
+                                    break;
+                                }
+                                _ if std::time::Instant::now() >= deadline => break,
+                                _ => std::thread::sleep(std::time::Duration::from_millis(150)),
+                            }
+                        }
+                    }
+                    return;
+                }
                 if gpui_hub_path().is_some() {
                     for pid in gpui_hub_pids() {
                         let _ = std::process::Command::new("kill")
@@ -378,6 +500,25 @@ mod tests {
     }
 
     #[test]
+    fn hub_window_addr_by_app_id() {
+        let windows = vec![
+            redku_wm_protocol::Window {
+                id: "0x1".to_string(),
+                app_id: "firefox".to_string(),
+                ..Default::default()
+            },
+            redku_wm_protocol::Window {
+                id: "0x2".to_string(),
+                app_id: GPUI_HUB_BIN.to_string(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(hub_window_addr(&windows).as_deref(), Some("0x2"));
+        assert_eq!(hub_window_addr(&windows[..1]), None);
+        assert_eq!(hub_window_addr(&[]), None);
+    }
+
+    #[test]
     fn gpui_hub_cmdline_matching() {
         assert!(cmdline_is_gpui_hub(b"/usr/bin/redku-hub-ui\0"));
         assert!(cmdline_is_gpui_hub(b"redku-hub-ui\0--flag\0"));
@@ -406,5 +547,39 @@ mod tests {
             Some(candidate.clone())
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hub_signal_reaches_listener() {
+        use std::io::{BufRead, BufReader};
+        let _guard = crate::settings::test_support::env_lock();
+        let saved = std::env::var_os("XDG_RUNTIME_DIR");
+        let dir = std::env::temp_dir().join(format!("redku-hub-sig-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        std::env::set_var("XDG_RUNTIME_DIR", &dir);
+        let sock = dir.join("redku-hub-ui.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).expect("bind hub sock");
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            if let Ok((conn, _)) = listener.accept() {
+                let mut reader = BufReader::new(conn);
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_ok() {
+                    let _ = tx.send(line.trim().to_string());
+                }
+            }
+        });
+        assert!(hub_signal("show"), "signal delivered");
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("listener received command");
+        assert_eq!(got, "show");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!hub_signal("show"), "no listener after cleanup");
+        match saved {
+            Some(value) => std::env::set_var("XDG_RUNTIME_DIR", value),
+            None => std::env::remove_var("XDG_RUNTIME_DIR"),
+        }
     }
 }
