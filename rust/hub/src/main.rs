@@ -166,7 +166,7 @@ struct Hub {
 }
 
 impl Hub {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Hub {
+    fn new(window: &mut Window, cx: &mut Context<Self>, preload: bool) -> Hub {
         let key_field = cx.new(|cx| TextField::new(cx, "config key (e.g. section)"));
         let value_field = cx.new(|cx| TextField::new(cx, "value"));
         let advanced = backend::config_get("advanced")
@@ -201,8 +201,17 @@ impl Hub {
         };
         hub.refresh_status();
         // The initial section's page is created up front; the rest are
-        // lazy on first select.
+        // lazy on first select. In preload mode every page is built
+        // up front instead (constructors load synchronously — the GPU
+        // page alone measured ~1.2 s — so first visits stay instant;
+        // their live poll loops then run as they would after a visit).
         hub.keybinds_page = Some(cx.new(page_keybinds::KeybindsPage::new));
+        if preload {
+            for section in Section::all() {
+                hub.select(*section, window, cx);
+            }
+            hub.select(Section::Keybinds, window, cx);
+        }
         window.focus(&hub.key_field.read(cx).focus_handle(), cx);
         hub
     }
@@ -717,7 +726,7 @@ fn open_hub_window(cx: &mut App, show: bool, slot: &HubSlot, preload: bool) {
                     true
                 });
             }
-            cx.new(|cx| Hub::new(window, cx))
+            cx.new(|cx| Hub::new(window, cx, preload))
         },
     )
     .detach_and_log_err(cx);

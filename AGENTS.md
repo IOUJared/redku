@@ -336,6 +336,13 @@ The Hub preloads resident: the daemon supervises `redku-hub-ui
 measured, vs ~250 ms cold spawn), `hub close` parks it back with
 window.hide, and the process survives window close under
 `QuitMode::Explicit` (destroyed windows recreate on next open).
+Preload mode also pre-builds every Hub page at startup (constructors
+load synchronously through the backend; Graphics & Power measured
+1.18 s, Window Manager 348 ms, so first visits now paint instantly,
+and idle CPU stayed ~0 with all pages resident). Shell-ui warms
+every dynamic surface the same way (hidden create+drop at startup
+for launcher, clipboard, power menu, confirm, and popup windows;
+all first opens measured ≤45 ms in a fresh process).
 The daemon notification server landed next:
 with `REDKU_NOTIFICATIONS_DAEMON=1` in its environment it owns
 `org.freedesktop.Notifications` (zbus), tracks records in memory,

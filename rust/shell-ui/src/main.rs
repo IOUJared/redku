@@ -3049,6 +3049,41 @@ fn estimate_lines(text: &str, chars_per_line: usize) -> usize {
     lines.max(1)
 }
 
+/// Builds one hidden surface window to pay GPUI's per-process
+/// cold-start (pipelines, glyphs, image decode) at startup, then
+/// drops it shortly after. `build` mirrors the view constructor the
+/// real open path passes to `open_window`.
+fn warm_window<V>(
+    cx: &mut App,
+    mut options: WindowOptions,
+    build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
+) where
+    V: Render + 'static,
+{
+    options.show = false;
+    options.focus = false;
+    let slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> = Rc::new(RefCell::new(None));
+    let slot2 = slot.clone();
+    cx.open_window(options, move |window, cx| {
+        *slot2.borrow_mut() = Some(window.window_handle());
+        cx.new(|cx| build(window, cx))
+    })
+    .detach_and_log_err(cx);
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(Duration::from_millis(600))
+            .await;
+        if let Some(handle) = *slot.borrow() {
+            cx.update(|cx| {
+                let _ = handle.update(cx, |_view, window, _cx| {
+                    window.remove_window();
+                });
+            });
+        }
+    })
+    .detach();
+}
+
 fn main() {
     let preview = parse_preview_args();
     let shared = Rc::new(RefCell::new(Shared::default()));
@@ -3224,54 +3259,98 @@ fn main() {
         }
         // Warm-up: the first focused-surface window in a fresh
         // process pays ~100 ms of pipeline/glyph/image cold-start.
-        // Build (never show) one launcher window at startup and drop
-        // it shortly after, so the first real open is instant.
+        // Build (never show) one hidden window per dynamic surface
+        // at startup and drop each shortly after, so every first
+        // real open is instant.
         if let Some(display) = displays.first() {
             let bounds = display.bounds();
             let display_id = display.id();
-            let warm_shared = shared.clone();
-            let slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> = Rc::new(RefCell::new(None));
-            let slot2 = slot.clone();
             let warm_size = bounds.size;
-            cx.open_window(
+            let full_options = |namespace: &str,
+                                layer: Layer,
+                                interactivity: KeyboardInteractivity|
+             -> WindowOptions {
                 WindowOptions {
                     titlebar: None,
-                    focus: false,
-                    show: false,
                     display_id: Some(display_id),
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_background: WindowBackgroundAppearance::Transparent,
                     kind: WindowKind::LayerShell(LayerShellOptions {
-                        namespace: "launcher".to_string(),
-                        layer: Layer::Overlay,
+                        namespace: namespace.to_string(),
+                        layer,
                         anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
                         exclusive_zone: Some(px(0.)),
                         exclusive_edge: None,
                         margin: None,
-                        keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                        keyboard_interactivity: interactivity,
                     }),
                     app_id: Some("redku-shell-ui".to_string()),
                     ..Default::default()
-                },
-                move |window, cx| {
-                    *slot2.borrow_mut() = Some(window.window_handle());
-                    cx.new(|cx| LauncherView::new(window, cx, warm_shared, warm_size))
-                },
-            )
-            .detach_and_log_err(cx);
-            cx.spawn(async move |cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(1500))
-                    .await;
-                if let Some(handle) = *slot.borrow() {
-                    cx.update(|cx| {
-                        let _ = handle.update(cx, |_view, window, _cx| {
-                            window.remove_window();
-                        });
-                    });
                 }
-            })
-            .detach();
+            };
+            {
+                let s = shared.clone();
+                warm_window(
+                    cx,
+                    full_options("launcher", Layer::Overlay, KeyboardInteractivity::Exclusive),
+                    move |window, cx| LauncherView::new(window, cx, s, warm_size),
+                );
+            }
+            {
+                let s = shared.clone();
+                let layout = s.borrow().clip_layout;
+                warm_window(
+                    cx,
+                    full_options("clipboard", Layer::Overlay, KeyboardInteractivity::OnDemand),
+                    move |window, cx| ClipboardView::new(window, cx, s, warm_size, layout),
+                );
+            }
+            {
+                let s = shared.clone();
+                warm_window(
+                    cx,
+                    full_options("redku-dialog", Layer::Top, KeyboardInteractivity::Exclusive),
+                    move |window, cx| PowerMenuView::new(window, cx, s, warm_size),
+                );
+            }
+            {
+                let s = shared.clone();
+                warm_window(
+                    cx,
+                    full_options("redku-dialog", Layer::Top, KeyboardInteractivity::Exclusive),
+                    move |window, cx| {
+                        ConfirmView::new(window, cx, s, "shutdown".to_string(), warm_size)
+                    },
+                );
+            }
+            {
+                let s = shared.clone();
+                let position = s.borrow().notif_position.clone();
+                warm_window(
+                    cx,
+                    WindowOptions {
+                        titlebar: None,
+                        display_id: Some(display_id),
+                        window_bounds: Some(WindowBounds::Windowed(Bounds {
+                            origin: bounds.origin,
+                            size: Size::new(px(400.), px(160.)),
+                        })),
+                        window_background: WindowBackgroundAppearance::Transparent,
+                        kind: WindowKind::LayerShell(LayerShellOptions {
+                            namespace: "redku-notifications".to_string(),
+                            layer: Layer::Overlay,
+                            anchor: Anchor::TOP | Anchor::RIGHT,
+                            exclusive_zone: Some(px(0.)),
+                            exclusive_edge: None,
+                            margin: Some((px(16.), px(16.), px(0.), px(0.))),
+                            keyboard_interactivity: KeyboardInteractivity::None,
+                        }),
+                        app_id: Some("redku-shell-ui".to_string()),
+                        ..Default::default()
+                    },
+                    move |window, cx| NotifPopupView::new(window, cx, s, 0, warm_size, position),
+                );
+            }
         }
         if let Some(spec) = preview {
             let mut state = shared.borrow_mut();
