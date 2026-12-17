@@ -407,6 +407,30 @@ the Advanced-toggle removal (a live GPUI feature here; upstream
 removed it with the Lithic rebuild), install-reason flipping (no
 `[redku]` repo to bound scope), and the GPUI lock-key OSD.
 
+Deferred-items pass (2026-12-17): the GPUI lock-key OSD landed
+(daemon `lockkeys` module: wm-locks flip detection for caps/num,
+sysfs LED reads for scroll, fn/win polling; publishes the osd
+topic lock frame; shell-ui renders the lock card; QML LockKeys
+retired, OsdFeed consumes the frame, binds call `redku-shell osd
+lock`). Daemon volume up/down route through `redku-volume`
+(mute stays wpctl). The performance.json look keys retired:
+doctor carries reduceMotion/motionSpeed into `theme.motion` and
+a true disableBlur/disableShadows into Window style plus
+`theme.effects`, then drops the retired keys (liveWallpaper60
+and pauseLiveWallpaperWhenFullscreen included); decoration.lua
+blur/shadows follow Window style plus low power; QML Perf/Motion
+read Tokens' theme.motion/effects; the Hub Performance page
+loses the retired rows and the Animations page gains the
+shell-motion card (reduce, speed, panel glass/shadows writing
+`theme.motion`/`theme.effects`). The global Advanced toggle and
+the hub.toml `advanced` key are gone (doctor drops the line;
+schema pages always show their advanced rows; the GPU page's
+risky-tunable toggle stays). Install-reason flipping is bounded
+by the `[redku]` repo list when configured, else redku-/ryoku-
+prefixed packages the desktop requires. ZapFast gained a matugen
+template wired like Sidra. Still open from upstream sync:
+wm.<provider>.settingsWindow retirement.
+
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,
 `pkgmgr`, `snapshots [create <desc>]`, `repo channel`), mirroring
