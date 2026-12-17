@@ -42,6 +42,10 @@ pub(crate) struct UnitHeal {
     pub path: PathBuf,
     pub relay: PathBuf,
     pub wants: PathBuf,
+    /// Full replacement body for an in-place Exec rewrite (a drop-in
+    /// that is not deploy-generated): its home-exec paths become the
+    /// packaged ones and every other setting survives.
+    pub rewritten: Option<String>,
 }
 
 pub(crate) fn reconcile_dev_residue(check_only: bool, hooks: &super::Hooks) -> super::RecResult {
@@ -108,23 +112,29 @@ pub(crate) fn reconcile_dev_residue(check_only: bool, hooks: &super::Hooks) -> s
             "redku doctor removes them; the packaged copies take over on the next reload",
         ));
     }
-    // Report what could not be removed: a survivor keeps shadowing
-    // the packaged install, so claiming "removed" while it lives
-    // would hide the very drift this heals.
-    let mut kept: Vec<String> = Vec::new();
-    for path in &residue {
-        if remove_all(path).is_err() {
-            kept.push(path_string(path));
-        }
-    }
+    // Heal the units first, and only delete the home binaries once the
+    // manager has reloaded past them: deleting first strands any unit
+    // whose Exec lines still name a home build that this pass misses
+    // (an override drop-in, say) on a binary that no longer exists.
     let (units, failed) = layout.apply_dev_units(&heals);
-    kept.extend(failed.iter().map(|path| path_string(path)));
-    if !units.is_empty() {
-        kept.extend(
-            reload_dev_units(hooks, &units)
-                .iter()
-                .map(ToString::to_string),
-        );
+    let mut kept: Vec<String> = failed.iter().map(|path| path_string(path)).collect();
+    let reload_failed = if !units.is_empty() {
+        reload_dev_units(hooks, &units)
+    } else {
+        Vec::new()
+    };
+    if reload_failed.is_empty() {
+        // Report what could not be removed: a survivor keeps shadowing
+        // the packaged install, so claiming "removed" while it lives
+        // would hide the very drift this heals.
+        for path in &residue {
+            if remove_all(path).is_err() {
+                kept.push(path_string(path));
+            }
+        }
+    } else {
+        kept.extend(reload_failed.iter().map(ToString::to_string));
+        kept.extend(residue.iter().map(|path| path_string(path)));
     }
     if !kept.is_empty() {
         return super::fail_res(redku_i18n::tf(
@@ -152,6 +162,84 @@ fn remove_all(path: &Path) -> Result<(), String> {
         std::fs::remove_file(path)
     }
     .map_err(|err| err.to_string())
+}
+
+/// The binary name a token execs from ~/.local/bin, in any spelling a
+/// unit uses: the %h/ specifier, $HOME/, ${HOME}/, or the absolute
+/// local bin path. None when the token names anything else.
+fn dev_bin_name(token: &str, local_bin: &Path) -> Option<String> {
+    let home = local_bin.parent()?.parent()?;
+    let bin_owned: String;
+    let bin = if let Some(rest) = token
+        .strip_prefix("%h/")
+        .or_else(|| token.strip_prefix("$HOME/"))
+        .or_else(|| token.strip_prefix("${HOME}/"))
+    {
+        bin_owned = home.join(rest).to_string_lossy().into_owned();
+        &bin_owned
+    } else {
+        token
+    };
+    let bin_path = Path::new(bin);
+    if bin_path.parent() != Some(local_bin) {
+        return None;
+    }
+    bin_path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
+/// Rewrites Exec lines naming a home build of a packaged binary to
+/// the packaged path, in place. Returns the new body only when a line
+/// changed; every other setting in the file survives untouched.
+fn rewrite_dev_exec(
+    body: &str,
+    local_bin: &Path,
+    twin: &mut dyn FnMut(&str) -> bool,
+) -> Option<String> {
+    let mut changed = false;
+    let mut out = String::with_capacity(body.len());
+    for (index, line) in body.lines().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        let trimmed = line.trim_start();
+        let indent = &line[..line.len() - trimmed.len()];
+        let Some((key, val)) = trimmed.split_once('=') else {
+            out.push_str(line);
+            continue;
+        };
+        if !key.starts_with("Exec") {
+            out.push_str(line);
+            continue;
+        }
+        let prefix_len = val.len() - val.trim_start_matches(['-', '@', ':', '+', '!']).len();
+        let rest = &val[prefix_len..];
+        let Some(token) = rest.split_whitespace().next() else {
+            out.push_str(line);
+            continue;
+        };
+        let Some(name) = dev_bin_name(token, local_bin) else {
+            out.push_str(line);
+            continue;
+        };
+        if !twin(&name) {
+            out.push_str(line);
+            continue;
+        }
+        changed = true;
+        out.push_str(indent);
+        out.push_str(key);
+        out.push('=');
+        out.push_str(&val[..prefix_len]);
+        out.push_str("/usr/bin/");
+        out.push_str(&name);
+        out.push_str(&rest[token.len()..]);
+    }
+    if body.ends_with('\n') {
+        out.push('\n');
+    }
+    changed.then_some(out)
 }
 
 /// Whether a ~/.local/bin entry of this name shadows a /usr/bin
@@ -210,10 +298,38 @@ impl ResidueLayout {
                     path: PathBuf::from(path),
                     relay: PathBuf::new(),
                     wants: PathBuf::new(),
+                    rewritten: None,
                 },
                 &mut heals,
                 &mut planned,
             );
+        }
+        // Any other drop-in that repoints an Exec line at a home build
+        // (a hand-written override.conf is the standing example) is
+        // rewritten to the packaged paths in place rather than
+        // removed: its unrelated settings survive, and the unit stops
+        // naming a binary this pass deletes.
+        let any_drop_in_pattern =
+            format!("{}/*.conf", self.user_units().join("*.d").to_string_lossy());
+        for path in super::conflicting_files::glob_paths(&any_drop_in_pattern) {
+            let path = PathBuf::from(path);
+            if planned.contains(&path) {
+                continue;
+            }
+            if let Ok(body) = std::fs::read_to_string(&path) {
+                if let Some(rewritten) = rewrite_dev_exec(&body, &self.local_bin, twin) {
+                    add(
+                        UnitHeal {
+                            path,
+                            relay: PathBuf::new(),
+                            wants: PathBuf::new(),
+                            rewritten: Some(rewritten),
+                        },
+                        &mut heals,
+                        &mut planned,
+                    );
+                }
+            }
         }
         let fork_root = self.edits_dir.join("systemd/user");
         for path in walk_regular_files(&fork_root) {
@@ -223,11 +339,54 @@ impl ResidueLayout {
             let Ok(rel) = path.strip_prefix(&fork_root) else {
                 continue;
             };
+            let is_drop_in = rel
+                .parent()
+                .and_then(|parent| parent.file_name())
+                .map(|name| name.to_string_lossy().ends_with(".d"))
+                .unwrap_or(false);
+            if is_drop_in {
+                // A forked drop-in keeps its unrelated settings: rewrite
+                // its home Exec paths (and the live copy's) in place
+                // instead of deleting the fork outright.
+                if let Ok(body) = std::fs::read_to_string(&path) {
+                    if let Some(rewritten) = rewrite_dev_exec(&body, &self.local_bin, twin) {
+                        add(
+                            UnitHeal {
+                                path: path.clone(),
+                                relay: PathBuf::new(),
+                                wants: PathBuf::new(),
+                                rewritten: Some(rewritten),
+                            },
+                            &mut heals,
+                            &mut planned,
+                        );
+                    }
+                }
+                let live = self.user_units().join(rel);
+                if !planned.contains(&live) {
+                    if let Ok(body) = std::fs::read_to_string(&live) {
+                        if let Some(rewritten) = rewrite_dev_exec(&body, &self.local_bin, twin) {
+                            add(
+                                UnitHeal {
+                                    path: live,
+                                    relay: PathBuf::new(),
+                                    wants: PathBuf::new(),
+                                    rewritten: Some(rewritten),
+                                },
+                                &mut heals,
+                                &mut planned,
+                            );
+                        }
+                    }
+                }
+                continue;
+            }
             add(
                 UnitHeal {
                     path: path.clone(),
                     relay: PathBuf::new(),
                     wants: PathBuf::new(),
+                    rewritten: None,
                 },
                 &mut heals,
                 &mut planned,
@@ -239,6 +398,7 @@ impl ResidueLayout {
                         path: self.user_units().join(rel),
                         relay: base,
                         wants: PathBuf::new(),
+                        rewritten: None,
                     },
                     &mut heals,
                     &mut planned,
@@ -263,6 +423,7 @@ impl ResidueLayout {
                             path: path.clone(),
                             relay: base,
                             wants: PathBuf::new(),
+                            rewritten: None,
                         },
                         &mut heals,
                         &mut planned,
@@ -273,6 +434,7 @@ impl ResidueLayout {
                             path: path.clone(),
                             relay: PathBuf::new(),
                             wants: self.usr_units.join(&name),
+                            rewritten: None,
                         },
                         &mut heals,
                         &mut planned,
@@ -301,26 +463,10 @@ impl ResidueLayout {
             let Some(bin) = value.split_whitespace().next() else {
                 continue;
             };
-            // The standalone palette bridge installer used systemd's
-            // home specifier.
-            let bin_owned: String;
-            let bin = if let Some(rest) = bin.strip_prefix("%h/") {
-                bin_owned = Path::new(&self.local_bin)
-                    .parent()
-                    .and_then(Path::parent)
-                    .map(|home| home.join(rest).to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                &bin_owned
-            } else {
-                bin
-            };
-            let bin_path = Path::new(bin);
-            let base = bin_path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if bin_path.parent() == Some(self.local_bin.as_path()) && twin(&base) {
-                return true;
+            if let Some(base) = dev_bin_name(bin, &self.local_bin) {
+                if twin(&base) {
+                    return true;
+                }
             }
         }
         false
@@ -333,7 +479,9 @@ impl ResidueLayout {
         let mut failed: Vec<PathBuf> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         for heal in heals {
-            let mut result: Result<(), String> = if !heal.relay.as_os_str().is_empty() {
+            let mut result: Result<(), String> = if let Some(rewritten) = &heal.rewritten {
+                std::fs::write(&heal.path, rewritten).map_err(|err| err.to_string())
+            } else if !heal.relay.as_os_str().is_empty() {
                 crate::sys::copy_file(&heal.relay.to_string_lossy(), &heal.path.to_string_lossy())
             } else {
                 std::fs::remove_file(&heal.path)
@@ -529,6 +677,60 @@ mod tests {
         assert!(!drop_in.exists(), "the dev drop-in survived");
         assert!(keep.exists(), "an unrelated drop-in went too");
         assert_eq!(units, ["redku-aux.service"]);
+    }
+
+    #[test]
+    fn dev_units_override_drop_in_is_rewritten_in_place() {
+        let layout = residue_fixture();
+        let drop_in = layout
+            .user_units()
+            .join("redku-shell.service.d")
+            .join("override.conf");
+        write_file(
+            &drop_in,
+            "[Service]\nExecStart=\nExecStart=%h/.local/bin/redku-shell daemon\nKillMode=control-group\nTimeoutStopSec=10s\n",
+        );
+
+        let plan = layout.plan_dev_units(&mut packaged_names);
+        let (units, failed) = layout.apply_dev_units(&plan);
+        assert!(failed.is_empty(), "failed: {failed:?}");
+        assert_eq!(
+            std::fs::read_to_string(&drop_in).unwrap(),
+            "[Service]\nExecStart=\nExecStart=/usr/bin/redku-shell daemon\nKillMode=control-group\nTimeoutStopSec=10s\n",
+            "the drop-in must survive with packaged Exec paths and its own settings"
+        );
+        assert_eq!(units, ["redku-shell.service"]);
+        assert!(
+            layout.plan_dev_units(&mut packaged_names).is_empty(),
+            "a rewritten box still plans"
+        );
+    }
+
+    #[test]
+    fn dev_units_fork_drop_in_rewritten_with_live_copy() {
+        let layout = residue_fixture();
+        let body =
+            "[Service]\nExecStart=%h/.local/bin/redku-shell daemon\nKillMode=control-group\n";
+        let healed = "[Service]\nExecStart=/usr/bin/redku-shell daemon\nKillMode=control-group\n";
+        let fork = layout
+            .edits_dir
+            .join("systemd/user/redku-shell.service.d/override.conf");
+        write_file(&fork, body);
+        let live = layout
+            .user_units()
+            .join("redku-shell.service.d/override.conf");
+        write_file(&live, body);
+
+        let plan = layout.plan_dev_units(&mut packaged_names);
+        let (units, failed) = layout.apply_dev_units(&plan);
+        assert!(failed.is_empty(), "failed: {failed:?}");
+        assert_eq!(std::fs::read_to_string(&fork).unwrap(), healed);
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), healed);
+        assert_eq!(units, ["redku-shell.service"]);
+        assert!(
+            layout.plan_dev_units(&mut packaged_names).is_empty(),
+            "a rewritten box still plans"
+        );
     }
 
     #[test]
