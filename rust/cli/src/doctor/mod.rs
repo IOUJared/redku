@@ -55,6 +55,7 @@ pub(crate) mod hermes_agent;
 pub(crate) mod hyprland_config;
 pub(crate) mod icon_font;
 pub(crate) mod initramfs_hooks;
+pub(crate) mod install_reason;
 pub(crate) mod kb_layout_code;
 pub(crate) mod kepler;
 pub(crate) mod kernel_headers;
@@ -2445,6 +2446,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         pacnew::pending_config_check_name(hooks),
         Rc::new(pacnew::reconcile_pacnew),
+        &mut checks,
+    );
+    push(
+        "package install reasons",
+        Rc::new(install_reason::reconcile_install_reason),
         &mut checks,
     );
     push(
