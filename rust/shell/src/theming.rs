@@ -600,20 +600,23 @@ mod tests {
         env.set("XDG_STATE_HOME", state.path().to_str().unwrap());
         let bin = temp_dir("livebin");
         let runs = state.join("ffmpeg.runs");
-        write_shim(
-            bin.path(),
-            "ffmpeg",
-            &format!(
-                "printf x >> \"{}\"; for a in \"$@\"; do o=\"$a\"; done; : > \"$o\"",
-                runs.display()
-            ),
-        );
-        env.prepend_path(bin.path());
         let clips = temp_dir("clips");
         let one = clips.join("one.mp4");
         let two = clips.join("two.mp4");
         write_file_bytes(&one, b"x");
         write_file_bytes(&two, b"x");
+        // Count only invocations for this clip: lock-free tests that spawn
+        // a real ffmpeg inherit this shim through PATH while it is first.
+        write_shim(
+            bin.path(),
+            "ffmpeg",
+            &format!(
+                "o=\"\"; for a in \"$@\"; do o=\"$a\"; if [ \"$a\" = \"{}\" ]; then printf x >> \"{}\"; fi; done; : > \"$o\"",
+                one.display(),
+                runs.display()
+            ),
+        );
+        env.prepend_path(bin.path());
         let first = live_frame(&one.to_string_lossy());
         assert!(
             !first.is_empty() && first.contains("redku-live-frames"),
