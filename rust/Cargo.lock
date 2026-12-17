@@ -4456,9 +4456,11 @@ dependencies = [
  "hex",
  "libc",
  "redku-i18n",
+ "redku-wm",
  "regex",
  "serde",
  "serde_json",
+ "zbus 5.19.0",
 ]
 
 [[package]]
@@ -4477,6 +4479,7 @@ dependencies = [
 name = "redku-hub-ui"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "gpui",
  "gpui_platform",
  "redku-i18n",
@@ -4515,6 +4518,7 @@ dependencies = [
 name = "redku-shell-ui"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "gpui",
  "gpui_platform",
  "redku-i18n",
@@ -4534,6 +4538,7 @@ dependencies = [
 name = "redku-wm"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "redku-wm-protocol",
  "serde",
  "serde_json",

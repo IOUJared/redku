@@ -240,6 +240,12 @@ const MATUGEN_SCHEMES: &[&str] = &[
     "scheme-monochrome",
 ];
 
+/// Matugen returns the 2021 dark tones; Android 16 (the 2025 spec) draws
+/// its surfaces darker. This shift brings surface and its containers to
+/// within a tone or two of those. The reader's `lightness_dark` stays
+/// relative to it. Mirrors upstream `matugenDarkBaseline`.
+const MATUGEN_DARK_BASELINE: f64 = -0.03;
+
 pub(crate) fn matugen_args(img: &str, k: &MatugenKnobs, mode: &str) -> Result<Vec<String>, String> {
     if mode != "dark" && mode != "light" {
         return Err(format!("unresolved mode {mode:?} (want dark|light)"));
@@ -267,7 +273,7 @@ pub(crate) fn matugen_args(img: &str, k: &MatugenKnobs, mode: &str) -> Result<Ve
         "--contrast".to_string(),
         f(c),
         "--lightness-dark".to_string(),
-        f(k.lightness_dark),
+        f(k.lightness_dark + MATUGEN_DARK_BASELINE),
         "--lightness-light".to_string(),
         f(k.lightness_light),
         "--source-color-index".to_string(),
@@ -1651,33 +1657,30 @@ pub(crate) fn nearest_gnome_accent(hex: &str) -> Option<String> {
 
 // --- frame signatures + fonts ----------------------------------------------------
 
-pub(crate) fn matugen_theme_sig(frame: &[u8]) -> String {
-    let v: serde_json::Value = match serde_json::from_slice(frame) {
-        Ok(v) => v,
-        Err(_) => return String::new(),
-    };
-    v.get("theme")
-        .and_then(|t| t.get("theme"))
-        .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string()
-}
-
 fn go_float(f: f64) -> String {
     // strconv.FormatFloat(f, 'f', -1, 64): shortest decimal, no exponent
     // for the font sizes in play. Rust's Display matches for these values.
     format!("{f}")
 }
 
-pub(crate) fn font_sig(frame: &[u8]) -> String {
+/// Both frame signatures from one parse (was: two full parses per
+/// frame). Both signatures from the single parse.
+pub(crate) fn frame_sigs(frame: &[u8]) -> (String, String) {
     let v: serde_json::Value = serde_json::from_slice(frame).unwrap_or(serde_json::Value::Null);
+    let theme = v
+        .get("theme")
+        .and_then(|t| t.get("theme"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
     let family = v.get("fontFamily").and_then(|x| x.as_str()).unwrap_or("");
     let terminal = v
         .get("terminalFontFamily")
         .and_then(|x| x.as_str())
         .unwrap_or("");
     let size = v.get("fontSize").and_then(|x| x.as_f64()).unwrap_or(0.0);
-    format!("{family}\u{1f}{terminal}\u{1f}{}", go_float(size))
+    let font = format!("{family}\u{1f}{terminal}\u{1f}{}", go_float(size));
+    (theme, font)
 }
 
 fn font_choice(frame: &[u8]) -> (String, String, i64) {

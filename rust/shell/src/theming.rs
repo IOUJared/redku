@@ -401,17 +401,30 @@ pub(crate) fn blank_gtk(cfg_base: &Path) {
 
 // --- watchers ---------------------------------------------------------------------
 
+fn knobs_signature(path: &std::path::Path) -> Option<(u64, Option<SystemTime>, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok(), meta.ino()))
+}
+
 fn watch_knobs() {
     let path = matugen_svc::matugen_knobs_path();
     let mut last = std::fs::read(&path).ok();
+    let mut last_sig = knobs_signature(&path);
     loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let current = std::fs::read(&path).ok();
-        if current != last {
-            let first = last.is_none() && current.is_some();
-            last = current;
-            if !first {
-                schedule_theme();
+        // Stat-only check every 2 s; the full read happens only when
+        // the signature changes (was: full read every 500 ms).
+        std::thread::sleep(Duration::from_secs(2));
+        let sig = knobs_signature(&path);
+        if sig != last_sig {
+            last_sig = sig;
+            let current = std::fs::read(&path).ok();
+            if current != last {
+                let first = last.is_none() && current.is_some();
+                last = current;
+                if !first {
+                    schedule_theme();
+                }
             }
         }
     }
@@ -1213,7 +1226,7 @@ mod tests {
                 "--contrast",
                 "0.20",
                 "--lightness-dark",
-                "0.00",
+                "-0.03",
                 "--lightness-light",
                 "0.00",
                 "--source-color-index",
@@ -1242,7 +1255,7 @@ mod tests {
                 "--contrast",
                 "0.50",
                 "--lightness-dark",
-                "0.30",
+                "0.27",
                 "--lightness-light",
                 "-0.20",
                 "--source-color-index",
@@ -1267,7 +1280,7 @@ mod tests {
                 "--contrast",
                 "1.00",
                 "--lightness-dark",
-                "0.00",
+                "-0.03",
                 "--lightness-light",
                 "0.00",
                 "--source-color-index",
@@ -1292,7 +1305,7 @@ mod tests {
                 "--contrast",
                 "-1.00",
                 "--lightness-dark",
-                "0.00",
+                "-0.03",
                 "--lightness-light",
                 "0.00",
                 "--source-color-index",
@@ -1319,7 +1332,7 @@ mod tests {
                 "--contrast",
                 "0.00",
                 "--lightness-dark",
-                "0.00",
+                "-0.03",
                 "--lightness-light",
                 "0.00",
                 "--source-color-index",
@@ -1886,10 +1899,10 @@ mod tests {
             "font_family Maple Mono NF\nfont_size 12\n"
         );
         assert_eq!(
-            font_sig(b"{\"fontFamily\":\"Fira Sans\",\"terminalFontFamily\":\"Maple Mono NF\",\"fontSize\":12}"),
+            frame_sigs(b"{\"fontFamily\":\"Fira Sans\",\"terminalFontFamily\":\"Maple Mono NF\",\"fontSize\":12}").1,
             "Fira Sans\u{1f}Maple Mono NF\u{1f}12"
         );
-        assert_eq!(font_sig(b"{}"), "\u{1f}\u{1f}0");
+        assert_eq!(frame_sigs(b"{}").1, "\u{1f}\u{1f}0");
     }
 
     #[test]
@@ -2158,7 +2171,7 @@ mod tests {
                 "saturation",
                 dark_wall.clone(),
                 0.0,
-                format!("image {} -t scheme-tonal-spot -m dark --contrast 0.00 --lightness-dark 0.00 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run", dark_wall.display()),
+                format!("image {} -t scheme-tonal-spot -m dark --contrast 0.00 --lightness-dark -0.03 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run", dark_wall.display()),
                 "#0a0a0a",
             ),
             (
@@ -2167,7 +2180,7 @@ mod tests {
                 "saturation",
                 light_wall.clone(),
                 0.0,
-                format!("image {} -t scheme-tonal-spot -m light --contrast 0.00 --lightness-dark 0.00 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run", light_wall.display()),
+                format!("image {} -t scheme-tonal-spot -m light --contrast 0.00 --lightness-dark -0.03 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run", light_wall.display()),
                 "#f2f2f2",
             ),
             (
@@ -2176,7 +2189,7 @@ mod tests {
                 "value",
                 dark_wall.clone(),
                 0.5,
-                format!("image {} -t scheme-tonal-spot -m light --contrast 0.50 --lightness-dark 0.00 --lightness-light 0.00 --source-color-index 0 --prefer value --json hex --dry-run", dark_wall.display()),
+                format!("image {} -t scheme-tonal-spot -m light --contrast 0.50 --lightness-dark -0.03 --lightness-light 0.00 --source-color-index 0 --prefer value --json hex --dry-run", dark_wall.display()),
                 "#f2f2f2",
             ),
         ];

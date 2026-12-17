@@ -6,6 +6,7 @@
 //! anything, which is what the Hub shows before the user OKs. Applied
 //! runs print `[apply] ...` lines.
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -375,42 +376,111 @@ pub fn passthrough_availability() -> GpuPassthroughAvailability {
     }
 }
 
+/// Package names pacman printed a `Name :` header for in `pacman -Si`
+/// output. pacman prints the found entries even when it exits non-zero
+/// because another requested package is missing, so absence from this
+/// set, not the exit status, is what marks a package unavailable.
+pub fn pacman_si_found_packages(output: &str) -> HashSet<String> {
+    let mut found = HashSet::new();
+    for line in output.lines() {
+        if let Some((key, value)) = line.split_once(':') {
+            if key.trim() == "Name" {
+                let name = value.trim();
+                if !name.is_empty() {
+                    found.insert(name.to_string());
+                }
+            }
+        }
+    }
+    found
+}
+
+fn unavailable_package(pkg: &str) -> GpuPassthroughAvailability {
+    let mut reason = String::new();
+    if let Ok(out) = Command::new("redku-host")
+        .arg("pkg")
+        .arg("why")
+        .arg(pkg)
+        .stdin(Stdio::null())
+        .output()
+    {
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            reason = text.trim().lines().next().unwrap_or("").trim().to_string();
+        }
+    }
+    GpuPassthroughAvailability {
+        available: false,
+        package: pkg.to_string(),
+        reason,
+    }
+}
+
+/// One-package availability probe through redku-host, kept for hosts
+/// without pacman and for naming the first miss after a failed batch.
+fn pkg_available_via_host(pkg: &str, aur: bool) -> bool {
+    let mut cmd = Command::new("redku-host");
+    cmd.arg("pkg").arg("available");
+    if aur {
+        cmd.arg("--aur");
+    }
+    cmd.arg(pkg)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd.status().is_ok_and(|s| s.success())
+}
+
 pub fn first_unavailable_package(
     packages: &[&str],
     aur: bool,
 ) -> Option<GpuPassthroughAvailability> {
-    for pkg in packages {
+    if packages.is_empty() {
+        return None;
+    }
+    if aur {
+        // AUR packages are not in the pacman repos, so `pacman -Si`
+        // cannot answer for them. redku-host accepts every name in one
+        // call; only a failure falls through to the per-package probe
+        // that names the first unavailable package.
         let mut cmd = Command::new("redku-host");
-        cmd.arg("pkg").arg("available");
-        if aur {
-            cmd.arg("--aur");
-        }
-        cmd.arg(pkg)
-            .stdin(Stdio::null())
+        cmd.arg("pkg").arg("available").arg("--aur").args(packages);
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let ok = cmd.status().is_ok_and(|s| s.success());
-        if ok {
-            continue;
+        if cmd.status().is_ok_and(|s| s.success()) {
+            return None;
         }
-        let mut reason = String::new();
-        if let Ok(out) = Command::new("redku-host")
-            .arg("pkg")
-            .arg("why")
-            .arg(pkg)
+    } else {
+        // One batched probe replaces one `redku-host pkg available`
+        // (and its own `pacman -Si`) per package. The exit status is
+        // deliberately ignored: a missing package makes pacman exit
+        // non-zero while still printing every found entry.
+        match Command::new("pacman")
+            .arg("-Si")
+            .args(packages)
             .stdin(Stdio::null())
             .output()
         {
-            if out.status.success() {
-                let text = String::from_utf8_lossy(&out.stdout);
-                reason = text.trim().lines().next().unwrap_or("").trim().to_string();
+            Ok(out) => {
+                let found = pacman_si_found_packages(&String::from_utf8_lossy(&out.stdout));
+                for pkg in packages {
+                    if !found.contains(*pkg) {
+                        return Some(unavailable_package(pkg));
+                    }
+                }
+                return None;
+            }
+            Err(_) => {
+                // No pacman on this host (the Void/Fedora lanes):
+                // keep answering through redku-host's translation.
             }
         }
-        return Some(GpuPassthroughAvailability {
-            available: false,
-            package: pkg.to_string(),
-            reason,
-        });
+    }
+    for pkg in packages {
+        if !pkg_available_via_host(pkg, aur) {
+            return Some(unavailable_package(pkg));
+        }
     }
     None
 }
@@ -755,5 +825,72 @@ mod tests {
         let err =
             run_gpu_apply(&["enable".to_string(), "--dry-run".to_string()], &mut out).unwrap_err();
         assert_eq!(err, got.reason);
+    }
+
+    #[test]
+    fn pacman_si_found_packages_parses_found_headers_only() {
+        // `pacman -Si qemu-desktop libvirt dnsmasq` with dnsmasq missing
+        // prints the two found entries and exits non-zero; the headers
+        // present are the availability signal, the exit code is not.
+        let output = concat!(
+            "Repository      : extra\n",
+            "Name            : qemu-desktop\n",
+            "Version         : 10.0\n",
+            "\n",
+            "Repository      : extra\n",
+            "Name            : libvirt\n",
+            "Version         : 11.0\n",
+        );
+        let found = pacman_si_found_packages(output);
+        assert!(found.contains("qemu-desktop"), "{found:?}");
+        assert!(found.contains("libvirt"), "{found:?}");
+        assert!(
+            !found.contains("dnsmasq"),
+            "a package with no header must read as unavailable: {found:?}"
+        );
+        assert_eq!(found.len(), 2, "{found:?}");
+    }
+
+    #[test]
+    fn first_unavailable_package_batches_pacman_si() {
+        let _guard = env_lock();
+        let bin = TempDir::new("gpuapply-batch");
+        let calls = bin.path().join("pacman-calls");
+        write_exe(
+            bin.path(),
+            "pacman",
+            &format!(
+                concat!(
+                    "#!/bin/sh\n",
+                    "printf '%s\\n' \"$*\" >> {}\n",
+                    "printf 'Repository : extra\\nName : qemu-desktop\\nVersion : 1\\n\\n'\n",
+                    "exit 1\n",
+                ),
+                calls.display()
+            ),
+        );
+        write_exe(
+            bin.path(),
+            "redku-host",
+            concat!(
+                "#!/bin/sh\n",
+                "if [ \"$1\" = pkg ] && [ \"$2\" = why ] && [ \"$3\" = libvirt ]; then\n",
+                "  printf '%s\\n' 'libvirt is not in the repos.'\n",
+                "  exit 0\nfi\n",
+                "exit 0\n",
+            ),
+        );
+        let _env = EnvVar::set("PATH", bin.path().to_str().unwrap());
+        let got = first_unavailable_package(&["qemu-desktop", "libvirt", "dnsmasq"], false)
+            .expect("libvirt must be reported unavailable");
+        assert_eq!(got.package, "libvirt");
+        assert_eq!(got.reason, "libvirt is not in the repos.");
+        let calls = std::fs::read_to_string(&calls).unwrap();
+        assert_eq!(
+            calls.lines().count(),
+            1,
+            "pacman must run exactly once: {calls}"
+        );
+        assert_eq!(calls.trim(), "-Si qemu-desktop libvirt dnsmasq");
     }
 }

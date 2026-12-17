@@ -15,6 +15,12 @@ with upstream in git; this file starts at the fork.
   latency from roughly 15 ms to under 1 ms.
 - The shell tray watcher is event-driven over D-Bus signals instead of
   polling, removing its idle wakeups almost entirely.
+- Idle work across the shell daemon, Hub and shell-ui is event-driven
+  instead of polled: hidden Hub pages park their timers and telemetry,
+  the night-light watcher caches its target pid instead of scanning
+  /proc four times a second, the settings watcher uses inotify with a
+  polling fallback, mousemap and wm watchers block on events, and
+  notification popups stop re-shaping text every frame.
 
 ## 0.1.0
 

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -863,46 +863,30 @@ pub fn gpu_records_from_tool() -> Result<Vec<GpuRecord>, String> {
         }
         let _ = tx.send(buf);
     });
-    let deadline = Instant::now() + timeout;
-    let mut status: Option<std::process::ExitStatus> = None;
-    let mut timed_out = false;
-    loop {
-        match child.try_wait() {
-            Ok(Some(s)) => {
-                status = Some(s);
-                break;
+    // The waiter owns the child and blocks in wait(); this thread
+    // blocks on the channel instead of busy-polling try_wait(). The
+    // channel names stay distinct from the stdout `rx` above.
+    let (wait_tx, wait_rx) = mpsc::channel::<std::io::Result<std::process::ExitStatus>>();
+    let _waiter = std::thread::spawn(move || {
+        let _ = wait_tx.send(child.wait());
+    });
+    let status = match wait_rx.recv_timeout(timeout) {
+        Ok(Ok(status)) => status,
+        Ok(Err(err)) => return Err(err.to_string()),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            // SAFETY: negative pid targets the child's process group.
+            unsafe {
+                kill(-pid, 9);
             }
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    timed_out = true;
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(e) => return Err(e.to_string()),
+            // Let the waiter reap the killed child (no zombie left
+            // behind, and no second try_wait spin here).
+            let _ = wait_rx.recv_timeout(Duration::from_secs(2));
+            return Err(format!("{bin} detect timed out after {timeout:?}"));
         }
-    }
-    if timed_out {
-        // SAFETY: negative pid targets the child's process group.
-        unsafe {
-            kill(-pid, 9);
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            return Err(format!("{bin} detect waiter ended"));
         }
-        let grace = Instant::now() + Duration::from_secs(2);
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) => {
-                    if Instant::now() >= grace {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(_) => break,
-            }
-        }
-        return Err(format!("{bin} detect timed out after {timeout:?}"));
-    }
-    let status = status.expect("status captured");
+    };
     if !status.success() {
         let _ = reader.join();
         return Err(super::go_exit_text(&status));
@@ -1098,6 +1082,7 @@ mod tests {
     use super::*;
     use crate::test_support::{env_lock, TempDir};
     use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
 
     struct EnvVar {
         name: &'static str,

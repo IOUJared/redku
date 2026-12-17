@@ -8,9 +8,11 @@
 //!
 //! Differences from Go, deliberate: the store keeps the file as a
 //! serde_json tree instead of a typed struct + raw map pair (normalize
-//! walks the tree with the same rules and Go-shaped error strings), and
-//! the inotify watch is a 50 ms content poll (rename-replace, missing
-//! parent and same-stat rewrites all behave the same from outside).
+//! walks the tree with the same rules and Go-shaped error strings).
+//! The file watch (settings_watch) is ancestor inotify plus a 5 s
+//! content resync, with the pre-inotify 50 ms content poll as the
+//! failure fallback — rename-replace, missing-parent and same-stat
+//! rewrites behave the same from outside either way.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{File, OpenOptions};
@@ -56,7 +58,13 @@ pub(crate) const CONTRACT_KEYS: &[&str] = &[
     "controls",
     "batteryAlerts",
     "sounds",
+    "audio",
 ];
+
+/// Schema namespaces other writers share: their typed fields are
+/// validated, and any other key in them is kept as written (the audio
+/// object also holds `audio.boost`, which no schema here models).
+pub(crate) const OPEN_CONTRACT_KEYS: &[&str] = &["audio"];
 
 fn retired_message(key: &str) -> Option<&'static str> {
     match key {
@@ -289,14 +297,14 @@ pub(crate) fn default_settings_map() -> Map<String, Value> {
         },
         "notifications": { "notification_position": "Right", "popup_window_margins": 0, "show_images": false },
         "controls": {
-            "position": "top-left",
+            "position": "top-right",
             "edgeGap": 12,
             "sections": [
-                { "id": "vitals", "visible": true },
                 { "id": "connections", "visible": true },
-                { "id": "powerProfile", "visible": true },
-                { "id": "media", "visible": false },
                 { "id": "levels", "visible": true },
+                { "id": "media", "visible": false },
+                { "id": "powerProfile", "visible": true },
+                { "id": "vitals", "visible": true },
                 { "id": "bottomControls", "visible": true }
             ],
             "hidden": []
@@ -320,7 +328,8 @@ pub(crate) fn default_settings_map() -> Map<String, Value> {
                 "shutter": sound_on.clone(),
                 "volume-change": sound_on
             }
-        }
+        },
+        "audio": { "volumeStep": 5 }
     });
     value.as_object().cloned().unwrap_or_default()
 }
@@ -851,6 +860,7 @@ pub(crate) fn normalize_settings(
         "controls",
         "batteryAlerts",
         "sounds",
+        "audio",
     ] {
         match tree.get(key) {
             Some(Value::Object(_)) => {}
@@ -1130,7 +1140,7 @@ pub(crate) fn normalize_settings(
                 ));
             }
             if let Some(slot) = at(tree, &["controls", "position"]) {
-                *slot = json!("top-left");
+                *slot = json!("top-right");
             }
         }
     }
@@ -1303,6 +1313,10 @@ pub(crate) fn normalize_settings(
     }
     expect_bool(tree, &["sounds", "enabled"])?;
     range_int(tree, &["sounds", "volume"], 0, 100, strict)?;
+
+    // audio: an open namespace — volumeStep is typed and validated,
+    // every other key (boost) is kept as written, never pruned.
+    range_int(tree, &["audio", "volumeStep"], 1, 20, strict)?;
     for name in SOUND_NAMES {
         let cue = obj_at(tree, &["sounds", "events", name])?;
         prune_keys(cue, &["enabled", "file"]);
@@ -1367,6 +1381,19 @@ pub(crate) fn build_settings(
 fn write_contract(full: &mut Map<String, Value>, contract: &Map<String, Value>) {
     for k in CONTRACT_KEYS {
         if let Some(v) = contract.get(*k) {
+            // Open namespaces merge the typed view onto the stored
+            // object, so keys no schema models (audio.boost) survive
+            // a typed write.
+            if OPEN_CONTRACT_KEYS.contains(k) {
+                if let (Some(Value::Object(cur)), Value::Object(typed)) = (full.get(*k), v) {
+                    let mut merged = cur.clone();
+                    for (kk, vv) in typed {
+                        merged.insert(kk.clone(), vv.clone());
+                    }
+                    full.insert(k.to_string(), Value::Object(merged));
+                    continue;
+                }
+            }
             full.insert(k.to_string(), v.clone());
         }
     }
@@ -1458,8 +1485,7 @@ fn persist(path: &Path, full: &Map<String, Value>) -> Result<(), String> {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
     }
-    let mut bytes =
-        serde_json::to_string_pretty(&Value::Object(full.clone())).map_err(|e| e.to_string())?;
+    let mut bytes = serde_json::to_string_pretty(full).map_err(|e| e.to_string())?;
     bytes.push('\n');
     let mut tmp = path.as_os_str().to_os_string();
     tmp.push(".tmp");
@@ -1568,10 +1594,22 @@ pub(crate) struct Gating {
     pub window_rule_actions: Vec<String>,
 }
 
+/// (len, mtime sec, mtime nsec, inode) of the store file as last
+/// loaded by us (patch persist or reload). The patch fast path may
+/// only reuse the in-memory raw map when the file still matches it.
+type MetaSig = (u64, i64, i64, u64);
+
+fn file_meta(path: &Path) -> Option<MetaSig> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.mtime(), meta.mtime_nsec(), meta.ino()))
+}
+
 struct Inner {
     raw: Map<String, Value>,
     gating: Option<Gating>,
     on_change: Option<OnChange>,
+    last_meta: Option<MetaSig>,
 }
 
 pub(crate) struct SettingsStore {
@@ -1588,6 +1626,9 @@ impl SettingsStore {
                 raw,
                 gating: None,
                 on_change: None,
+                // Established by the first patch persist / reload; until
+                // then every patch takes the full load_patch_base path.
+                last_meta: None,
             }),
         }
     }
@@ -1611,7 +1652,7 @@ impl SettingsStore {
 
     fn frame_of(inner: &Inner) -> Vec<u8> {
         match &inner.gating {
-            None => serde_json::to_vec(&Value::Object(inner.raw.clone())).unwrap_or_default(),
+            None => serde_json::to_vec(&inner.raw).unwrap_or_default(),
             Some(g) => {
                 let mut out = inner.raw.clone();
                 out.insert("caps".to_string(), Value::Object(g.caps.clone()));
@@ -1654,12 +1695,23 @@ impl SettingsStore {
     }
 
     pub(crate) fn bool_at(&self, path: &str) -> bool {
+        // Walk the tree by reference: one bool lookup must not clone
+        // the whole raw map (the old implementation did).
         let inner = self.lock_inner();
-        let segs: Vec<String> = path.split('.').map(|s| s.to_string()).collect();
-        match get_by_path_value(&Value::Object(inner.raw.clone()), &segs) {
-            Ok(Value::Bool(b)) => *b,
-            _ => false,
+        let mut segs = path.split('.');
+        let Some(first) = segs.next() else {
+            return false;
+        };
+        let Some(mut cur) = inner.raw.get(first) else {
+            return false;
+        };
+        for seg in segs {
+            let Some(next) = cur.as_object().and_then(|o| o.get(seg)) else {
+                return false;
+            };
+            cur = next;
         }
+        matches!(cur, Value::Bool(true))
     }
 
     fn notify(&self, frame: Vec<u8>) {
@@ -1677,9 +1729,21 @@ impl SettingsStore {
         let value = value.ok_or_else(|| "missing value".to_string())?;
         let _file_lock = FileLock::acquire(&self.path)?;
         let mut inner = self.lock_inner();
-        let mut full = load_patch_base(&self.path, &inner.raw)?;
+        // Fast path: the file is byte-identical (by metadata) to the
+        // one our last persist/reload loaded, so the in-memory raw map
+        // already is the validated base — skip the read+parse+validate
+        // round trip. Any external rewrite that changes len/mtime/ino
+        // (or a watcher reload, which refreshes last_meta) misses this
+        // and takes the full load below.
+        let before = file_meta(&self.path);
+        let mut full = if before.is_some() && before == inner.last_meta {
+            inner.raw.clone()
+        } else {
+            load_patch_base(&self.path, &inner.raw)?
+        };
         let contract = CONTRACT_KEYS.iter().any(|k| *k == segs[0]);
-        set_by_path(&mut full, &segs, value, !contract)?;
+        let open = OPEN_CONTRACT_KEYS.contains(&segs[0].as_str());
+        set_by_path(&mut full, &segs, value, !contract || open)?;
         if contract {
             let normalized = build_settings(&full, true)?;
             write_contract(&mut full, &normalized);
@@ -1687,6 +1751,7 @@ impl SettingsStore {
         }
         persist(&self.path, &full)?;
         inner.raw = full;
+        inner.last_meta = file_meta(&self.path);
         let frame = Self::frame_of(&inner);
         let cb = inner.on_change.clone();
         drop(inner);
@@ -1709,6 +1774,9 @@ impl SettingsStore {
     }
 
     pub(crate) fn reload(&self) {
+        // Capture metadata before the read so a concurrent external
+        // rewrite cannot be claimed as the loaded state by last_meta.
+        let meta_before = file_meta(&self.path);
         let bytes = match std::fs::read(&self.path) {
             Ok(b) => b,
             Err(_) => return,
@@ -1730,32 +1798,36 @@ impl SettingsStore {
         let frame = {
             let mut inner = self.lock_inner();
             inner.raw = raw;
+            inner.last_meta = meta_before;
             Self::frame_of(&inner)
         };
         self.notify(frame);
     }
 
-    /// Polls the file for external edits (the Go inotify watch's observable
-    /// behaviour). Returns the watcher thread handle.
+    /// Watches the file for external edits: ancestor inotify with a
+    /// 5 s content resync, falling back to the original 50 ms content
+    /// poll whenever inotify cannot be established or fails (see
+    /// settings_watch). Observable behaviour matches the old poll:
+    /// rename-replace, missing parent and same-stat rewrites are all
+    /// detected. Returns the watcher thread handle.
     pub(crate) fn start_watch(
         self: &Arc<Self>,
         quit: tokio::sync::watch::Receiver<bool>,
     ) -> std::thread::JoinHandle<()> {
         let store = Arc::clone(self);
-        let mut last = std::fs::read(&store.path).ok();
-        std::thread::spawn(move || loop {
-            if *quit.borrow() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            if *quit.borrow() {
-                return;
-            }
-            let current = std::fs::read(&store.path).ok();
-            if current != last {
-                last = current;
-                store.reload();
-            }
+        // Baseline captured synchronously here, before the thread
+        // spawns — a write racing thread startup must not be absorbed.
+        let initial_last = std::fs::read(&store.path).ok();
+        std::thread::spawn(move || {
+            crate::settings_watch::watch_settings(
+                store.path.clone(),
+                quit,
+                crate::settings_watch::WatchConfig::PRODUCTION,
+                crate::settings_watch::Inject::default(),
+                Arc::new(Mutex::new(crate::settings_watch::WatchStats::default())),
+                initial_last,
+                move || store.reload(),
+            );
         })
     }
 }
@@ -2039,24 +2111,32 @@ pub fn register(daemon: &Daemon) {
         hooks.known_sound = Some(Arc::new(|name: &str| known_sound(name)));
     });
     let frame0 = store.frame();
-    let last_sigs: Arc<Mutex<(String, String)>> = Arc::new(Mutex::new((
-        crate::theming::matugen_svc::matugen_theme_sig(&frame0),
-        crate::theming::matugen_svc::font_sig(&frame0),
-    )));
+    let last_sigs: Arc<Mutex<(String, String)>> =
+        Arc::new(Mutex::new(crate::theming::matugen_svc::frame_sigs(&frame0)));
     let sig_topic = Arc::clone(&topic);
     store.set_on_change(Arc::new(move |frame: Vec<u8>| {
-        sig_topic.publish(frame.clone());
-        let mut sigs = last_sigs.lock().unwrap_or_else(|e| e.into_inner());
-        let theme_sig = crate::theming::matugen_svc::matugen_theme_sig(&frame);
-        if theme_sig != sigs.0 {
-            sigs.0 = theme_sig;
-            crate::theming::schedule_theme();
+        // One parse yields both signatures; the frame itself moves
+        // into publish (no clone) unless the font actually changed.
+        let (theme_sig, font) = crate::theming::matugen_svc::frame_sigs(&frame);
+        let (theme_changed, font_changed) = {
+            let mut sigs = last_sigs.lock().unwrap_or_else(|e| e.into_inner());
+            let theme_changed = theme_sig != sigs.0;
+            let font_changed = font != sigs.1;
+            if theme_changed {
+                sigs.0 = theme_sig;
+            }
+            if font_changed {
+                sigs.1 = font;
+            }
+            (theme_changed, font_changed)
+        };
+        if font_changed {
+            let frame_for_font = frame.clone();
+            std::thread::spawn(move || crate::theming::matugen_svc::apply_font(&frame_for_font));
         }
-        let font = crate::theming::matugen_svc::font_sig(&frame);
-        if font != sigs.1 {
-            sigs.1 = font;
-            let frame = frame.clone();
-            std::thread::spawn(move || crate::theming::matugen_svc::apply_font(&frame));
+        sig_topic.publish(frame);
+        if theme_changed {
+            crate::theming::schedule_theme();
         }
     }));
     topic.publish(frame0.clone());
@@ -2374,6 +2454,28 @@ mod tests {
         assert!(build_settings(&Map::new(), true).is_ok());
         let defaults = default_settings_map();
         assert!(build_settings(&defaults, true).is_ok());
+    }
+
+    #[test]
+    fn settings_audio_open_namespace_merges_and_validates() {
+        let (_d, s) = test_store();
+        // Unknown audio keys are patchable and survive typed writes.
+        s.patch("audio.boost", Some(json!(true))).unwrap();
+        s.patch("audio.volumeStep", Some(json!(10))).unwrap();
+        assert_eq!(frame_get(&s.frame(), "audio.volumeStep"), json!(10));
+        assert_eq!(frame_get(&s.frame(), "audio.boost"), json!(true));
+        assert_eq!(
+            s.raw_snapshot()["audio"]["boost"],
+            json!(true),
+            "typed write dropped the unmodeled key"
+        );
+        // The typed field stays range-checked on patch.
+        assert!(s.patch("audio.volumeStep", Some(json!(99))).is_err());
+        assert!(s.patch("audio.volumeStep", Some(json!(0))).is_err());
+        assert_eq!(frame_get(&s.frame(), "audio.volumeStep"), json!(10));
+        // Reset returns the typed field to its shipped default.
+        s.reset("audio.volumeStep").unwrap();
+        assert_eq!(frame_get(&s.frame(), "audio.volumeStep"), json!(5));
     }
 
     #[test]
@@ -2772,7 +2874,7 @@ mod tests {
         assert_eq!(sections[0]["visible"], json!(false));
         assert!(sections.iter().all(|x| x["id"] != json!("unknown")));
         assert_eq!(controls["hidden"], json!(["liveGraph"]));
-        assert_eq!(controls["position"], json!("top-left"));
+        assert_eq!(controls["position"], json!("top-right"));
         assert_eq!(controls["edgeGap"], json!(12));
     }
 
@@ -2781,7 +2883,7 @@ mod tests {
         let (_d, s) = test_store();
         assert_eq!(
             frame_get(&s.frame(), "controls.position"),
-            json!("top-left")
+            json!("top-right")
         );
         assert_eq!(frame_num(&s.frame(), "controls.edgeGap"), 12.0);
         s.patch("controls.position", Some(j("\"top-center\"")))
@@ -2922,6 +3024,55 @@ mod tests {
         s.patch("clipboard.pruneWeekly", Some(json!(false)))
             .unwrap();
         assert!(!s.bool_at("clipboard.pruneWeekly"));
+    }
+
+    #[test]
+    fn settings_frame_sigs_match_wrappers() {
+        // frame_sigs replaces the old pair of one-purpose parses; its
+        // outputs must stay byte-identical to what they produced.
+        use crate::theming::matugen_svc::frame_sigs;
+        assert_eq!(
+            frame_sigs(
+                br#"{"theme":{"theme":"Nord Dark"},"fontFamily":"Inter","terminalFontFamily":"JetBrains Mono","fontSize":13}"#
+            ),
+            (
+                "Nord Dark".to_string(),
+                "Inter\u{1f}JetBrains Mono\u{1f}13".to_string()
+            )
+        );
+        assert_eq!(
+            frame_sigs(br#"{}"#),
+            (String::new(), "\u{1f}\u{1f}0".to_string())
+        );
+        assert_eq!(
+            frame_sigs(br#"{"theme":{"theme":"Atmospheric"},"fontSize":12.5}"#),
+            ("Atmospheric".to_string(), "\u{1f}\u{1f}12.5".to_string())
+        );
+    }
+
+    #[test]
+    fn settings_patch_fast_path_misses_external_rewrite() {
+        let dir = temp_dir("patchmeta");
+        let p = dir.join("shell.json");
+        write_file(
+            &p,
+            "{\"clipboard\":{\"pruneWeekly\":true,\"widthPercent\":65}}",
+        );
+        let s = SettingsStore::new(&p);
+        // First patch establishes last_meta from our own persist.
+        s.patch("clipboard.pruneWeekly", Some(json!(false)))
+            .unwrap();
+        // External writer flips pruneWeekly back on (different file
+        // length, so metadata must miss the fast path).
+        write_file(
+            &p,
+            "{\"clipboard\":{\"pruneWeekly\":true,\"widthPercent\":65},\"weatherLocation\":\"Oslo\"}",
+        );
+        s.patch("clipboard.widthPercent", Some(json!(66))).unwrap();
+        // The patch applied on top of the external state, not our
+        // stale in-memory raw map.
+        assert!(s.bool_at("clipboard.pruneWeekly"));
+        assert_eq!(frame_get(&s.frame(), "weatherLocation"), json!("Oslo"));
     }
 
     #[test]

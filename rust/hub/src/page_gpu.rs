@@ -277,9 +277,43 @@ pub struct GpuPage {
     live_ok: bool,
     live_asleep: bool,
     live_probing: bool,
+    /// Initial snapshot loaded (async via on_show; the constructor
+    /// no longer blocks on nine backend subprocesses).
+    loaded: bool,
+    initial_loading: bool,
     _subs: Vec<gpui::Subscription>,
     // slider drag in flight: "scope|gpu|id"
     active_drag: Option<String>,
+}
+
+struct CpuInitial {
+    cpu: Vec<Value>,
+    cpu_profiles: Vec<String>,
+    cpu_active: String,
+    cpu_profile: String,
+    cpu_error: String,
+}
+
+/// Everything the synchronous constructor reload() used to fetch,
+/// collected on a background thread (see on_show).
+struct GpuInitial {
+    caps: Value,
+    caps_error: String,
+    pt_available: bool,
+    pt_reason: String,
+    mode: String,
+    performance_available: bool,
+    performance_reason: String,
+    performance_route: String,
+    mux: Value,
+    tune: Vec<Value>,
+    presets: Vec<Value>,
+    cpu: Vec<Value>,
+    cpu_profiles: Vec<String>,
+    cpu_active: String,
+    cpu_profile: String,
+    cpu_error: String,
+    live_raw: String,
 }
 
 impl GpuPage {
@@ -321,10 +355,16 @@ impl GpuPage {
             live_ok: false,
             live_asleep: false,
             live_probing: false,
+            loaded: false,
+            initial_loading: false,
             _subs: Vec::new(),
             active_drag: None,
         };
-        page.reload();
+        // No reload() here: the constructor used to block the GPUI
+        // thread on nine backend subprocesses (~1.2 s measured).
+        // The initial snapshot loads async from on_show (first
+        // select while the window is visible); the 2 s telemetry
+        // tick below stays visibility-gated either way.
         // Enter in the preset name field accepts, like QML.
         let subscription = cx.subscribe(
             &page.preset_field.clone(),
@@ -336,7 +376,7 @@ impl GpuPage {
         );
         page._subs.push(subscription);
         // Live telemetry: the QML page polls every 2 s.
-        crate::live::poll_ticks(cx, std::time::Duration::from_secs(2), |this, cx| {
+        crate::live::poll_ticks_gated(cx, std::time::Duration::from_secs(2), "gpu", |this, cx| {
             this.refresh_live_async(cx);
         });
         page
@@ -345,14 +385,75 @@ impl GpuPage {
     // --- synchronous loads (the QML Process commands, on open) ------------
 
     fn reload(&mut self) {
-        self.load_caps();
-        self.load_pt_availability();
-        self.load_mode();
-        self.load_tune();
-        self.load_presets();
-        self.load_mux();
-        self.load_cpu_active();
-        self.load_live();
+        let snap = Self::collect_gpu_initial();
+        self.apply_gpu_initial(snap);
+    }
+
+    /// First-show initial load, off the UI thread (see new()).
+    pub fn on_show(&mut self, cx: &mut Context<Self>) {
+        if self.loaded || self.initial_loading {
+            return;
+        }
+        self.initial_loading = true;
+        backend::spawn_work(cx, GpuPage::collect_gpu_initial, |this, cx, snap| {
+            this.initial_loading = false;
+            this.apply_gpu_initial(snap);
+            cx.notify();
+        });
+    }
+
+    fn apply_gpu_initial(&mut self, snap: GpuInitial) {
+        self.caps = snap.caps;
+        self.caps_error = snap.caps_error;
+        self.pt_loaded = true;
+        self.pt_available = snap.pt_available;
+        self.pt_reason = snap.pt_reason;
+        self.mode = snap.mode;
+        self.performance_available = snap.performance_available;
+        self.performance_reason = snap.performance_reason;
+        self.performance_route = snap.performance_route;
+        self.mux = snap.mux;
+        self.tune = snap.tune;
+        self.presets = snap.presets;
+        self.cpu = snap.cpu;
+        self.cpu_profiles = snap.cpu_profiles;
+        self.cpu_active = snap.cpu_active;
+        self.cpu_profile = snap.cpu_profile;
+        self.cpu_error = snap.cpu_error;
+        self.apply_live_output(&snap.live_raw);
+        self.loaded = true;
+    }
+
+    fn collect_gpu_initial() -> GpuInitial {
+        let (caps, caps_error) = Self::collect_caps();
+        let (pt_available, pt_reason) = Self::collect_pt_availability();
+        let (mode, performance_available, performance_reason, performance_route) =
+            Self::collect_mode();
+        let cpu = Self::collect_cpu("");
+        let live_raw = Command::new("bash")
+            .args(["-c", LIVE_PROBE])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+            .unwrap_or_default();
+        GpuInitial {
+            caps,
+            caps_error,
+            pt_available,
+            pt_reason,
+            mode,
+            performance_available,
+            performance_reason,
+            performance_route,
+            mux: Self::collect_mux(),
+            tune: Self::collect_tune(),
+            presets: Self::collect_presets(),
+            cpu: cpu.cpu,
+            cpu_profiles: cpu.cpu_profiles,
+            cpu_active: cpu.cpu_active,
+            cpu_profile: cpu.cpu_profile,
+            cpu_error: cpu.cpu_error,
+            live_raw,
+        }
     }
 
     fn reload_tune(&mut self) {
@@ -360,80 +461,91 @@ impl GpuPage {
         self.load_presets();
     }
 
-    fn load_caps(&mut self) {
+    fn collect_caps() -> (Value, String) {
         match backend::run_json(&["gpu", "caps"]) {
-            Ok(value) if value.is_object() => {
-                self.caps = value;
-                self.caps_error.clear();
-            }
-            Ok(_) => {
-                self.caps_error = "redku-hub gpu caps did not return an object".to_string();
-            }
-            Err(err) => {
-                self.caps_error = err;
-            }
+            Ok(value) if value.is_object() => (value, String::new()),
+            Ok(_) => (
+                json!({}),
+                "redku-hub gpu caps did not return an object".to_string(),
+            ),
+            Err(err) => (json!({}), err),
         }
     }
 
-    fn load_pt_availability(&mut self) {
-        self.pt_loaded = true;
-        self.pt_available = false;
-        self.pt_reason.clear();
-        if let Ok(value) = backend::run_json(&["gpu", "apply", "availability"]) {
-            self.pt_available = bool_field(&value, "available");
-            self.pt_reason = str_field(&value, "reason").to_string();
+    fn collect_pt_availability() -> (bool, String) {
+        match backend::run_json(&["gpu", "apply", "availability"]) {
+            Ok(value) => (
+                bool_field(&value, "available"),
+                str_field(&value, "reason").to_string(),
+            ),
+            Err(_) => (false, String::new()),
         }
     }
 
-    fn load_mode(&mut self) {
+    fn collect_mode() -> (String, bool, String, String) {
         match backend::run_json(&["gpu", "mode", "get"]) {
             Ok(status) => {
                 let mode = str_field(&status, "mode");
-                self.mode = if mode.is_empty() {
-                    "hybrid".to_string()
-                } else {
-                    mode.to_string()
-                };
-                self.performance_available =
-                    status.get("performance_available") != Some(&Value::Bool(false));
-                self.performance_reason = str_field(&status, "performance_reason").to_string();
-                self.performance_route = str_field(&status, "performance_route").to_string();
+                (
+                    if mode.is_empty() {
+                        "hybrid".to_string()
+                    } else {
+                        mode.to_string()
+                    },
+                    status.get("performance_available") != Some(&Value::Bool(false)),
+                    str_field(&status, "performance_reason").to_string(),
+                    str_field(&status, "performance_route").to_string(),
+                )
             }
-            Err(_) => {
-                self.mode = "hybrid".to_string();
-                self.performance_available = true;
-                self.performance_reason.clear();
-                self.performance_route.clear();
-            }
+            Err(_) => ("hybrid".to_string(), true, String::new(), String::new()),
+        }
+    }
+
+    fn collect_mux() -> Value {
+        match backend::run_json(&["gpu", "mux", "get"]) {
+            Ok(value) if value.is_object() => value,
+            _ => json!({}),
         }
     }
 
     fn load_mux(&mut self) {
-        match backend::run_json(&["gpu", "mux", "get"]) {
-            Ok(value) if value.is_object() => self.mux = value,
-            _ => self.mux = json!({}),
+        self.mux = Self::collect_mux();
+    }
+
+    fn collect_tune() -> Vec<Value> {
+        match backend::run_json(&["gpu", "tune", "caps"]) {
+            Ok(Value::Array(rows)) => rows,
+            _ => Vec::new(),
         }
     }
 
     fn load_tune(&mut self) {
-        self.tune = match backend::run_json(&["gpu", "tune", "caps"]) {
+        self.tune = Self::collect_tune();
+    }
+
+    fn collect_presets() -> Vec<Value> {
+        match backend::run_json(&["gpu", "tune", "preset", "list"]) {
             Ok(Value::Array(rows)) => rows,
             _ => Vec::new(),
-        };
+        }
     }
 
     fn load_presets(&mut self) {
-        self.presets = match backend::run_json(&["gpu", "tune", "preset", "list"]) {
-            Ok(Value::Array(rows)) => rows,
-            _ => Vec::new(),
-        };
+        self.presets = Self::collect_presets();
     }
 
-    fn load_cpu_active(&mut self) {
+    fn collect_cpu_caps(profile: &str) -> Vec<Value> {
+        match backend::run_json(&["cpu", "caps", profile]) {
+            Ok(Value::Array(rows)) => rows,
+            _ => Vec::new(),
+        }
+    }
+
+    fn collect_cpu(current_profile: &str) -> CpuInitial {
         match backend::run_json(&["cpu", "active"]) {
             Ok(value) => {
-                self.cpu_active = str_field(&value, "activeProfile").to_string();
-                self.cpu_profiles = value
+                let cpu_active = str_field(&value, "activeProfile").to_string();
+                let cpu_profiles: Vec<String> = value
                     .get("profiles")
                     .and_then(|v| v.as_array())
                     .map(|rows| {
@@ -442,38 +554,50 @@ impl GpuPage {
                             .collect()
                     })
                     .unwrap_or_default();
-                if self.cpu_profile.is_empty() {
-                    self.cpu_profile = if !self.cpu_active.is_empty() {
-                        self.cpu_active.clone()
-                    } else {
-                        self.cpu_profiles.first().cloned().unwrap_or_default()
-                    };
+                let cpu_profile = if !current_profile.is_empty() {
+                    current_profile.to_string()
+                } else if !cpu_active.is_empty() {
+                    cpu_active.clone()
+                } else {
+                    cpu_profiles.first().cloned().unwrap_or_default()
+                };
+                let cpu = Self::collect_cpu_caps(&cpu_profile);
+                CpuInitial {
+                    cpu,
+                    cpu_profiles,
+                    cpu_active,
+                    cpu_profile,
+                    cpu_error: String::new(),
                 }
-                self.load_cpu_caps();
             }
-            Err(err) => {
-                self.cpu = Vec::new();
-                self.cpu_error = err;
-            }
+            Err(err) => CpuInitial {
+                cpu: Vec::new(),
+                cpu_profiles: Vec::new(),
+                cpu_active: String::new(),
+                cpu_profile: current_profile.to_string(),
+                cpu_error: err,
+            },
         }
     }
 
-    fn load_cpu_caps(&mut self) {
-        let profile = self.cpu_profile.clone();
-        self.cpu = match backend::run_json(&["cpu", "caps", &profile]) {
-            Ok(Value::Array(rows)) => rows,
-            _ => Vec::new(),
-        };
+    fn load_cpu_active(&mut self) {
+        let c = Self::collect_cpu(&self.cpu_profile.clone());
+        if !c.cpu_error.is_empty() {
+            // Old behaviour: a failed `cpu active` clears the caps
+            // rows + error but keeps the previous profile selection.
+            self.cpu = Vec::new();
+            self.cpu_error = c.cpu_error;
+            return;
+        }
+        self.cpu = c.cpu;
+        self.cpu_profiles = c.cpu_profiles;
+        self.cpu_active = c.cpu_active;
+        self.cpu_profile = c.cpu_profile;
+        self.cpu_error = c.cpu_error;
     }
 
-    fn load_live(&mut self) {
-        let Ok(output) = Command::new("bash").args(["-c", LIVE_PROBE]).output() else {
-            self.live_ok = false;
-            self.live_asleep = false;
-            return;
-        };
-        let raw = String::from_utf8_lossy(&output.stdout).into_owned();
-        self.apply_live_output(&raw);
+    fn load_cpu_caps(&mut self) {
+        self.cpu = Self::collect_cpu_caps(&self.cpu_profile.clone());
     }
 
     /// One telemetry poll round, async so the 2 s tick never

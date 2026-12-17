@@ -277,6 +277,7 @@ pub struct ConnectionsPage {
     /// SSID whose password row is expanded.
     expanded_ssid: Option<String>,
     wifi_pw: Entity<TextField>,
+    wifi_user: Entity<TextField>,
     hidden_ssid: Entity<TextField>,
     hidden_pw: Entity<TextField>,
     hidden_open: bool,
@@ -294,6 +295,8 @@ pub struct ConnectionsPage {
     /// Expanded VPN/WireGuard uuid and its `network.vpnGet` result.
     vpn_open: Option<String>,
     vpn_detail: Option<Value>,
+    /// `warp-cli status` line, or "" when warp-cli is absent (row hidden).
+    warp_status: String,
     wg_export_path: String,
     wg_remove_armed: bool,
     wg_name: Entity<TextField>,
@@ -354,6 +357,7 @@ impl ConnectionsPage {
             busy: false,
             expanded_ssid: None,
             wifi_pw: make_password_field(cx, t("Password"), ""),
+            wifi_user: make_field(cx, t("Username"), ""),
             hidden_ssid: make_field(cx, t("Network name (SSID)"), ""),
             hidden_pw: make_password_field(cx, t("Password (blank for open)"), ""),
             hidden_open: false,
@@ -365,6 +369,7 @@ impl ConnectionsPage {
             ip_editors: HashMap::new(),
             vpn_open: None,
             vpn_detail: None,
+            warp_status: String::new(),
             wg_export_path: String::new(),
             wg_remove_armed: false,
             wg_name: make_field(cx, t("tunnel name"), ""),
@@ -411,9 +416,14 @@ impl ConnectionsPage {
         });
         // Revert countdown ticker: expiry clears the pending state
         // and reloads (the daemon has already reverted by then).
-        crate::live::poll_ticks(cx, std::time::Duration::from_millis(250), |this, cx| {
-            this.tick_revert_countdowns(cx);
-        });
+        crate::live::poll_ticks_gated(
+            cx,
+            std::time::Duration::from_millis(250),
+            "connections",
+            |this, cx| {
+                this.tick_revert_countdowns(cx);
+            },
+        );
         page.refresh_profiles_async(cx);
         page
     }
@@ -1322,6 +1332,7 @@ impl ConnectionsPage {
         match backend::daemon_subscribe_snapshot("network") {
             Ok(frame) => {
                 self.apply_snapshot_frame(cx, frame);
+                self.warp_status = warp_status_now();
                 Ok(())
             }
             Err(err) => {
@@ -1567,21 +1578,22 @@ impl ConnectionsPage {
         password: &str,
         bssid: &str,
         hidden: bool,
+        enterprise: Option<Value>,
     ) {
         let ok = format!("Connected to {ssid}.");
-        self.call(
-            cx,
-            "network.wifiConnect",
-            json!({
-                "ssid": ssid,
-                "password": password,
-                "bssid": bssid,
-                "hidden": hidden,
-            }),
-            &ok,
-        );
+        let mut args = json!({
+            "ssid": ssid,
+            "password": password,
+            "bssid": bssid,
+            "hidden": hidden,
+        });
+        if let Some(enterprise) = enterprise {
+            args["enterprise"] = enterprise;
+        }
+        self.call(cx, "network.wifiConnect", args, &ok);
         self.expanded_ssid = None;
         set_field_text(&self.wifi_pw.clone(), cx, "");
+        set_field_text(&self.wifi_user.clone(), cx, "");
     }
 
     fn wifi_disconnect(&mut self, cx: &mut Context<Self>) {
@@ -1631,7 +1643,7 @@ impl ConnectionsPage {
         }
         if ap_saved(ap) || !ap_secured(ap) {
             self.expanded_ssid = None;
-            self.wifi_connect(cx, &ssid, "", &str_of(ap, "bssid"), false);
+            self.wifi_connect(cx, &ssid, "", &str_of(ap, "bssid"), false, None);
             return;
         }
         set_field_text(&self.wifi_pw.clone(), cx, "");
@@ -2356,6 +2368,21 @@ impl ConnectionsPage {
                 ghost_button("wifi-scan", if self.busy { "Working…" } else { "Scan" })
                     .on_click(cx.listener(|this, _event, _window, cx| this.wifi_scan(cx))),
             );
+            let portal = self
+                .snapshot
+                .get("connection")
+                .and_then(|c| c.get("connectivity"))
+                .and_then(Value::as_str)
+                == Some("portal");
+            if portal {
+                header = header.child(
+                    ghost_button("wifi-portal", t("Open sign-in page")).on_click(cx.listener(
+                        |this, _event, _window, cx| {
+                            this.call(cx, "network.openPortal", json!({}), "Sign-in page opened.");
+                        },
+                    )),
+                );
+            }
         }
         body = body.child(header);
 
@@ -2450,7 +2477,7 @@ impl ConnectionsPage {
                                     return;
                                 }
                                 let pw = field_text(&this.hidden_pw, cx);
-                                this.wifi_connect(cx, &ssid, &pw, "", true);
+                                this.wifi_connect(cx, &ssid, &pw, "", true, None);
                             }),
                         )),
                 );
@@ -2661,7 +2688,18 @@ impl ConnectionsPage {
             let ssid_owned = ssid.clone();
             let bssid = str_of(ap, "bssid");
             let pw_field = self.wifi_pw.clone();
-            card = card.child(
+            let enterprise = str_of(ap, "security") == "Enterprise";
+            let mut join_col = div().flex().flex_col().gap_2();
+            if enterprise {
+                join_col = join_col.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().flex_1().child(self.wifi_user.clone())),
+                );
+            }
+            join_col = join_col.child(
                 div()
                     .flex()
                     .gap_2()
@@ -2678,12 +2716,33 @@ impl ConnectionsPage {
                                 cx.notify();
                                 return;
                             }
+                            let enterprise = if enterprise {
+                                let user = field_text(&this.wifi_user, cx);
+                                if user.trim().is_empty() {
+                                    this.set_notice(
+                                        "Enter your username for this network first.".to_string(),
+                                        true,
+                                    );
+                                    cx.notify();
+                                    return;
+                                }
+                                Some(json!({
+                                    "identity": user.trim(),
+                                    "method": "",
+                                    "phase2": "",
+                                    "caCert": "",
+                                    "domain": "",
+                                }))
+                            } else {
+                                None
+                            };
                             let ssid = ssid_owned.clone();
                             let bssid = bssid.clone();
-                            this.wifi_connect(cx, &ssid, &pw, &bssid, false);
+                            this.wifi_connect(cx, &ssid, &pw, &bssid, false, enterprise);
                         }),
                     )),
             );
+            card = card.child(join_col);
         }
         card.into_any()
     }
@@ -3046,8 +3105,72 @@ impl ConnectionsPage {
         for (index, profile) in profiles.iter().enumerate() {
             vpn_card = vpn_card.child(self.vpn_row(100 + index, profile, cx));
         }
+        if !self.warp_status.is_empty() {
+            vpn_card = vpn_card.child(self.warp_row(cx));
+        }
         body = body.child(vpn_card);
         body.into_any()
+    }
+
+    /// Cloudflare WARP keeps its tunnel outside NetworkManager, so the
+    /// daemon never sees it; the row drives warp-cli directly and shows
+    /// only while the client is installed.
+    fn warp_row(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let on = warp_is_on(&self.warp_status);
+        let desc = if self.busy {
+            t("Working\u{2026}").to_string()
+        } else {
+            self.warp_status.clone()
+        };
+        div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .child(t("Cloudflare WARP")),
+                    )
+                    .child(div().text_size(px(12.)).text_color(rgba(DIM)).child(desc)),
+            )
+            .child(switch(("warp-toggle", 0u64), on).on_click(cx.listener(
+                move |this, _event, _window, cx| {
+                    this.warp_toggle(cx);
+                },
+            )))
+            .into_any()
+    }
+
+    fn warp_toggle(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        let on = !warp_is_on(&self.warp_status.clone());
+        let result = warp_set_now(on);
+        self.busy = false;
+        match result {
+            Ok(()) => {
+                let _ = self.refresh(cx);
+                self.set_notice(
+                    if on {
+                        "Cloudflare WARP turned on.".to_string()
+                    } else {
+                        "Cloudflare WARP turned off.".to_string()
+                    },
+                    false,
+                );
+            }
+            Err(err) => {
+                self.set_notice(err, true);
+            }
+        }
+        cx.notify();
     }
 
     fn wg_row(&self, index: usize, tunnel: &Value, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -3781,6 +3904,55 @@ fn fmt_bytes(n: u64) -> String {
 // Value helpers (defensive reads over the daemon frame).
 // ---------------------------------------------------------------------------
 
+/// The status line of `warp-cli status` output: the `Status update:`
+/// line when present, else the first line (mirrors the QML VPN page).
+fn parse_warp_status(output: &str) -> String {
+    let mut first = "";
+    for line in output.lines() {
+        if first.is_empty() {
+            first = line;
+        }
+        if let Some(rest) = line.strip_prefix("Status update:") {
+            return rest.trim().to_string();
+        }
+    }
+    first.trim().to_string()
+}
+
+fn warp_is_on(status: &str) -> bool {
+    status.starts_with("Connected") || status.starts_with("Connecting")
+}
+
+/// Live `warp-cli status`, or "" when warp-cli is not installed.
+fn warp_status_now() -> String {
+    match std::process::Command::new("warp-cli")
+        .args(["status"])
+        .output()
+    {
+        Ok(out) if out.status.success() => parse_warp_status(&String::from_utf8_lossy(&out.stdout)),
+        _ => String::new(),
+    }
+}
+
+/// Runs `warp-cli connect|disconnect`; failure names the last output line.
+fn warp_set_now(on: bool) -> Result<(), String> {
+    let out = std::process::Command::new("warp-cli")
+        .arg(if on { "connect" } else { "disconnect" })
+        .output()
+        .map_err(|err| err.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let mut text = String::from_utf8_lossy(&out.stderr).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stdout));
+    let last = text.trim().rsplit('\n').next().unwrap_or_default().trim();
+    Err(if last.is_empty() {
+        "The VPN change failed.".to_string()
+    } else {
+        last.to_string()
+    })
+}
+
 fn str_of(value: &Value, key: &str) -> String {
     value
         .get(key)
@@ -3932,6 +4104,20 @@ fn set_field_text<V: 'static>(field: &Entity<TextField>, cx: &mut Context<V>, te
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warp_status_parses_status_update_line() {
+        assert_eq!(
+            parse_warp_status("Status update: Connected\nNetwork: warp\n"),
+            "Connected"
+        );
+        assert_eq!(parse_warp_status("Disconnected\n"), "Disconnected");
+        assert_eq!(parse_warp_status(""), "");
+        assert!(warp_is_on("Connected"));
+        assert!(warp_is_on("Connecting"));
+        assert!(!warp_is_on("Disconnected"));
+        assert!(!warp_is_on(""));
+    }
 
     #[test]
     fn parse_profiles_groups_by_ssid_recent_first() {

@@ -269,8 +269,7 @@ impl OsdState {
     pub fn publish_confirm(&self, action: &str, monitor: &str) {
         let (request, idle) = self.confirm_frames(action, monitor);
         if let Some(topic) = self.confirm_topic.lock().unwrap().as_ref() {
-            topic.publish_json(&request);
-            topic.publish_json(&idle);
+            topic.publish_request_json(&request, &idle);
         }
     }
 
@@ -326,7 +325,7 @@ impl OsdState {
                     save_observed_backlight(raw);
                     last_raw = Some(raw);
                 }
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(Duration::from_secs(1));
             }
             if read_ok {
                 delay = BACKLIGHT_RETRY_MIN;

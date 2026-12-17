@@ -50,7 +50,7 @@ impl KbLayoutMemory {
             path,
             inner: Arc::new(Mutex::new(Inner {
                 saved,
-                fresh: false,
+                fresh: true,
                 restoring: false,
                 budget: 0,
                 until: Instant::now(),
@@ -59,6 +59,11 @@ impl KbLayoutMemory {
         }
     }
 
+    /// Marks the next observe() as a fresh stream (first frame after
+    /// (re)connect): a saved layout differing from current is
+    /// restored instead of adopted. Production sets this at
+    /// construction; tests drive it directly.
+    #[allow(dead_code)]
     pub fn new_stream(&self) {
         let mut inner = self.inner.lock().unwrap();
         inner.fresh = true;
@@ -146,37 +151,26 @@ impl KbLayoutMemory {
     }
 }
 
-/// Own provider watch thread (see module docs in input.rs).
-pub fn start_kb_layout_watcher() {
+/// Keyboard-layout memory fed by the daemon's single full wm watch
+/// via the on_wm_keyboard hook (was: a second provider watch thread
+/// here). One merged-watch nuance: on provider reconnect the fresh
+/// restore check only runs for the first keyboard frame after
+/// daemon start — a layout changed while the provider was down is
+/// adopted as-is instead of restored (the old thread re-marked
+/// fresh on every reconnect of its own watch).
+pub fn start_kb_layout_watcher(daemon: &crate::daemon::Daemon) {
     let client = Arc::new(redku_wm::Client::open());
-    let cycle_client = Arc::clone(&client);
     let cycle: Arc<dyn Fn() -> Result<(), String> + Send + Sync> = Arc::new(move || {
-        cycle_client
+        client
             .act(redku_wm_protocol::ACTION_KEYBOARD_CYCLE_LAYOUT, &[])
             .map_err(|e| e.to_string())
     });
     let memory = Arc::new(KbLayoutMemory::new(kb_layout_path(), cycle));
-    std::thread::spawn(move || {
-        let mut backoff = Duration::from_millis(150);
-        loop {
-            memory.new_stream();
-            if let Ok(mut watcher) = client.watch(&["keyboard"]) {
-                let mut got = false;
-                while let Some(frame) = watcher.next_frame() {
-                    got = true;
-                    if frame.kind == "keyboard" {
-                        memory.observe(&frame.keyboard_layout, &frame.keyboard_layouts);
-                    }
-                }
-                let _ = watcher.finish();
-                if got {
-                    backoff = Duration::from_millis(150);
-                }
-            }
-            std::thread::sleep(backoff);
-            backoff = (backoff * 2).min(Duration::from_secs(5));
-        }
-    });
+    let observed = Arc::clone(&memory);
+    let mut hooks = daemon.hooks.lock().unwrap_or_else(|e| e.into_inner());
+    hooks.on_wm_keyboard = Some(Arc::new(move |_daemon, layout, layouts| {
+        observed.observe(layout, layouts);
+    }));
 }
 
 #[cfg(test)]

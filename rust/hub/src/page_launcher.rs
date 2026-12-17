@@ -38,6 +38,8 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+
+use crate::backend;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -880,6 +882,48 @@ fn format_row_value(rowdef: &RowDef, value: &Value) -> String {
 // Shared hand-rolled controls (divs only), copied in style from page_global.rs.
 // ---------------------------------------------------------------------------
 
+fn load_app_entries() -> Vec<Value> {
+    backend::run_json(&["apps", "entries"])
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+}
+
+/// An id no entry uses, from the name; the desktop file is named after it.
+fn entry_new_id(name: &str, entries: &[Value]) -> String {
+    let mut slug = String::new();
+    for ch in name.to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch);
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_matches('-');
+    let base = format!(
+        "redku-entry-{}",
+        if slug.is_empty() {
+            "app".to_string()
+        } else {
+            slug.chars()
+                .take(60)
+                .collect::<String>()
+                .trim_end_matches('-')
+                .to_string()
+        }
+    );
+    let mut id = base.clone();
+    let mut n = 2;
+    while entries
+        .iter()
+        .any(|e| e.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
+    {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
 fn section_header(title: &str) -> gpui::AnyElement {
     div()
         .pt_2()
@@ -1099,6 +1143,12 @@ pub struct LauncherPage {
     horizon_color_field: Entity<TextField>,
     hidden_field: Entity<TextField>,
     pinned_field: Entity<TextField>,
+    entries: Vec<Value>,
+    entry_name_field: Entity<TextField>,
+    entry_command_field: Entity<TextField>,
+    entry_icon_field: Entity<TextField>,
+    entry_terminal: bool,
+    entry_editing: Option<String>,
 }
 
 impl LauncherPage {
@@ -1132,6 +1182,10 @@ impl LauncherPage {
             "Comma-separated app ids",
             id_list_of(&draft, "pinnedApps").join(", "),
         );
+        let entries = load_app_entries();
+        let entry_name_field = make_field(cx, "Name", String::new());
+        let entry_command_field = make_field(cx, "Command", String::new());
+        let entry_icon_field = make_field(cx, "Icon (optional)", String::new());
 
         let page = LauncherPage {
             path: path.clone(),
@@ -1148,6 +1202,12 @@ impl LauncherPage {
             horizon_color_field,
             hidden_field,
             pinned_field,
+            entries,
+            entry_name_field,
+            entry_command_field,
+            entry_icon_field,
+            entry_terminal: false,
+            entry_editing: None,
         };
         // Live file watch (`adoptExternal`): external edits track
         // into clean keys, dirty drafts are kept.
@@ -1155,6 +1215,7 @@ impl LauncherPage {
             cx,
             path,
             std::time::Duration::from_millis(800),
+            "launcher",
             |this, cx, bytes| this.adopt_external(cx, &bytes),
         );
         page
@@ -1173,6 +1234,228 @@ impl LauncherPage {
             Value::String(s) => s,
             other => other.to_string(),
         }
+    }
+
+    fn entry_field_text(field: &Entity<TextField>, cx: &Context<Self>) -> String {
+        field.read(cx).text.trim().to_string()
+    }
+
+    fn save_app_entries(&mut self, cx: &mut Context<Self>, entries: Vec<Value>) {
+        let body = serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string());
+        match backend::run(&["apps", "entries", "set", &body]) {
+            Ok(_) => {
+                self.entries = load_app_entries();
+                self.entry_editing = None;
+                self.entry_terminal = false;
+                for field in [
+                    &self.entry_name_field,
+                    &self.entry_command_field,
+                    &self.entry_icon_field,
+                ] {
+                    field.update(cx, |tf, _cx| tf.text = String::new());
+                }
+                self.feedback = t("Launcher entry saved.").to_string();
+            }
+            Err(err) => {
+                self.feedback = format!("{} {}", t("The launcher entry could not be saved."), err);
+            }
+        }
+        cx.notify();
+    }
+
+    fn submit_app_entry(&mut self, cx: &mut Context<Self>) {
+        let name = Self::entry_field_text(&self.entry_name_field, cx);
+        let command = Self::entry_field_text(&self.entry_command_field, cx);
+        let icon = Self::entry_field_text(&self.entry_icon_field, cx);
+        if name.is_empty() || command.is_empty() {
+            self.feedback = t("A launcher entry needs a name and a command.").to_string();
+            cx.notify();
+            return;
+        }
+        let id = match &self.entry_editing {
+            Some(id) => id.clone(),
+            None => entry_new_id(&name, &self.entries),
+        };
+        let entry = json!({
+            "id": id,
+            "name": name,
+            "command": command,
+            "icon": icon,
+            "terminal": self.entry_terminal,
+        });
+        let mut next: Vec<Value> = self
+            .entries
+            .iter()
+            .filter(|e| e.get("id").and_then(|v| v.as_str()) != Some(id.as_str()))
+            .cloned()
+            .collect();
+        next.push(entry);
+        self.save_app_entries(cx, next);
+    }
+
+    fn edit_app_entry(&mut self, cx: &mut Context<Self>, id: &str) {
+        let Some(entry) = self
+            .entries
+            .iter()
+            .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(id))
+            .cloned()
+        else {
+            return;
+        };
+        let mut set = |field: &Entity<TextField>, text: String| {
+            field.update(cx, move |tf, _cx| tf.text = text);
+        };
+        set(
+            &self.entry_name_field,
+            entry
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        );
+        set(
+            &self.entry_command_field,
+            entry
+                .get("command")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        );
+        set(
+            &self.entry_icon_field,
+            entry
+                .get("icon")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        );
+        self.entry_terminal = entry.get("terminal").and_then(|v| v.as_bool()) == Some(true);
+        self.entry_editing = Some(id.to_string());
+        cx.notify();
+    }
+
+    fn delete_app_entry(&mut self, cx: &mut Context<Self>, id: &str) {
+        let next: Vec<Value> = self
+            .entries
+            .iter()
+            .filter(|e| e.get("id").and_then(|v| v.as_str()) != Some(id))
+            .cloned()
+            .collect();
+        self.save_app_entries(cx, next);
+    }
+
+    fn render_entries_section(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let mut col = div().flex().flex_col().gap_2();
+        col = col.child(section_header(t("Your entries")));
+        if self.entries.is_empty() {
+            col = col.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgba(DIM))
+                    .child(t("No entries of your own yet.")),
+            );
+        }
+        for entry in &self.entries {
+            let id = entry
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let name = entry
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let command = entry
+                .get("command")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let edit_id = id.clone();
+            let delete_id = id.clone();
+            col = col.child(row_shell(
+                &name,
+                &command,
+                None,
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(small_button(
+                        format!("entry-edit-{id}"),
+                        "Edit",
+                        false,
+                        true,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.edit_app_entry(cx, &edit_id);
+                        }),
+                    ))
+                    .child(small_button(
+                        format!("entry-delete-{id}"),
+                        "Delete",
+                        false,
+                        true,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.delete_app_entry(cx, &delete_id);
+                        }),
+                    ))
+                    .into_any(),
+            ));
+        }
+        let editing = self.entry_editing.is_some();
+        col = col
+            .child(div().w(px(320.)).child(self.entry_name_field.clone()))
+            .child(div().w(px(420.)).child(self.entry_command_field.clone()))
+            .child(div().w(px(260.)).child(self.entry_icon_field.clone()))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(small_button(
+                        "entry-terminal".to_string(),
+                        if self.entry_terminal {
+                            "Terminal: On"
+                        } else {
+                            "Terminal: Off"
+                        },
+                        self.entry_terminal,
+                        true,
+                        cx.listener(|this, _event, _window, cx| {
+                            this.entry_terminal = !this.entry_terminal;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(small_button(
+                        "entry-submit".to_string(),
+                        if editing { "Save entry" } else { "Add entry" },
+                        true,
+                        true,
+                        cx.listener(|this, _event, _window, cx| {
+                            this.submit_app_entry(cx);
+                        }),
+                    )),
+            );
+        if editing {
+            col = col.child(small_button(
+                "entry-cancel".to_string(),
+                "Cancel edit",
+                false,
+                true,
+                cx.listener(|this, _event, _window, cx| {
+                    this.entry_editing = None;
+                    this.entry_terminal = false;
+                    for field in [
+                        this.entry_name_field.clone(),
+                        this.entry_command_field.clone(),
+                        this.entry_icon_field.clone(),
+                    ] {
+                        field.update(cx, |tf, _cx| tf.text = String::new());
+                    }
+                    cx.notify();
+                }),
+            ));
+        }
+        col.into_any()
     }
 
     /// QML `edit(k, v)`: mutate the draft only; nothing lands on disk
@@ -1738,6 +2021,7 @@ impl Render for LauncherPage {
             }
             sections.push(self.render_row(cx, rowdef));
         }
+        sections.push(self.render_entries_section(cx));
         div()
             .id("launcher-root")
             .size_full()
@@ -1775,6 +2059,22 @@ impl Render for LauncherPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entry_new_id_slugs_and_dedupes() {
+        assert_eq!(entry_new_id("My Cool App!", &[]), "redku-entry-my-cool-app");
+        assert_eq!(entry_new_id("!!!", &[]), "redku-entry-app");
+        assert_eq!(
+            entry_new_id("  Spaced  Out  ", &[]),
+            "redku-entry-spaced-out"
+        );
+        let taken = vec![
+            json!({"id": "redku-entry-my-app"}),
+            json!({"id": "redku-entry-my-app-2"}),
+        ];
+        assert_eq!(entry_new_id("My App", &taken), "redku-entry-my-app-3");
+        assert!(entry_new_id(&"x".repeat(100), &[]).len() <= "redku-entry-".len() + 60);
+    }
 
     #[test]
     fn adopt_external_tracks_clean_keys_only() {

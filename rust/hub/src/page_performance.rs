@@ -515,6 +515,7 @@ impl PerformancePage {
             cx,
             performance_path(),
             std::time::Duration::from_millis(800),
+            "performance",
             |this, cx, bytes| this.adopt_external(cx, &bytes),
         );
         page

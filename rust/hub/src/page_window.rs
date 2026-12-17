@@ -232,8 +232,25 @@ pub(crate) fn load_advanced() -> bool {
 /// (linked, output names in order, live layout per output) from
 /// the tiling helper + the wm topic snapshot. Unavailable pieces
 /// fall back to linked/empty, like QML's defaults.
+/// The layout a chip shows: the helper's applied layout wins; a
+/// layout set outside the helper (the bar) has no saved entry, so
+/// the workspace list answers for those outputs.
+fn merge_live_layouts(
+    applied: &std::collections::HashMap<String, String>,
+    workspace_layouts: &std::collections::HashMap<String, String>,
+) -> std::collections::HashMap<String, String> {
+    let mut out = workspace_layouts.clone();
+    for (output, layout) in applied {
+        if !layout.is_empty() {
+            out.insert(output.clone(), layout.clone());
+        }
+    }
+    out.retain(|_, layout| !layout.is_empty());
+    out
+}
+
 fn load_tiling_state() -> (bool, Vec<String>, std::collections::HashMap<String, String>) {
-    let linked = std::process::Command::new("redku-output-tiling")
+    let (linked, applied) = std::process::Command::new("redku-output-tiling")
         .arg("get")
         .stdin(std::process::Stdio::null())
         .output()
@@ -241,9 +258,20 @@ fn load_tiling_state() -> (bool, Vec<String>, std::collections::HashMap<String, 
         .and_then(|out| {
             serde_json::from_slice::<Value>(&out.stdout)
                 .ok()
-                .and_then(|doc| doc.get("linked").and_then(|v| v.as_bool()))
+                .map(|doc| {
+                    let linked = doc.get("linked").and_then(|v| v.as_bool()).unwrap_or(true);
+                    let mut applied = std::collections::HashMap::new();
+                    if let Some(outputs) = doc.get("outputs").and_then(|v| v.as_object()) {
+                        for (name, layout) in outputs {
+                            if let Some(layout) = layout.as_str() {
+                                applied.insert(name.clone(), layout.to_string());
+                            }
+                        }
+                    }
+                    (linked, applied)
+                })
         })
-        .unwrap_or(true);
+        .unwrap_or((true, std::collections::HashMap::new()));
     let outputs = backend::run_json(&["outputs"])
         .ok()
         .and_then(|v| v.as_array().cloned())
@@ -252,20 +280,21 @@ fn load_tiling_state() -> (bool, Vec<String>, std::collections::HashMap<String, 
         .filter(|o| o.get("disabled").and_then(|d| d.as_bool()) != Some(true))
         .filter_map(|o| o.get("name").and_then(|n| n.as_str()).map(str::to_string))
         .collect();
-    let mut layouts = std::collections::HashMap::new();
+    let mut workspace_layouts = std::collections::HashMap::new();
     if let Ok(frame) = backend::daemon_subscribe_snapshot("wm") {
         if let Some(workspaces) = frame.get("workspaces").and_then(|v| v.as_array()) {
             for ws in workspaces {
                 let output = ws.get("output").and_then(|v| v.as_str()).unwrap_or("");
                 let layout = ws.get("layout").and_then(|v| v.as_str()).unwrap_or("");
                 if !output.is_empty() && !layout.is_empty() {
-                    layouts
+                    workspace_layouts
                         .entry(output.to_string())
                         .or_insert_with(|| layout.to_string());
                 }
             }
         }
     }
+    let layouts = merge_live_layouts(&applied, &workspace_layouts);
     (linked, outputs, layouts)
 }
 
@@ -333,8 +362,11 @@ pub(crate) trait PageStore {
         backend::spawn_work(
             cx,
             move || backend::run(&["desktop", "preview", &json]),
-            |this, _cx, _result| {
+            |this, cx, _result| {
                 this.set_preview_busy(false);
+                // A draft change that landed mid-preview previews now,
+                // never concurrently with the one that just finished.
+                this.tick_preview(cx);
             },
         );
     }
@@ -1294,9 +1326,14 @@ impl WindowManagerPage {
             host_caps,
             advanced,
         };
-        crate::live::poll_ticks(cx, std::time::Duration::from_millis(140), |this, cx| {
-            this.tick_preview(cx);
-        });
+        crate::live::poll_ticks_gated(
+            cx,
+            std::time::Duration::from_millis(140),
+            "window_manager",
+            |this, cx| {
+                this.tick_preview(cx);
+            },
+        );
         crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
             let (caps, dead_keys) = caps_from_frame(&frame);
             this.caps = caps;
@@ -2585,6 +2622,63 @@ fn effective_item(draft: &[Value], defaults: &[Value], leaf: &str) -> Value {
     })
 }
 
+/// The draft anim items with one leaf's override dropped, so the row
+/// falls back to the (re-probed) preset baseline instead of pinning
+/// the probed values as a new entry.
+fn with_item_removed(items: &[Value], leaf: &str) -> Vec<Value> {
+    items
+        .iter()
+        .filter(|i| i.get("leaf").and_then(|v| v.as_str()) != Some(leaf))
+        .cloned()
+        .collect()
+}
+
+fn item_overridden(items: &[Value], leaf: &str) -> bool {
+    find_by_attr(items, "leaf", leaf).is_some()
+}
+
+fn window_leaves(draft: &[Value], defaults: &[Value]) -> Vec<String> {
+    leaves(draft, defaults)
+        .into_iter()
+        .filter(|leaf| leaf.starts_with("windows"))
+        .collect()
+}
+
+fn curve_on_window_items(draft: &[Value], defaults: &[Value], curve: &str) -> bool {
+    window_leaves(draft, defaults)
+        .iter()
+        .all(|leaf| effective_item(draft, defaults, leaf)["bezier"].as_str() == Some(curve))
+}
+
+/// One draft write setting `curve` on every window animation; each
+/// row keeps its speed, style and switch.
+fn items_with_curve_applied(
+    items: &[Value],
+    draft: &[Value],
+    defaults: &[Value],
+    curve: &str,
+) -> Vec<Value> {
+    let mut out = items.to_vec();
+    for leaf in window_leaves(draft, defaults) {
+        let cur = effective_item(draft, defaults, &leaf);
+        let next = json!({
+            "leaf": leaf,
+            "enabled": cur["enabled"],
+            "speed": cur["speed"],
+            "bezier": curve,
+            "style": cur["style"],
+        });
+        match out
+            .iter_mut()
+            .find(|i| i.get("leaf").and_then(|v| v.as_str()) == Some(leaf.as_str()))
+        {
+            Some(existing) => *existing = next,
+            None => out.push(next),
+        }
+    }
+    out
+}
+
 fn upsert_item(store: &mut Value, leaf: &str, mut entry: Value) {
     if let Some(obj) = entry.as_object_mut() {
         obj.insert("leaf".to_string(), Value::String(leaf.to_string()));
@@ -2803,9 +2897,14 @@ impl AnimationsPage {
             host_caps,
             advanced,
         };
-        crate::live::poll_ticks(cx, std::time::Duration::from_millis(140), |this, cx| {
-            this.tick_preview(cx);
-        });
+        crate::live::poll_ticks_gated(
+            cx,
+            std::time::Duration::from_millis(140),
+            "animations",
+            |this, cx| {
+                this.tick_preview(cx);
+            },
+        );
         crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
             let (caps, dead_keys) = caps_from_frame(&frame);
             this.caps = caps;
@@ -2946,6 +3045,7 @@ impl AnimationsPage {
         self.status = match backend::run(&["desktop", "save", &json]) {
             Ok(_) => {
                 self.committed = self.store.clone();
+                self.refresh_defaults();
                 "Saved.".to_string()
             }
             Err(err) => err,
@@ -2970,6 +3070,51 @@ impl AnimationsPage {
         cx.notify();
     }
 
+    /// Re-probes the compositor defaults: inherited animation rows
+    /// follow the preset that is running now, not the one at open.
+    fn refresh_defaults(&mut self) {
+        if let Ok(defaults) = backend::run_json(&["desktop", "defaults"]) {
+            self.defaults = defaults;
+        }
+    }
+
+    fn reset_item(&mut self, leaf: &str, cx: &mut Context<Self>) {
+        let items = with_item_removed(&draft_items(&self.store), leaf);
+        path_set(
+            &mut self.store,
+            "wm.hyprland.anim.items",
+            Value::Array(items),
+        );
+        cx.notify();
+    }
+
+    fn reset_all_items(&mut self, cx: &mut Context<Self>) {
+        path_set(
+            &mut self.store,
+            "wm.hyprland.anim.items",
+            Value::Array(Vec::new()),
+        );
+        cx.notify();
+    }
+
+    fn apply_curve_to_windows(&mut self, cx: &mut Context<Self>) {
+        if self.selected_curve.is_empty() {
+            return;
+        }
+        let items = items_with_curve_applied(
+            &draft_items(&self.store),
+            &draft_items(&self.store),
+            &default_items(&self.defaults),
+            &self.selected_curve.clone(),
+        );
+        path_set(
+            &mut self.store,
+            "wm.hyprland.anim.items",
+            Value::Array(items),
+        );
+        cx.notify();
+    }
+
     fn do_set_preset(&mut self, cx: &mut Context<Self>) {
         let name = self.preset_field.read(cx).text.trim().to_string();
         if name.is_empty() {
@@ -2977,12 +3122,28 @@ impl AnimationsPage {
             cx.notify();
             return;
         }
+        if name == self.preset_current {
+            return;
+        }
         self.status = match backend::run(&["desktop", "anim-preset", &name]) {
             Ok(_) => {
                 self.preset_current = name.clone();
+                self.refresh_defaults();
                 format!("Animation preset '{name}' applied.")
             }
-            Err(err) => err,
+            Err(err) => {
+                if let Some(current) = backend::run_json(&["desktop", "anim-preset"])
+                    .ok()
+                    .and_then(|doc| {
+                        doc.get("preset")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                    })
+                {
+                    self.preset_current = current;
+                }
+                err
+            }
         };
         cx.notify();
     }
@@ -3124,6 +3285,25 @@ impl AnimationsPage {
                     .pt_2()
                     .child(
                         self.small_button(cx, "NEW", 1, "curve-new", |this, cx| this.add_curve(cx)),
+                    )
+                    .child(
+                        if !self.selected_curve.is_empty()
+                            && !curve_on_window_items(
+                                &draft_items(&self.store),
+                                &default_items(&self.defaults),
+                                &self.selected_curve,
+                            )
+                        {
+                            self.small_button(
+                                cx,
+                                "APPLY TO WINDOWS",
+                                3,
+                                "curve-apply",
+                                |this, cx| this.apply_curve_to_windows(cx),
+                            )
+                        } else {
+                            div().into_any()
+                        },
                     )
                     .child(self.small_button(
                         cx,
@@ -3381,6 +3561,16 @@ impl AnimationsPage {
             let labels: Vec<String> = style_opts.iter().map(|(_, label)| label.clone()).collect();
             row = row.child(self.cycle_control(cx, leaf, "style", keys, labels, &style));
         }
+        if item_overridden(&draft_items(&self.store), leaf) {
+            let leaf_reset = leaf.to_string();
+            row = row.child(self.small_button(
+                cx,
+                "RESET",
+                hash_key(leaf) ^ 0x5eed,
+                "item-reset",
+                move |this, cx| this.reset_item(&leaf_reset, cx),
+            ));
+        }
         row.into_any()
     }
 
@@ -3567,17 +3757,61 @@ impl Render for AnimationsPage {
         }
 
         // ANIMATION PRESET — the loader's personality, applied immediately.
-        content = content.child(section_card(
-            "ANIMATION PRESET",
-            vec![
+        let mut preset_rows: Vec<gpui::AnyElement> = vec![
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_4()
+                .py_2()
+                .border_b_1()
+                .border_color(line_c())
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .text_color(text_c())
+                                .child(t("Preset")),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(dim_c())
+                                .child(format!("Active: {}", self.preset_current)),
+                        ),
+                )
+                .child(div().w(px(180.)).child(self.preset_field.clone()))
+                .child(
+                    self.small_button(cx, "SET", 99, "anim-preset-set", |this, cx| {
+                        this.do_set_preset(cx)
+                    }),
+                )
+                .into_any(),
+            div()
+                .px_4()
+                .py_2()
+                .text_size(px(12.))
+                .text_color(faint_c())
+                .child(format!(
+                    "One of: {ANIM_PRESET_IDS}. Setting a preset reloads the desktop; \
+                         animations you changed under Advanced keep your values on top."
+                ))
+                .into_any(),
+        ];
+        let kept = draft_items(&self.store).len();
+        if kept > 0 {
+            preset_rows.push(
                 div()
                     .flex()
                     .items_center()
                     .gap_3()
                     .px_4()
                     .py_2()
-                    .border_b_1()
-                    .border_color(line_c())
                     .child(
                         div()
                             .flex_1()
@@ -3588,34 +3822,21 @@ impl Render for AnimationsPage {
                                 div()
                                     .text_size(px(14.))
                                     .text_color(text_c())
-                                    .child(t("Preset")),
+                                    .child(t("Your animations")),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(dim_c())
-                                    .child(format!("Active: {}", self.preset_current)),
-                            ),
+                            .child(div().text_size(px(12.)).text_color(dim_c()).child(
+                                t("{n} kept over the preset").replace("{n}", &kept.to_string()),
+                            )),
                     )
-                    .child(div().w(px(180.)).child(self.preset_field.clone()))
                     .child(
-                        self.small_button(cx, "SET", 99, "anim-preset-set", |this, cx| {
-                            this.do_set_preset(cx)
+                        self.small_button(cx, "RESET ALL", 100, "anim-reset-all", |this, cx| {
+                            this.reset_all_items(cx)
                         }),
                     )
                     .into_any(),
-                div()
-                    .px_4()
-                    .py_2()
-                    .text_size(px(12.))
-                    .text_color(faint_c())
-                    .child(format!(
-                        "One of: {ANIM_PRESET_IDS}. Setting a preset reloads the desktop; \
-                         your curve tweaks above still apply on top."
-                    ))
-                    .into_any(),
-            ],
-        ));
+            );
+        }
+        content = content.child(section_card("ANIMATION PRESET", preset_rows));
 
         if !self.has_hypr_anims {
             let provider_fields = self.provider_text_fields.clone();
@@ -3690,6 +3911,60 @@ impl Render for AnimationsPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_layouts_prefer_applied_and_fall_back_to_workspaces() {
+        let applied = std::collections::HashMap::from([
+            ("HDMI-A-1".to_string(), "scrolling".to_string()),
+            ("DP-1".to_string(), String::new()),
+        ]);
+        let workspaces = std::collections::HashMap::from([
+            ("HDMI-A-1".to_string(), "master".to_string()),
+            ("DP-1".to_string(), "dwindle".to_string()),
+            ("eDP-1".to_string(), "master".to_string()),
+        ]);
+        let merged = merge_live_layouts(&applied, &workspaces);
+        // Applied wins where saved; an empty applied value never
+        // shadows the live layout; unsaved outputs use the fallback.
+        assert_eq!(
+            merged.get("HDMI-A-1").map(String::as_str),
+            Some("scrolling")
+        );
+        assert_eq!(merged.get("DP-1").map(String::as_str), Some("dwindle"));
+        assert_eq!(merged.get("eDP-1").map(String::as_str), Some("master"));
+        assert_eq!(merged.len(), 3);
+    }
+
+    #[test]
+    fn anim_item_reset_and_apply_curve_cases() {
+        let defaults = vec![
+            json!({"leaf": "windowsIn", "enabled": true, "speed": 4.0, "bezier": "default", "style": ""}),
+            json!({"leaf": "windowsMove", "enabled": true, "speed": 6.0, "bezier": "default", "style": ""}),
+            json!({"leaf": "fade", "enabled": true, "speed": 3.0, "bezier": "default", "style": ""}),
+        ];
+        let draft = vec![
+            json!({"leaf": "windowsIn", "enabled": false, "speed": 9.0, "bezier": "overshoot", "style": "slide"}),
+        ];
+        assert!(item_overridden(&draft, "windowsIn"));
+        assert!(!item_overridden(&draft, "windowsMove"));
+        assert_eq!(with_item_removed(&draft, "windowsIn").len(), 0);
+        assert_eq!(with_item_removed(&draft, "fade").len(), 1);
+
+        assert!(!curve_on_window_items(&draft, &defaults, "overshoot"));
+        let applied = items_with_curve_applied(&draft, &draft, &defaults, "overshoot");
+        assert!(curve_on_window_items(&applied, &defaults, "overshoot"));
+        // Each window row keeps its speed, style and switch; the
+        // non-window leaf is untouched and gets no new entry.
+        let wins = applied.iter().find(|i| i["leaf"] == "windowsIn").unwrap();
+        assert_eq!(wins["enabled"], json!(false));
+        assert_eq!(wins["speed"], json!(9.0));
+        assert_eq!(wins["style"], json!("slide"));
+        assert_eq!(wins["bezier"], json!("overshoot"));
+        let move_row = applied.iter().find(|i| i["leaf"] == "windowsMove").unwrap();
+        assert_eq!(move_row["speed"], json!(6.0));
+        assert_eq!(move_row["bezier"], json!("overshoot"));
+        assert_eq!(applied.len(), 2);
+    }
 
     #[test]
     fn row_visible_gates() {

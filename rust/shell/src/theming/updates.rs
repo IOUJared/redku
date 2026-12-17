@@ -77,7 +77,7 @@ pub(crate) fn check(topic: &StateTopic) {
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(300);
     loop {
-        match rx.recv_timeout(Duration::from_millis(250)) {
+        match rx.recv_timeout(Duration::from_secs(1)) {
             Ok(out) => {
                 if out.is_empty() {
                     return;
@@ -118,7 +118,7 @@ pub(crate) fn register(daemon: &Daemon) {
                 return;
             }
             match update_check_interval() {
-                None => match wake_rx.recv_timeout(Duration::from_millis(250)) {
+                None => match wake_rx.recv_timeout(Duration::from_secs(1)) {
                     Ok(()) => check(&topic2),
                     Err(mpsc::RecvTimeoutError::Timeout) => continue,
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -136,7 +136,7 @@ pub(crate) fn register(daemon: &Daemon) {
                             due = true;
                             break;
                         }
-                        match wake_rx.recv_timeout(remaining.min(Duration::from_millis(250))) {
+                        match wake_rx.recv_timeout(remaining.min(Duration::from_secs(1))) {
                             Ok(()) => break, // woken: check now, reset the timer
                             Err(mpsc::RecvTimeoutError::Timeout) => continue,
                             Err(mpsc::RecvTimeoutError::Disconnected) => return,

@@ -274,13 +274,27 @@ fn parse_font_list(raw: &str) -> Vec<String> {
     out
 }
 
-/// The exact pipeline GlobalPage.qml runs for its font drawer.
+/// The font drawer list. Was the QML pipeline
+/// `fc-list : family | cut -d, -f1 | sort -u` via bash (four
+/// processes); now one direct fc-list exec with the family format,
+/// first-family-per-line + sort-u replicated in Rust.
 fn fonts_via_fc_list() -> Vec<String> {
-    match Command::new("bash")
-        .args(["-c", "fc-list : family | cut -d, -f1 | sort -u"])
+    match Command::new("fc-list")
+        .args(["--format=%{family}\\n", ":", "family"])
         .output()
     {
-        Ok(out) => parse_font_list(&String::from_utf8_lossy(&out.stdout)),
+        Ok(out) => {
+            let raw = String::from_utf8_lossy(&out.stdout).into_owned();
+            let mut names: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+            for line in raw.lines() {
+                let first = line.split(',').next().unwrap_or("").trim();
+                if !first.is_empty() {
+                    names.insert(first);
+                }
+            }
+            let joined = names.into_iter().collect::<Vec<_>>().join("\n");
+            parse_font_list(&joined)
+        }
         Err(_) => Vec::new(),
     }
 }

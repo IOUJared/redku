@@ -53,7 +53,7 @@ def stat_of(pid):
     if not s:
         return None
     rest = s[s.rindex(")") + 2:].split()
-    return {"ticks": int(rest[11]) + int(rest[12]), "threads": int(rest[17])}
+    return {"ticks": int(rest[11]) + int(rest[12]) + int(rest[13]) + int(rest[14]), "threads": int(rest[17])}
 
 
 def rss_mb(pid):

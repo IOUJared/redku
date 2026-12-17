@@ -1294,7 +1294,16 @@ fn run_loop(
             }
             return;
         }
-        match rx.recv_timeout(Duration::from_millis(5)) {
+        // Sleep until the next real deadline instead of polling at
+        // 5 ms (200 wakes/s): the reorder point while a batch is
+        // pending, otherwise the 2 s device refresh — capped at
+        // 250 ms so run_cancel is still honoured promptly.
+        let mut due = last_refresh + Duration::from_secs(2);
+        if let Some(at) = reorder_at {
+            due = due.min(at);
+        }
+        due = due.min(Instant::now() + Duration::from_millis(250));
+        match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(message) => {
                 let valid = active
                     .get(&message.path)

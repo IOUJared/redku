@@ -5,9 +5,72 @@
 //! the entity goes away (WeakEntity upgrade fails).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use futures::StreamExt;
 use gpui::{Context, PathPromptOptions};
+
+/// Window-visibility + active-page gate for the preloaded pages'
+/// poll loops. The Hub sets these on show/hide/select; gated loops
+/// park on the shown broadcast with zero wakeups while hidden or
+/// inactive, and tick immediately when their page becomes current.
+static WINDOW_VISIBLE: AtomicBool = AtomicBool::new(true);
+static ACTIVE_PAGE: Mutex<Option<&'static str>> = Mutex::new(None);
+
+struct ShownHub {
+    senders: Mutex<Vec<futures::channel::mpsc::UnboundedSender<()>>>,
+}
+
+static SHOWN: OnceLock<ShownHub> = OnceLock::new();
+
+fn shown_hub() -> &'static ShownHub {
+    SHOWN.get_or_init(|| ShownHub {
+        senders: Mutex::new(Vec::new()),
+    })
+}
+
+pub fn set_window_visible(visible: bool) {
+    WINDOW_VISIBLE.store(visible, Ordering::SeqCst);
+    notify_shown();
+}
+
+pub fn window_visible() -> bool {
+    WINDOW_VISIBLE.load(Ordering::SeqCst)
+}
+
+pub fn set_active_page(page_id: &'static str) {
+    *ACTIVE_PAGE.lock().unwrap_or_else(|e| e.into_inner()) = Some(page_id);
+    notify_shown();
+}
+
+fn notify_shown() {
+    let mut senders = shown_hub()
+        .senders
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    senders.retain(|tx| tx.unbounded_send(()).is_ok());
+}
+
+fn gate_open(page_id: &'static str) -> bool {
+    window_visible()
+        && ACTIVE_PAGE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_deref()
+            == Some(page_id)
+}
+
+fn subscribe_shown() -> futures::channel::mpsc::UnboundedReceiver<()> {
+    let (tx, rx) = futures::channel::mpsc::unbounded::<()>();
+    shown_hub()
+        .senders
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(tx);
+    rx
+}
 
 /// Opens the platform file chooser (xdg portal on Wayland) and
 /// delivers the chosen paths (None when cancelled).
@@ -64,12 +127,14 @@ pub fn watch_file<E>(
     cx: &mut Context<E>,
     path: PathBuf,
     interval: Duration,
+    page_id: &'static str,
     on_change: impl Fn(&mut E, &mut Context<E>, Vec<u8>) + 'static,
 ) where
     E: 'static,
 {
     cx.spawn(async move |this: gpui::WeakEntity<E>, cx| {
         let executor = cx.background_executor().clone();
+        let mut shown = subscribe_shown();
         let mut last = executor
             .spawn({
                 let path = path.clone();
@@ -77,6 +142,11 @@ pub fn watch_file<E>(
             })
             .await;
         loop {
+            while !gate_open(page_id) {
+                if shown.next().await.is_none() {
+                    return;
+                }
+            }
             executor.timer(interval).await;
             let path2 = path.clone();
             let bytes = executor
@@ -94,26 +164,32 @@ pub fn watch_file<E>(
     .detach();
 }
 
-/// Ticks `on_tick` every interval until the entity goes away —
-/// the poll/countdown primitive behind telemetry refreshes and
-/// revert countdowns. The tick runs on the foreground thread;
-/// keep it cheap or delegate with `backend::spawn_work`.
+/// Ticks `on_tick` every interval while this page is the active
+/// section of a visible Hub window; parks with zero wakeups while
+/// hidden or inactive, and ticks immediately when the page becomes
+/// current. Stops when the entity goes away.
 #[allow(dead_code)] // consumed by the page parity slices as they land
-pub fn poll_ticks<E>(
+pub fn poll_ticks_gated<E>(
     cx: &mut Context<E>,
     interval: Duration,
+    page_id: &'static str,
     on_tick: impl Fn(&mut E, &mut Context<E>) + 'static,
 ) where
     E: 'static,
 {
     cx.spawn(async move |this: gpui::WeakEntity<E>, cx| {
         let executor = cx.background_executor().clone();
+        let mut shown = subscribe_shown();
         loop {
-            executor.timer(interval).await;
+            while !gate_open(page_id) {
+                if shown.next().await.is_none() {
+                    return;
+                }
+            }
             if this.update(cx, |state, cx| on_tick(state, cx)).is_err() {
-                let _ = this;
                 break;
             }
+            executor.timer(interval).await;
         }
     })
     .detach();
@@ -121,10 +197,10 @@ pub fn poll_ticks<E>(
 
 /// Subscribes to a daemon socket topic (`subscribe <topic>`):
 /// a background thread owns the stream (reconnecting every 2 s
-/// like QML's retry timer), frames arrive over an mpsc channel,
-/// and a 120 ms poll tick drains them into `on_frame` on the
-/// entity. Mirrors the QML topic singletons (Settings, Network,
-/// ...): full-state frame on connect, then one per change.
+/// like QML's retry timer), frames arrive over a futures channel,
+/// and each frame is delivered to `on_frame` on the entity as it
+/// lands (no polling). Mirrors the QML topic singletons (Settings,
+/// Network, ...): full-state frame on connect, then one per change.
 #[allow(dead_code)] // consumed by the page parity slices as they land
 pub fn subscribe_topic<E>(
     cx: &mut Context<E>,
@@ -133,15 +209,14 @@ pub fn subscribe_topic<E>(
 ) where
     E: 'static,
 {
-    let (tx, rx) = std::sync::mpsc::channel::<serde_json::Value>();
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<serde_json::Value>();
     let topic_owned = topic.to_string();
     std::thread::spawn(move || {
         use std::io::{BufRead, BufReader, Write};
         loop {
-            if tx.send(serde_json::Value::Null).is_err() {
-                // Receiver dropped before we even connect: stop.
-                // (Null is never delivered; the poll below filters
-                // by checking channel state via a sentinel send.)
+            // Liveness sentinel per connect cycle: futures mpsc has
+            // no `.send`; unbounded_send doubles as the liveness probe.
+            if tx.unbounded_send(serde_json::Value::Null).is_err() {
                 return;
             }
             let path = std::env::var_os("XDG_RUNTIME_DIR")
@@ -162,37 +237,36 @@ pub fn subscribe_topic<E>(
                     let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
                         continue;
                     };
-                    if tx.send(value).is_err() {
+                    if tx.unbounded_send(value).is_err() {
                         return Ok::<(), std::io::Error>(());
                     }
                 }
                 Ok::<(), std::io::Error>(())
             });
-            if tx.send(serde_json::Value::Null).is_err() {
+            if tx.unbounded_send(serde_json::Value::Null).is_err() {
                 return;
             }
             let _ = connected;
             std::thread::sleep(Duration::from_secs(2));
         }
     });
-    // The thread probes liveness with Null sentinels on each
-    // reconnect cycle; drop those before delivery.
-    let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
-    poll_ticks(cx, Duration::from_millis(120), move |state, cx| {
-        let frames: Vec<serde_json::Value> = {
-            let rx = rx.lock().unwrap();
-            let mut frames = Vec::new();
-            while let Ok(value) = rx.try_recv() {
-                if value != serde_json::Value::Null {
-                    frames.push(value);
-                }
+    cx.spawn(async move |this: gpui::WeakEntity<E>, cx| {
+        while let Some(frame) = rx.next().await {
+            // Drop the thread's Null liveness sentinels: they must
+            // never reach on_frame windows (page state would become
+            // Null on every reconnect).
+            if frame.is_null() {
+                continue;
             }
-            frames
-        };
-        for frame in frames {
-            on_frame(state, cx, frame);
+            if this
+                .update(cx, |state, cx| on_frame(state, cx, frame))
+                .is_err()
+            {
+                break;
+            }
         }
-    });
+    })
+    .detach();
 }
 
 #[cfg(test)]

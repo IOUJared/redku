@@ -297,12 +297,44 @@ fn read_profile(path: &PathBuf) -> Value {
     }
 }
 
+/// Atomic write via a temp sibling and rename, so a failed save never
+/// tears profile.json: the old file stands until the new one is whole.
 fn write_profile(path: &PathBuf, value: &Value) -> Result<(), String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
     let text = serde_json::to_string_pretty(value).map_err(|err| err.to_string())?;
-    std::fs::write(path, text).map_err(|err| err.to_string())
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = parent.join(format!(".profile-tmp-{}-{stamp}", std::process::id()));
+    let write_result = (|| -> Result<(), String> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|err| err.to_string())?;
+        file.write_all(text.as_bytes())
+            .map_err(|err| err.to_string())?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o644))
+            .map_err(|err| err.to_string())?;
+        Ok(())
+    })();
+    if let Err(err) = write_result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
+    std::fs::rename(&tmp, path).map_err(|err| {
+        let _ = std::fs::remove_file(&tmp);
+        err.to_string()
+    })
 }
 
 fn get_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
@@ -719,51 +751,269 @@ struct LiveStatsData {
     clock_ampm: String,
 }
 
-/// The LiveStats poller script, with a trailing date line for the
-/// plate clock (HH:MM|I:MM|PM markers).
-const LIVESTATS_SCRIPT: &str = r##"
-s1=$(awk '/^cpu /{i=$5+$6;t=0;for(j=2;j<=NF;j++)t+=$j;print t,i}' /proc/stat)
-n1=$(awk 'NR>2{gsub(/:/,"",$1);if($1!="lo"){rx+=$2;tx+=$10}}END{print rx+0,tx+0}' /proc/net/dev)
-sleep 0.3
-s2=$(awk '/^cpu /{i=$5+$6;t=0;for(j=2;j<=NF;j++)t+=$j;print t,i}' /proc/stat)
-n2=$(awk 'NR>2{gsub(/:/,"",$1);if($1!="lo"){rx+=$2;tx+=$10}}END{print rx+0,tx+0}' /proc/net/dev)
-cpu=$(awk -v a="$s1" -v b="$s2" 'BEGIN{split(a,x);split(b,y);dt=y[1]-x[1];di=y[2]-x[2];print (dt>0)?int(100*(dt-di)/dt+0.5):0}')
-dn=$(awk -v a="$n1" -v b="$n2" 'BEGIN{split(a,x);split(b,y);d=(y[1]-x[1])/0.3;print (d>0)?int(d):0}')
-up=$(awk -v a="$n1" -v b="$n2" 'BEGIN{split(a,x);split(b,y);d=(y[2]-x[2])/0.3;print (d>0)?int(d):0}')
-ram=$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{print int(100*(t-a)/t+0.5)}' /proc/meminfo)
-ld=$(awk '{print $1}' /proc/loadavg)
-ct=$(sensors 2>/dev/null | awk '/Tctl/{v=$2;gsub(/[^0-9.]/,"",v);print int(v);exit}')
-[ -z "$ct" ] && ct=$(awk '{print int($1/1000)}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
-asleep=0
-for st in /sys/bus/pci/drivers/nvidia/*/power/runtime_status; do
-  [ -r "$st" ] || continue
-  IFS= read -r s < "$st"
-  [ "$s" = suspended ] && asleep=1
-  break
-done
-if [ "$asleep" = 1 ]; then g=""
-else g=$(nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | tr ',' ' ')
-fi
-# no NVIDIA reading (an AMD or Intel GPU): read util, edge temp, and VRAM from
-# the amdgpu sysfs nodes, matching nvidia-smi's util temp used total order.
-if [ -z "$g" ]; then
-  for d in /sys/class/drm/card*/device; do
-    [ "$(basename "$(readlink -f "$d/driver" 2>/dev/null)")" = amdgpu ] || continue
-    [ -r "$d/gpu_busy_percent" ] || continue
-    gu=$(cat "$d/gpu_busy_percent" 2>/dev/null)
-    gt=
-    for h in "$d"/hwmon/hwmon*/temp1_input; do [ -r "$h" ] && { gt=$(awk '{print int($1/1000)}' "$h"); break; }; done
-    vu=$(awk '{print int($1/1048576)}' "$d/mem_info_vram_used" 2>/dev/null)
-    vt=$(awk '{print int($1/1048576)}' "$d/mem_info_vram_total" 2>/dev/null)
-    [ -n "$vu" ] || vu=0
-    [ -n "$vt" ] || vt=1
-    [ -n "$gu" ] && [ -n "$gt" ] && { g="$gu $gt $vu $vt"; break; }
-  done
-fi
-echo "$cpu $ram $ct $ld $dn $up $g"
+/// In-process replacement for the old bash LIVESTATS_SCRIPT
+/// (~20 external commands per sample: awk/sensors/nvidia-smi/
+/// sleep/date). Samples /proc/stat and /proc/net/dev either side
+/// of a 300 ms sleep, reads meminfo/loadavg directly, resolves
+/// CPU temperature from hwmon (Tctl) or thermal_zone0, and GPU
+/// stats from amdgpu sysfs — with nvidia-smi kept only as a
+/// fallback for NVIDIA cards (this only runs while the Hub page
+/// is visible, via the gated tick). Output text shape is identical
+/// to the script's, so parse_live stays the single mapping.
+fn collect_live_stats_text() -> String {
+    fn cpu_totals() -> (u64, u64) {
+        let Ok(text) = std::fs::read_to_string("/proc/stat") else {
+            return (0, 0);
+        };
+        let Some(line) = text.lines().find(|l| l.starts_with("cpu ")) else {
+            return (0, 0);
+        };
+        let fields: Vec<u64> = line
+            .split_whitespace()
+            .skip(1)
+            .filter_map(|f| f.parse().ok())
+            .collect();
+        let total: u64 = fields.iter().sum();
+        let idle = fields.get(3).copied().unwrap_or(0) + fields.get(4).copied().unwrap_or(0);
+        (total, idle)
+    }
 
-date '+%H:%M|%I:%M|%p'
-"##;
+    fn net_totals() -> (u64, u64) {
+        let Ok(text) = std::fs::read_to_string("/proc/net/dev") else {
+            return (0, 0);
+        };
+        let (mut rx, mut tx) = (0u64, 0u64);
+        for line in text.lines().skip(2) {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() < 10 {
+                continue;
+            }
+            if fields[0].trim_end_matches(':') == "lo" {
+                continue;
+            }
+            rx += fields[1].parse::<u64>().unwrap_or(0);
+            tx += fields[9].parse::<u64>().unwrap_or(0);
+        }
+        (rx, tx)
+    }
+
+    fn cpu_percent(before: (u64, u64), after: (u64, u64)) -> i64 {
+        let dt = after.0 as i64 - before.0 as i64;
+        let di = after.1 as i64 - before.1 as i64;
+        if dt > 0 {
+            (100.0 * (dt - di) as f64 / dt as f64 + 0.5) as i64
+        } else {
+            0
+        }
+    }
+
+    fn rate_per_sec(before: u64, after: u64, secs: f64) -> i64 {
+        let d = (after as i128 - before as i128) as f64 / secs;
+        if d > 0.0 {
+            d as i64
+        } else {
+            0
+        }
+    }
+
+    let s1 = cpu_totals();
+    let n1 = net_totals();
+    let started = std::time::Instant::now();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let s2 = cpu_totals();
+    let n2 = net_totals();
+    let elapsed = started.elapsed().as_secs_f64();
+    let cpu = cpu_percent(s1, s2);
+    let down = rate_per_sec(n1.0, n2.0, elapsed);
+    let up = rate_per_sec(n1.1, n2.1, elapsed);
+
+    let mut mem_total = 0u64;
+    let mut mem_avail = 0u64;
+    if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
+        for line in meminfo.lines() {
+            let mut parts = line.split_whitespace();
+            match parts.next() {
+                Some("MemTotal:") => {
+                    mem_total = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0)
+                }
+                Some("MemAvailable:") => {
+                    mem_avail = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0)
+                }
+                _ => {}
+            }
+        }
+    }
+    let ram = if mem_total > 0 {
+        (100.0 * (mem_total - mem_avail) as f64 / mem_total as f64 + 0.5) as i64
+    } else {
+        0
+    };
+    let load = std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|t| t.split_whitespace().next().map(str::to_string))
+        .unwrap_or_else(|| "0.00".to_string());
+
+    // CPU temperature: hwmon Tctl first (what `sensors` showed),
+    // then thermal_zone0. "0" when unknown (the script emitted an
+    // empty field here, which shifted every following column).
+    let mut cpu_temp: Option<i64> = None;
+    if let Ok(entries) = std::fs::read_dir("/sys/class/hwmon") {
+        'hwmon: for entry in entries.flatten() {
+            let hwmon = entry.path();
+            if let Ok(labels) = std::fs::read_dir(&hwmon) {
+                for label in labels.flatten() {
+                    let name = label.file_name().to_string_lossy().into_owned();
+                    if !name.starts_with("temp") || !name.ends_with("_label") {
+                        continue;
+                    }
+                    if std::fs::read_to_string(label.path())
+                        .map(|v| v.trim() == "Tctl")
+                        .unwrap_or(false)
+                    {
+                        let input_path = hwmon.join(name.replace("_label", "_input"));
+                        if let Ok(raw) = std::fs::read_to_string(&input_path) {
+                            if let Ok(milli) = raw.trim().parse::<i64>() {
+                                cpu_temp = Some(milli / 1000);
+                                break 'hwmon;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if cpu_temp.is_none() {
+        if let Ok(raw) = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp") {
+            cpu_temp = raw.trim().parse::<i64>().ok().map(|milli| milli / 1000);
+        }
+    }
+    let cpu_temp = cpu_temp.unwrap_or(0);
+
+    // GPU: asleep NVIDIA cards report nothing; amdgpu sysfs first,
+    // nvidia-smi only as the NVIDIA fallback (visible-only path).
+    let mut gpu_fields: Option<String> = None;
+    let mut asleep = false;
+    if let Ok(entries) = std::fs::read_dir("/sys/bus/pci/drivers/nvidia") {
+        for entry in entries.flatten() {
+            let status_path = entry.path().join("power/runtime_status");
+            if let Ok(status) = std::fs::read_to_string(&status_path) {
+                if status.trim() == "suspended" {
+                    asleep = true;
+                }
+                break;
+            }
+        }
+    }
+    if !asleep {
+        if let Ok(cards) = std::fs::read_dir("/sys/class/drm") {
+            'cards: for entry in cards.flatten() {
+                let device = entry.path().join("device");
+                let is_amdgpu = std::fs::read_link(device.join("driver"))
+                    .ok()
+                    .and_then(|target| target.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .is_some_and(|name| name == "amdgpu");
+                if !is_amdgpu {
+                    continue;
+                }
+                let read_int = |name: &str| -> Option<i64> {
+                    std::fs::read_to_string(device.join(name))
+                        .ok()
+                        .and_then(|v| v.trim().parse::<i64>().ok())
+                };
+                let (Some(gu), Some(gt_raw)) = (
+                    read_int("gpu_busy_percent"),
+                    std::fs::read_dir(device.join("hwmon")).ok().and_then(|rd| {
+                        rd.flatten().find_map(|e| {
+                            std::fs::read_to_string(e.path().join("temp1_input"))
+                                .ok()
+                                .and_then(|v| v.trim().parse::<i64>().ok())
+                        })
+                    }),
+                ) else {
+                    continue 'cards;
+                };
+                let vu = read_int("mem_info_vram_used")
+                    .map(|b| b / 1_048_576)
+                    .unwrap_or(0);
+                let vt = read_int("mem_info_vram_total")
+                    .map(|b| b / 1_048_576)
+                    .unwrap_or(1);
+                gpu_fields = Some(format!("{gu} {} {vu} {vt}", gt_raw / 1000));
+                break;
+            }
+        }
+        if gpu_fields.is_none() {
+            let (_code, out, _err) = run_capture(
+                "nvidia-smi",
+                &[
+                    "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total",
+                    "--format=csv,noheader,nounits",
+                ],
+            );
+            let first = out.lines().next().unwrap_or("").trim().replace(',', " ");
+            let fields: Vec<&str> = first.split_whitespace().collect();
+            if fields.len() >= 4 {
+                gpu_fields = Some(fields.join(" "));
+            }
+        }
+    }
+
+    let mut stats = format!("{cpu} {ram} {cpu_temp} {load} {down} {up}");
+    if let Some(gpu) = gpu_fields {
+        stats.push(' ');
+        stats.push_str(&gpu);
+    }
+    format!("{stats}\n{}", clock_plate_line())
+}
+
+/// Local clock lines for the plate: "HH:MM|hh:MM|AM" via libc
+/// localtime/strftime (no chrono dependency in this crate).
+fn clock_plate_line() -> String {
+    #[repr(C)]
+    struct Tm {
+        tm_sec: i32,
+        tm_min: i32,
+        tm_hour: i32,
+        tm_mday: i32,
+        tm_mon: i32,
+        tm_year: i32,
+        tm_wday: i32,
+        tm_yday: i32,
+        tm_isdst: i32,
+        tm_gmtoff: i64,
+        tm_zone: *const u8,
+    }
+    extern "C" {
+        fn time(timer: *mut i64) -> i64;
+        fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
+        fn strftime(s: *mut u8, max: usize, format: *const u8, tm: *const Tm) -> usize;
+    }
+    let mut buf = vec![0u8; 64];
+    let fmt = b"%H:%M|%I:%M|%p\0";
+    let mut tm = Tm {
+        tm_sec: 0,
+        tm_min: 0,
+        tm_hour: 0,
+        tm_mday: 0,
+        tm_mon: 0,
+        tm_year: 0,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: 0,
+        tm_gmtoff: 0,
+        tm_zone: std::ptr::null(),
+    };
+    let now = unsafe { time(std::ptr::null_mut()) };
+    let got = unsafe { localtime_r(&now, &mut tm) };
+    if got.is_null() {
+        return String::new();
+    }
+    let written = unsafe { strftime(buf.as_mut_ptr(), buf.len(), fmt.as_ptr(), &tm) };
+    if written == 0 {
+        return String::new();
+    }
+    String::from_utf8_lossy(&buf[..written]).into_owned()
+}
 
 /// Parses one LiveStats output (stats line + date line).
 fn parse_live(out: &str) -> LiveStatsData {
@@ -1075,9 +1325,14 @@ impl ProfilePage {
             confirming_reset: false,
         };
         page.load_plate_async(cx);
-        crate::live::poll_ticks(cx, std::time::Duration::from_millis(500), |this, cx| {
-            this.plate_tick(cx);
-        });
+        crate::live::poll_ticks_gated(
+            cx,
+            std::time::Duration::from_millis(500),
+            "profile",
+            |this, cx| {
+                this.plate_tick(cx);
+            },
+        );
         page
     }
 
@@ -1085,8 +1340,12 @@ impl ProfilePage {
         self.next_live_at = None;
         self.next_sys_at = None;
         self.next_epithet_at = None;
-        self.refresh_sysinfo_async(cx);
-        self.refresh_live_async(cx);
+        // In preload the window starts hidden: don't fire even the
+        // initial telemetry round — the gated tick refreshes on show.
+        if crate::live::window_visible() {
+            self.refresh_sysinfo_async(cx);
+            self.refresh_live_async(cx);
+        }
         // clock preference from the daemon settings snapshot
         if let Ok(frame) = backend::daemon_subscribe_snapshot("settings") {
             self.clock_24h = frame
@@ -1134,14 +1393,10 @@ impl ProfilePage {
     }
 
     fn refresh_live_async(&mut self, cx: &mut Context<Self>) {
-        backend::spawn_work(
-            cx,
-            || run_capture("bash", &["-c", LIVESTATS_SCRIPT]),
-            |this, cx, (_code, out, _err)| {
-                this.live = parse_live(&out);
-                cx.notify();
-            },
-        );
+        backend::spawn_work(cx, collect_live_stats_text, |this, cx, out| {
+            this.live = parse_live(&out);
+            cx.notify();
+        });
     }
 
     fn plate_tick(&mut self, cx: &mut Context<Self>) {
@@ -1381,6 +1636,10 @@ impl ProfilePage {
                 true
             }
             Err(err) => {
+                // The disk still holds the last good profile (the write
+                // is atomic); reload it rather than keep a draft that
+                // never landed.
+                self.reload_profile_fields(cx);
                 self.set_notice(&format!("Could not write profile.json: {err}"), true);
                 false
             }
@@ -1635,14 +1894,17 @@ impl ProfilePage {
     }
 
     fn reset_profile(&mut self, cx: &mut Context<Self>) {
-        self.profile = json!({});
-        match std::fs::write(&self.profile_path, "{}") {
+        match write_profile(&self.profile_path, &json!({})) {
             Ok(()) => {
+                self.profile = json!({});
                 self.set_notice("Reset to the stock plate.", false);
                 // Fields fall back to the QML defaults (current user, empty tagline).
                 self.reload_profile_fields(cx);
             }
-            Err(err) => self.set_notice(&format!("Could not write profile.json: {err}"), true),
+            Err(err) => {
+                self.reload_profile_fields(cx);
+                self.set_notice(&format!("Could not write profile.json: {err}"), true);
+            }
         }
         cx.notify();
     }
@@ -3237,5 +3499,53 @@ mod plate_tests {
         let last: Vec<(bool, u32)> = one[20..29].to_vec();
         assert_eq!(first, last);
         assert_eq!(barcode_bars("").len(), 20);
+    }
+
+    fn profile_temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "redku-hub-test-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn write_profile_is_atomic_and_preserves_unknown_keys() {
+        let dir = profile_temp_dir("profile-write");
+        let path = dir.join("nested").join("profile.json");
+        write_profile(&path, &json!({"text": {"name": "Jared"}, "keep": 1})).unwrap();
+        assert_eq!(
+            read_profile(&path),
+            json!({"text": {"name": "Jared"}, "keep": 1})
+        );
+        // No temp files survive a successful write.
+        let leftovers: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(leftovers, vec!["profile.json".to_string()]);
+    }
+
+    #[test]
+    fn write_profile_failure_keeps_the_old_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = profile_temp_dir("profile-write-fail");
+        let path = dir.join("profile.json");
+        std::fs::write(&path, "{\"old\":true}").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let result = write_profile(&path, &json!({"old": false}));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(result.is_err(), "read-only dir must refuse the write");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\"old\":true}",
+            "a failed write must not tear the profile"
+        );
     }
 }

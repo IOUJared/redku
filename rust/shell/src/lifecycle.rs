@@ -294,6 +294,10 @@ pub const GC_TIME_LIMIT_ENV: &str = "QV4_GC_TIMELIMIT";
 /// plus the jemalloc tuning (unless pinned), Qt's frame-callback timeout
 /// off (unless set), and the QML GC run-to-completion (unless set).
 pub fn qs_env() -> Vec<String> {
+    qs_env_with(shell_ui_enabled())
+}
+
+fn qs_env_with(enabled: bool) -> Vec<String> {
     let mut env: Vec<String> = std::env::vars_os()
         .map(|(k, v)| format!("{}={}", k.to_string_lossy(), v.to_string_lossy()))
         .collect();
@@ -306,7 +310,7 @@ pub fn qs_env() -> Vec<String> {
     if std::env::var_os(GC_TIME_LIMIT_ENV).is_none() {
         env.push(format!("{GC_TIME_LIMIT_ENV}=0"));
     }
-    if shell_ui_enabled() {
+    if enabled {
         env.retain(|entry| !entry.starts_with(&format!("{SHELL_UI_OSD_ENV}=")));
         env.push(format!("{SHELL_UI_OSD_ENV}=1"));
         env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_CLIPBOARD="));
@@ -320,6 +324,17 @@ pub fn qs_env() -> Vec<String> {
         if crate::dbus_services::notifications::notifications_daemon_enabled() {
             env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_NOTIFICATIONS="));
             env.push("REDKU_SHELL_UI_NOTIFICATIONS=1".to_string());
+        }
+    } else {
+        for key in [
+            SHELL_UI_OSD_ENV,
+            "REDKU_SHELL_UI_CLIPBOARD",
+            "REDKU_SHELL_UI_CONFIRM",
+            "REDKU_SHELL_UI_LAUNCHER",
+            "REDKU_SHELL_UI_POWER",
+            "REDKU_SHELL_UI_NOTIFICATIONS",
+        ] {
+            env.retain(|entry| !entry.starts_with(&format!("{key}=")));
         }
     }
     env
@@ -1825,13 +1840,9 @@ pub fn start_presence(daemon: &Daemon) {
         let mut last_marker = modified(&state.marker);
         let mut last_generation = modified(&state.generation);
         loop {
-            let deadline = Instant::now() + Duration::from_millis(250);
-            while Instant::now() < deadline {
-                if *quit.borrow() {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
+            // Check quit once per poll: the old 25 ms inner sleep woke
+            // this thread 40x/s just to watch the quit flag.
+            std::thread::sleep(Duration::from_millis(250));
             if *quit.borrow() {
                 return;
             }
@@ -1901,11 +1912,8 @@ pub fn voice_toggle(daemon: &Daemon) -> String {
         }
         drop(voice);
         daemon.ensure_component("shell");
-        return control::daemon_shell_ipc(
-            daemon,
-            "openSurface",
-            &[daemon.active_monitor(), "voice-off".to_string()],
-        );
+        crate::dispatch::publish_shell_request(daemon, "voice-off");
+        return "ok".to_string();
     }
     voice.on = !voice.on;
     if voice.on {
@@ -1924,22 +1932,16 @@ pub fn voice_toggle(daemon: &Daemon) -> String {
             }
         }
         actions::voxtype_record("start");
-        return control::daemon_shell_ipc(
-            daemon,
-            "openSurface",
-            &[daemon.active_monitor(), "voice".to_string()],
-        );
+        crate::dispatch::publish_shell_request(daemon, "voice");
+        return "ok".to_string();
     }
     if let Some(stop) = voice.stop_tx.take() {
         let _ = stop.send(true);
     }
     drop(voice);
     actions::voxtype_record("stop");
-    control::daemon_shell_ipc(
-        daemon,
-        "closeSurface",
-        &[daemon.active_monitor(), "voice".to_string()],
-    )
+    crate::dispatch::publish_shell_request(daemon, "voice-off");
+    "ok".to_string()
 }
 
 pub async fn watch_voice(daemon: Arc<Daemon>, generation: u64, stop_rx: watch::Receiver<bool>) {
@@ -2241,28 +2243,32 @@ mod tests {
         std::env::set_var("XDG_CONFIG_HOME", home.join("cfg"));
         std::env::set_var("REDKU_SHELL_UI_BIN", &bin);
         let want = "REDKU_SHELL_UI_OSD=1".to_string();
-        let n = qs_env().iter().filter(|e| *e == &want).count();
+        let n = qs_env_with(true).iter().filter(|e| *e == &want).count();
         assert_eq!(n, 1);
         // Notifications flag folds into the same shell-ui gate:
         // present whenever shell-ui is enabled (bin set above), no
         // separate daemon env needed anymore.
-        assert!(qs_env()
+        assert!(qs_env_with(true)
             .iter()
             .any(|e| e == "REDKU_SHELL_UI_NOTIFICATIONS=1"));
         // the launcher flag folds into the same gate (QS stands its
         // launcher down and forwards the toggle to the daemon verb)
-        assert!(qs_env().iter().any(|e| e == "REDKU_SHELL_UI_LAUNCHER=1"));
-        assert!(qs_env().iter().any(|e| e == "REDKU_SHELL_UI_POWER=1"));
+        assert!(qs_env_with(true)
+            .iter()
+            .any(|e| e == "REDKU_SHELL_UI_LAUNCHER=1"));
+        assert!(qs_env_with(true)
+            .iter()
+            .any(|e| e == "REDKU_SHELL_UI_POWER=1"));
         // without a resolvable binary the flag stays unset (QML keeps OSD)
         std::env::remove_var("REDKU_SHELL_UI_BIN");
         std::env::set_var("PATH", "");
-        let absent = !qs_env()
+        let absent = !qs_env_with(false)
             .iter()
             .any(|e| e.starts_with("REDKU_SHELL_UI_OSD="))
-            && !qs_env()
+            && !qs_env_with(false)
                 .iter()
                 .any(|e| e.starts_with("REDKU_SHELL_UI_LAUNCHER="))
-            && !qs_env()
+            && !qs_env_with(false)
                 .iter()
                 .any(|e| e.starts_with("REDKU_SHELL_UI_POWER="));
         for (key, old) in saved {

@@ -4,8 +4,10 @@
 //! `devicesounds.go`, `autoprofile.go`, `batteryalerts.go`.
 //!
 //! Deviations from Go, recorded:
-//! - The state-dir watcher polls (250 ms) instead of inotify+pidfd poll(2);
-//!   the settle-until-agree logic and frame cadence are the same.
+//! - The state-dir watcher ticks (250 ms) instead of inotify+pidfd poll(2);
+//!   the settle-until-agree logic and frame cadence are the same, but the
+//!   backend pid is cached: each tick re-checks only that pid's comm, and a
+//!   full /proc scan runs at most every 2 s (or on a daemon command kick).
 //! - The wm-output hotplug hook runs on this module's own provider watch
 //!   thread (kind `outputs`) instead of the daemon's shared wm pump.
 //! - `kickPalettePark` after a profile change is the palette chunk's hook
@@ -366,6 +368,91 @@ pub(crate) fn qs_argv(select: &[String], target: &str, func: &str, args: &[&str]
 // night light state
 
 pub const NL_DEFAULT_TEMP: i64 = 4000;
+
+/// How long the user-manager probe may take before the script runs
+/// unscoped instead.
+pub const NL_PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// Whether a `systemctl --user is-system-running` answer names a
+/// manager that is up. Degraded/starting exit nonzero but answered.
+fn user_manager_accepts(output: &str) -> bool {
+    matches!(output.trim(), "running" | "degraded" | "starting")
+}
+
+/// Bounded probe: a wedged user manager must not stall a toggle.
+fn nightlight_user_manager() -> bool {
+    use std::io::Read as _;
+    let Some(systemctl) = crate::media::sounds::look_path("systemctl") else {
+        return false;
+    };
+    let mut child = match std::process::Command::new(systemctl)
+        .args(["--user", "is-system-running"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return false,
+    };
+    let deadline = std::time::Instant::now() + NL_PROBE_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => return false,
+        }
+    }
+    let mut out = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.read_to_string(&mut out);
+    }
+    user_manager_accepts(&out)
+}
+
+/// The argv the backend script runs under: scoped into app.slice when
+/// systemd-run and a live user manager are both there (so oomd may
+/// kill the helper, not the desktop), direct otherwise.
+fn nightlight_command_with(
+    has_systemd_run: bool,
+    manager_ok: bool,
+    bin: &str,
+    args: &[&str],
+) -> (String, Vec<String>) {
+    if has_systemd_run && manager_ok {
+        let mut argv: Vec<String> = [
+            "--user",
+            "--scope",
+            "--collect",
+            "--quiet",
+            "--slice=app.slice",
+            "--",
+            bin,
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        argv.extend(args.iter().map(|s| s.to_string()));
+        return ("systemd-run".to_string(), argv);
+    }
+    (
+        bin.to_string(),
+        args.iter().map(|s| s.to_string()).collect(),
+    )
+}
+
+fn nightlight_command(bin: &str, args: &[&str]) -> (String, Vec<String>) {
+    let has_systemd_run = crate::media::sounds::look_path("systemd-run").is_some();
+    let manager_ok = has_systemd_run && nightlight_user_manager();
+    nightlight_command_with(has_systemd_run, manager_ok, bin, args)
+}
 pub const ERR_NIGHTLIGHT_UNAVAILABLE: &str = "night light is not available on this desktop";
 pub const ERR_NIGHTLIGHT_SCHEDULE: &str = "night light schedule mode must be off, sun or clock";
 
@@ -377,8 +464,14 @@ pub struct NightlightState {
     temp_file: PathBuf,
     script_bin: String,
     sched: Mutex<nightlight_schedule::SchedState>,
+    /// Serializes a whole set/tick pass so a tick cannot act on a
+    /// schedule snapshot a concurrent set has already replaced.
+    sched_action: Mutex<()>,
     sched_file: PathBuf,
     sched_kick: Arc<Notify>,
+    /// Wakes the watcher to re-scan /proc and re-read marker/temp now;
+    /// fired by daemon-initiated intents so they stay immediate.
+    proc_kick: Arc<Notify>,
     rearm: Mutex<RearmState>,
     rearm_grace_ms: std::sync::atomic::AtomicU64,
 }
@@ -423,8 +516,10 @@ impl NightlightState {
             temp_file,
             script_bin,
             sched: Mutex::new(nightlight_schedule::SchedState::new()),
+            sched_action: Mutex::new(()),
             sched_file,
             sched_kick: Arc::new(Notify::new()),
+            proc_kick: Arc::new(Notify::new()),
             rearm: Mutex::new(RearmState {
                 seen: false,
                 sig: String::new(),
@@ -465,13 +560,15 @@ impl NightlightState {
             return Err(ERR_NIGHTLIGHT_UNAVAILABLE.to_string());
         }
         let err = self.run_script(args);
+        self.proc_kick.notify_one();
         self.publish(self.running());
         err
     }
 
     fn run_script(&self, args: &[&str]) -> Result<(), String> {
-        let mut cmd = std::process::Command::new(&self.script_bin);
-        cmd.args(args);
+        let (program, argv) = nightlight_command(&self.script_bin, args);
+        let mut cmd = std::process::Command::new(&program);
+        cmd.args(&argv);
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -599,6 +696,9 @@ impl NightlightState {
     pub(crate) fn sched_lock(&self) -> std::sync::MutexGuard<'_, nightlight_schedule::SchedState> {
         self.sched.lock().unwrap()
     }
+    pub(crate) fn sched_action_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.sched_action.lock().unwrap()
+    }
     pub(crate) fn sched_file(&self) -> &Path {
         &self.sched_file
     }
@@ -656,6 +756,70 @@ pub fn running_pid_scan(proc: &str) -> (bool, i64) {
         }
     }
     (false, 0)
+}
+
+/// Watcher tick: cheap enough to keep the old 250 ms cadence for
+/// cached-pid death detection.
+pub const NL_WATCH_TICK: Duration = Duration::from_millis(250);
+/// Full /proc scan fallback when the backend pid is unknown or absent.
+pub const NL_PID_SCAN_FALLBACK: Duration = Duration::from_secs(2);
+/// Marker/temp re-read cadence between daemon kicks.
+pub const NL_READ_FALLBACK: Duration = Duration::from_secs(2);
+pub const NL_SETTLE: Duration = Duration::from_secs(2);
+pub const NL_SETTLE_POLL: Duration = Duration::from_millis(100);
+
+/// What the watcher should do for the backend pid this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PidDecision {
+    /// Cached pid verified alive; no scan.
+    Running(i64),
+    /// Run one full /proc scan (and cache any pid it finds).
+    Scan,
+    /// Pid unknown and a scan is not due yet; report absent, no scan.
+    Absent,
+}
+
+/// Pure cache policy: a live cached pid never scans; a dead cached pid
+/// scans once (a replacement may already run under a new pid); an
+/// unknown pid scans only when due (fallback cadence or a kick).
+pub fn pid_decision(known: Option<i64>, cached_alive: bool, scan_due: bool) -> PidDecision {
+    match known {
+        Some(pid) if cached_alive => PidDecision::Running(pid),
+        Some(_) => PidDecision::Scan,
+        None if scan_due => PidDecision::Scan,
+        None => PidDecision::Absent,
+    }
+}
+
+/// Resolve "backend running?" for one watcher poll, scanning /proc
+/// only when `pid_decision` says so. A dead cached pid is dropped
+/// before scanning so a stale pid never survives a miss.
+pub fn resolve_running(
+    s: &NightlightState,
+    known: &mut Option<i64>,
+    next_scan: &mut tokio::time::Instant,
+    force_scan: bool,
+) -> bool {
+    let proc = s.backend();
+    if proc.is_empty() {
+        *known = None;
+        return false;
+    }
+    let cached_alive = known.is_some_and(|pid| proc_comm_is(&pid.to_string(), &proc));
+    let scan_due = force_scan || tokio::time::Instant::now() >= *next_scan;
+    match pid_decision(*known, cached_alive, scan_due) {
+        PidDecision::Running(_) => true,
+        PidDecision::Absent => false,
+        PidDecision::Scan => {
+            *known = None;
+            *next_scan = tokio::time::Instant::now() + NL_PID_SCAN_FALLBACK;
+            let (found_on, found) = s.running_pid();
+            if found_on && found > 0 {
+                *known = Some(found);
+            }
+            found_on
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -911,8 +1075,14 @@ pub fn register(daemon: &Daemon) {
         handle.spawn(async move { nightlight_schedule::run_schedule_loop(s2).await });
         handle.spawn(async { autoprofile::watch_auto_power_saver().await });
         handle.spawn(async { watch_power_sounds().await });
+        // Output hotplug re-arm rides the daemon's single full wm
+        // watch via the on_wm_outputs hook (was: a second provider
+        // watch process thread here).
         let s3 = Arc::clone(&state);
-        std::thread::spawn(move || watch_wm_outputs(s3));
+        let mut hooks = daemon.hooks.lock().unwrap_or_else(|e| e.into_inner());
+        hooks.on_wm_outputs = Some(Arc::new(move |_daemon, outputs| {
+            rearm_on_outputs_arc(&s3, outputs);
+        }));
     }
 }
 
@@ -954,50 +1124,53 @@ fn nightlight_set(s: &NightlightState, args: &Value) -> Result<Value, String> {
 }
 
 /// Polling watcher (250 ms tick + settle), replacing Go's inotify+pidfd loop.
+/// The backend pid is cached after the first scan: a tick re-checks only
+/// that pid, a full scan runs at most every `NL_PID_SCAN_FALLBACK` while
+/// unknown/absent (or immediately on a daemon kick, or once when the
+/// cached pid dies), and marker/temp are re-read on the same cadence.
+/// Settle polls go through the same gate, with one forced scan on entry
+/// so a helper that just started is found without waiting for the
+/// fallback; later polls are O(1) cached checks until a scan is due.
 async fn watch_nightlight(s: Arc<NightlightState>) {
-    let (mut on, _pid) = s.running_pid();
+    let (mut on, pid) = s.running_pid();
+    let mut known: Option<i64> = if on && pid > 0 { Some(pid) } else { None };
     let mut temp = s.saved_temp();
+    let mut read_temp = temp;
+    let mut marker = s.marker_enabled();
+    let mut next_scan = tokio::time::Instant::now() + NL_PID_SCAN_FALLBACK;
+    let mut next_reads = tokio::time::Instant::now() + NL_READ_FALLBACK;
     loop {
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        let marker = s.marker_enabled();
-        let (cur, _pid) = s.running_pid();
-        let mut next = cur;
-        if marker != cur {
+        let kicked = tokio::select! {
+            _ = s.proc_kick.notified() => true,
+            _ = tokio::time::sleep(NL_WATCH_TICK) => false,
+        };
+        let now = tokio::time::Instant::now();
+        if kicked || now >= next_reads {
+            next_reads = now + NL_READ_FALLBACK;
+            marker = s.marker_enabled();
+            read_temp = s.saved_temp();
+        }
+        let mut next = resolve_running(&s, &mut known, &mut next_scan, kicked);
+        if marker != next {
             // settle: wait up to 2 s for /proc truth to agree with intent
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+            let deadline = tokio::time::Instant::now() + NL_SETTLE;
+            let mut first = true;
             loop {
-                let (got, _) = s.running_pid();
+                let got = resolve_running(&s, &mut known, &mut next_scan, first);
+                first = false;
                 next = got;
                 if got == marker || tokio::time::Instant::now() >= deadline {
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep(NL_SETTLE_POLL).await;
             }
         }
-        let next_temp = s.saved_temp();
+        let next_temp = read_temp;
         if next != on || next_temp != temp {
             on = next;
             temp = next_temp;
             s.publish(on);
         }
-    }
-}
-
-/// Own provider watch for output frames -> hotplug re-claim (see module docs).
-fn watch_wm_outputs(state: Arc<NightlightState>) {
-    let client = redku_wm::Client::open();
-    let mut backoff = Duration::from_millis(150);
-    loop {
-        if let Ok(mut watcher) = client.watch(&["outputs"]) {
-            while let Some(frame) = watcher.next_frame() {
-                if frame.kind == "outputs" {
-                    rearm_on_outputs_arc(&state, &frame.outputs);
-                }
-            }
-            let _ = watcher.finish();
-        }
-        std::thread::sleep(backoff);
-        backoff = (backoff * 2).min(Duration::from_secs(5));
     }
 }
 
@@ -1257,6 +1430,37 @@ mod tests {
     }
 
     #[test]
+    fn nightlight_command_scopes_only_with_systemd_run_and_manager() {
+        let (program, argv) = nightlight_command_with(true, true, "redku-cmd-nightlight", &["on"]);
+        assert_eq!(program, "systemd-run");
+        assert_eq!(
+            argv,
+            [
+                "--user",
+                "--scope",
+                "--collect",
+                "--quiet",
+                "--slice=app.slice",
+                "--",
+                "redku-cmd-nightlight",
+                "on"
+            ]
+        );
+        for (has_run, manager_ok) in [(false, true), (true, false), (false, false)] {
+            let (program, argv) =
+                nightlight_command_with(has_run, manager_ok, "redku-cmd-nightlight", &["off"]);
+            assert_eq!(program, "redku-cmd-nightlight", "{has_run} {manager_ok}");
+            assert_eq!(argv, ["off"]);
+        }
+        // Degraded/starting managers answer (and exit nonzero) and count.
+        assert!(user_manager_accepts("running\n"));
+        assert!(user_manager_accepts("degraded"));
+        assert!(user_manager_accepts("starting"));
+        assert!(!user_manager_accepts("offline"));
+        assert!(!user_manager_accepts(""));
+    }
+
+    #[test]
     fn saved_temp_cases() {
         let dir = tempdir("temp");
         let temp_file = dir.join("redku-nightlight");
@@ -1281,6 +1485,50 @@ mod tests {
             .unwrap();
         assert!(proc_comm_is(&pid, comm.trim()));
         assert!(!proc_comm_is("nope", "x"));
+    }
+
+    #[test]
+    fn pid_decision_caches_alive_and_scans_only_on_death_or_due() {
+        // Live cached pid: never scan, due or not (the old always-scan shape).
+        for scan_due in [false, true] {
+            assert_eq!(
+                pid_decision(Some(42), true, scan_due),
+                PidDecision::Running(42)
+            );
+        }
+        // Dead cached pid: scan once for a replacement, due or not.
+        for scan_due in [false, true] {
+            assert_eq!(pid_decision(Some(42), false, scan_due), PidDecision::Scan);
+        }
+        // Unknown pid: scan only when the fallback (or a kick) is due.
+        assert_eq!(pid_decision(None, false, true), PidDecision::Scan);
+        assert_eq!(pid_decision(None, true, true), PidDecision::Scan);
+        assert_eq!(pid_decision(None, false, false), PidDecision::Absent);
+        assert_eq!(pid_decision(None, true, false), PidDecision::Absent);
+    }
+
+    #[test]
+    fn pid_decision_agrees_with_cached_proc_comm_check() {
+        use std::io::Read as _;
+        let pid = std::process::id();
+        let mut comm = String::new();
+        std::fs::File::open("/proc/self/comm")
+            .unwrap()
+            .read_to_string(&mut comm)
+            .unwrap();
+        let alive = proc_comm_is(&pid.to_string(), comm.trim());
+        assert!(alive);
+        assert_eq!(
+            pid_decision(Some(pid as i64), alive, false),
+            PidDecision::Running(pid as i64)
+        );
+        // A pid whose comm does not match is dead for this backend.
+        let stale = proc_comm_is(&pid.to_string(), "redku-no-such-backend");
+        assert!(!stale);
+        assert_eq!(
+            pid_decision(Some(pid as i64), stale, false),
+            PidDecision::Scan
+        );
     }
 
     #[test]

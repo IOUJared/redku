@@ -43,8 +43,6 @@ pub(crate) use redku_text_field as text_field;
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::mpsc;
-use std::time::Duration;
 
 use gpui::{
     actions, div, prelude::*, px, rgb, rgba, size, white, AnyWindowHandle, App, Bounds, Context,
@@ -108,6 +106,33 @@ impl Section {
         ]
     }
 
+    /// Identity the live visibility gate parks poll loops by.
+    fn page_id(self) -> &'static str {
+        match self {
+            Section::Profile => "profile",
+            Section::Global => "global",
+            Section::Displays => "displays",
+            Section::Connections => "connections",
+            Section::Input => "input",
+            Section::Gpu => "gpu",
+            Section::Animations => "animations",
+            Section::Lockscreen => "lockscreen",
+            Section::WindowManager => "window_manager",
+            Section::LayerRules => "layer_rules",
+            Section::BarStudio => "bar_studio",
+            Section::Desktop => "desktop",
+            Section::Controls => "controls",
+            Section::Launcher => "launcher",
+            Section::Keybinds => "keybinds",
+            Section::AppOverrides => "app_overrides",
+            Section::WindowRules => "window_rules",
+            Section::Performance => "performance",
+            Section::Session => "session",
+            Section::Config => "config",
+            Section::Status => "status",
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Section::Profile => t("Profile"),
@@ -166,7 +191,13 @@ struct Hub {
 }
 
 impl Hub {
-    fn new(window: &mut Window, cx: &mut Context<Self>, preload: bool) -> Hub {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        preload: bool,
+        window_visible: bool,
+    ) -> Hub {
+        crate::live::set_window_visible(window_visible);
         let key_field = cx.new(|cx| TextField::new(cx, "config key (e.g. section)"));
         let value_field = cx.new(|cx| TextField::new(cx, "value"));
         let advanced = backend::config_get("advanced")
@@ -223,8 +254,31 @@ impl Hub {
         };
     }
 
+    /// Runs a page's first-show deferred load when this section
+    /// becomes current on a visible window. Pages whose constructors
+    /// still load synchronously have no on_show and are skipped.
+    fn page_on_show(&mut self, section: Section, cx: &mut Context<Self>) {
+        if !crate::live::window_visible() {
+            return;
+        }
+        if section == Section::Gpu {
+            if let Some(gpu) = &self.gpu {
+                gpu.update(cx, |page, cx| page.on_show(cx));
+            }
+        }
+    }
+
+    fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        crate::live::set_window_visible(visible);
+        if visible {
+            let section = self.section;
+            self.page_on_show(section, cx);
+        }
+    }
+
     fn select(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.section = section;
+        crate::live::set_active_page(section.page_id());
         match section {
             Section::Keybinds => {
                 if self.keybinds_page.is_none() {
@@ -323,6 +377,7 @@ impl Hub {
                 }
             }
         }
+        self.page_on_show(section, cx);
         cx.notify();
     }
 
@@ -664,7 +719,7 @@ enum HubCmd {
     Quit,
 }
 
-type HubSlot = Rc<RefCell<Option<AnyWindowHandle>>>;
+type HubSlot = Rc<RefCell<Option<(AnyWindowHandle, gpui::WeakEntity<Hub>)>>>;
 
 fn hub_sock_path() -> Option<std::path::PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
@@ -672,7 +727,7 @@ fn hub_sock_path() -> Option<std::path::PathBuf> {
 }
 
 /// Socket listener thread (preload mode): one command per connection.
-fn hub_socket_loop(tx: mpsc::Sender<HubCmd>) {
+fn hub_socket_loop(tx: futures::channel::mpsc::UnboundedSender<HubCmd>) {
     let Some(path) = hub_sock_path() else {
         return;
     };
@@ -696,7 +751,7 @@ fn hub_socket_loop(tx: mpsc::Sender<HubCmd>) {
             "quit" => HubCmd::Quit,
             _ => continue,
         };
-        if tx.send(cmd).is_err() {
+        if tx.unbounded_send(cmd).is_err() {
             return;
         }
     }
@@ -718,7 +773,7 @@ fn open_hub_window(cx: &mut App, show: bool, slot: &HubSlot, preload: bool) {
             ..Default::default()
         },
         move |window, cx| {
-            *slot2.borrow_mut() = Some(window.window_handle());
+            let handle = window.window_handle();
             if preload {
                 let slot3 = slot2.clone();
                 window.on_window_should_close(cx, move |_window, _cx| {
@@ -726,7 +781,9 @@ fn open_hub_window(cx: &mut App, show: bool, slot: &HubSlot, preload: bool) {
                     true
                 });
             }
-            cx.new(|cx| Hub::new(window, cx, preload))
+            let hub = cx.new(|cx| Hub::new(window, cx, preload, show));
+            *slot2.borrow_mut() = Some((handle, hub.downgrade()));
+            hub
         },
     )
     .detach_and_log_err(cx);
@@ -737,45 +794,38 @@ fn open_hub_window(cx: &mut App, show: bool, slot: &HubSlot, preload: bool) {
 /// warm window on `special:hub` (a `show: false` toplevel still
 /// maps on Wayland); the daemon summons/parks it with wm acts.
 fn start_preload_loop(cx: &mut App, slot: HubSlot) {
-    let (tx, rx) = mpsc::channel::<HubCmd>();
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<HubCmd>();
     std::thread::spawn(move || hub_socket_loop(tx));
-    let rx = Rc::new(std::sync::Mutex::new(rx));
-    cx.spawn(async move |cx| loop {
-        cx.background_executor()
-            .timer(Duration::from_millis(40))
-            .await;
-        let cmds: Vec<HubCmd> = {
-            let rx = rx.lock().unwrap_or_else(|e| e.into_inner());
-            std::iter::from_fn(|| rx.try_recv().ok()).collect()
-        };
-        if cmds.is_empty() {
-            continue;
-        }
-        cx.update(|cx| {
-            for cmd in cmds {
-                match cmd {
-                    HubCmd::Show => {
-                        let existing = *slot.borrow();
-                        match existing {
-                            Some(handle) => {
-                                let _ = handle.update(cx, |_view, window, _cx| {
-                                    window.activate_window();
-                                });
-                            }
-                            None => open_hub_window(cx, true, &slot, true),
-                        }
-                    }
-                    HubCmd::Hide => {
-                        if let Some(handle) = *slot.borrow() {
+    cx.spawn(async move |cx| {
+        use futures::StreamExt;
+        while let Some(cmd) = rx.next().await {
+            let slot = slot.clone();
+            cx.update(|cx| match cmd {
+                HubCmd::Show => {
+                    let existing = slot.borrow().as_ref().map(|(h, w)| (*h, w.clone()));
+                    match existing {
+                        Some((handle, hub)) => {
+                            let _ = hub.update(cx, |view, cx| view.set_visible(true, cx));
                             let _ = handle.update(cx, |_view, window, _cx| {
-                                window.minimize_window();
+                                window.activate_window();
                             });
                         }
+                        None => open_hub_window(cx, true, &slot, true),
                     }
-                    HubCmd::Quit => cx.quit(),
                 }
-            }
-        });
+                HubCmd::Hide => {
+                    if let Some((handle, hub)) =
+                        slot.borrow().as_ref().map(|(h, w)| (*h, w.clone()))
+                    {
+                        let _ = hub.update(cx, |view, cx| view.set_visible(false, cx));
+                        let _ = handle.update(cx, |_view, window, _cx| {
+                            window.minimize_window();
+                        });
+                    }
+                }
+                HubCmd::Quit => cx.quit(),
+            });
+        }
     })
     .detach();
 }

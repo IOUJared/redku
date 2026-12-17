@@ -1190,8 +1190,6 @@ pub fn register(daemon: &Daemon) {
     let data_dir = state_dir.join("data");
     mkdir_0700(&data_dir);
     let topic = daemon.register_topic("clipboard");
-    // Shell-ui toggle requests (dispatch "clipboard" when enabled).
-    let _ = daemon.register_event_topic("clipboard-ui");
     let state = Arc::new(ClipState::new(Some(topic), cache, state_dir, data_dir));
     state.load();
     set_global_clip(Arc::clone(&state));
@@ -1246,7 +1244,11 @@ pub fn register(daemon: &Daemon) {
                 let on = crate::settings::bool_at_global("clipboard.pruneWeekly");
                 prune_state.prune_if_due(on, SystemTime::now());
             }
-            std::thread::sleep(Duration::from_secs(1));
+            // Sleep until the next due prune instead of waking every
+            // second to re-check the same condition. The thread is
+            // detached (handle dropped); process exit does not join it.
+            let due_in = Duration::from_secs(900).saturating_sub(last_check.elapsed());
+            std::thread::sleep(due_in);
         }
     });
 }

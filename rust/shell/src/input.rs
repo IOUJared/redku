@@ -2,11 +2,11 @@
 //! mousemap*.go). Ported from Go `keypress.go`, `kblayout.go`,
 //! `mousemap.go`, `mousecatalog.go`, `mousemacro.go`.
 //!
-//! Deviations: the keyboard-layout memory and the night-light re-arm
-//! consume frames on their own provider watch threads (the Go daemon's
-//! single wm pump belongs to the lifecycle chunk); evdev readers poll
-//! with a 200 ms timeout instead of blocking reads closed from another
-//! thread; ioctls use direct extern "C" declarations (no libc crate).
+//! Deviations: evdev readers poll with a 200 ms timeout instead of
+//! blocking reads closed from another thread; ioctls use direct
+//! extern "C" declarations (no libc crate). The keyboard-layout
+//! memory and night-light re-arm consume outputs/keyboard frames
+//! from the daemon's single wm watch via hooks.
 
 use crate::daemon::Daemon;
 
@@ -24,5 +24,5 @@ pub(crate) mod mousemap;
 pub fn register(daemon: &Daemon) {
     keypress::register_keypress(daemon);
     mousemap::register_mouse_map(daemon);
-    kblayout::start_kb_layout_watcher();
+    kblayout::start_kb_layout_watcher(daemon);
 }

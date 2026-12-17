@@ -877,15 +877,20 @@ impl DisplaysPage {
         };
         // Keep-or-revert countdown (QML revertTimer): ticking at
         // 4 Hz while armed; expiry re-applies the baseline.
-        crate::live::poll_ticks(cx, std::time::Duration::from_millis(250), |this, cx| {
-            if let Some(until) = this.revert_deadline {
-                if std::time::Instant::now() >= until {
-                    this.revert_now(cx);
-                } else {
-                    cx.notify();
+        crate::live::poll_ticks_gated(
+            cx,
+            std::time::Duration::from_millis(250),
+            "displays",
+            |this, cx| {
+                if let Some(until) = this.revert_deadline {
+                    if std::time::Instant::now() >= until {
+                        this.revert_now(cx);
+                    } else {
+                        cx.notify();
+                    }
                 }
-            }
-        });
+            },
+        );
         page.load_settings_snapshot();
         page.load_outputs();
         page.load_profiles();

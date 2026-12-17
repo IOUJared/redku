@@ -1150,7 +1150,7 @@ impl LockscreenPage {
         page.auth_retry_on = read_qylock_trim(&xdg_qylock_dir(), "auth-retry") == "on";
         // The enroll/verify stream pump + timers (QML fpump, stagesRetry,
         // verifyClose, confirmReset all ride this one tick).
-        crate::live::poll_ticks(cx, Duration::from_millis(120), |this, cx| {
+        crate::live::poll_ticks_gated(cx, Duration::from_millis(120), "lockscreen", |this, cx| {
             this.fp_poll_tick(cx);
         });
         page
@@ -1204,7 +1204,7 @@ impl LockscreenPage {
         self.error = String::new();
         self.pending_slug = slug.clone();
         self.greeter_pending = false;
-        // Streams `lock set`: the session-applied line raises
+        // Streams `lock set`: the admin-prompt line raises
         // greeter_pending while the sign-in prompt runs; the exit
         // clears it and reloads (QML actProc).
         spawn_lock_set(self.skin_tx.clone(), &slug);
@@ -1727,8 +1727,9 @@ impl LockscreenPage {
             self.fp_armed_at = None;
             cx.notify();
         }
-        // Skin apply stream (actProc): session-applied raises the
-        // greeter flag until the process exits.
+        // Skin apply stream (actProc): admin-prompt raises the
+        // greeter flag until the process exits; the skin only becomes
+        // active on the reload after a successful exit.
         let skin_msgs: Vec<SkinMsg> = {
             let rx = self.skin_rx.lock().unwrap();
             let mut out = Vec::new();
@@ -1740,8 +1741,7 @@ impl LockscreenPage {
         for msg in skin_msgs {
             match msg {
                 SkinMsg::Line(line) => {
-                    if line.trim() == "session-applied" && !self.pending_slug.is_empty() {
-                        self.active = self.pending_slug.clone();
+                    if line.trim() == "admin-prompt" && !self.pending_slug.is_empty() {
                         self.greeter_pending = true;
                         cx.notify();
                     }

@@ -634,6 +634,7 @@ pub struct MouseInputCandidate {
     pub name: String,
     pub phys: String,
     pub uniq: String,
+    pub bus: String,
     pub usb_root: String,
     pub vendor: u16,
     pub product: u16,
@@ -772,10 +773,16 @@ pub fn mouse_bus(realpath: &str) -> &'static str {
     }
 }
 
-pub fn mouse_device_id(by_id_root: &Path, node: &str) -> String {
+/// Prefer by-id so existing mappings keep working. Bluetooth mice
+/// rarely have that link and can be assigned a different event node on
+/// every reconnect, so they key on a hash of the peripheral's own
+/// address (phys can be the host adapter shared by several mice).
+pub fn mouse_device_id(by_id_root: &Path, device: &MouseInputCandidate) -> String {
+    use sha2::Digest as _;
+    let node = &device.node;
     let target = std::fs::canonicalize(node)
         .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| node.to_string());
+        .unwrap_or_else(|_| node.clone());
     if let Ok(entries) = std::fs::read_dir(by_id_root) {
         for e in entries.flatten() {
             let link = e.path();
@@ -786,10 +793,15 @@ pub fn mouse_device_id(by_id_root: &Path, node: &str) -> String {
             }
         }
     }
+    if device.bus == "bluetooth" && !device.uniq.is_empty() {
+        let key = sha2::Sha256::digest(device.uniq.to_lowercase().as_bytes());
+        let hex: String = key[..12].iter().map(|b| format!("{b:02x}")).collect();
+        return format!("bt-{:04x}-{:04x}-{hex}", device.vendor, device.product);
+    }
     Path::new(node)
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| node.to_string())
+        .unwrap_or_else(|| node.clone())
 }
 
 pub fn inspect_mouse_input(
@@ -815,7 +827,13 @@ pub fn inspect_mouse_input(
         vendor = read_sys_hex(&base.join("device").join("id").join("vendor")).unwrap_or(0);
         product = read_sys_hex(&base.join("device").join("id").join("product")).unwrap_or(0);
     }
+    let mut bus = mouse_bus(real).to_string();
+    // Bluetooth HID devices can be below the virtual UHID bus in sysfs.
+    if read_sys_hex(&base.join("device").join("id").join("bustype")) == Some(0x0005) {
+        bus = "bluetooth".to_string();
+    }
     Some(MouseInputCandidate {
+        bus,
         node: node.to_string(),
         real: real.to_string(),
         phys: read_mouse_sys_text(&base.join("device").join("phys")),
@@ -927,9 +945,9 @@ pub fn classify_with(
         }
         let entry = match_mouse_catalogue(base.vendor, base.product, &base.name);
         let mut dev = MouseDevice {
-            id: mouse_device_id(by_id_root, &base.node),
+            id: mouse_device_id(by_id_root, base),
             name: base.name.clone(),
-            bus: mouse_bus(&base.real).to_string(),
+            bus: base.bus.clone(),
             labels: HashMap::new(),
             buttons: base.mouse_buttons.clone(),
             vendor: base.vendor,
@@ -1046,11 +1064,29 @@ pub fn mouse_reader_retry_delay(failures: i64) -> Duration {
     delay.min(Duration::from_secs(60))
 }
 
-/// Directory-change watcher (poll-based; see module docs).
-pub fn watch_mouse_input_changes(
+/// Directory-change watcher for /dev/input. Tries inotify on the
+/// directory first (event-driven, no polling); any inotify setup or
+/// read failure falls back to a 250 ms snapshot poll. `wake`, when
+/// given, is poked on every detected change so the manager loop can
+/// block on a single channel.
+pub fn watch_mouse_input_changes_with_wake(
     dev_root: &Path,
     _by_id_root: &Path,
+    wake: Option<std::sync::mpsc::Sender<()>>,
 ) -> (std::sync::mpsc::Receiver<()>, Arc<AtomicBool>) {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::FromRawFd;
+
+    extern "C" {
+        fn inotify_init1(flags: i32) -> i32;
+        fn inotify_add_watch(fd: i32, pathname: *const u8, mask: u32) -> i32;
+    }
+    const WATCH_MASK: u32 = 0x0000_0100 // IN_CREATE
+        | 0x0000_0200 // IN_DELETE
+        | 0x0000_0004 // IN_ATTRIB
+        | 0x0000_0080 // IN_MOVED_TO
+        | 0x0000_0040; // IN_MOVED_FROM
+
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     let snapshot = |root: &Path| -> HashSet<String> {
@@ -1064,24 +1100,123 @@ pub fn watch_mouse_input_changes(
     };
     let root = dev_root.to_path_buf();
     let stop2 = Arc::clone(&stop);
+    // Baseline captured synchronously, before the thread spawns: a
+    // device appearing between spawn and thread start must still be
+    // reported (the post-attach comparison below catches it).
     let initial = snapshot(&root);
     std::thread::spawn(move || {
-        let mut prev = initial;
+        let notify = |tx: &std::sync::mpsc::Sender<()>| -> bool {
+            if tx.send(()).is_err() {
+                return false;
+            }
+            if let Some(w) = &wake {
+                let _ = w.send(());
+            }
+            true
+        };
+        // Inotify first: event-driven while it works.
+        let mut inotify_file: Option<std::fs::File> = None;
+        unsafe {
+            // SAFETY: inotify_init1(IN_CLOEXEC | IN_NONBLOCK) — O_CLOEXEC
+            // 0o2000000, O_NONBLOCK 0o4000 on Linux.
+            let fd = inotify_init1(0o2000000 | 0o4000);
+            if fd >= 0 {
+                let cname = std::ffi::CString::new(root.as_os_str().as_bytes()).unwrap_or_default();
+                if inotify_add_watch(fd, cname.as_ptr().cast(), WATCH_MASK) >= 0 {
+                    // SAFETY: fd is a fresh inotify instance owned by this File.
+                    inotify_file = Some(std::fs::File::from_raw_fd(fd));
+                } else {
+                    let _ = std::io::Error::last_os_error();
+                    libc_close_fd(fd);
+                }
+            }
+        }
+        let inotify_was_active = inotify_file.is_some();
+        if let Some(file) = inotify_file.as_ref() {
+            use std::os::unix::io::AsRawFd;
+            // Changes that landed before the watch attached produce no
+            // event; compare against the caller-time baseline once.
+            if snapshot(&root) != initial && !notify(&tx) {
+                return;
+            }
+            let mut buffer = vec![0u8; 4096];
+            let mut failed = false;
+            while !stop2.load(Ordering::SeqCst) {
+                let mut pfd = PollFd {
+                    fd: file.as_raw_fd(),
+                    events: 0x0001, // POLLIN
+                    revents: 0,
+                };
+                // SAFETY: pfd is a valid single-element pollfd array;
+                // the fd stays open (owned by `file`) throughout.
+                let ready = unsafe { poll(&mut pfd, 1, 250) };
+                if ready > 0 {
+                    let mut file = file;
+                    match file.read(&mut buffer) {
+                        Ok(0) => {}
+                        Ok(_) => {
+                            if !notify(&tx) {
+                                return;
+                            }
+                        }
+                        Err(err)
+                            if err.kind() == std::io::ErrorKind::Interrupted
+                                || err.kind() == std::io::ErrorKind::WouldBlock =>
+                        {
+                            continue;
+                        }
+                        Err(_) => {
+                            failed = true;
+                            break;
+                        }
+                    }
+                } else if ready < 0 {
+                    let err = std::io::Error::last_os_error();
+                    if err.kind() != std::io::ErrorKind::Interrupted {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            if !failed {
+                return;
+            }
+            // Read failure: fall through to the snapshot poll below.
+        }
+        // Fallback: snapshot poll. If inotify never engaged, the
+        // caller-time baseline still applies; if it ran and then
+        // failed, changes up to now were already notified, so the
+        // baseline is a fresh snapshot.
+        let mut prev = if inotify_was_active {
+            snapshot(&root)
+        } else {
+            initial
+        };
         loop {
             if stop2.load(Ordering::SeqCst) {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(250));
             let cur = snapshot(&root);
             if cur != prev {
                 prev = cur;
-                if tx.send(()).is_err() {
+                if !notify(&tx) {
                     return;
                 }
             }
         }
     });
     (rx, stop)
+}
+
+fn libc_close_fd(fd: i32) {
+    extern "C" {
+        fn close(fd: i32) -> i32;
+    }
+    // SAFETY: fd is a live descriptor owned by this call site.
+    unsafe {
+        close(fd);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1151,6 +1286,10 @@ pub struct MouseMapManager {
     open_uinput: OpenUinput,
     hooks: Mutex<Hooks>,
     commands: Mutex<Option<std::sync::mpsc::Sender<MouseCmd>>>,
+    /// Poked by every producer (commands, readers, deaths, watcher)
+    /// so run_loop can block on one channel instead of polling four
+    /// at 10 ms. Set by start() for the run's lifetime.
+    wake: Mutex<Option<std::sync::mpsc::Sender<()>>>,
     running: Arc<AtomicBool>,
     run_cancel: Arc<AtomicBool>,
     join: Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -1179,7 +1318,10 @@ fn default_schedule_retry(
             if Instant::now() >= deadline {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            // 250 ms slices: cancellation latency is plenty at this
+            // granularity and costs 40x fewer wakeups than 10 ms.
+            let left = deadline.saturating_duration_since(Instant::now());
+            std::thread::sleep(left.min(Duration::from_millis(250)));
         }
         let _ = retries.send(wake);
     });
@@ -1221,6 +1363,7 @@ impl MouseMapManager {
                 logf: Arc::new(|msg: String| eprintln!("redku-shell: {msg}")),
             }),
             commands: Mutex::new(None),
+            wake: Mutex::new(None),
             running: Arc::new(AtomicBool::new(false)),
             run_cancel: Arc::new(AtomicBool::new(false)),
             join: Mutex::new(None),
@@ -1258,13 +1401,15 @@ impl MouseMapManager {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel::<MouseCmd>();
+        let (wake_tx, wake_rx) = std::sync::mpsc::channel::<()>();
         *self.commands.lock().unwrap() = Some(tx);
+        *self.wake.lock().unwrap() = Some(wake_tx.clone());
         self.running.store(true, Ordering::SeqCst);
         self.run_cancel.store(false, Ordering::SeqCst);
         let run_cancel = Arc::clone(&self.run_cancel);
         let this = Arc::clone(self);
         let handle = std::thread::spawn(move || {
-            this.run_loop(rx, run_cancel);
+            this.run_loop(rx, wake_rx, wake_tx, run_cancel);
         });
         *self.join.lock().unwrap() = Some(handle);
     }
@@ -1294,6 +1439,9 @@ impl MouseMapManager {
                     reply: reply_tx,
                 })
                 .map_err(|_| "mouse remapper is not running".to_string())?;
+        }
+        if let Some(wake) = self.wake.lock().unwrap().as_ref() {
+            let _ = wake.send(());
         }
         reply_rx
             .recv()
@@ -1443,7 +1591,13 @@ impl MouseMapManager {
         Ok(ui)
     }
 
-    fn run_loop(&self, commands: std::sync::mpsc::Receiver<MouseCmd>, run_cancel: Arc<AtomicBool>) {
+    fn run_loop(
+        &self,
+        commands: std::sync::mpsc::Receiver<MouseCmd>,
+        wake_rx: std::sync::mpsc::Receiver<()>,
+        wake_tx: std::sync::mpsc::Sender<()>,
+        run_cancel: Arc<AtomicBool>,
+    ) {
         let (events_tx, events_rx) = std::sync::mpsc::channel::<(String, u16)>();
         let (deaths_tx, deaths_rx) = std::sync::mpsc::channel::<(String, String, bool)>();
         let (retries_tx, retries_rx) = std::sync::mpsc::channel::<MouseRetryWake>();
@@ -1454,7 +1608,11 @@ impl MouseMapManager {
         let mut facts = MouseInputFactsCache::new();
         let mut capture_armed = false;
         let mut capture_deadline: Option<Instant> = None;
-        let (watch_rx, watch_stop) = watch_mouse_input_changes(&self.dev_root, &self.by_id_root);
+        let (watch_rx, watch_stop) = watch_mouse_input_changes_with_wake(
+            &self.dev_root,
+            &self.by_id_root,
+            Some(wake_tx.clone()),
+        );
         let mut last_poll = Instant::now();
 
         macro_rules! classify_now {
@@ -1515,6 +1673,7 @@ impl MouseMapManager {
                             codes,
                             events_tx.clone(),
                             deaths_tx.clone(),
+                            wake_tx.clone(),
                             reader_id,
                             cancel,
                             Arc::clone(&run_cancel),
@@ -1562,9 +1721,27 @@ impl MouseMapManager {
             if run_cancel.load(Ordering::SeqCst) {
                 break;
             }
-            // commands (blocking-ish)
-            match commands.recv_timeout(Duration::from_millis(10)) {
-                Ok(cmd) => match cmd.kind {
+            // Block on the unified wake channel until the next
+            // deadline (2 s fallback reconcile, capture deadline, or
+            // a pending retry at 250 ms granularity). Every producer
+            // pokes `wake`, so no event waits for a poll tick.
+            let mut due = last_poll + Duration::from_secs(2);
+            if capture_armed {
+                if let Some(d) = capture_deadline {
+                    due = due.min(d);
+                }
+            }
+            if retries.values().any(|state| state.waiting) {
+                due = due.min(Instant::now() + Duration::from_millis(250));
+            }
+            let wait = due.saturating_duration_since(Instant::now());
+            match wake_rx.recv_timeout(wait) {
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            // commands (drain all queued)
+            while let Ok(cmd) = commands.try_recv() {
+                match cmd.kind {
                     MouseCmdKind::State => {
                         reconcile!();
                         let _ =
@@ -1601,9 +1778,7 @@ impl MouseMapManager {
                         capture_deadline = Some(Instant::now() + timeout);
                         let _ = cmd.reply.send(Ok(Value::Null));
                     }
-                },
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
             }
             // input changes + fallback poll
             let mut had_change = false;
@@ -1696,6 +1871,7 @@ impl MouseMapManager {
         codes: HashMap<u16, MouseTarget>,
         events: std::sync::mpsc::Sender<(String, u16)>,
         deaths: std::sync::mpsc::Sender<(String, String, bool)>,
+        wake: std::sync::mpsc::Sender<()>,
         reader_id: String,
         cancel: Arc<AtomicBool>,
         run_cancel: Arc<AtomicBool>,
@@ -1713,6 +1889,7 @@ impl MouseMapManager {
                 codes,
                 events,
                 deaths,
+                wake,
                 reader_id,
                 cancel,
                 run_cancel,
@@ -1780,6 +1957,7 @@ fn read_device_loop(
     codes: HashMap<u16, MouseTarget>,
     events: std::sync::mpsc::Sender<(String, u16)>,
     deaths: std::sync::mpsc::Sender<(String, String, bool)>,
+    wake: std::sync::mpsc::Sender<()>,
     reader_id: String,
     cancel: Arc<AtomicBool>,
     run_cancel: Arc<AtomicBool>,
@@ -1793,6 +1971,7 @@ fn read_device_loop(
                         cancel: &Arc<AtomicBool>| {
         if !cancel.load(Ordering::SeqCst) {
             let _ = deaths.send((id.to_string(), err.to_string(), ran));
+            let _ = wake.send(());
         }
     };
     let mut src = match open_device(&iface.node) {
@@ -1872,6 +2051,7 @@ fn read_device_loop(
         let (etype, code, value) = decode_input_event(&raw);
         if etype == EV_KEY && value == 1 && mouse_code_in(&iface.buttons, code) {
             let _ = events.send((dev.id.clone(), code));
+            let _ = wake.send(());
         }
         if !grab {
             continue;
@@ -2030,6 +2210,38 @@ pub fn register_mouse_map(daemon: &Daemon) {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering as AOrd};
+
+    #[test]
+    fn bluetooth_mouse_id_is_stable_across_reconnects() {
+        // The same peripheral reappearing on a new event node (and with
+        // its address cased differently) keeps one id, so its button
+        // mappings survive the reconnect.
+        let candidate = |node: &str, uniq: &str| MouseInputCandidate {
+            node: node.to_string(),
+            bus: "bluetooth".to_string(),
+            uniq: uniq.to_string(),
+            vendor: 0x046d,
+            product: 0xc52b,
+            ..MouseInputCandidate::default()
+        };
+        let by_id = Path::new("/definitely/no/by-id-here");
+        let a = mouse_device_id(by_id, &candidate("/dev/input/event13", "AA:BB:CC:DD:EE:FF"));
+        let b = mouse_device_id(by_id, &candidate("/dev/input/event14", "aa:bb:cc:dd:ee:ff"));
+        assert_eq!(a, b);
+        assert!(a.starts_with("bt-046d-c52b-"), "{a}");
+        assert_eq!(a.len(), "bt-046d-c52b-".len() + 24, "{a}");
+        // A different peripheral gets a different id, and a non-BT
+        // device without a by-id link falls back to its node name.
+        let c = mouse_device_id(by_id, &candidate("/dev/input/event13", "11:22:33:44:55:66"));
+        assert_ne!(a, c);
+        let usb = MouseInputCandidate {
+            node: "/dev/input/event7".to_string(),
+            bus: "usb".to_string(),
+            uniq: "aa:bb:cc:dd:ee:ff".to_string(),
+            ..MouseInputCandidate::default()
+        };
+        assert_eq!(mouse_device_id(by_id, &usb), "event7");
+    }
 
     fn tempdir(tag: &str) -> PathBuf {
         static N: AtomicU64 = AtomicU64::new(0);
@@ -2323,7 +2535,7 @@ mod tests {
         let dev_root = tempdir("watch");
         let by_id = dev_root.join("by-id");
         std::fs::create_dir_all(&by_id).unwrap();
-        let (rx, stop) = watch_mouse_input_changes(&dev_root, &by_id);
+        let (rx, stop) = watch_mouse_input_changes_with_wake(&dev_root, &by_id, None);
         let node = dev_root.join("event42");
         std::fs::write(&node, "").unwrap();
         rx.recv_timeout(Duration::from_secs(2))

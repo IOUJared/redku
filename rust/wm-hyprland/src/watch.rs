@@ -570,14 +570,24 @@ fn consume(
     let mut geometry_next = geometry_deadline(&state, wants, geometry_poll);
 
     loop {
-        let mut wait = Duration::from_millis(100);
-        if let Some(deadline) = pending_deadline {
-            wait = wait.min(deadline.saturating_duration_since(Instant::now()));
-        }
-        if let Some(tick) = geometry_next {
-            wait = wait.min(tick.saturating_duration_since(Instant::now()));
-        }
-        match receiver.recv_timeout(wait) {
+        // Blocking recv is safe: both deadlines are armed only from
+        // inside this loop (on a received line or after a timeout), so
+        // no other thread can arm one while this thread blocks.
+        let deadline = pending_deadline.into_iter().chain(geometry_next).min();
+        let received = match deadline {
+            Some(deadline) => {
+                match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                    Ok(line) => Ok(line),
+                    Err(RecvTimeoutError::Timeout) => Err(false),
+                    Err(RecvTimeoutError::Disconnected) => Err(true),
+                }
+            }
+            None => match receiver.recv() {
+                Ok(line) => Ok(line),
+                Err(_) => Err(true),
+            },
+        };
+        match received {
             Ok(line) => {
                 if let Some(mon) = parse_focused_mon(&line) {
                     state.publish(proto::Frame {
@@ -608,8 +618,8 @@ fn consume(
                     pending_deadline = Some(Instant::now() + RESYNC_DEBOUNCE);
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => {
+            Err(false) => {}
+            Err(true) => {
                 let _ = reader.join();
                 return;
             }

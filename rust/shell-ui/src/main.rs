@@ -28,10 +28,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, img, layer_shell::*, prelude::*, px, rgba, uniform_list, App, Bounds, Context, Entity,
-    FocusHandle, FontWeight, KeyBinding, KeyDownEvent, ObjectFit, Pixels, Render, ScrollHandle,
-    ScrollStrategy, Size, Subscription, UniformListScrollHandle, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    div, img, layer_shell::*, point, prelude::*, px, rgba, uniform_list, App, Bounds, Context,
+    Entity, FocusHandle, FontWeight, KeyBinding, KeyDownEvent, ObjectFit, Pixels, Render,
+    ScrollHandle, ScrollStrategy, Size, Subscription, TextStyle, UniformListScrollHandle, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, WindowTextSystem,
 };
 use gpui_platform::application;
 use serde_json::Value;
@@ -42,6 +42,13 @@ use redku_text_field::{Submitted, TextField};
 const SHOW_MS: u128 = 1000;
 const ARM_MS: u128 = 700;
 const ANIM_MS: f32 = 180.0;
+/// Popup enter and exit motion durations; elapsed-time easing rendered on
+/// vsync frames, not timer steps.
+const POPUP_ENTER_MS: u64 = 420;
+const POPUP_LEAVE_MS: u64 = 340;
+/// How long a transparent popup layer surface lingers after the last card
+/// leaves (NotificationPopups unmap hold), matching the QML fallback.
+const POPUP_UNMAP_HOLD_MS: u64 = 420;
 
 const SURFACE_BG: u32 = 0x21252fff;
 const DIM: u32 = 0x9aa5ceff;
@@ -52,6 +59,50 @@ const TEXT: u32 = 0xe6e9f0ff;
 const ERR: u32 = 0xe06c75ff;
 
 type IconWarmRx = Rc<std::sync::Mutex<mpsc::Receiver<(String, Option<std::path::PathBuf>)>>>;
+type WakeTx = futures::channel::mpsc::UnboundedSender<()>;
+type WakeRx = futures::channel::mpsc::UnboundedReceiver<()>;
+
+/// Fan-out wakeup: topic/icon threads notify once and every subscribed
+/// view gets its own token. The old single channel was taken by the
+/// first OsdView only, leaving the other views on their idle timer.
+#[derive(Clone)]
+struct WakeHub {
+    senders: std::sync::Arc<std::sync::Mutex<Vec<WakeTx>>>,
+}
+
+impl WakeHub {
+    fn new() -> Self {
+        Self {
+            senders: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    fn subscribe(&self) -> WakeRx {
+        let (tx, rx) = futures::channel::mpsc::unbounded::<()>();
+        self.senders.lock().unwrap().push(tx);
+        rx
+    }
+
+    fn notify(&self) {
+        let mut senders = self.senders.lock().unwrap();
+        senders.retain(|tx| tx.unbounded_send(()).is_ok());
+    }
+}
+
+/// Reconnect delay for a daemon topic subscription. A healthy connection
+/// that drops (daemon restart) reconnects in 250 ms; repeated connect
+/// failures back off to 2 s. The previous 2 s → 30 s backoff meant a daemon
+/// topic unknown at startup was unattached for half a minute.
+const SUBSCRIBE_RETRY_MIN: Duration = Duration::from_millis(250);
+const SUBSCRIBE_RETRY_MAX: Duration = Duration::from_secs(2);
+
+fn subscribe_delay(connected: bool, current: Duration) -> Duration {
+    if connected {
+        SUBSCRIBE_RETRY_MIN
+    } else {
+        (current * 2).min(SUBSCRIBE_RETRY_MAX)
+    }
+}
 
 fn with_alpha(base: u32, alpha: f32) -> u32 {
     (base & 0xffffff00) | ((alpha.clamp(0.0, 1.0) * 255.0) as u32)
@@ -176,17 +227,19 @@ fn human_size(bytes: i64) -> String {
 /// The launcher fuzzy tiers for one clipboard entry (fuzzy.js score):
 /// 0 prefix, 1 substring, 2 subsequence, 99 no match.
 fn fuzzy_score_clip(text: &str, mime: &str, kind: &str, query: &str) -> u8 {
-    let q = query.trim().to_lowercase();
+    // `query` arrives trimmed+lowercased from filter_history (the only
+    // caller); re-lowering it per entry was pure allocation churn.
+    let q = query;
     if q.is_empty() {
         return 0;
     }
     let name = text.to_lowercase();
-    if name.starts_with(&q) {
+    if name.starts_with(q) {
         return 0;
     }
     let mut best = 99u8;
     for field in [name, mime.to_lowercase(), kind.to_lowercase()] {
-        if field.contains(&q) {
+        if field.contains(q) {
             best = best.min(1);
             continue;
         }
@@ -413,6 +466,12 @@ fn icon_path_in(
     ];
     const CONTEXTS: &[&str] = &["apps", "status", "devices", "emblems", "actions", "places"];
     let find_in = |base: &std::path::Path, theme_name: &str| -> Option<std::path::PathBuf> {
+        // Skip absent themes entirely: probing 162 paths under a
+        // nonexistent theme dir dominated lookup cost (~1.4k wasted
+        // stats per hit on this machine's data dirs).
+        if !base.join("icons").join(theme_name).is_dir() {
+            return None;
+        }
         for size in SIZES {
             for context in CONTEXTS {
                 for ext in ["png", "svg", "xpm"] {
@@ -556,6 +615,7 @@ struct Shared {
     notif_seen: std::collections::HashSet<u32>,
     popups: Vec<PopupEntry>,
     popups_expanded: std::collections::HashSet<u32>,
+    popup_rev: u64,
     notif_empty_since: Option<Instant>,
     pending_chime: Option<String>,
     pending_expire_close: Vec<u32>,
@@ -569,7 +629,9 @@ struct Shared {
     clock_24h: bool,
     // clipboard surface state (daemon `clipboard` topic + toggle topic)
     entries: Vec<ClipEntryData>,
-    clip_toggle_pending: bool,
+    clip_rev: u64,
+    clip_toggle_count: u32,
+    clip_monitor: String,
     clip_close_pending: bool,
     clip_open: bool,
     clip_handle: Option<gpui::AnyWindowHandle>,
@@ -584,7 +646,8 @@ struct Shared {
     confirm_seq_seen: Option<u64>,
     // launcher surface (daemon `launcher-ui` toggle topic; window
     // and capability state rides the `wm` topic for the providers)
-    launcher_toggle_pending: bool,
+    launcher_toggle_count: u32,
+    launcher_monitor: String,
     launcher_close_pending: bool,
     launcher_open: bool,
     launcher_handle: Option<gpui::AnyWindowHandle>,
@@ -592,7 +655,7 @@ struct Shared {
     wm_special_workspaces: std::collections::HashSet<String>,
     wm_caps: HashMap<String, bool>,
     // power menu (daemon `power-ui` toggle topic)
-    power_toggle_pending: bool,
+    power_toggle_count: u32,
     power_close_pending: bool,
     power_open: bool,
     power_handle: Option<gpui::AnyWindowHandle>,
@@ -749,6 +812,7 @@ impl Shared {
             }
         }
         self.notif_records = records;
+        self.popup_rev = self.popup_rev.wrapping_add(1);
         if self.popups.is_empty() {
             if self.notif_empty_since.is_none() {
                 self.notif_empty_since = Some(now);
@@ -801,27 +865,47 @@ impl Shared {
 
     fn apply_clipboard_frame(&mut self, frame: &Value) {
         self.entries = parse_clip_entries(frame);
+        self.clip_rev += 1;
     }
 
     fn apply_clipboard_ui_frame(&mut self, frame: &Value) {
         if frame.get("action").and_then(Value::as_str) == Some("toggle") {
-            self.clip_toggle_pending = true;
+            if let Some(monitor) = frame.get("monitor").and_then(Value::as_str) {
+                if !monitor.is_empty() {
+                    self.clip_monitor = monitor.to_string();
+                }
+            }
+            self.clip_toggle_count = self.clip_toggle_count.saturating_add(1);
         }
     }
 
     fn apply_launcher_ui_frame(&mut self, frame: &Value) {
         if frame.get("action").and_then(Value::as_str) == Some("toggle") {
-            self.launcher_toggle_pending = true;
+            if let Some(monitor) = frame.get("monitor").and_then(Value::as_str) {
+                if !monitor.is_empty() {
+                    self.launcher_monitor = monitor.to_string();
+                }
+            }
+            self.launcher_toggle_count = self.launcher_toggle_count.saturating_add(1);
         }
     }
 
     fn apply_power_ui_frame(&mut self, frame: &Value) {
         if frame.get("action").and_then(Value::as_str) == Some("toggle") {
             if let Some(monitor) = frame.get("monitor").and_then(Value::as_str) {
-                self.power_monitor = monitor.to_string();
+                if !monitor.is_empty() {
+                    self.power_monitor = monitor.to_string();
+                }
             }
-            self.power_toggle_pending = true;
+            self.power_toggle_count = self.power_toggle_count.saturating_add(1);
         }
+    }
+
+    /// Drains a queued toggle count into one parity decision. Two presses
+    /// that land between polls cancel; three leave the surface toggled.
+    fn take_toggle(count: &mut u32) -> bool {
+        let presses = std::mem::take(count);
+        presses % 2 == 1
     }
 
     fn apply_wm_frame(&mut self, frame: &Value, now: Instant) {
@@ -911,18 +995,64 @@ impl Shared {
         resolved
     }
 
-    /// True while time-based visuals are in flight (OSD fade,
-    /// popup enter/leave/countdown). Renders request the next
-    /// vsync frame for as long as this holds, so animations pace
-    /// to the output refresh instead of the poll tick.
+    /// True while an OSD fade is in flight. Renders request the
+    /// next vsync frame for as long as this holds, so animations
+    /// pace to the output refresh instead of the poll tick.
+    /// Popup countdowns/leaving transitions are deliberately NOT
+    /// included: they are paced by the popup views' own timers,
+    /// and including them made every OSD window redraw at vsync
+    /// for the whole 5s a notification was visible.
     fn animation_active(&self) -> bool {
         let target = if self.flashing.is_some() { 1.0 } else { 0.0 };
-        if (self.prog - target).abs() > 0.001 {
-            return true;
-        }
-        self.popups
+        (self.prog - target).abs() > 0.001
+    }
+
+    /// Time until the next popup state transition (countdown expiry entering
+    /// the exit transition, an exiting card being dropped, or the empty
+    /// surface unmap hold ending), so the state ingress loop can wake at that
+    /// instant instead of quantizing popup state changes to its idle poll
+    /// interval.
+    fn next_popup_transition_in(&self, now: Instant) -> Option<Duration> {
+        let leave = Duration::from_millis(POPUP_LEAVE_MS);
+        let mut next = self
+            .popups
             .iter()
-            .any(|popup| popup.leaving_since.is_some() || popup.deadline.is_some())
+            .filter_map(|popup| match popup.leaving_since {
+                Some(since) => Some((since + leave).saturating_duration_since(now)),
+                None => popup
+                    .deadline
+                    .map(|deadline| deadline.saturating_duration_since(now)),
+            })
+            .min();
+        if self.popups.is_empty() && self.popup_open {
+            if let Some(since) = self.notif_empty_since {
+                let hold = Duration::from_millis(POPUP_UNMAP_HOLD_MS);
+                let unmap = (since + hold).saturating_duration_since(now);
+                next = Some(next.map_or(unmap, |current| current.min(unmap)));
+            }
+        }
+        next
+    }
+
+    /// Earliest instant at which tick-relevant state changes on its
+    /// own: popup transitions, arm timers, the OSD hide time, and —
+    /// while a fade is in flight — the next 16 ms animation frame.
+    /// None means park until the next wake token.
+    fn next_deadline(&self, now: Instant) -> Option<Duration> {
+        let mut next = self.next_popup_transition_in(now);
+        let mut merge = |d: Duration| {
+            next = Some(next.map_or(d, |cur| cur.min(d)));
+        };
+        for at in self.arm_at.values() {
+            merge(at.saturating_duration_since(now));
+        }
+        if let Some(hide_at) = self.hide_at {
+            merge(hide_at.saturating_duration_since(now));
+        }
+        if self.animation_active() {
+            merge(Duration::from_millis(16));
+        }
+        next
     }
 
     fn tick(&mut self, now: Instant) {
@@ -946,19 +1076,29 @@ impl Shared {
         // Popup expiry: transient releases entirely (daemon close,
         // reason expired); normal popups just leave the list. Both
         // animate out via leaving_since.
+        let mut popups_changed = false;
         for popup in self.popups.iter_mut() {
             let expired = popup.deadline.is_some_and(|d| now >= d) && popup.leaving_since.is_none();
             if expired {
                 popup.leaving_since = Some(now);
+                popups_changed = true;
                 if popup.record.transient {
                     self.pending_expire_close.push(popup.record.id);
                 }
             }
         }
+        let before_len = self.popups.len();
         self.popups.retain(|p| {
-            p.leaving_since
-                .is_none_or(|since| now.duration_since(since) < Duration::from_millis(340))
+            p.leaving_since.is_none_or(|since| {
+                now.duration_since(since) < Duration::from_millis(POPUP_LEAVE_MS)
+            })
         });
+        if self.popups.len() != before_len {
+            popups_changed = true;
+        }
+        if popups_changed {
+            self.popup_rev = self.popup_rev.wrapping_add(1);
+        }
         if self.popups.is_empty() {
             if self.notif_empty_since.is_none() {
                 self.notif_empty_since = Some(now);
@@ -968,8 +1108,11 @@ impl Shared {
         }
         let target = if self.flashing.is_some() { 1.0 } else { 0.0 };
         if let Some(last) = self.last_tick {
+            // Clamp to one 16 ms frame: after an idle gap the step must
+            // not jump prog straight to the target (that skipped the
+            // fade when the loop stopped polling every 100 ms).
             let dt = now.duration_since(last).as_secs_f32() * 1000.0;
-            let step = dt / ANIM_MS;
+            let step = dt.min(16.0) / ANIM_MS;
             if self.prog < target {
                 self.prog = (self.prog + step).min(target);
             } else if self.prog > target {
@@ -1053,14 +1196,20 @@ fn sock_path() -> std::path::PathBuf {
         .join("redku-shell.sock")
 }
 
-fn spawn_subscribe(topic: &str, tx: mpsc::Sender<Value>) {
+fn is_subscription_error(line: &str) -> bool {
+    line.trim().starts_with("err ")
+}
+
+fn spawn_subscribe(topic: &str, tx: mpsc::Sender<Value>, wake: Option<WakeHub>) {
     let topic = topic.to_string();
     std::thread::spawn(move || {
         use std::io::{BufRead, BufReader, Write};
+        let mut delay = SUBSCRIBE_RETRY_MIN;
         loop {
             if tx.send(Value::Null).is_err() {
                 return;
             }
+            let mut healthy = false;
             let connected =
                 std::os::unix::net::UnixStream::connect(sock_path()).and_then(|mut conn| {
                     conn.write_all(format!("subscribe {topic}\n").as_bytes())?;
@@ -1071,9 +1220,20 @@ fn spawn_subscribe(topic: &str, tx: mpsc::Sender<Value>) {
                         if reader.read_line(&mut line)? == 0 {
                             break;
                         }
-                        if let Ok(value) = serde_json::from_str::<Value>(line.trim()) {
+                        let trimmed = line.trim();
+                        // `err unknown topic: ...` is a failed attach, not a
+                        // live subscription; do not wake the UI for it and do
+                        // not treat it as a healthy stdout line.
+                        if is_subscription_error(trimmed) {
+                            return Err(std::io::Error::other(trimmed.to_string()));
+                        }
+                        if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+                            healthy = true;
                             if tx.send(value).is_err() {
                                 return Ok::<(), std::io::Error>(());
+                            }
+                            if let Some(wake) = &wake {
+                                wake.notify();
                             }
                         }
                     }
@@ -1082,8 +1242,8 @@ fn spawn_subscribe(topic: &str, tx: mpsc::Sender<Value>) {
             if tx.send(Value::Null).is_err() {
                 return;
             }
-            let _ = connected;
-            std::thread::sleep(Duration::from_secs(2));
+            delay = subscribe_delay(connected.is_ok() && healthy, delay);
+            std::thread::sleep(delay);
         }
     });
 }
@@ -2084,6 +2244,7 @@ struct OsdView {
     launcher_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
     icon_warm_rx: IconWarmRx,
     power_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+    last_popup_rev: u64,
     top: bool,
 }
 
@@ -2102,21 +2263,40 @@ impl OsdView {
         launcher_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
         icon_warm_rx: IconWarmRx,
         power_rx: Rc<std::sync::Mutex<mpsc::Receiver<Value>>>,
+        wake_hub: WakeHub,
         top: bool,
     ) -> Self {
-        let view_shared = shared.clone();
+        // Every view subscribes to the hub fan-out and parks on its
+        // own receiver; the only timer is the next state deadline
+        // (popup transition, arm/hide instant, or 16 ms animation
+        // frame while a fade is in flight). No idle poll.
+        let mut wake = wake_hub.subscribe();
+        let shared_for_poll = Rc::clone(&shared);
+        let executor = cx.background_executor().clone();
         cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
-            let executor = cx.background_executor().clone();
-            // 16 ms state ingress so flashes land within a frame or
-            // two on high-refresh outputs; idle polls skip notify.
-            executor.timer(Duration::from_millis(16)).await;
-            let alive = this.update(cx, |view, cx| {
-                view.poll(cx);
-            });
-            if alive.is_err() {
+            use futures::StreamExt;
+            let delay = shared_for_poll.borrow().next_deadline(Instant::now());
+            let executor = executor.clone();
+            let timer = async move {
+                match delay {
+                    Some(d) => executor.timer(d).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
+            let timer = Box::pin(timer);
+            let next = Box::pin(wake.next());
+            match futures::future::select(timer, next).await {
+                futures::future::Either::Left((_, _pending)) => {}
+                futures::future::Either::Right((item, _pending)) => {
+                    if item.is_none() {
+                        break;
+                    }
+                    while wake.try_recv().is_ok() {}
+                }
+            }
+            if this.update(cx, |view, cx| view.poll(cx)).is_err() {
                 break;
             }
-            let _ = &view_shared;
         })
         .detach();
         OsdView {
@@ -2131,11 +2311,31 @@ impl OsdView {
             launcher_rx,
             icon_warm_rx,
             power_rx,
+            last_popup_rev: 0,
             top,
         }
     }
 
-    fn poll(&mut self, cx: &mut Context<Self>) {
+    /// Popup surfaces are separate view entities: a notification frame or a
+    /// popup expiry changes the shared model but does not wake them. Notify
+    /// every live popup view whenever the model revision advances.
+    fn notify_popup_views(&self, cx: &mut Context<Self>) {
+        let handles: Vec<gpui::AnyWindowHandle> = self
+            .shared
+            .borrow()
+            .popup_handles
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        for handle in handles {
+            let _ = handle.update(cx, |view, _window, cx| {
+                cx.notify(view.entity_id());
+            });
+        }
+    }
+
+    fn poll(&mut self, cx: &mut Context<Self>) -> bool {
         let now = Instant::now();
         let (
             quit,
@@ -2232,11 +2432,11 @@ impl OsdView {
                 }
             }
             shared.tick(now);
-            let toggle = std::mem::take(&mut shared.clip_toggle_pending);
+            let toggle = Shared::take_toggle(&mut shared.clip_toggle_count);
             let clip_close = std::mem::take(&mut shared.clip_close_pending);
-            let launcher_toggle = std::mem::take(&mut shared.launcher_toggle_pending);
+            let launcher_toggle = Shared::take_toggle(&mut shared.launcher_toggle_count);
             let launcher_close = std::mem::take(&mut shared.launcher_close_pending);
-            let power_toggle = std::mem::take(&mut shared.power_toggle_pending);
+            let power_toggle = Shared::take_toggle(&mut shared.power_toggle_count);
             let power_close = std::mem::take(&mut shared.power_close_pending);
             let confirm_close = std::mem::take(&mut shared.confirm_close_pending);
             let confirm = shared.confirm_pending.take();
@@ -2306,12 +2506,18 @@ impl OsdView {
             );
         }
         self.sync_popup_windows(cx);
+        let popup_rev = self.shared.borrow().popup_rev;
+        if popup_rev != self.last_popup_rev {
+            self.last_popup_rev = popup_rev;
+            self.notify_popup_views(cx);
+        }
         if quit {
             std::process::exit(0);
         }
         if dirty {
             cx.notify();
         }
+        dirty
     }
 
     /// Drops the clipboard window the view asked to close (its own
@@ -2351,12 +2557,13 @@ impl OsdView {
     /// Opens the clipboard surface on the focused output, or closes
     /// it when already open (daemon `clipboard` toggle verb).
     fn toggle_clipboard(&mut self, cx: &mut Context<Self>) {
-        let (is_open, handle, layout, focused, outputs) = {
+        let (is_open, handle, layout, monitor, focused, outputs) = {
             let shared = self.shared.borrow();
             (
                 shared.clip_open,
                 shared.clip_handle,
                 shared.clip_layout,
+                shared.clip_monitor.clone(),
                 shared.focused_output.clone(),
                 shared.wm_outputs.clone(),
             )
@@ -2371,24 +2578,14 @@ impl OsdView {
             return;
         }
         let displays = cx.displays();
-        let focused_xy = outputs
-            .iter()
-            .find(|(name, _x, _y)| *name == focused)
-            .map(|(_name, x, y)| (*x, *y));
-        let display = displays
-            .iter()
-            .find(|d| {
-                focused_xy.is_some_and(|(x, y)| {
-                    let origin = d.bounds().origin;
-                    (f32::from(origin.x) - x).abs() < 1.0 && (f32::from(origin.y) - y).abs() < 1.0
-                })
-            })
-            .or_else(|| displays.first());
-        let Some(display) = display else {
+        let target = if monitor.is_empty() {
+            focused.as_str()
+        } else {
+            monitor.as_str()
+        };
+        let Some((display_id, bounds)) = pick_display(&displays, &outputs, target) else {
             return;
         };
-        let display_id = display.id();
-        let bounds = display.bounds();
         // A view-close may still be in flight; drop its window first
         // so its handle cannot be orphaned by the overwrite below.
         self.remove_clip_window(cx);
@@ -2408,7 +2605,9 @@ impl OsdView {
                     namespace: "clipboard".to_string(),
                     layer: Layer::Overlay,
                     anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
-                    exclusive_zone: Some(px(0.)),
+                    // -1: ignore other surfaces' exclusive zones so the
+                    // dim backdrop covers the bar strip at the top too.
+                    exclusive_zone: Some(px(-1.)),
                     exclusive_edge: None,
                     margin: None,
                     keyboard_interactivity: KeyboardInteractivity::OnDemand,
@@ -2438,11 +2637,12 @@ impl OsdView {
     /// already open (daemon `launcher` / `menu app-launcher` verbs
     /// publish the toggle when shell-ui owns the surface).
     fn toggle_launcher(&mut self, cx: &mut Context<Self>) {
-        let (is_open, handle, focused, outputs) = {
+        let (is_open, handle, monitor, focused, outputs) = {
             let shared = self.shared.borrow();
             (
                 shared.launcher_open,
                 shared.launcher_handle,
+                shared.launcher_monitor.clone(),
                 shared.focused_output.clone(),
                 shared.wm_outputs.clone(),
             )
@@ -2457,7 +2657,12 @@ impl OsdView {
             return;
         }
         let displays = cx.displays();
-        let Some((display_id, bounds)) = pick_display(&displays, &outputs, &focused) else {
+        let target = if monitor.is_empty() {
+            focused.as_str()
+        } else {
+            monitor.as_str()
+        };
+        let Some((display_id, bounds)) = pick_display(&displays, &outputs, target) else {
             return;
         };
         self.remove_launcher_window(cx);
@@ -2477,7 +2682,9 @@ impl OsdView {
                     namespace: "launcher".to_string(),
                     layer: Layer::Overlay,
                     anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
-                    exclusive_zone: Some(px(0.)),
+                    // -1: ignore other surfaces' exclusive zones so the
+                    // dim backdrop covers the bar strip at the top too.
+                    exclusive_zone: Some(px(-1.)),
                     exclusive_edge: None,
                     margin: None,
                     keyboard_interactivity: KeyboardInteractivity::Exclusive,
@@ -2507,11 +2714,12 @@ impl OsdView {
     /// Opens the power menu on the focused output, or closes it
     /// when already open (daemon `power` verb, Super+Escape via QS).
     fn toggle_power(&mut self, cx: &mut Context<Self>) {
-        let (is_open, handle, focused, outputs) = {
+        let (is_open, handle, monitor, focused, outputs) = {
             let shared = self.shared.borrow();
             (
                 shared.power_open,
                 shared.power_handle,
+                shared.power_monitor.clone(),
                 shared.focused_output.clone(),
                 shared.wm_outputs.clone(),
             )
@@ -2526,7 +2734,12 @@ impl OsdView {
             return;
         }
         let displays = cx.displays();
-        let Some((display_id, bounds)) = pick_display(&displays, &outputs, &focused) else {
+        let target = if monitor.is_empty() {
+            focused.as_str()
+        } else {
+            monitor.as_str()
+        };
+        let Some((display_id, bounds)) = pick_display(&displays, &outputs, target) else {
             return;
         };
         self.remove_power_window(cx);
@@ -2546,7 +2759,9 @@ impl OsdView {
                     namespace: "redku-dialog".to_string(),
                     layer: Layer::Top,
                     anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
-                    exclusive_zone: Some(px(0.)),
+                    // -1: ignore other surfaces' exclusive zones so the
+                    // dim backdrop covers the bar strip at the top too.
+                    exclusive_zone: Some(px(-1.)),
                     exclusive_edge: None,
                     margin: None,
                     keyboard_interactivity: KeyboardInteractivity::Exclusive,
@@ -2634,7 +2849,9 @@ impl OsdView {
                     namespace: "redku-dialog".to_string(),
                     layer: Layer::Top,
                     anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
-                    exclusive_zone: Some(px(0.)),
+                    // -1: ignore other surfaces' exclusive zones so the
+                    // dim backdrop covers the bar strip at the top too.
+                    exclusive_zone: Some(px(-1.)),
                     exclusive_edge: None,
                     margin: None,
                     keyboard_interactivity: KeyboardInteractivity::Exclusive,
@@ -2662,7 +2879,7 @@ impl OsdView {
     }
 
     /// Opens per-output popup windows when the popup list becomes
-    /// non-empty and closes them 420 ms after it empties
+    /// non-empty and closes them POPUP_UNMAP_HOLD_MS after it empties
     /// (NotificationPopups unmap hold).
     fn sync_popup_windows(&mut self, cx: &mut Context<Self>) {
         let (has_popups, is_open, empty_since, position, margin) = {
@@ -2682,69 +2899,15 @@ impl OsdView {
             self.shared.borrow_mut().popup_open = true;
             for (index, display) in displays.iter().enumerate() {
                 let bounds = display.bounds();
-                let height = popup_surface_height(&self.shared.borrow(), bounds.size);
-                let (anchor, margin_top, margin_right, margin_bottom, margin_left) =
-                    match position.as_str() {
-                        "Left" => (
-                            Anchor::TOP | Anchor::LEFT,
-                            16.0 + margin,
-                            0.0,
-                            0.0,
-                            16.0 + margin,
-                        ),
-                        "Center" => (Anchor::TOP, 16.0 + margin, 0.0, 0.0, 0.0),
-                        "BottomRight" => (
-                            Anchor::BOTTOM | Anchor::RIGHT,
-                            0.0,
-                            16.0 + margin,
-                            16.0 + margin,
-                            0.0,
-                        ),
-                        _ => (
-                            Anchor::TOP | Anchor::RIGHT,
-                            16.0 + margin,
-                            16.0 + margin,
-                            0.0,
-                            0.0,
-                        ),
-                    };
+                let options = popup_window_options(Some(display.id()), bounds, &position, margin);
                 let shared = self.shared.clone();
                 let position_owned = position.clone();
                 let size = bounds.size;
-                let opened = cx.open_window(
-                    WindowOptions {
-                        titlebar: None,
-                        focus: false,
-                        show: true,
-                        display_id: Some(display.id()),
-                        window_bounds: Some(WindowBounds::Windowed(Bounds {
-                            origin: bounds.origin,
-                            size: Size::new(px(400.), px(height)),
-                        })),
-                        window_background: WindowBackgroundAppearance::Transparent,
-                        kind: WindowKind::LayerShell(LayerShellOptions {
-                            namespace: "redku-notifications".to_string(),
-                            layer: Layer::Overlay,
-                            anchor,
-                            exclusive_zone: Some(px(0.)),
-                            exclusive_edge: None,
-                            margin: Some((
-                                px(margin_top),
-                                px(margin_right),
-                                px(margin_bottom),
-                                px(margin_left),
-                            )),
-                            keyboard_interactivity: KeyboardInteractivity::None,
-                        }),
-                        app_id: Some("redku-shell-ui".to_string()),
-                        ..Default::default()
-                    },
-                    move |window, cx| {
-                        cx.new(|cx| {
-                            NotifPopupView::new(window, cx, shared, index, size, position_owned)
-                        })
-                    },
-                );
+                let opened = cx.open_window(options, move |window, cx| {
+                    cx.new(|cx| {
+                        NotifPopupView::new(window, cx, shared, index, size, position_owned, margin)
+                    })
+                });
                 let shared_err = self.shared.clone();
                 let idx = index;
                 cx.spawn(async move |_this: gpui::WeakEntity<Self>, cx| {
@@ -2760,8 +2923,8 @@ impl OsdView {
                 .detach();
             }
         } else if !has_popups && is_open {
-            let cooled =
-                empty_since.is_some_and(|since| since.elapsed() >= Duration::from_millis(420));
+            let cooled = empty_since
+                .is_some_and(|since| since.elapsed() >= Duration::from_millis(POPUP_UNMAP_HOLD_MS));
             if cooled {
                 let handles: Vec<Option<gpui::AnyWindowHandle>> = {
                     let mut shared = self.shared.borrow_mut();
@@ -2987,84 +3150,201 @@ fn spawn_sound(event: &str) {
     });
 }
 
-fn popup_surface_height(shared: &Shared, display_size: Size<Pixels>) -> f32 {
-    let content: f32 = shared
-        .popups
-        .iter()
-        .map(|p| {
-            estimate_card_height(
-                &p.record,
-                shared.popups_expanded.contains(&p.record.id),
-                shared,
-            )
-        })
-        .sum::<f32>()
-        + 14.0 * (shared.popups.len().saturating_sub(1) as f32);
-    let max_h = f32::from(display_size.height) - 32.0;
-    content.clamp(120.0, max_h.max(120.0))
+const POPUP_WIDTH: f32 = 400.0;
+const POPUP_INSET: f32 = 16.0;
+/// Card width minus the 1px border on each side and p_3 (12px) padding.
+const CARD_TEXT_WIDTH: f32 = POPUP_WIDTH - 2.0 - 24.0;
+
+fn popup_anchor(position: &str, margin: f32) -> (Anchor, f32, f32, f32, f32) {
+    let inset = POPUP_INSET + margin;
+    match position {
+        "Left" => (Anchor::TOP | Anchor::LEFT, inset, 0.0, 0.0, inset),
+        "Center" => (Anchor::TOP, inset, 0.0, 0.0, 0.0),
+        "BottomRight" => (Anchor::BOTTOM | Anchor::RIGHT, 0.0, inset, inset, 0.0),
+        _ => (Anchor::TOP | Anchor::RIGHT, inset, inset, 0.0, 0.0),
+    }
 }
 
-fn estimate_card_height(record: &NotifRecordData, expanded: bool, shared: &Shared) -> f32 {
-    let mut h = 28.0 + 8.0; // header + gap
-    if shared.notif_show_images && (!record.image_path.is_empty() || !record.app_icon.is_empty()) {
-        h += 64.0;
-    }
-    let summary_lines = estimate_lines(&record.summary, 34);
-    h += summary_lines as f32 * 20.0 + 4.0;
-    if !record.body.is_empty() {
-        let lines = estimate_lines(&record.body, 52);
-        let shown = if expanded { lines } else { lines.min(2) };
-        h += shown as f32 * 16.0 + 4.0;
-    }
-    if expanded {
-        let actions = record
-            .actions
-            .iter()
-            .filter(|a| a.0 != "default" && !a.1.is_empty())
-            .count();
-        h += actions as f32 * 38.0;
-    }
-    h + 24.0 // padding
+/// The popup surface spans the full available height so GPUI lays cards out
+/// at their measured height. No estimate and no window resize: a card can
+/// grow, shrink, or expand without ever being clipped by a stale window box.
+fn popup_surface_size(display_size: Size<Pixels>, margin: f32) -> Size<Pixels> {
+    let vertical = 2.0 * (POPUP_INSET + margin);
+    let max_h = (f32::from(display_size.height) - vertical).max(120.0);
+    Size::new(px(POPUP_WIDTH), px(max_h))
 }
 
-fn estimate_lines(text: &str, chars_per_line: usize) -> usize {
+fn popup_window_options(
+    display_id: Option<gpui::DisplayId>,
+    bounds: Bounds<Pixels>,
+    position: &str,
+    margin: f32,
+) -> WindowOptions {
+    let (anchor, margin_top, margin_right, margin_bottom, margin_left) =
+        popup_anchor(position, margin);
+    WindowOptions {
+        titlebar: None,
+        focus: false,
+        show: true,
+        display_id,
+        window_bounds: Some(WindowBounds::Windowed(Bounds {
+            origin: bounds.origin,
+            size: popup_surface_size(bounds.size, margin),
+        })),
+        window_background: WindowBackgroundAppearance::Transparent,
+        kind: WindowKind::LayerShell(LayerShellOptions {
+            namespace: "redku-notifications".to_string(),
+            layer: Layer::Overlay,
+            anchor,
+            exclusive_zone: Some(px(0.)),
+            exclusive_edge: None,
+            margin: Some((
+                px(margin_top),
+                px(margin_right),
+                px(margin_bottom),
+                px(margin_left),
+            )),
+            keyboard_interactivity: KeyboardInteractivity::None,
+        }),
+        app_id: Some("redku-shell-ui".to_string()),
+        // Layer-shell notification toasts never take keyboard focus, so GPUI
+        // treats the window as inactive and throttles frames to its default
+        // 30 fps inactive cap unless these are cleared. The surface only
+        // exists while toasts are on screen; let the compositor pace frames
+        // at the output refresh rate (540 Hz here).
+        inactive_frame_interval: None,
+        low_power_frame_interval: None,
+        thermal_frame_interval: None,
+        ..Default::default()
+    }
+}
+
+/// Exact body overflow check using the same GPUI text shaper as the card.
+/// A character-count estimate misses proportional fonts, wide glyphs, and
+/// unbreakable URLs, so the expand chevron could be hidden on clamped text.
+fn body_overflows_with(text: &str, text_system: &WindowTextSystem, base_style: &TextStyle) -> bool {
     if text.is_empty() {
-        return 0;
+        return false;
     }
-    let mut lines = 1usize;
-    let mut col = 0usize;
-    for word in text.split_whitespace() {
-        let word_len = word.chars().count();
-        if col > 0 && col + 1 + word_len > chars_per_line {
-            lines += 1;
-            col = 0;
-        }
-        if word_len > chars_per_line {
-            lines += word_len / chars_per_line;
-            col = word_len % chars_per_line;
-        } else {
-            col += if col == 0 { word_len } else { word_len + 1 };
-        }
-    }
-    lines.max(1)
+    let mut style = base_style.clone();
+    style.font_size = px(12.).into();
+    let run = style.to_run(text.len());
+    let Ok(lines) = text_system.shape_text(
+        text.to_string().into(),
+        px(12.),
+        &[run],
+        Some(px(CARD_TEXT_WIDTH)),
+        None,
+    ) else {
+        return true;
+    };
+    let total: usize = lines
+        .iter()
+        .map(|line| line.wrap_boundaries.len() + 1)
+        .sum();
+    total > 2
 }
 
-/// Builds one hidden surface window to pay GPUI's per-process
-/// cold-start (pipelines, glyphs, image decode) at startup, then
-/// drops it shortly after. `build` mirrors the view constructor the
-/// real open path passes to `open_window`.
+fn body_overflows(text: &str, window: &Window) -> bool {
+    body_overflows_with(text, window.text_system(), &window.text_style())
+}
+
+/// What the card shows for a given expansion state. Pulled out of `card_view`
+/// so the growth/collapse decisions are covered by tests without a platform
+/// window: overflow or actions reveal the chevron; collapsed overflow clamps
+/// to two lines; expanding removes the clamp and reveals the action rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NotificationCardPlan {
+    expandable: bool,
+    body_clamped: bool,
+    actions_visible: bool,
+}
+
+fn notification_card_plan(
+    has_body: bool,
+    overflow: bool,
+    action_count: usize,
+    expanded: bool,
+) -> NotificationCardPlan {
+    NotificationCardPlan {
+        expandable: action_count > 0 || overflow,
+        body_clamped: has_body && overflow && !expanded,
+        actions_visible: expanded && action_count > 0,
+    }
+}
+
+/// Visible card extent as a full-width horizontal strip; `None` when no card
+/// intersects the surface (so the whole layer surface stays click-through).
+fn popup_input_region<'a>(
+    bounds: impl IntoIterator<Item = &'a Bounds<Pixels>>,
+    surface_bounds: Bounds<Pixels>,
+) -> Option<Bounds<Pixels>> {
+    let union = bounds
+        .into_iter()
+        .filter_map(|b| {
+            let clipped = b.intersect(&surface_bounds);
+            (clipped.size.width > px(0.) && clipped.size.height > px(0.)).then_some(clipped)
+        })
+        .reduce(|a, b| a.union(&b));
+    union.map(|u| {
+        Bounds::new(
+            point(px(0.), u.origin.y),
+            Size::new(px(POPUP_WIDTH), u.size.height),
+        )
+    })
+}
+
+/// Returns true when a previously installed input region had to be cleared.
+fn clear_popup_input_region(region: &mut Option<Bounds<Pixels>>) -> bool {
+    region.take().is_some()
+}
+
+/// GPUI's vendored Wayland backend ignores `WindowOptions.show` when it
+/// creates a layer-shell surface and commits it unconditionally, so a warm
+/// window configured like the real surface maps fullscreen and can take
+/// exclusive keyboard focus for the whole warm-up. Turn every warm surface
+/// into a 1x1 transparent Background layer with no keyboard interactivity;
+/// `warm_window` also clears its input region.
+fn harden_warm_options(mut options: WindowOptions) -> WindowOptions {
+    options.show = false;
+    options.focus = false;
+    if let WindowKind::LayerShell(ref mut layer_options) = options.kind {
+        layer_options.layer = Layer::Background;
+        layer_options.keyboard_interactivity = KeyboardInteractivity::None;
+        layer_options.anchor = Anchor::TOP | Anchor::LEFT;
+        layer_options.exclusive_zone = Some(px(0.));
+        layer_options.exclusive_edge = None;
+        layer_options.margin = None;
+    }
+    let origin = match options.window_bounds.as_ref() {
+        Some(WindowBounds::Windowed(bounds))
+        | Some(WindowBounds::Fullscreen(bounds))
+        | Some(WindowBounds::Maximized(bounds)) => bounds.origin,
+        None => Default::default(),
+    };
+    options.window_bounds = Some(WindowBounds::Windowed(Bounds {
+        origin,
+        size: Size::new(px(1.), px(1.)),
+    }));
+    options
+}
+
+/// Builds one inert surface window to pay GPUI's per-process cold-start
+/// (pipelines, glyphs, image decode) at startup, then drops it shortly
+/// after. `build` mirrors the view constructor the real open path passes
+/// to `open_window`.
 fn warm_window<V>(
     cx: &mut App,
-    mut options: WindowOptions,
+    options: WindowOptions,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) where
     V: Render + 'static,
 {
-    options.show = false;
-    options.focus = false;
+    let options = harden_warm_options(options);
     let slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> = Rc::new(RefCell::new(None));
     let slot2 = slot.clone();
     cx.open_window(options, move |window, cx| {
+        window.set_input_region(Some(&[]));
         *slot2.borrow_mut() = Some(window.window_handle());
         cx.new(|cx| build(window, cx))
     })
@@ -3087,7 +3367,42 @@ fn warm_window<V>(
 fn main() {
     let preview = parse_preview_args();
     let shared = Rc::new(RefCell::new(Shared::default()));
-    if let Some(settings) = snapshot_first_frame("settings") {
+    // One wake hub per process: a topic frame fans a token out to every
+    // OsdView's receiver, so keypresses reach each poll loop immediately
+    // instead of waiting for an idle timer (and secondary displays get
+    // wake tokens too, not just the first view).
+    let wake_hub = WakeHub::new();
+    let subscribe =
+        |topic: &str, tx: mpsc::Sender<Value>| spawn_subscribe(topic, tx, Some(wake_hub.clone()));
+    // Start every subscription before the blocking settings snapshot and
+    // date lookup so a keypress during startup has a live subscriber; the
+    // daemon also holds a pre-subscribe press, so either order is safe.
+    let (osd_tx, osd_rx) = mpsc::channel::<Value>();
+    let (wm_tx, wm_rx) = mpsc::channel::<Value>();
+    let (clip_tx, clip_rx) = mpsc::channel::<Value>();
+    let (clip_ui_tx, clip_ui_rx) = mpsc::channel::<Value>();
+    subscribe("osd", osd_tx);
+    subscribe("wm", wm_tx);
+    subscribe("clipboard", clip_tx);
+    subscribe("clipboard-ui", clip_ui_tx);
+    let (notif_tx, notif_rx) = mpsc::channel::<Value>();
+    let (settings_tx, settings_rx) = mpsc::channel::<Value>();
+    // Only the daemon notification server publishes this topic; subscribing
+    // when QML owns notifications would retry an unknown topic forever.
+    if std::env::var("REDKU_SHELL_UI_NOTIFICATIONS").as_deref() == Ok("1") {
+        subscribe("notifications", notif_tx);
+    }
+    subscribe("settings", settings_tx);
+    let (confirm_tx, confirm_rx) = mpsc::channel::<Value>();
+    subscribe("confirm-ui", confirm_tx);
+    let (launcher_tx, launcher_rx) = mpsc::channel::<Value>();
+    subscribe("launcher-ui", launcher_tx);
+    let (power_tx, power_rx) = mpsc::channel::<Value>();
+    subscribe("power-ui", power_tx);
+    // One settings snapshot reused below (was two socket roundtrips,
+    // each with a 600 ms blocking read before the event loop starts).
+    let settings_snapshot = snapshot_first_frame("settings");
+    if let Some(settings) = &settings_snapshot {
         let boost = settings
             .get("qsbar")
             .and_then(|v| v.get("audioBoost"))
@@ -3095,7 +3410,7 @@ fn main() {
             .unwrap_or(false);
         let mut state = shared.borrow_mut();
         state.audio_boost = boost;
-        state.apply_settings_frame(&settings);
+        state.apply_settings_frame(settings);
         state.clock_24h = settings
             .get("general")
             .and_then(|v| v.get("clock_format_24_h"))
@@ -3110,27 +3425,10 @@ fn main() {
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         shared.borrow_mut().tz_offset_secs = parse_tz_offset(&text);
     }
-    let (osd_tx, osd_rx) = mpsc::channel::<Value>();
-    let (wm_tx, wm_rx) = mpsc::channel::<Value>();
-    let (clip_tx, clip_rx) = mpsc::channel::<Value>();
-    let (clip_ui_tx, clip_ui_rx) = mpsc::channel::<Value>();
-    spawn_subscribe("osd", osd_tx);
-    spawn_subscribe("wm", wm_tx);
-    spawn_subscribe("clipboard", clip_tx);
-    spawn_subscribe("clipboard-ui", clip_ui_tx);
-    let (notif_tx, notif_rx) = mpsc::channel::<Value>();
-    let (settings_tx, settings_rx) = mpsc::channel::<Value>();
-    spawn_subscribe("notifications", notif_tx);
-    spawn_subscribe("settings", settings_tx);
-    let (confirm_tx, confirm_rx) = mpsc::channel::<Value>();
-    spawn_subscribe("confirm-ui", confirm_tx);
-    let (launcher_tx, launcher_rx) = mpsc::channel::<Value>();
-    spawn_subscribe("launcher-ui", launcher_tx);
-    let (power_tx, power_rx) = mpsc::channel::<Value>();
-    spawn_subscribe("power-ui", power_tx);
     // Pre-resolve the icons the empty-query ranking shows first, so
     // the first launcher open never pays resolution cost.
     let (warm_tx, warm_rx) = mpsc::channel::<(String, Option<std::path::PathBuf>)>();
+    let wake_hub_warm = wake_hub.clone();
     std::thread::spawn(move || {
         let apps = load_desktop_apps();
         let usage = load_usage();
@@ -3148,6 +3446,7 @@ fn main() {
             {
                 break;
             }
+            wake_hub_warm.notify();
         }
     });
     let osd_rx = Rc::new(std::sync::Mutex::new(osd_rx));
@@ -3160,7 +3459,7 @@ fn main() {
     let launcher_rx = Rc::new(std::sync::Mutex::new(launcher_rx));
     let power_rx = Rc::new(std::sync::Mutex::new(power_rx));
     let icon_warm_rx = Rc::new(std::sync::Mutex::new(warm_rx));
-    if let Some(settings) = snapshot_first_frame("settings") {
+    if let Some(settings) = &settings_snapshot {
         if let Some(clip) = settings.get("clipboard") {
             shared.borrow_mut().clip_layout = parse_clip_layout(clip);
         }
@@ -3210,6 +3509,7 @@ fn main() {
                 let launcher_rx = launcher_rx.clone();
                 let icon_warm_rx = icon_warm_rx.clone();
                 let power_rx = power_rx.clone();
+                let wake_hub = wake_hub.clone();
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -3233,7 +3533,12 @@ fn main() {
                         app_id: Some("redku-shell-ui".to_string()),
                         ..Default::default()
                     },
-                    move |_window, cx| {
+                    move |window, cx| {
+                        // Display-only surface: never claim its rect as an
+                        // input region, or clicks (e.g. a fullscreen
+                        // video seek bar at the bottom centre) are eaten
+                        // by this invisible always-mapped window.
+                        window.set_input_region(Some(&[]));
                         cx.new(|cx| {
                             OsdView::new(
                                 cx,
@@ -3248,6 +3553,7 @@ fn main() {
                                 launcher_rx,
                                 icon_warm_rx,
                                 power_rx,
+                                wake_hub,
                                 top,
                             )
                         })
@@ -3279,7 +3585,9 @@ fn main() {
                         namespace: namespace.to_string(),
                         layer,
                         anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
-                        exclusive_zone: Some(px(0.)),
+                        // -1: ignore other surfaces' exclusive zones so the
+                        // dim backdrop covers the bar strip at the top too.
+                        exclusive_zone: Some(px(-1.)),
                         exclusive_edge: None,
                         margin: None,
                         keyboard_interactivity: interactivity,
@@ -3348,7 +3656,9 @@ fn main() {
                         app_id: Some("redku-shell-ui".to_string()),
                         ..Default::default()
                     },
-                    move |window, cx| NotifPopupView::new(window, cx, s, 0, warm_size, position),
+                    move |window, cx| {
+                        NotifPopupView::new(window, cx, s, 0, warm_size, position, 0.0)
+                    },
                 );
             }
         }
@@ -3374,6 +3684,33 @@ fn main() {
 
 // ── clipboard surface ───────────────────────────────────────────────────────
 
+/// History pane contents for `query`: non-starred entries, fuzzy
+/// scored when the query is non-empty. The query is lowercased once
+/// here (was: once per entry inside fuzzy_score_clip).
+fn filter_history(entries: &[ClipEntryData], query: &str) -> Vec<ClipEntryData> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return entries.iter().filter(|e| !e.starred).cloned().collect();
+    }
+    let mut hits: Vec<(u8, usize, ClipEntryData)> = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if entry.starred {
+            continue;
+        }
+        let text = if entry.kind == "text" {
+            &entry.preview
+        } else {
+            &entry.mime
+        };
+        let score = fuzzy_score_clip(text, &entry.mime, &entry.kind, &q);
+        if score < 99 {
+            hits.push((score, index, entry.clone()));
+        }
+    }
+    hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    hits.into_iter().map(|(_s, _i, e)| e).collect()
+}
+
 struct ClipboardView {
     shared: Rc<RefCell<Shared>>,
     search: Entity<TextField>,
@@ -3392,6 +3729,11 @@ struct ClipboardView {
     display_size: Size<Pixels>,
     layout: ClipLayout,
     opened_at: Instant,
+    last_rev: u64,
+    // Filtered lists cached per (clip_rev, query): render used to
+    // clone+filter+lowercase every entry on every frame.
+    hist_items: Vec<ClipEntryData>,
+    star_items: Vec<ClipEntryData>,
 }
 
 impl ClipboardView {
@@ -3409,7 +3751,9 @@ impl ClipboardView {
                 this.active_pane = 0;
             }
             this.query = text;
-            cx.notify();
+            // Filter now (tick_sync also catches external clip_rev
+            // changes on its 90 ms timer).
+            this.tick_sync(cx);
         });
         let search_submit = cx.subscribe(
             &search,
@@ -3448,6 +3792,9 @@ impl ClipboardView {
             display_size,
             layout,
             opened_at: Instant::now(),
+            last_rev: u64::MAX,
+            hist_items: Vec::new(),
+            star_items: Vec::new(),
         }
     }
 
@@ -3455,41 +3802,32 @@ impl ClipboardView {
         self.shared.borrow().entries.clone()
     }
 
-    fn history_items(&self, entries: &[ClipEntryData]) -> Vec<ClipEntryData> {
-        let history: Vec<ClipEntryData> = entries.iter().filter(|e| !e.starred).cloned().collect();
-        let q = self.query.trim().to_lowercase();
-        if q.is_empty() {
-            return history;
+    fn refresh_filtered(&mut self) -> bool {
+        let rev = self.shared.borrow().clip_rev;
+        if rev == self.last_rev && self.query == self.last_query {
+            return false;
         }
-        let mut hits: Vec<(u8, usize, ClipEntryData)> = Vec::new();
-        for (index, entry) in history.iter().enumerate() {
-            let text = if entry.kind == "text" {
-                entry.preview.clone()
-            } else {
-                entry.mime.clone()
-            };
-            let score = fuzzy_score_clip(&text, &entry.mime, &entry.kind, &q);
-            if score < 99 {
-                hits.push((score, index, entry.clone()));
-            }
-        }
-        hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        hits.into_iter().map(|(_s, _i, e)| e).collect()
-    }
-
-    fn starred_items(&self, entries: &[ClipEntryData]) -> Vec<ClipEntryData> {
-        entries.iter().filter(|e| e.starred).cloned().collect()
+        self.last_rev = rev;
+        self.last_query.clone_from(&self.query);
+        let shared = Rc::clone(&self.shared);
+        let entries = &shared.borrow().entries;
+        self.hist_items = filter_history(entries, &self.query);
+        self.star_items = entries.iter().filter(|e| e.starred).cloned().collect();
+        true
     }
 
     fn tick_sync(&mut self, cx: &mut Context<Self>) {
-        let entries = self.entries();
-        let hist = self.history_items(&entries);
-        let star = self.starred_items(&entries);
-        let hist_ids: Vec<u64> = hist.iter().map(|e| e.id).collect();
-        let star_ids: Vec<u64> = star.iter().map(|e| e.id).collect();
-        if self.query != self.last_query {
-            self.last_query = self.query.clone();
-            self.sel_history = if hist.is_empty() { None } else { Some(0) };
+        // Idle fast path is inside refresh_filtered: no new clipboard
+        // frame and no query edit -> no recompute, no notify (was a
+        // full clone/filter + notify every 90 ms).
+        let query_changed = self.query != self.last_query;
+        if !self.refresh_filtered() {
+            return;
+        }
+        let hist_ids: Vec<u64> = self.hist_items.iter().map(|e| e.id).collect();
+        let star_ids: Vec<u64> = self.star_items.iter().map(|e| e.id).collect();
+        if query_changed {
+            self.sel_history = if hist_ids.is_empty() { None } else { Some(0) };
         }
         self.sel_history = clamp_selection(self.sel_history, &self.last_hist_ids, &hist_ids);
         self.sel_starred = clamp_selection(self.sel_starred, &self.last_star_ids, &star_ids);
@@ -3500,9 +3838,9 @@ impl ClipboardView {
 
     fn current_items(&self, entries: &[ClipEntryData]) -> Vec<ClipEntryData> {
         if self.active_pane == 0 {
-            self.history_items(entries)
+            filter_history(entries, &self.query)
         } else {
-            self.starred_items(entries)
+            entries.iter().filter(|e| e.starred).cloned().collect()
         }
     }
 
@@ -3962,9 +4300,9 @@ fn clamp_selection(current: Option<usize>, previous_ids: &[u64], new_ids: &[u64]
 
 impl Render for ClipboardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let entries = self.entries();
-        let history = self.history_items(&entries);
-        let starred = self.starred_items(&entries);
+        self.refresh_filtered();
+        let history = &self.hist_items;
+        let starred = &self.star_items;
         let display_w = f32::from(self.display_size.width);
         let display_h = f32::from(self.display_size.height);
         let body_w = (1100.0f32).min(display_w * self.layout.width_pct / 100.0);
@@ -4021,7 +4359,7 @@ impl Render for ClipboardView {
                                 self.pane_view(
                                     cx,
                                     false,
-                                    &history,
+                                    history,
                                     self.sel_history,
                                     &self.hist_scroll.clone(),
                                 ),
@@ -4030,7 +4368,7 @@ impl Render for ClipboardView {
                                 self.pane_view(
                                     cx,
                                     true,
-                                    &starred,
+                                    starred,
                                     self.sel_starred,
                                     &self.star_scroll.clone(),
                                 ),
@@ -4216,6 +4554,7 @@ impl LauncherView {
     }
 
     fn tick_sync(&mut self, cx: &mut Context<Self>) {
+        let mut dirty = false;
         // Drain a landed calculator result (generation-guarded).
         if let Some(rx) = self.calc_rx.take() {
             match rx.try_recv() {
@@ -4232,6 +4571,7 @@ impl LauncherView {
                             .map(|(_gen, expr)| expr)
                             .unwrap_or_default();
                         self.calc_cached = result.map(|value| (expr, value));
+                        dirty = true;
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => self.calc_rx = Some(rx),
@@ -4263,8 +4603,13 @@ impl LauncherView {
         }
         if self.results_signature() != self.last_sig {
             self.recompute();
+            dirty = true;
         }
-        cx.notify();
+        // Was an unconditional notify every 90 ms tick (11 redraws/s
+        // while the launcher sat open and idle).
+        if dirty {
+            cx.notify();
+        }
     }
 
     fn move_selection(&mut self, delta: i64) {
@@ -5138,22 +5483,39 @@ impl Render for PowerMenuView {
 }
 
 struct NotifPopupView {
+    /// Per-record body-overflow shaping results, keyed by
+    /// (id, arrival_ms). Shaping is the expensive part of card_view
+    /// and was redone every vsync frame; cleared whenever the stack
+    /// empties so a new burst re-shapes with the current style.
+    overflow_cache: std::collections::HashMap<(u32, u64), bool>,
+    /// Formatted arrival labels, same keying.
+    arrival_cache: std::collections::HashMap<(u32, u64, bool, i32), String>,
+    /// A 50 ms countdown repaint loop is running (spawned from render
+    /// while any popup has a deadline; vsync frames are only for
+    /// enter/leave motion now).
+    countdown_loop_active: bool,
     shared: Rc<RefCell<Shared>>,
-    _display_idx: usize,
-    handle: gpui::AnyWindowHandle,
+    display_idx: usize,
     display_size: Size<Pixels>,
     position: String,
-    last_h: f32,
+    margin: f32,
+    scroll: ScrollHandle,
+    seen_ids: Vec<u32>,
+    input_region: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    /// Last prepainted bounds of the direct card children, for layout tests.
+    #[cfg(test)]
+    card_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
 }
 
 impl NotifPopupView {
     fn new(
         window: &mut Window,
-        cx: &mut Context<Self>,
+        _cx: &mut Context<Self>,
         shared: Rc<RefCell<Shared>>,
         display_idx: usize,
         display_size: Size<Pixels>,
         position: String,
+        margin: f32,
     ) -> Self {
         let handle = window.window_handle();
         {
@@ -5163,35 +5525,25 @@ impl NotifPopupView {
             }
             state.popup_handles[display_idx] = Some(handle);
         }
-        let initial_h = popup_surface_height(&shared.borrow(), display_size);
-        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
-            let executor = cx.background_executor().clone();
-            executor.timer(Duration::from_millis(120)).await;
-            if this.update(cx, |view, cx| view.tick_resize(cx)).is_err() {
-                break;
-            }
-        })
-        .detach();
+        // Start with no hit area; the first prepaint installs the real card
+        // bounds. The surface is full-height/transparent but clicks outside
+        // the card stack must pass through to the desktop.
+        window.set_input_region(Some(&[]));
         NotifPopupView {
+            overflow_cache: std::collections::HashMap::new(),
+            arrival_cache: std::collections::HashMap::new(),
+            countdown_loop_active: false,
             shared,
-            _display_idx: display_idx,
-            handle,
+            display_idx,
             display_size,
             position,
-            last_h: initial_h,
+            margin,
+            scroll: ScrollHandle::new(),
+            seen_ids: Vec::new(),
+            input_region: Rc::new(RefCell::new(None)),
+            #[cfg(test)]
+            card_bounds: Rc::new(RefCell::new(Vec::new())),
         }
-    }
-
-    fn tick_resize(&mut self, cx: &mut Context<Self>) {
-        let want = popup_surface_height(&self.shared.borrow(), self.display_size);
-        if (want - self.last_h).abs() > 1.0 {
-            self.last_h = want;
-            let handle = self.handle;
-            let _ = handle.update(cx, |_view, window, _cx| {
-                window.resize(Size::new(px(400.), px(want)));
-            });
-        }
-        cx.notify();
     }
 
     fn close_record(&self, cx: &mut Context<Self>, id: u32, reason: u32) {
@@ -5219,6 +5571,7 @@ impl NotifPopupView {
     ) -> gpui::AnyElement {
         div()
             .id(("notif-hbtn", (id.0 as u64) * 10 + id.1 as u64))
+            .flex_shrink_0()
             .size(px(24.))
             .rounded_md()
             .cursor_pointer()
@@ -5237,21 +5590,25 @@ impl NotifPopupView {
     }
 
     fn card_view(
-        &self,
+        &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
         popup: &PopupEntry,
         now: Instant,
     ) -> gpui::AnyElement {
         let record = &popup.record;
         let expanded = self.shared.borrow().popups_expanded.contains(&record.id);
-        let in_t = if popup.arrived_at.elapsed().as_millis() >= 420 {
+        let in_t = if popup.arrived_at.elapsed().as_millis() >= POPUP_ENTER_MS as u128 {
             1.0f32
         } else {
-            let t = (popup.arrived_at.elapsed().as_secs_f32() * 1000.0 / 420.0).clamp(0.0, 1.0);
+            let t = (popup.arrived_at.elapsed().as_secs_f32() * 1000.0 / POPUP_ENTER_MS as f32)
+                .clamp(0.0, 1.0);
             1.0 - (1.0 - t).powi(3)
         };
         let out_t = match popup.leaving_since {
-            Some(since) => (since.elapsed().as_secs_f32() * 1000.0 / 340.0).clamp(0.0, 1.0),
+            Some(since) => {
+                (since.elapsed().as_secs_f32() * 1000.0 / POPUP_LEAVE_MS as f32).clamp(0.0, 1.0)
+            }
             None => 0.0,
         };
         let alpha = in_t * (1.0 - out_t);
@@ -5260,18 +5617,33 @@ impl NotifPopupView {
             "Center" => 0.0,
             _ => 1.0,
         };
-        let offset = dir * ((1.0 - in_t) + out_t) * 420.0;
+        let offset = dir * ((1.0 - in_t) + out_t) * POPUP_ENTER_MS as f32;
 
-        let default_action = record.actions.iter().find(|a| a.0 == "default").cloned();
-        let visible_actions: Vec<(String, String)> = record
+        // Borrow actions: only the key is cloned, once, into its
+        // click closure (was: tuple clone + full visible Vec clone
+        // every frame).
+        let default_action_key = record
+            .actions
+            .iter()
+            .find(|a| a.0 == "default")
+            .map(|a| a.0.clone());
+        let visible_actions: Vec<&(String, String)> = record
             .actions
             .iter()
             .filter(|a| a.0 != "default" && !a.1.is_empty())
-            .cloned()
             .collect();
         let show_images = self.shared.borrow().notif_show_images;
-        let overflow = estimate_lines(&record.body, 52) > 2;
-        let expandable = !visible_actions.is_empty() || overflow;
+        let overflow = *self
+            .overflow_cache
+            .entry((record.id, record.arrival_ms))
+            .or_insert_with(|| body_overflows(&record.body, window));
+        let plan = notification_card_plan(
+            !record.body.is_empty(),
+            overflow,
+            visible_actions.len(),
+            expanded,
+        );
+        let expandable = plan.expandable;
 
         let mut header = div()
             .flex()
@@ -5282,23 +5654,30 @@ impl NotifPopupView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .whitespace_normal()
                     .text_size(px(12.))
                     .text_color(rgba(with_alpha(DIM, alpha)))
                     .child(record.app_name.clone()),
             )
             .child(
                 div()
+                    .flex_shrink_0()
                     .font_family("monospace")
                     .text_size(px(11.))
                     .text_color(rgba(with_alpha(DIM, alpha)))
                     .child({
-                        let shared = self.shared.borrow();
-                        format_arrival(record.arrival_ms, shared.tz_offset_secs, shared.clock_24h)
+                        let (tz, h24) = {
+                            let shared = self.shared.borrow();
+                            (shared.tz_offset_secs, shared.clock_24h)
+                        };
+                        self.arrival_cache
+                            .entry((record.id, record.arrival_ms, h24, tz))
+                            .or_insert_with(|| format_arrival(record.arrival_ms, tz, h24))
+                            .clone()
                     }),
             );
         let rid = record.id;
-        if let Some((key, _label)) = &default_action {
+        if let Some(key) = &default_action_key {
             let key = key.clone();
             header = header.child(self.header_button(cx, (rid, 1), "\u{2197}", {
                 move |this, cx| this.invoke_record(cx, rid, &key)
@@ -5310,11 +5689,15 @@ impl NotifPopupView {
                 (rid, 2),
                 if expanded { "\u{2303}" } else { "\u{2304}" },
                 {
-                    move |this, _cx| {
-                        let mut shared = this.shared.borrow_mut();
-                        if !shared.popups_expanded.insert(rid) {
-                            shared.popups_expanded.remove(&rid);
+                    move |this, cx| {
+                        {
+                            let mut shared = this.shared.borrow_mut();
+                            if !shared.popups_expanded.insert(rid) {
+                                shared.popups_expanded.remove(&rid);
+                            }
+                            shared.popup_rev = shared.popup_rev.wrapping_add(1);
                         }
+                        cx.notify();
                     }
                 },
             ));
@@ -5400,6 +5783,7 @@ impl NotifPopupView {
         }
         col = col.child(
             div()
+                .w_full()
                 .text_size(px(15.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(rgba(with_alpha(TEXT, alpha)))
@@ -5408,17 +5792,18 @@ impl NotifPopupView {
         );
         if !record.body.is_empty() {
             let body_div = div()
+                .w_full()
                 .text_size(px(12.))
                 .text_color(rgba(with_alpha(DIM, alpha)))
                 .whitespace_normal()
                 .child(record.body.clone());
-            col = col.child(if expanded || !overflow {
-                body_div
-            } else {
+            col = col.child(if plan.body_clamped {
                 body_div.line_clamp(2)
+            } else {
+                body_div
             });
         }
-        if expanded && !visible_actions.is_empty() {
+        if plan.actions_visible {
             for (key, label) in &visible_actions {
                 let key = key.clone();
                 col = col.child(
@@ -5428,7 +5813,9 @@ impl NotifPopupView {
                             (record.id as u64) * 100 + (key.len() as u64),
                         ))
                         .w_full()
-                        .h(px(32.))
+                        .min_h(px(32.))
+                        .py_1()
+                        .px_2()
                         .rounded_md()
                         .cursor_pointer()
                         .flex()
@@ -5442,7 +5829,14 @@ impl NotifPopupView {
                             cx.stop_propagation();
                             this.invoke_record(cx, rid, &key);
                         }))
-                        .child(div().truncate().child(label.clone())),
+                        .child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .whitespace_normal()
+                                .text_center()
+                                .child(label.clone()),
+                        ),
                 );
             }
         }
@@ -5474,9 +5868,14 @@ impl NotifPopupView {
             .relative()
             .left(px(offset))
             .w_full()
+            // Cards are measured intrinsically inside the scroll column; never
+            // let a constrained surface (many toasts) flex-shrink a card and
+            // clip its wrapped text/actions.
+            .flex_shrink_0()
             .child(
                 div()
                     .w_full()
+                    .flex_shrink_0()
                     .rounded_md()
                     .border_1()
                     .border_color(rgba(with_alpha(SURFACE_LINE, 0.9 * alpha)))
@@ -5494,42 +5893,129 @@ impl Render for NotifPopupView {
             (shared.popups.clone(), shared.notif_position.clone())
         };
         if popups.is_empty() {
+            self.overflow_cache.clear();
+            self.arrival_cache.clear();
+            // The window lingers ~420 ms for the exit when the last card
+            // leaves; clear its hit area immediately so the invisible
+            // full-height surface never swallows clicks.
+            {
+                let mut last = self.input_region.borrow_mut();
+                if clear_popup_input_region(&mut last) {
+                    window.set_input_region(Some(&[]));
+                }
+            }
             return div().size_full().into_any();
         }
-        // Enter/leave transitions and countdown bars are
-        // elapsed-based: keep pace with the output refresh while
-        // any card is animating or counting down.
-        let animating = popups.iter().any(|popup| {
-            popup.leaving_since.is_some()
-                || popup.deadline.is_some()
-                || popup.arrived_at.elapsed() < Duration::from_millis(420)
-        });
-        if animating {
-            window.request_animation_frame();
-        }
+        // Vsync frames only while enter/leave motion is in flight. A
+        // draining countdown bar repaints on a 50 ms loop instead (the
+        // bar is 3 px; at 540 Hz the old code rendered ~2,880 frames
+        // per toast). A settled persistent card requests no frames.
         let now = Instant::now();
+        if popup_animation_active(&popups, now) {
+            window.request_animation_frame();
+        } else if popups
+            .iter()
+            .any(|p| p.deadline.is_some() && p.leaving_since.is_none())
+            && !self.countdown_loop_active
+        {
+            self.countdown_loop_active = true;
+            let executor = cx.background_executor().clone();
+            cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
+                executor.timer(Duration::from_millis(50)).await;
+                let active = this.update(cx, |view, cx| {
+                    let active = view
+                        .shared
+                        .borrow()
+                        .popups
+                        .iter()
+                        .any(|p| p.deadline.is_some() && p.leaving_since.is_none());
+                    if active {
+                        cx.notify();
+                    }
+                    active
+                });
+                match active {
+                    Ok(true) => {}
+                    _ => {
+                        let _ = this.update(cx, |view, _cx| {
+                            view.countdown_loop_active = false;
+                        });
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         let ordered: Vec<&PopupEntry> = if position == "BottomRight" {
             popups.iter().rev().collect()
         } else {
             popups.iter().collect()
         };
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .gap_3()
+        let ids: Vec<u32> = ordered.iter().map(|p| p.record.id).collect();
+        if self.seen_ids != ids {
+            self.seen_ids = ids;
+            if position == "BottomRight" {
+                self.scroll.scroll_to_bottom();
+            } else if !self.seen_ids.is_empty() {
+                self.scroll.scroll_to_top_of_item(0);
+            }
+        }
+        let mut cards = div().flex().flex_col().gap_3().w_full().flex_shrink_0();
+        for popup in ordered {
+            cards = cards.child(self.card_view(window, cx, popup, now));
+        }
+        let surface_size = popup_surface_size(self.display_size, self.margin);
+        let surface_h = f32::from(surface_size.height);
+        let surface_bounds = Bounds::new(point(px(0.), px(0.)), surface_size);
+        let region_state = self.input_region.clone();
+        #[cfg(test)]
+        let card_bounds_state = self.card_bounds.clone();
+        cards = cards.on_children_prepainted(move |bounds, window, _cx| {
+            // Span the full column width and only the vertical card extent:
+            // the horizontal slide animation then never thrashes the input
+            // region, and empty space around the stack stays click-through.
+            #[cfg(test)]
+            {
+                *card_bounds_state.borrow_mut() = bounds.clone();
+            }
+            let region = popup_input_region(bounds.iter(), surface_bounds);
+            let mut last = region_state.borrow_mut();
+            if *last != region {
+                *last = region;
+                match region {
+                    Some(region) => window.set_input_region(Some(&[region])),
+                    None => window.set_input_region(Some(&[])),
+                }
+            }
+        });
+        let scroll_area = div()
+            .id(("notif-scroll", self.display_idx as u64))
             .w_full()
-            .h_full()
-            .overflow_hidden();
+            .max_h(px(surface_h))
+            .flex_none()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(cards);
+        let mut col = div().flex().flex_col().w_full().h_full();
         col = if position == "BottomRight" {
             col.justify_end()
         } else {
             col.justify_start()
         };
-        for popup in ordered {
-            col = col.child(self.card_view(cx, popup, now));
-        }
-        col.into_any()
+        col.child(scroll_area).into_any()
     }
+}
+
+/// True while any popup needs the next vsync frame: arrival slide/fade
+/// or exit slide/fade only. Countdown bars are paced by the popup
+/// view's 50 ms loop (see render), not by vsync — that distinction is
+/// worth ~5x fewer frames per expiring toast at high refresh rates.
+fn popup_animation_active(popups: &[PopupEntry], now: Instant) -> bool {
+    popups.iter().any(|popup| {
+        popup.leaving_since.is_some()
+            || now.saturating_duration_since(popup.arrived_at)
+                < Duration::from_millis(POPUP_ENTER_MS)
+    })
 }
 
 fn parse_tz_offset(out: &str) -> i32 {
@@ -5553,6 +6039,23 @@ fn parse_tz_offset(out: &str) -> i32 {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::sync::Arc;
+
+    #[test]
+    fn subscribe_retry_recovers_fast_and_caps() {
+        // A live subscription whose daemon restarted must reattach in 250 ms,
+        // not sit out a multi-second backoff; failed connects cap at 2 s.
+        let mut delay = SUBSCRIBE_RETRY_MIN;
+        delay = subscribe_delay(false, delay);
+        assert_eq!(delay, Duration::from_millis(500));
+        delay = subscribe_delay(false, delay);
+        assert_eq!(delay, Duration::from_millis(1000));
+        delay = subscribe_delay(false, delay);
+        assert_eq!(delay, SUBSCRIBE_RETRY_MAX);
+        delay = subscribe_delay(false, delay);
+        assert_eq!(delay, SUBSCRIBE_RETRY_MAX);
+        assert_eq!(subscribe_delay(true, delay), SUBSCRIBE_RETRY_MIN);
+    }
 
     #[test]
     fn brightness_arms_then_flashes_on_advance() {
@@ -6114,11 +6617,14 @@ mod tests {
             ttl_ms: 5000,
             leaving_since: None,
         });
-        assert!(shared.animation_active(), "countdown running");
+        // Popup countdown/leaving must not drive OSD animation: the
+        // popup views pace themselves, OSD windows would otherwise
+        // redraw at vsync for the whole notification lifetime.
+        assert!(!shared.animation_active(), "countdown does not drive OSD");
         shared.popups[0].deadline = None;
         assert!(!shared.animation_active(), "settled popup card");
         shared.popups[0].leaving_since = Some(Instant::now());
-        assert!(shared.animation_active(), "leaving transition");
+        assert!(!shared.animation_active(), "leaving does not drive OSD");
     }
 
     #[test]
@@ -6145,5 +6651,702 @@ mod tests {
         assert_eq!(POWER_ITEMS[POWER_DEFAULT_SEL].0, "shutdown");
         assert!(POWER_ITEMS.iter().any(|(id, _, _)| *id == "lock"));
         assert!(POWER_ITEMS.iter().any(|(id, _, _)| *id == "cancel"));
+    }
+
+    #[test]
+    fn toggle_frames_count_and_keep_the_target_monitor() {
+        let mut shared = Shared::default();
+        shared.apply_launcher_ui_frame(&json!({"action": "toggle", "monitor": "DP-2"}));
+        shared.apply_launcher_ui_frame(&json!({"action": "toggle", "monitor": ""}));
+        assert_eq!(
+            shared.launcher_toggle_count, 2,
+            "two quick presses stay two events"
+        );
+        assert_eq!(
+            shared.launcher_monitor, "DP-2",
+            "empty monitor does not erase the target"
+        );
+        assert!(
+            !Shared::take_toggle(&mut shared.launcher_toggle_count),
+            "two toggles net to no change"
+        );
+        assert_eq!(shared.launcher_toggle_count, 0, "drained");
+
+        shared.apply_launcher_ui_frame(&json!({"action": "toggle", "monitor": "DP-2"}));
+        assert!(Shared::take_toggle(&mut shared.launcher_toggle_count));
+        shared.apply_launcher_ui_frame(&json!({"action": "toggle"}));
+        shared.apply_launcher_ui_frame(&json!({"action": "toggle"}));
+        shared.apply_launcher_ui_frame(&json!({"action": "toggle"}));
+        assert!(
+            Shared::take_toggle(&mut shared.launcher_toggle_count),
+            "three toggles leave the surface toggled"
+        );
+
+        shared.apply_clipboard_ui_frame(&json!({"action": "toggle", "monitor": "DP-1"}));
+        shared.apply_power_ui_frame(&json!({"action": "toggle", "monitor": "DP-1"}));
+        assert_eq!(shared.clip_toggle_count, 1);
+        assert_eq!(shared.clip_monitor, "DP-1");
+        assert_eq!(shared.power_toggle_count, 1);
+        assert_eq!(shared.power_monitor, "DP-1");
+        // Unknown frames (and the retired idle frame) are ignored.
+        shared.apply_launcher_ui_frame(&json!({"action": "idle", "seq": 4}));
+        assert_eq!(shared.launcher_toggle_count, 0);
+    }
+
+    #[test]
+    fn warm_surfaces_are_invisible_background_and_non_interactive() {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                origin: Default::default(),
+                size: Size::new(px(2560.), px(1440.)),
+            })),
+            kind: WindowKind::LayerShell(LayerShellOptions {
+                namespace: "launcher".to_string(),
+                layer: Layer::Overlay,
+                anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                exclusive_zone: Some(px(-1.)),
+                exclusive_edge: None,
+                margin: None,
+                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            }),
+            ..Default::default()
+        };
+        let hardened = harden_warm_options(options);
+        match hardened.kind {
+            WindowKind::LayerShell(layer) => {
+                assert_eq!(layer.layer, Layer::Background);
+                assert_eq!(layer.keyboard_interactivity, KeyboardInteractivity::None);
+                // Warm copies are hardened back to a neutral exclusive
+                // zone; the real fullscreen windows use -1 so their dim
+                // backdrop covers the bar strip too.
+                assert_eq!(layer.exclusive_zone, Some(px(0.)));
+            }
+            _ => panic!("warm surfaces must stay layer-shell"),
+        }
+        match hardened.window_bounds {
+            Some(WindowBounds::Windowed(bounds)) => {
+                assert_eq!(bounds.size.width, px(1.));
+                assert_eq!(bounds.size.height, px(1.));
+            }
+            _ => panic!("warm surfaces must be a 1x1 windowed surface"),
+        }
+    }
+
+    fn popup_entry(
+        id: u32,
+        app: &str,
+        summary: &str,
+        body: &str,
+        actions: Vec<(String, String)>,
+    ) -> PopupEntry {
+        PopupEntry {
+            record: NotifRecordData {
+                id,
+                app_name: app.to_string(),
+                summary: summary.to_string(),
+                body: body.to_string(),
+                actions,
+                ..Default::default()
+            },
+            arrived_at: Instant::now() - Duration::from_secs(1),
+            deadline: None,
+            ttl_ms: 0,
+            leaving_since: None,
+        }
+    }
+
+    fn headless_region(
+        cx: &mut gpui::AsyncApp,
+        window: gpui::WindowHandle<NotifPopupView>,
+    ) -> Result<Option<Bounds<Pixels>>, String> {
+        cx.update(|app_cx| window.update(app_cx, |view, _window, _cx| *view.input_region.borrow()))
+            .map_err(|err| format!("read input region: {err:#}"))
+    }
+
+    fn headless_card_bounds(
+        cx: &mut gpui::AsyncApp,
+        window: gpui::WindowHandle<NotifPopupView>,
+    ) -> Result<Vec<Bounds<Pixels>>, String> {
+        cx.update(|app_cx| {
+            window.update(app_cx, |view, _window, _cx| {
+                view.card_bounds.borrow().clone()
+            })
+        })
+        .map_err(|err| format!("read card bounds: {err:#}"))
+    }
+
+    fn headless_redraw(
+        cx: &mut gpui::AsyncApp,
+        window: gpui::WindowHandle<NotifPopupView>,
+        wcx: &mut gpui::AsyncWindowContext,
+    ) -> Result<(), String> {
+        cx.update(|app_cx| window.update(app_cx, |_view, _window, cx| cx.notify()))
+            .map_err(|err| format!("notify popup view: {err:#}"))?;
+        wcx.update(|window, app_cx| {
+            let clear = window.draw(app_cx);
+            clear.clear(app_cx);
+        })
+        .map_err(|err| format!("redraw popup window: {err:#}"))
+    }
+
+    /// Drives the real `NotifPopupView` render path on GPUI's headless
+    /// platform: real layout, text shaping, entity rendering and
+    /// `on_children_prepainted` input-region bookkeeping on a 400x1408
+    /// surface. A child test process is spawned because gpui_platform's
+    /// headless application is process-global.
+    #[test]
+    fn notifications_render_wrap_grow_scroll_and_clear_headlessly() {
+        const ENV: &str = "REDKU_HEADLESS_NOTIF_LAYOUT";
+        if std::env::var(ENV).as_deref() == Ok("1") {
+            run_headless_notification_layout_scenario();
+            return;
+        }
+        let module = module_path!()
+            .split_once("::")
+            .map_or(module_path!(), |(_, module)| module);
+        let test_name =
+            format!("{module}::notifications_render_wrap_grow_scroll_and_clear_headlessly");
+        let output =
+            std::process::Command::new(std::env::current_exe().expect("current test executable"))
+                .args(["--exact", &test_name, "--nocapture"])
+                .env(ENV, "1")
+                .env_remove("WAYLAND_DISPLAY")
+                .env_remove("WAYLAND_SOCKET")
+                .env_remove("DISPLAY")
+                .output()
+                .expect("spawn headless layout child");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "headless notification layout scenario failed\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+    }
+
+    fn run_headless_notification_layout_scenario() {
+        use std::cell::Cell;
+        let completed = std::rc::Rc::new(Cell::new(false));
+        let outcome: std::rc::Rc<std::cell::RefCell<Option<Result<(), String>>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(None));
+        let shared = std::rc::Rc::new(std::cell::RefCell::new(Shared::default()));
+        shared.borrow_mut().notif_position = "Right".to_string();
+        let long_body = "This notification body is deliberately long so that it wraps \
+                         over many lines and must remain completely readable once the card \
+                         is expanded. "
+            .repeat(4);
+        shared.borrow_mut().popups = vec![popup_entry(
+            1,
+            "A Long Application Name That Wraps",
+            "Summary text also wraps instead of clipping",
+            &long_body,
+            vec![(
+                "reply".to_string(),
+                "Reply with a deliberately long action label that should wrap".to_string(),
+            )],
+        )];
+        let bounds = Bounds::new(point(px(0.), px(0.)), Size::new(px(2560.), px(1440.)));
+        let options = popup_window_options(None, bounds, "Right", 0.0);
+        let surface_size = popup_surface_size(bounds.size, 0.0);
+        let surface_h = f32::from(surface_size.height);
+        let holder: std::rc::Rc<std::cell::RefCell<Option<gpui::AsyncWindowContext>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(None));
+
+        let completed_for_run = std::rc::Rc::clone(&completed);
+        let outcome_for_run = std::rc::Rc::clone(&outcome);
+        let shared_for_run = std::rc::Rc::clone(&shared);
+        let holder_for_run = std::rc::Rc::clone(&holder);
+        gpui_platform::headless()
+            .with_quit_mode(gpui::QuitMode::Explicit)
+            .run(move |cx| {
+                cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+                    macro_rules! require {
+                        ($cond:expr, $($arg:tt)*) => {{
+                            let passed: bool = $cond;
+                            if !passed {
+                                return Err(format!($($arg)*));
+                            }
+                        }};
+                    }
+                    let result: Result<(), String> = async {
+                        let window = cx
+                            .update(|app_cx| {
+                                let shared = std::rc::Rc::clone(&shared_for_run);
+                                let holder = std::rc::Rc::clone(&holder_for_run);
+                                app_cx.open_window(options, move |window, cx| {
+                                    *holder.borrow_mut() = Some(window.to_async(cx));
+                                    cx.new(|cx| {
+                                        NotifPopupView::new(
+                                            window,
+                                            cx,
+                                            shared,
+                                            0,
+                                            surface_size,
+                                            "Right".to_string(),
+                                            0.0,
+                                        )
+                                    })
+                                })
+                            })
+                            .await
+                            .map_err(|err| format!("open headless window: {err:#}"))?;
+                        let mut wcx = holder_for_run
+                            .borrow_mut()
+                            .take()
+                            .ok_or_else(|| "missing AsyncWindowContext".to_string())?;
+
+                        // Exercise the exact GPUI shaper behind overflow detection
+                        // with real font shaping, including a long unbreakable URL.
+                        wcx.update(|window, _app_cx| -> Result<(), String> {
+                            if body_overflows("", window) {
+                                return Err("empty body must not overflow".into());
+                            }
+                            if body_overflows("Short single line body.", window) {
+                                return Err("short body must not overflow".into());
+                            }
+                            let wrapped = "wrapping notification body text ".repeat(12);
+                            if !body_overflows(&wrapped, window) {
+                                return Err("multi-line body must overflow".into());
+                            }
+                            let url = format!("https://example.invalid/{}", "x".repeat(400));
+                            if !body_overflows(&url, window) {
+                                return Err("long unbreakable URL must overflow".into());
+                            }
+                            Ok(())
+                        })
+                        .map_err(|err| format!("window update: {err:#}"))??;
+
+                        let collapsed = headless_region(cx, window)?
+                            .ok_or_else(|| "no input region after initial paint".to_string())?;
+                        require!(
+                            collapsed.size.width == px(400.),
+                            "collapsed region width {} != 400",
+                            collapsed.size.width
+                        );
+                        require!(
+                            collapsed.size.height > px(60.) && collapsed.size.height < px(320.),
+                            "collapsed long-body card height {} outside sane bounds",
+                            collapsed.size.height
+                        );
+
+                        shared_for_run.borrow_mut().popups_expanded.insert(1);
+                        headless_redraw(cx, window, &mut wcx)?;
+                        let expanded = headless_region(cx, window)?
+                            .ok_or_else(|| "no input region after expand".to_string())?;
+                        require!(
+                            expanded.size.height >= collapsed.size.height + px(60.),
+                            "expand did not grow the card enough: {} -> {}",
+                            collapsed.size.height,
+                            expanded.size.height
+                        );
+                        // Collapsing returns both the card and the hit area to
+                        // their compact measured height with no stale growth.
+                        shared_for_run.borrow_mut().popups_expanded.remove(&1);
+                        headless_redraw(cx, window, &mut wcx)?;
+                        let recollapsed = headless_region(cx, window)?
+                            .ok_or_else(|| "no input region after collapse".to_string())?;
+                        require!(
+                            (f32::from(recollapsed.size.height) - f32::from(collapsed.size.height))
+                                .abs()
+                                <= 1.0,
+                            "collapse did not restore the compact height: {} -> {}",
+                            collapsed.size.height,
+                            recollapsed.size.height
+                        );
+
+                        // A very long single word must wrap and expand too.
+                        shared_for_run.borrow_mut().popups_expanded.clear();
+                        shared_for_run.borrow_mut().popups = vec![popup_entry(
+                            2,
+                            "URL App",
+                            "Link",
+                            &format!("https://example.invalid/{}", "W".repeat(360)),
+                            Vec::new(),
+                        )];
+                        headless_redraw(cx, window, &mut wcx)?;
+                        let url_collapsed = headless_region(cx, window)?
+                            .ok_or_else(|| "no input region for URL".to_string())?;
+                        shared_for_run.borrow_mut().popups_expanded.insert(2);
+                        headless_redraw(cx, window, &mut wcx)?;
+                        let url_expanded = headless_region(cx, window)?
+                            .ok_or_else(|| "no input region for expanded URL".to_string())?;
+                        require!(
+                            url_expanded.size.height >= url_collapsed.size.height + px(30.),
+                            "long-word expand did not grow: {} -> {}",
+                            url_collapsed.size.height,
+                            url_expanded.size.height
+                        );
+
+                        // Twenty toasts must cap at the surface height (scrollable)
+                        // instead of painting past the output or clipping the stack.
+                        shared_for_run.borrow_mut().popups_expanded.clear();
+                        shared_for_run.borrow_mut().popups = (10..30)
+                            .map(|id| {
+                                popup_entry(
+                                    id,
+                                    "App",
+                                    &format!("Toast {id}"),
+                                    "Body line that wraps across the card width.",
+                                    Vec::new(),
+                                )
+                            })
+                            .collect();
+                        headless_redraw(cx, window, &mut wcx)?;
+                        let many = headless_region(cx, window)?
+                            .ok_or_else(|| "no input region for many cards".to_string())?;
+                        require!(
+                            many.size.height <= px(surface_h) + px(0.5),
+                            "many-card region {} exceeds surface {}",
+                            many.size.height,
+                            surface_h
+                        );
+                        require!(
+                            many.size.height >= px(surface_h - 96.),
+                            "many-card region {} should nearly fill the scroll viewport {}",
+                            many.size.height,
+                            surface_h
+                        );
+                        // Intrinsic card height (flex_shrink_0): the scroll column
+                        // must not compress the 20 cards to fit the viewport, so
+                        // every card keeps its measured height and consecutive
+                        // cards never overlap.
+                        let card_bounds = headless_card_bounds(cx, window)?;
+                        require!(
+                            card_bounds.len() == 20,
+                            "expected 20 prepainted cards, got {}",
+                            card_bounds.len()
+                        );
+                        for (index, card) in card_bounds.iter().enumerate() {
+                            let height = f32::from(card.size.height);
+                            require!(
+                                height >= 60.0,
+                                "card {index} was flex-shrunk to {height}px: {card:?}"
+                            );
+                        }
+                        for pair in card_bounds.windows(2) {
+                            let top = f32::from(pair[0].origin.y);
+                            let bottom = top + f32::from(pair[0].size.height);
+                            let next_top = f32::from(pair[1].origin.y);
+                            require!(
+                                next_top >= bottom - 0.5,
+                                "cards overlap: card ends at {bottom}, next starts at {next_top}"
+                            );
+                        }
+
+                        // Short toasts keep their compact card height.
+                        shared_for_run.borrow_mut().popups =
+                            vec![popup_entry(99, "App", "Short", "Hi", Vec::new())];
+                        headless_redraw(cx, window, &mut wcx)?;
+                        let short = headless_region(cx, window)?
+                            .ok_or_else(|| "no input region for short card".to_string())?;
+                        require!(
+                            short.size.height > px(30.) && short.size.height < px(150.),
+                            "short card height {} changed unexpectedly",
+                            short.size.height
+                        );
+
+                        // Removing every popup clears the hit area immediately.
+                        shared_for_run.borrow_mut().popups.clear();
+                        headless_redraw(cx, window, &mut wcx)?;
+                        require!(
+                            headless_region(cx, window)?.is_none(),
+                            "empty popup stack must clear the input region"
+                        );
+                        Ok(())
+                    }
+                    .await;
+                    *outcome_for_run.borrow_mut() = Some(result);
+                    completed_for_run.set(true);
+                    cx.update(|app_cx| app_cx.quit());
+                })
+                .detach();
+            });
+        assert!(completed.get(), "headless layout scenario did not complete");
+        let failure = {
+            let guard = outcome.borrow();
+            guard
+                .as_ref()
+                .and_then(|result| result.as_ref().err().cloned())
+        };
+        if let Some(err) = failure {
+            panic!("headless layout scenario failed: {err}");
+        }
+    }
+
+    #[test]
+    fn popup_window_unthrottles_frames_and_spans_available_height() {
+        let bounds = Bounds::new(point(px(0.), px(0.)), Size::new(px(2560.), px(1440.)));
+        let options = popup_window_options(None, bounds, "Right", 0.0);
+        assert!(
+            options.inactive_frame_interval.is_none(),
+            "focused=false layer toasts must not hit the 30 fps inactive cap"
+        );
+        assert!(options.low_power_frame_interval.is_none());
+        assert!(options.thermal_frame_interval.is_none());
+        assert!(!options.focus);
+        match options.kind {
+            WindowKind::LayerShell(layer) => {
+                assert_eq!(layer.keyboard_interactivity, KeyboardInteractivity::None);
+                assert_eq!(layer.anchor, Anchor::TOP | Anchor::RIGHT);
+            }
+            _ => panic!("notification popup must stay layer-shell"),
+        }
+        match options.window_bounds {
+            Some(WindowBounds::Windowed(b)) => {
+                assert_eq!(b.size.width, px(400.));
+                assert_eq!(b.size.height, px(1408.));
+            }
+            _ => panic!("popup window must be windowed with the full stack height"),
+        }
+
+        let bottom = popup_window_options(None, bounds, "BottomRight", 8.0);
+        match bottom.kind {
+            WindowKind::LayerShell(layer) => {
+                assert_eq!(layer.anchor, Anchor::BOTTOM | Anchor::RIGHT);
+                assert_eq!(layer.margin, Some((px(0.), px(24.), px(24.), px(0.))));
+            }
+            _ => panic!("layer shell"),
+        }
+        match bottom.window_bounds {
+            Some(WindowBounds::Windowed(b)) => {
+                assert_eq!(b.size.height, px(1440. - 48.));
+            }
+            _ => panic!("windowed"),
+        }
+    }
+
+    fn test_text_system() -> WindowTextSystem {
+        let text_system = gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new()));
+        WindowTextSystem::new(Arc::new(text_system))
+    }
+
+    #[test]
+    fn body_overflows_shapes_text_including_long_words_and_wide_glyphs() {
+        let text_system = test_text_system();
+        let style = TextStyle::default();
+        assert!(!body_overflows_with("", &text_system, &style));
+        assert!(!body_overflows_with("short body", &text_system, &style));
+        // 100 ASCII glyphs fit in two shaped lines at 374 px, matching the
+        // old estimate; 105 spill to a third shaped line.
+        assert!(!body_overflows_with(&"a".repeat(100), &text_system, &style));
+        assert!(body_overflows_with(&"a".repeat(105), &text_system, &style));
+        // A long unbreakable URL wraps at glyph boundaries and is detected.
+        let url = format!("https://example.com/{}", "x".repeat(240));
+        assert!(body_overflows_with(&url, &text_system, &style));
+        // 60 wide glyphs count as 60 chars (the old estimator said 2 lines)
+        // but occupy 3 shaped lines in a double-width font.
+        assert!(body_overflows_with(
+            &"\u{1f600}".repeat(60),
+            &text_system,
+            &style
+        ));
+    }
+
+    #[test]
+    fn notification_card_plan_covers_clamp_growth_and_action_reveal() {
+        let short = notification_card_plan(true, false, 0, false);
+        assert!(!short.expandable);
+        assert!(!short.body_clamped);
+        assert!(!short.actions_visible);
+
+        let long_collapsed = notification_card_plan(true, true, 0, false);
+        assert!(long_collapsed.expandable, "overflow shows the chevron");
+        assert!(
+            long_collapsed.body_clamped,
+            "collapsed long body clamps to 2 lines"
+        );
+        assert!(!long_collapsed.actions_visible);
+
+        let long_expanded = notification_card_plan(true, true, 2, true);
+        assert!(long_expanded.expandable);
+        assert!(
+            !long_expanded.body_clamped,
+            "expanded body shows every line"
+        );
+        assert!(
+            long_expanded.actions_visible,
+            "expanded card grows action rows"
+        );
+
+        let actions_only = notification_card_plan(true, false, 1, false);
+        assert!(actions_only.expandable, "actions alone reveal the chevron");
+        assert!(!actions_only.body_clamped);
+        assert!(!actions_only.actions_visible);
+
+        let no_body = notification_card_plan(false, false, 0, false);
+        assert_eq!(
+            no_body,
+            NotificationCardPlan {
+                expandable: false,
+                body_clamped: false,
+                actions_visible: false,
+            }
+        );
+    }
+
+    #[test]
+    fn popup_input_region_tracks_only_visible_cards_and_clears() {
+        let surface = Bounds::new(point(px(0.), px(0.)), Size::new(px(400.), px(1408.)));
+        assert!(popup_input_region([].iter(), surface).is_none());
+
+        let card = Bounds::new(point(px(0.), px(40.)), Size::new(px(400.), px(120.)));
+        assert_eq!(
+            popup_input_region([card].iter(), surface),
+            Some(Bounds::new(
+                point(px(0.), px(40.)),
+                Size::new(px(400.), px(120.))
+            ))
+        );
+
+        // Cards clipped at the bottom/top only contribute their visible strip.
+        let below = Bounds::new(point(px(0.), px(1400.)), Size::new(px(400.), px(80.)));
+        assert_eq!(
+            popup_input_region([below].iter(), surface),
+            Some(Bounds::new(
+                point(px(0.), px(1400.)),
+                Size::new(px(400.), px(8.))
+            ))
+        );
+        let offscreen = Bounds::new(point(px(0.), px(1500.)), Size::new(px(400.), px(80.)));
+        assert!(popup_input_region([offscreen].iter(), surface).is_none());
+
+        // Two cards union into one strip from the first top to the last foot.
+        let top = Bounds::new(point(px(0.), px(16.)), Size::new(px(400.), px(100.)));
+        let bottom = Bounds::new(point(px(0.), px(130.)), Size::new(px(400.), px(100.)));
+        assert_eq!(
+            popup_input_region([top, bottom].iter(), surface),
+            Some(Bounds::new(
+                point(px(0.), px(16.)),
+                Size::new(px(400.), px(214.))
+            ))
+        );
+
+        let mut region = Some(Bounds::new(
+            point(px(0.), px(40.)),
+            Size::new(px(400.), px(120.)),
+        ));
+        assert!(clear_popup_input_region(&mut region));
+        assert!(region.is_none());
+        assert!(!clear_popup_input_region(&mut region), "already clear");
+    }
+
+    #[test]
+    fn popup_transitions_wake_at_the_deadline_instead_of_the_idle_poll() {
+        let now = Instant::now();
+        let mut shared = Shared::default();
+        assert_eq!(
+            shared.next_popup_transition_in(now),
+            None,
+            "no popups is idle"
+        );
+        let mut popup = PopupEntry {
+            record: NotifRecordData::default(),
+            arrived_at: now,
+            deadline: Some(now + Duration::from_millis(250)),
+            ttl_ms: 5000,
+            leaving_since: None,
+        };
+        shared.popups.push(PopupEntry {
+            record: NotifRecordData::default(),
+            arrived_at: popup.arrived_at,
+            deadline: popup.deadline,
+            ttl_ms: popup.ttl_ms,
+            leaving_since: popup.leaving_since,
+        });
+        let wait = shared
+            .next_popup_transition_in(now)
+            .expect("countdown deadline schedules a wake");
+        assert!(
+            wait <= Duration::from_millis(250) && wait >= Duration::from_millis(240),
+            "deadline wake {wait:?} should target the countdown expiry"
+        );
+        // While exiting, the wake targets the leave-completion instant.
+        popup.deadline = None;
+        popup.leaving_since = Some(now - Duration::from_millis(100));
+        shared.popups = vec![popup];
+        let wait = shared
+            .next_popup_transition_in(now)
+            .expect("leaving card schedules a removal wake");
+        assert!(
+            wait <= Duration::from_millis(240) && wait >= Duration::from_millis(230),
+            "leave wake {wait:?} should target the exit end (340 ms - 100 ms)"
+        );
+        // Once the last card is dropped the transparent window still lingers
+        // for the unmap hold; the wake targets that hold deadline instead of
+        // the 100 ms idle poll.
+        shared.popups.clear();
+        shared.popup_open = true;
+        shared.notif_empty_since = Some(now - Duration::from_millis(100));
+        let wait = shared
+            .next_popup_transition_in(now)
+            .expect("empty open popup surface schedules an unmap wake");
+        assert!(
+            wait <= Duration::from_millis(320) && wait >= Duration::from_millis(310),
+            "unmap wake {wait:?} should target the hold end (420 ms - 100 ms)"
+        );
+        // After the windows are removed the surface is idle again.
+        shared.popup_open = false;
+        assert_eq!(shared.next_popup_transition_in(now), None);
+        // A popup arriving during the hold cancels the unmap wake and is
+        // governed by its own deadline.
+        shared.popup_open = true;
+        shared.popups.push(PopupEntry {
+            record: NotifRecordData::default(),
+            arrived_at: now,
+            deadline: Some(now + Duration::from_millis(40)),
+            ttl_ms: 5000,
+            leaving_since: None,
+        });
+        let wait = shared
+            .next_popup_transition_in(now)
+            .expect("popup deadline wins over unmap hold");
+        assert!(
+            wait <= Duration::from_millis(40) && wait >= Duration::from_millis(30),
+            "popup deadline wake {wait:?} should not wait for the unmap hold"
+        );
+    }
+
+    #[test]
+    fn popup_animation_requests_frames_only_while_motion_is_in_flight() {
+        let now = Instant::now();
+        let mut popup = PopupEntry {
+            record: NotifRecordData::default(),
+            arrived_at: now,
+            deadline: None,
+            ttl_ms: 0,
+            leaving_since: None,
+        };
+        assert!(!popup_animation_active(&[], now), "no popups is idle");
+        assert!(
+            popup_animation_active(std::slice::from_ref(&popup), now),
+            "fresh arrival animates"
+        );
+        // A settled persistent card asks for no further vsync frames.
+        popup.arrived_at = now - Duration::from_millis(500);
+        assert!(
+            !popup_animation_active(std::slice::from_ref(&popup), now),
+            "settled persistent card must not request frames"
+        );
+        // A settled card draining its countdown bar does NOT request
+        // vsync frames (the 50 ms countdown loop repaints it instead);
+        // exit transitions still animate at vsync.
+        popup.deadline = Some(now + Duration::from_secs(5));
+        assert!(
+            !popup_animation_active(std::slice::from_ref(&popup), now),
+            "countdown-only card must not request vsync frames"
+        );
+        popup.deadline = None;
+        popup.leaving_since = Some(now - Duration::from_millis(100));
+        assert!(
+            popup_animation_active(std::slice::from_ref(&popup), now),
+            "leaving card animates out"
+        );
+    }
+
+    #[test]
+    fn unknown_topic_error_is_not_a_frame() {
+        // The subscription parser rejects "err ..." lines rather than
+        // waking the UI or counting the attachment as healthy.
+        assert!(is_subscription_error("err unknown topic: launcher-ui"));
+        assert!(!is_subscription_error("{\"action\":\"toggle\"}"));
     }
 }

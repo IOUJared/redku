@@ -74,6 +74,10 @@ enum CatKind {
     PrimaryVariant,
     SecondaryLayout,
     SecondaryVariant,
+    ThirdLayout,
+    ThirdVariant,
+    FourthLayout,
+    FourthVariant,
     CursorTheme,
 }
 
@@ -84,6 +88,10 @@ impl CatKind {
             CatKind::PrimaryVariant => 2,
             CatKind::SecondaryLayout => 3,
             CatKind::SecondaryVariant => 4,
+            CatKind::ThirdLayout => 6,
+            CatKind::ThirdVariant => 7,
+            CatKind::FourthLayout => 8,
+            CatKind::FourthVariant => 9,
             CatKind::CursorTheme => 5,
         }
     }
@@ -93,6 +101,10 @@ impl CatKind {
             CatKind::PrimaryVariant => "LAYOUT STYLE",
             CatKind::SecondaryLayout => "SECOND LAYOUT",
             CatKind::SecondaryVariant => "SECOND LAYOUT STYLE",
+            CatKind::ThirdLayout => "THIRD LAYOUT",
+            CatKind::ThirdVariant => "THIRD LAYOUT STYLE",
+            CatKind::FourthLayout => "FOURTH LAYOUT",
+            CatKind::FourthVariant => "FOURTH LAYOUT STYLE",
             CatKind::CursorTheme => "POINTER THEME",
         }
     }
@@ -113,6 +125,8 @@ pub struct InputPage {
     keymap_state: String,
     keymap_clear_at: Option<Instant>,
     second_variants: Vec<Named>,
+    third_variants: Vec<Named>,
+    fourth_variants: Vec<Named>,
     cat_kind: Option<CatKind>,
     cat_filter: Entity<TextField>,
     _cat_filter_sub: Subscription,
@@ -147,6 +161,8 @@ pub struct InputPage {
     accel_profile: String,
     mouse_scroll_factor: f64,
     touch_scroll_factor: f64,
+    /// The touchpad's own speed; `None` follows `sensitivity` until moved.
+    touch_sensitivity: Option<f64>,
     repeat_rate: i64,
     repeat_delay: i64,
     swipe_fingers: i64,
@@ -288,17 +304,123 @@ fn secondary_of(text: &str) -> String {
     parts.next().unwrap_or_default().trim().to_string()
 }
 
-/// "pv" alone, "pv," or ",sv": the slot of each layout, by position.
-fn join_variants(primary: &str, secondary: &str, has_second: bool) -> String {
-    if !has_second {
-        primary.to_string()
-    } else if !secondary.is_empty() {
-        format!("{primary},{secondary}")
-    } else if !primary.is_empty() {
-        format!("{primary},")
+/// One layout slot: its code and the style that stands in its position.
+/// Mirrors `Keymap.slots` in the QML keyboard page: the layout and
+/// variant strings hold up to four layouts by position ("fr,us,de"),
+/// and a blank slot after the first takes its style with it.
+fn layout_variant_slots(layouts: &str, variants: &str) -> Vec<(String, String)> {
+    let variant_parts: Vec<String> = variants.split(',').map(|p| p.trim().to_string()).collect();
+    layouts
+        .split(',')
+        .enumerate()
+        .filter(|(i, code)| *i == 0 || !code.trim().is_empty())
+        .map(|(i, code)| {
+            (
+                code.trim().to_string(),
+                variant_parts.get(i).cloned().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+fn slots_layout_string(slots: &[(String, String)]) -> String {
+    slots
+        .iter()
+        .map(|(code, _)| code.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Xkb aligns variants to layouts by position; no style at all anywhere
+/// is an empty string.
+fn slots_variant_string(slots: &[(String, String)]) -> String {
+    if slots.iter().any(|(_, variant)| !variant.is_empty()) {
+        slots
+            .iter()
+            .map(|(_, variant)| variant.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
     } else {
         String::new()
     }
+}
+
+/// The new (layout, variant) strings after the primary or the second
+/// layout is picked, keeping every later slot (and its style) the pick
+/// does not displace. Mirrors the QML store's layout/second writes:
+/// changing the first layout drops a later copy of it, changing the
+/// second drops the rest when it clears, and a style belongs to its
+/// layout, so a different second layout starts on its default style.
+fn apply_layouts_edit(
+    old_layouts: &str,
+    old_variants: &str,
+    primary: &str,
+    secondary: &str,
+) -> (String, String) {
+    let old = layout_variant_slots(old_layouts, old_variants);
+    let first_variant = old.first().map(|slot| slot.1.clone()).unwrap_or_default();
+    let first_code = old.first().map(|slot| slot.0.clone()).unwrap_or_default();
+    let mut slots: Vec<(String, String)> = vec![(primary.to_string(), first_variant)];
+    if primary != first_code {
+        // The first layout changed: later layouts stand, except a copy
+        // of the new first (its style was the first slot's to keep).
+        for slot in old.into_iter().skip(1) {
+            if slot.0 != primary {
+                slots.push(slot);
+            }
+        }
+    } else if !secondary.is_empty() && secondary != primary {
+        let second_variant = match old.get(1) {
+            Some(slot) if slot.0 == secondary => slot.1.clone(),
+            _ => String::new(),
+        };
+        slots.push((secondary.to_string(), second_variant));
+        for slot in old.into_iter().skip(2) {
+            if slot.0 != secondary {
+                slots.push(slot);
+            }
+        }
+    }
+    (slots_layout_string(&slots), slots_variant_string(&slots))
+}
+
+/// The layout code in slot `idx` (0-based), "" when absent.
+fn slot_layout(text: &str, idx: usize) -> String {
+    layout_variant_slots(text, "")
+        .get(idx)
+        .map(|slot| slot.0.clone())
+        .unwrap_or_default()
+}
+
+/// Sets (or clears) the layout in slot `idx`, keeping every other
+/// slot and each surviving layout's own style. Clearing a slot drops
+/// it and everything after it; a code already used by an earlier
+/// slot drops the later copy instead of duplicating it.
+fn set_layout_slot(layouts: &str, variants: &str, idx: usize, code: &str) -> (String, String) {
+    let mut slots = layout_variant_slots(layouts, variants);
+    if code.trim().is_empty() {
+        slots.truncate(idx);
+    } else {
+        while slots.len() <= idx {
+            slots.push((String::new(), String::new()));
+        }
+        let variant = if slots[idx].0 == code {
+            slots[idx].1.clone()
+        } else {
+            String::new()
+        };
+        slots[idx] = (code.to_string(), variant);
+        let mut seen: Vec<String> = Vec::new();
+        slots.retain(|slot| {
+            if slot.0.is_empty() || seen.contains(&slot.0) {
+                false
+            } else {
+                seen.push(slot.0.clone());
+                true
+            }
+        });
+    }
+    (slots_layout_string(&slots), slots_variant_string(&slots))
 }
 
 fn opt_tokens(text: &str) -> Vec<String> {
@@ -698,6 +820,8 @@ impl InputPage {
         } else {
             load_variants(&secondary_layout_initial)
         };
+        let third_variants = load_variants(&slot_layout(&kb_layout, 2));
+        let fourth_variants = load_variants(&slot_layout(&kb_layout, 3));
         let cat_filter = cx.new(|cx| TextField::new(cx, "Filter\u{2026}"));
         let cat_filter_sub = cx.observe(&cat_filter, |_this, _entity, cx| {
             cx.notify();
@@ -783,6 +907,9 @@ impl InputPage {
                 .clamp(0.2, 3.0),
             touch_scroll_factor: round1(store_f64(&store, &input("touchScrollFactor"), 1.0))
                 .clamp(0.2, 3.0),
+            touch_sensitivity: get_path(&store, &input("touchSensitivity"))
+                .and_then(Value::as_f64)
+                .map(|v| v.clamp(-1.0, 1.0)),
             repeat_rate: store_i64(&store, &input("repeatRate"), 25),
             repeat_delay: store_i64(&store, &input("repeatDelay"), 600),
             swipe_fingers: store_i64(&store, &input("swipeFingers"), 3),
@@ -812,6 +939,8 @@ impl InputPage {
             keymap_state: String::new(),
             keymap_clear_at: None,
             second_variants,
+            third_variants,
+            fourth_variants,
             cat_kind: None,
             cat_filter,
             _cat_filter_sub: cat_filter_sub,
@@ -822,7 +951,7 @@ impl InputPage {
         crate::live::subscribe_topic(cx, "mouse", |this, cx, frame| {
             this.apply_mouse_frame(cx, &frame);
         });
-        crate::live::poll_ticks(cx, Duration::from_millis(500), |this, cx| {
+        crate::live::poll_ticks_gated(cx, Duration::from_millis(500), "input", |this, cx| {
             if this.keymap_clear_at.is_some_and(|at| Instant::now() >= at) {
                 this.keymap_clear_at = None;
                 if this.keymap_state == "ok" || this.keymap_state == "err" {
@@ -921,6 +1050,16 @@ impl InputPage {
             &mut self.store,
             &input("touchScrollFactor"),
             json!(self.touch_scroll_factor),
+        );
+        // Unset writes null, never the followed sensitivity: moving
+        // the mouse slider must not materialize a touchpad value.
+        set_path(
+            &mut self.store,
+            &input("touchSensitivity"),
+            match self.touch_sensitivity {
+                Some(v) => json!(v),
+                None => Value::Null,
+            },
         );
         set_path(
             &mut self.store,
@@ -1882,33 +2021,49 @@ impl InputPage {
         self.set_family_option(cx, GRP_IDS, "grp:alt_shift_toggle");
     }
 
-    /// QML setLayouts: swap the comma halves, keep a secondary variant
-    /// only while its layout survives.
+    /// QML setLayouts: swap the leading comma halves, keep a secondary
+    /// variant only while its layout survives, and keep every later
+    /// slot the pick does not displace.
     fn apply_set_layouts(&mut self, cx: &mut Context<Self>, primary: &str, secondary: &str) {
         let layout_text = self.layout_field.read(cx).text.clone();
         let variant_text = self.variant_field.read(cx).text.clone();
         let old_secondary = secondary_of(&layout_text);
-        let layout_value = if secondary.is_empty() {
-            primary.to_string()
-        } else {
-            format!("{primary},{secondary}")
-        };
+        let (layout_value, variant_value) =
+            apply_layouts_edit(&layout_text, &variant_text, primary, secondary);
         Self::set_text(&self.layout_field.clone(), &layout_value, cx);
-        let secondary_variant = if !secondary.is_empty() && secondary == old_secondary {
-            secondary_of(&variant_text)
-        } else {
-            String::new()
-        };
-        let variant_value = join_variants(
-            &primary_of(&variant_text),
-            &secondary_variant,
-            !secondary.is_empty(),
-        );
         Self::set_text(&self.variant_field.clone(), &variant_value, cx);
+        self.refresh_slot_variants(&layout_value);
         if !secondary.is_empty() && old_secondary.is_empty() {
             self.ensure_switch_key(cx);
         }
         cx.notify();
+    }
+
+    fn set_slot_layout(&mut self, cx: &mut Context<Self>, idx: usize, code: &str) {
+        let layout_text = self.layout_field.read(cx).text.clone();
+        let variant_text = self.variant_field.read(cx).text.clone();
+        let (layout_value, variant_value) = set_layout_slot(&layout_text, &variant_text, idx, code);
+        Self::set_text(&self.layout_field.clone(), &layout_value, cx);
+        Self::set_text(&self.variant_field.clone(), &variant_value, cx);
+        self.refresh_slot_variants(&layout_value);
+        cx.notify();
+    }
+
+    fn set_slot_variant(&mut self, cx: &mut Context<Self>, idx: usize, code: &str) {
+        let layout_text = self.layout_field.read(cx).text.clone();
+        let variant_text = self.variant_field.read(cx).text.clone();
+        let mut slots = layout_variant_slots(&layout_text, &variant_text);
+        if let Some(slot) = slots.get_mut(idx) {
+            slot.1 = code.to_string();
+        }
+        let value = slots_variant_string(&slots);
+        Self::set_text(&self.variant_field.clone(), &value, cx);
+        cx.notify();
+    }
+
+    fn refresh_slot_variants(&mut self, layout_text: &str) {
+        self.third_variants = load_variants(&slot_layout(layout_text, 2));
+        self.fourth_variants = load_variants(&slot_layout(layout_text, 3));
     }
 
     fn cat_options(&self) -> Vec<(String, String)> {
@@ -1935,6 +2090,25 @@ impl InputPage {
                 .iter()
                 .map(|e| (e.code.clone(), variant_label(&e.name)))
                 .collect(),
+            CatKind::ThirdLayout | CatKind::FourthLayout => {
+                std::iter::once((String::new(), "None".to_string()))
+                    .chain(
+                        self.layouts
+                            .iter()
+                            .map(|e| (e.code.clone(), e.name.clone())),
+                    )
+                    .collect()
+            }
+            CatKind::ThirdVariant => self
+                .third_variants
+                .iter()
+                .map(|e| (e.code.clone(), variant_label(&e.name)))
+                .collect(),
+            CatKind::FourthVariant => self
+                .fourth_variants
+                .iter()
+                .map(|e| (e.code.clone(), variant_label(&e.name)))
+                .collect(),
             CatKind::CursorTheme => self
                 .cursors
                 .iter()
@@ -1949,6 +2123,10 @@ impl InputPage {
             CatKind::PrimaryVariant => primary_of(&self.variant_field.read(cx).text),
             CatKind::SecondaryLayout => secondary_of(&self.layout_field.read(cx).text),
             CatKind::SecondaryVariant => secondary_of(&self.variant_field.read(cx).text),
+            CatKind::ThirdLayout => slot_layout(&self.layout_field.read(cx).text, 2),
+            CatKind::ThirdVariant => slot_layout(&self.variant_field.read(cx).text, 2),
+            CatKind::FourthLayout => slot_layout(&self.layout_field.read(cx).text, 3),
+            CatKind::FourthVariant => slot_layout(&self.variant_field.read(cx).text, 3),
             CatKind::CursorTheme => self.cursor_theme.clone(),
         }
     }
@@ -1967,11 +2145,11 @@ impl InputPage {
             CatKind::PrimaryVariant => {
                 let variant_text = self.variant_field.read(cx).text.clone();
                 let layout_text = self.layout_field.read(cx).text.clone();
-                let value = join_variants(
-                    &code,
-                    &secondary_of(&variant_text),
-                    !secondary_of(&layout_text).is_empty(),
-                );
+                let mut slots = layout_variant_slots(&layout_text, &variant_text);
+                if let Some(first) = slots.first_mut() {
+                    first.1 = code.clone();
+                }
+                let value = slots_variant_string(&slots);
                 Self::set_text(&self.variant_field.clone(), &value, cx);
                 cx.notify();
             }
@@ -1982,9 +2160,26 @@ impl InputPage {
             }
             CatKind::SecondaryVariant => {
                 let variant_text = self.variant_field.read(cx).text.clone();
-                let value = join_variants(&primary_of(&variant_text), &code, true);
+                let layout_text = self.layout_field.read(cx).text.clone();
+                let mut slots = layout_variant_slots(&layout_text, &variant_text);
+                if let Some(second) = slots.get_mut(1) {
+                    second.1 = code.clone();
+                }
+                let value = slots_variant_string(&slots);
                 Self::set_text(&self.variant_field.clone(), &value, cx);
                 cx.notify();
+            }
+            CatKind::ThirdLayout => {
+                self.set_slot_layout(cx, 2, &code);
+            }
+            CatKind::FourthLayout => {
+                self.set_slot_layout(cx, 3, &code);
+            }
+            CatKind::ThirdVariant => {
+                self.set_slot_variant(cx, 2, &code);
+            }
+            CatKind::FourthVariant => {
+                self.set_slot_variant(cx, 3, &code);
             }
             CatKind::CursorTheme => {
                 self.cursor_theme = code;
@@ -2292,6 +2487,76 @@ impl InputPage {
                 &secondary_of(&committed_variant),
                 CatKind::SecondaryVariant,
             ));
+            let third = slot_layout(&layout_text, 2);
+            let fourth = slot_layout(&layout_text, 3);
+            let layout_choices = |page: &Self| {
+                std::iter::once(Named {
+                    code: String::new(),
+                    name: "None".to_string(),
+                })
+                .chain(page.layouts.iter().cloned())
+                .collect::<Vec<_>>()
+            };
+            if !secondary.is_empty() {
+                let choices = layout_choices(self);
+                keyboard_rows.push(self.pick_row(
+                    cx,
+                    "Third layout",
+                    "A third layout kept loaded (four is the most xkb can hold).",
+                    &choices,
+                    &third,
+                    &slot_layout(&committed_layout, 2),
+                    CatKind::ThirdLayout,
+                ));
+                if !third.is_empty() {
+                    let third_display: Vec<Named> = self
+                        .third_variants
+                        .iter()
+                        .map(|e| Named {
+                            code: e.code.clone(),
+                            name: variant_label(&e.name),
+                        })
+                        .collect();
+                    keyboard_rows.push(self.pick_row(
+                        cx,
+                        "Third layout style",
+                        "A tweak on the third layout.",
+                        &third_display,
+                        &slot_layout(&variant_text, 2),
+                        &slot_layout(&committed_variant, 2),
+                        CatKind::ThirdVariant,
+                    ));
+                    let choices = layout_choices(self);
+                    keyboard_rows.push(self.pick_row(
+                        cx,
+                        "Fourth layout",
+                        "A fourth layout kept loaded.",
+                        &choices,
+                        &fourth,
+                        &slot_layout(&committed_layout, 3),
+                        CatKind::FourthLayout,
+                    ));
+                    if !fourth.is_empty() {
+                        let fourth_display: Vec<Named> = self
+                            .fourth_variants
+                            .iter()
+                            .map(|e| Named {
+                                code: e.code.clone(),
+                                name: variant_label(&e.name),
+                            })
+                            .collect();
+                        keyboard_rows.push(self.pick_row(
+                            cx,
+                            "Fourth layout style",
+                            "A tweak on the fourth layout.",
+                            &fourth_display,
+                            &slot_layout(&variant_text, 3),
+                            &slot_layout(&committed_variant, 3),
+                            CatKind::FourthVariant,
+                        ));
+                    }
+                }
+            }
             let grp_cur = pick_from(GRP_IDS, &self.kb_options_full);
             let switch_desc = if grp_cur == "grp:win_space_toggle" {
                 "Super+Space takes over the Space key, so Shift+Space and AltGr+Space type a plain space. Alt+Shift keeps them."
@@ -2472,11 +2737,11 @@ impl InputPage {
             ),
         ];
 
-        let sensitivity_control = self.sensitivity_control(cx);
+        let sensitivity_control = self.sensitivity_control(cx, false);
         let pointer_rows: Vec<gpui::AnyElement> = vec![
             Self::setting_row(
                 "Sensitivity",
-                "Pointer speed offset; 0 is the device default. Click the track or use -/+.",
+                "Pointer speed offset; 0 is the device default. Click the track or use -/+. The touchpad has its own below.",
                 sensitivity_control,
             ),
             self.seg_int(
@@ -2508,7 +2773,7 @@ impl InputPage {
             ),
             self.stepper(
                 cx,
-                "Mouse scroll speed",
+                "Wheel scroll speed",
                 "Multiplier on each wheel notch.",
                 Step::MouseScrollFactor,
                 &format!("{:.1}×", self.mouse_scroll_factor),
@@ -2608,9 +2873,14 @@ impl InputPage {
                 "Disable while typing",
                 "Ignore the pad while typing so a palm can't nudge it.",
             ),
+            Self::setting_row(
+                "Touchpad speed",
+                "Pointer speed on the touchpad; follows Sensitivity until you move it.",
+                self.sensitivity_control(cx, true),
+            ),
             self.stepper(
                 cx,
-                "Touchpad scroll speed",
+                "Two-finger scroll speed",
                 "Multiplier on two-finger scroll distance.",
                 Step::TouchScrollFactor,
                 &format!("{:.1}×", self.touch_scroll_factor),
@@ -2683,9 +2953,25 @@ impl InputPage {
             .into_any()
     }
 
-    fn sensitivity_control(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// The touchpad speed shown on its track: its own value once set,
+    /// the mouse sensitivity it follows until then.
+    fn effective_touch_sensitivity(&self) -> f64 {
+        self.touch_sensitivity.unwrap_or(self.sensitivity)
+    }
+
+    fn sensitivity_control(&self, cx: &mut Context<Self>, touchpad: bool) -> gpui::AnyElement {
+        let current = if touchpad {
+            self.effective_touch_sensitivity()
+        } else {
+            self.sensitivity
+        };
+        let prefix = if touchpad {
+            "touch-sensitivity"
+        } else {
+            "sensitivity"
+        };
         let segments = 20i64;
-        let filled = ((self.sensitivity + 1.0) / 2.0 * segments as f64).round() as i64;
+        let filled = ((current + 1.0) / 2.0 * segments as f64).round() as i64;
         let filled = filled.clamp(0, segments);
         let mut track = div()
             .flex()
@@ -2698,7 +2984,7 @@ impl InputPage {
             let value = round2(index as f64 / segments as f64 * 2.0 - 1.0);
             track = track.child(
                 div()
-                    .id(("sensitivity", index as u64))
+                    .id((prefix, index as u64))
                     .flex_1()
                     .h_full()
                     .rounded_md()
@@ -2709,11 +2995,20 @@ impl InputPage {
                         rgba(0x2a2e3aff)
                     })
                     .on_click(cx.listener(move |this, _event, _window, cx| {
-                        this.sensitivity = value;
+                        if touchpad {
+                            this.touch_sensitivity = Some(value);
+                        } else {
+                            this.sensitivity = value;
+                        }
                         cx.notify();
                     })),
             );
         }
+        let (minus_id, plus_id): (&'static str, &'static str) = if touchpad {
+            ("touch-sensitivity-minus", "touch-sensitivity-plus")
+        } else {
+            ("sensitivity-minus", "sensitivity-plus")
+        };
         div()
             .flex()
             .items_center()
@@ -2721,22 +3016,34 @@ impl InputPage {
             .flex_none()
             .child(Self::action_button(
                 cx,
-                "sensitivity-minus",
+                minus_id,
                 "-",
                 false,
-                |this, cx| {
-                    this.sensitivity = round2((this.sensitivity - 0.05).clamp(-1.0, 1.0));
+                move |this, cx| {
+                    if touchpad {
+                        let v =
+                            round2((this.effective_touch_sensitivity() - 0.05).clamp(-1.0, 1.0));
+                        this.touch_sensitivity = Some(v);
+                    } else {
+                        this.sensitivity = round2((this.sensitivity - 0.05).clamp(-1.0, 1.0));
+                    }
                     cx.notify();
                 },
             ))
             .child(track)
             .child(Self::action_button(
                 cx,
-                "sensitivity-plus",
+                plus_id,
                 "+",
                 false,
-                |this, cx| {
-                    this.sensitivity = round2((this.sensitivity + 0.05).clamp(-1.0, 1.0));
+                move |this, cx| {
+                    if touchpad {
+                        let v =
+                            round2((this.effective_touch_sensitivity() + 0.05).clamp(-1.0, 1.0));
+                        this.touch_sensitivity = Some(v);
+                    } else {
+                        this.sensitivity = round2((this.sensitivity + 0.05).clamp(-1.0, 1.0));
+                    }
                     cx.notify();
                 },
             ))
@@ -2746,7 +3053,7 @@ impl InputPage {
                     .flex()
                     .justify_center()
                     .text_color(rgba(0xe6e9f0ff))
-                    .child(format!("{:.2}", self.sensitivity)),
+                    .child(format!("{current:.2}")),
             )
             .into_any()
     }
@@ -3597,11 +3904,76 @@ mod kb_model_tests {
         assert_eq!(primary_of("fr,us"), "fr");
         assert_eq!(secondary_of("fr,us"), "us");
         assert_eq!(secondary_of("us"), "");
-        assert_eq!(join_variants("azerty", "", false), "azerty");
-        assert_eq!(join_variants("azerty", "", true), "azerty,");
-        assert_eq!(join_variants("azerty", "winkeys", true), "azerty,winkeys");
-        assert_eq!(join_variants("", "winkeys", true), ",winkeys");
-        assert_eq!(join_variants("", "", true), "");
+    }
+
+    #[test]
+    fn layout_slots_mirror_keymap_js() {
+        let styles = |layouts: &str, variants: &str| {
+            slots_variant_string(&layout_variant_slots(layouts, variants))
+        };
+        assert_eq!(styles("fr", "azerty"), "azerty");
+        assert_eq!(styles("fr", ",winkeys"), "");
+        assert_eq!(styles("fr,ir", "azerty"), "azerty,");
+        assert_eq!(styles("fr,ir", ",winkeys"), ",winkeys");
+        assert_eq!(styles("fr,ir", "azerty, winkeys"), "azerty,winkeys");
+        assert_eq!(styles("fr,ir", ","), "");
+        assert_eq!(styles("fr,ir,de", ",,nodeadkeys"), ",,nodeadkeys");
+        // A blank slot takes its style with it.
+        let slots = layout_variant_slots("us,,de", ",x,nodeadkeys");
+        assert_eq!(slots_layout_string(&slots), "us,de");
+        assert_eq!(slots_variant_string(&slots), ",nodeadkeys");
+        assert_eq!(slots_layout_string(&layout_variant_slots("", "")), "");
+    }
+
+    #[test]
+    fn set_layouts_preserves_later_slots() {
+        // Editing the primary keeps slots 3/4 (and their styles).
+        let (layout, variant) =
+            apply_layouts_edit("fr,us,de,tr", "azerty,winkeys,nodeadkeys,", "es", "us");
+        assert_eq!(layout, "es,us,de,tr");
+        assert_eq!(variant, "azerty,winkeys,nodeadkeys,");
+        // Editing the second keeps slots 3/4 too.
+        let (layout, variant) =
+            apply_layouts_edit("fr,us,de", "azerty,winkeys,nodeadkeys", "fr", "ir");
+        assert_eq!(layout, "fr,ir,de");
+        assert_eq!(variant, "azerty,,nodeadkeys");
+        // Clearing the second layout drops everything after the first.
+        let (layout, variant) =
+            apply_layouts_edit("fr,us,de", "azerty,winkeys,nodeadkeys", "fr", "");
+        assert_eq!(layout, "fr");
+        assert_eq!(variant, "azerty");
+        // A later layout equal to the new primary goes, style included.
+        let (layout, variant) =
+            apply_layouts_edit("fr,de,us", "azerty,nodeadkeys,winkeys", "de", "us");
+        assert_eq!(layout, "de,us");
+        assert_eq!(variant, "azerty,winkeys");
+    }
+
+    #[test]
+    fn set_layout_slot_cases() {
+        // Setting slot 3 keeps slots 1-2 and their styles.
+        let (layout, variant) = set_layout_slot("us,fr", "winkeys,oss", 2, "de");
+        assert_eq!(layout, "us,fr,de");
+        assert_eq!(variant, "winkeys,oss,");
+        // Re-picking the same slot layout keeps its style.
+        let (layout, variant) = set_layout_slot("us,fr,de", "winkeys,oss,nodeadkeys", 2, "de");
+        assert_eq!(
+            (layout.as_str(), variant.as_str()),
+            ("us,fr,de", "winkeys,oss,nodeadkeys")
+        );
+        // A different slot-3 layout starts on its default style (the
+        // empty third slot keeps its positional comma).
+        let (_, variant) = set_layout_slot("us,fr,de", "winkeys,oss,nodeadkeys", 2, "es");
+        assert_eq!(variant, "winkeys,oss,");
+        // Clearing slot 3 drops it and the fourth with it.
+        let (layout, variant) = set_layout_slot("us,fr,de,es", "a,b,c,d", 2, "");
+        assert_eq!((layout.as_str(), variant.as_str()), ("us,fr", "a,b"));
+        // An earlier slot's code wins over a later duplicate.
+        let (layout, _) = set_layout_slot("us,fr,de", "", 2, "fr");
+        assert_eq!(layout, "us,fr");
+        assert_eq!(slot_layout("us,fr,de", 1), "fr");
+        assert_eq!(slot_layout("us,fr,de", 3), "");
+        assert_eq!(slot_layout("", 0), "");
     }
 
     #[test]
