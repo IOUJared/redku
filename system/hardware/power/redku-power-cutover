@@ -2267,6 +2267,28 @@ start_fallback_shell() {
 
 restart_shell_owner() {
   local rc=0
+  # Skip the bounce when the supervised daemon is already the correct one:
+  # active, sleep-ready under the bound environment, on the current qylock
+  # generation, and still running the binary now on disk. Systemd starts
+  # the shell early (graphical-session-pre) and this cutover then restarted
+  # it unconditionally, bouncing the bar at every login. After a package
+  # update the exe is replaced (or the generation moves) and the restart
+  # below runs exactly as before.
+  if user_unit_active redku-shell.service &&
+     qylock_stage_matches_installer &&
+     command -v redku-shell >/dev/null 2>&1 &&
+     redku-shell sleep-ready >/dev/null 2>&1; then
+    if [[ $init_system != systemd ]]; then
+      return 0
+    fi
+    local pid exe
+    pid="$(systemctl --user show -p MainPID --value redku-shell.service 2>/dev/null || true)"
+    if [[ $pid =~ ^[0-9]+$ ]] && (( pid > 0 )) &&
+       exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)" &&
+       [[ $exe != *" (deleted)" ]]; then
+      return 0
+    fi
+  fi
   # The restart below drops the shell to a bare desktop until the fresh one
   # is supervised and loaded; raise the cover over the gap. On a normal boot
   # the autostart chain already holds one, and the launcher's single-instance
@@ -2640,7 +2662,13 @@ user_cutover() {
   stop_clamshell_owner
   stop_idle_owner
   if target_policy_present; then
-    quiesce_shell_for_generation
+    # Staging a new lock generation is the only reason to quiesce a running
+    # shell. When the staged generation already matches the installer, the
+    # daemon and its lock clients are current: leave them running instead
+    # of bouncing the shell at every login-session cutover.
+    if ! qylock_stage_matches_installer; then
+      quiesce_shell_for_generation
+    fi
   else
     # The retiring lock client still needs the old daemon's unlock-prepare
     # endpoint. Drain it before stopping the owner; its packaged launcher has
