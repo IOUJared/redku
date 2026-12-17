@@ -854,8 +854,17 @@ mod tests {
     fn reserved_ids_fallback() {
         let _lock = crate::sys::testenv::env_lock();
         let empty = crate::sys::testenv::temp_dir("plugin-catalog-empty");
-        let _guard =
-            crate::sys::testenv::EnvGuard::set(&[("REDKU_CONFIG_BASE", &empty.to_string_lossy())]);
+        // Pin HOME/state too: on a dev box the recorded repo pointer
+        // would find the real catalogue, and this must exercise the
+        // fallback set instead.
+        let home = empty.to_string_lossy().into_owned();
+        let state = empty.join("state").to_string_lossy().into_owned();
+        let _guard = crate::sys::testenv::EnvGuard::set(&[
+            ("REDKU_CONFIG_BASE", &empty.to_string_lossy()),
+            ("HOME", &home),
+            ("XDG_STATE_HOME", &state),
+            ("REDKU_REPO", ""),
+        ]);
         let r = reserved_ids();
         for id in ["clock", "launcher", "cputemp", "ai"] {
             assert!(r.contains(id), "{id} reserved");
