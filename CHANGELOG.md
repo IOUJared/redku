@@ -3,6 +3,19 @@
 Notable changes to this fork. Entries before Redku are Ryoku's history and stay
 with upstream in git; this file starts at the fork.
 
+## Unreleased
+
+### Changed
+- `redku doctor` is an order of magnitude faster: ownership probes read the
+  local pacman database (with live-query fallback) instead of spawning
+  `pacman -Qo` per file, report checks run concurrently, and the shell-load
+  crash window is measured from the shell process start time.
+- Workspace keybinds dispatch through a Rust provider verb over the
+  compositor request socket instead of a shell pipeline, cutting keypress
+  latency from roughly 15 ms to under 1 ms.
+- The shell tray watcher is event-driven over D-Bus signals instead of
+  polling, removing its idle wakeups almost entirely.
+
 ## 0.1.0
 
 The first Redku release: Ryoku's desktop, cut down to one machine and shipped as

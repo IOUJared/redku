@@ -94,9 +94,13 @@ for s in "$repo/ryoku/shell/scripts"/redku-* "$repo/ryoku/shell/scripts"/*.sh; d
   install_bin "$s"
 done
 for s in "$repo/ryoku/hyprland/scripts"/redku-*; do
-  [[ -f $s ]] || continue
+  [[ -f $s && $(basename "$s") != redku-workspace ]] || continue
   install_bin "$s"
 done
+# redku-workspace is the provider's `workspace` verb under a neutral name
+# (argv[0] selects it), so the keybind runs one process instead of the shell
+# shim beside it.
+ln -sf redku-wm-hyprland "$bindir/redku-workspace"
 # Hardware and container helpers: everything with an execute bit under the
 # `redku-*` name, which is the glob deploy.sh installs.
 for s in "$repo/system/hardware"/*/redku-* "$repo/system/containers"/redku-*; do

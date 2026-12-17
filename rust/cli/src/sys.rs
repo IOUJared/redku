@@ -306,12 +306,41 @@ pub(crate) fn run_out_timeout(
     args: &[&str],
     secs: u64,
 ) -> (String, i32, Option<String>) {
+    run_out_timeout_env(name, args, secs, &[])
+}
+
+/// `run_out_timeout` with extra environment variables for the child.
+///
+/// The child runs in its own session/process group and timeouts kill
+/// the whole group: helpers like checkupdates (bash → fakeroot →
+/// pacman) otherwise leak grandchildren that keep the stdout pipe
+/// open, pinning the reader thread and delaying the return until
+/// the full deadline even after the direct child has exited.
+pub(crate) fn run_out_timeout_env(
+    name: &str,
+    args: &[&str],
+    secs: u64,
+    envs: &[(&str, &str)],
+) -> (String, i32, Option<String>) {
     use std::io::Read as _;
+    use std::os::unix::process::CommandExt as _;
     let mut cmd = std::process::Command::new(name);
     cmd.args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    // SAFETY: setsid is async-signal-safe and only affects the child.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => return (String::new(), -1, Some(err.to_string())),
@@ -335,30 +364,89 @@ pub(crate) fn run_out_timeout(
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     let mut out: Vec<u8> = Vec::new();
     let mut timed_out = false;
-    loop {
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        match rx.recv_timeout(remaining) {
+    let mut exited: Option<std::process::ExitStatus> = None;
+    let mut exit_at: Option<std::time::Instant> = None;
+    'collect: loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
             Ok(chunk) => out.extend_from_slice(&chunk),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                timed_out = true;
-                break;
+                if exited.is_none() {
+                    match child.try_wait() {
+                        Ok(Some(status)) => {
+                            exited = Some(status);
+                            exit_at = Some(std::time::Instant::now());
+                        }
+                        Ok(None) => {
+                            if std::time::Instant::now() >= deadline {
+                                timed_out = true;
+                                break 'collect;
+                            }
+                        }
+                        Err(_) => break 'collect,
+                    }
+                } else if exit_at
+                    .map(|t| t.elapsed() > std::time::Duration::from_secs(1))
+                    .unwrap_or(false)
+                {
+                    // Direct child done; a grandchild is holding the
+                    // pipe open. Stop collecting and reap the group.
+                    break 'collect;
+                }
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break 'collect,
         }
     }
     let text = String::from_utf8_lossy(&out).into_owned();
     if timed_out {
-        let _ = child.kill();
+        kill_child_group(&child);
         let _ = child.wait();
         return (text, -1, Some(format!("timed out after {secs}s")));
     }
-    match child.wait() {
+    if exited.is_some() {
+        // Child exited but collection broke via the post-exit grace:
+        // grandchildren may still hold the pipe — reap the group.
+        kill_child_group(&child);
+    } else {
+        // Pipe reached EOF before we polled the exit: give the child
+        // until the deadline to actually exit, then kill the group.
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    exited = Some(status);
+                    break;
+                }
+                Ok(None) => {
+                    if std::time::Instant::now() >= deadline {
+                        kill_child_group(&child);
+                        let _ = child.wait();
+                        return (text, -1, Some(format!("timed out after {secs}s")));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(err) => return (text, -1, Some(err.to_string())),
+            }
+        }
+    }
+    let status = match exited {
+        Some(status) => Ok(status),
+        None => child.wait(),
+    };
+    match status {
         Ok(status) if status.success() => (text, 0, None),
         Ok(status) => {
             let err = exit_status_string(&status);
             (text, status.code().unwrap_or(-1), Some(err))
         }
         Err(err) => (text, -1, Some(err.to_string())),
+    }
+}
+
+fn kill_child_group(child: &std::process::Child) {
+    // The child was setsid'd, so its pid is the process-group id.
+    // Kill the group (grandchildren included); ignore races where
+    // the group is already gone.
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
     }
 }
 

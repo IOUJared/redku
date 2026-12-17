@@ -31,6 +31,10 @@ pub(crate) struct DiagnosticService {
     pub name: &'static str,
 }
 
+/// Kernel log pattern searched across recent boots for GPU resets/hangs.
+const GPU_HANG_PATTERN: &str =
+    "GPU reset begin|device wedged|VRAM is lost|ring .* reset failed|NVRM: Xid|GPU HANG";
+
 const DIAGNOSTIC_SERVICES: &[DiagnosticService] = &[
     DiagnosticService {
         scope: "--system",
@@ -258,54 +262,13 @@ pub(crate) fn gather_report(findings: &[super::Finding], hooks: &super::Hooks) -
             line(capture_out($name, &args), &mut out);
         }};
     }
-
-    line(
-        redku_i18n::t("Redku diagnostic report").to_string(),
-        &mut out,
-    );
-    line(
-        redku_i18n::tf("generated: %s", &[&crate::sys::now_rfc3339_utc()]),
-        &mut out,
-    );
-    line(
-        redku_i18n::t("Safe to share with the Redku maintainers: system state and recent error")
-            .to_string(),
-        &mut out,
-    );
-    line(
-        redku_i18n::tf(
-            "logs only, no passwords or keys. Open an issue: %s",
-            &[&REDKU_ISSUES_URL],
-        ),
-        &mut out,
-    );
-    line("=".repeat(70), &mut out);
-
-    section!("doctor findings");
-    for finding in findings {
-        line(
-            format!(
-                "  {:<5} {}: {}",
-                finding.res.status.label(),
-                finding.name,
-                finding.res.detail
-            ),
-            &mut out,
-        );
-        if !finding.res.remedy.is_empty() {
-            line(format!("        fix: {}", finding.res.remedy), &mut out);
-        }
+    macro_rules! cmd_out {
+        ($name:expr, $output:expr, $($arg:expr),* $(,)?) => {{
+            let args: Vec<&str> = vec![$($arg),*];
+            line(format!("$ {} {}", $name, args.join(" ")), &mut out);
+            line($output, &mut out);
+        }};
     }
-
-    section!("system");
-    cmd!("uname", "-srvmo");
-    line(
-        format!(
-            "os-release:\n{}",
-            uncommented_config(&read_file_safe("/etc/os-release"))
-        ),
-        &mut out,
-    );
 
     let (package_manager, package_err) = match (hooks.package_manager)() {
         Ok(manager) => (manager, None),
@@ -315,292 +278,382 @@ pub(crate) fn gather_report(findings: &[super::Finding], hooks: &super::Hooks) -
         Ok(init) => (init, None),
         Err(err) => (String::new(), Some(err)),
     };
+    let systemd = init_system == "systemd";
+    let state_dir = PathBuf::from(crate::sys::xdg("XDG_STATE_HOME", ".local/state"))
+        .join("redku")
+        .to_string_lossy()
+        .into_owned();
 
-    section!("memory");
-    for memory_line in super::memory::memory_report_lines(
-        &super::memory::gather_memory_diagnostics(&init_system, &super::doctor_memory_paths(hooks)),
-    ) {
-        line(memory_line, &mut out);
-    }
-
-    section!("redku");
-    cmd!("redku", "status");
-    line(
-        format!(
-            "state dir:\n{}",
+    // The report's slow parts are independent child processes; start them
+    // together so a diagnostic bundle costs the slowest probe instead of
+    // the sum of all of them. Hooks stay on this thread and overlap too.
+    std::thread::scope(|scope| {
+        let uname = scope.spawn(|| capture_out("uname", &["-srvmo"]));
+        let redku_status = scope.spawn(|| capture_out("redku", &["status"]));
+        let state_dir_ls = state_dir.clone();
+        let state_ls = scope.spawn(move || capture_out("ls", &["-la", &state_dir_ls]));
+        let redku_shell_status = scope.spawn(|| capture_out("redku-shell", &["status"]));
+        let pgrep = scope
+            .spawn(|| capture_out("pgrep", &["-af", r"^(\S*/)?(quickshell|qs)([[:space:]]|$)"]));
+        let lspci_k = scope.spawn(|| {
             capture_out(
-                "ls",
+                "sh",
                 &[
-                    "-la",
-                    &PathBuf::from(crate::sys::xdg("XDG_STATE_HOME", ".local/state"))
-                        .join("redku")
-                        .to_string_lossy(),
-                ]
+                    "-c",
+                    "lspci -k 2>/dev/null | grep -iA3 'vga\\|3d controller' || true",
+                ],
             )
-        ),
-        &mut out,
-    );
-    if let Some(err) = &package_err {
-        line(format!("package manager: unknown ({err})"), &mut out);
-    } else {
+        });
+        let journal_err = scope.spawn(move || {
+            if systemd {
+                capture_out("journalctl", &["-b", "-p", "err", "--no-pager"])
+            } else {
+                String::new()
+            }
+        });
+        let kernel_log = scope.spawn(move || {
+            if systemd {
+                capture_out(
+                    "sh",
+                    &["-c", "journalctl -k -b --no-pager 2>/dev/null | grep -iE 'backlight|amdgpu|nvidia|i915|drm' | tail -30 || true"],
+                )
+            } else {
+                capture_out(
+                    "sh",
+                    &["-c", "dmesg 2>/dev/null | grep -iE 'backlight|amdgpu|nvidia|i915|drm' | tail -30 || true"],
+                )
+            }
+        });
+        let gpu_count = scope.spawn(move || {
+            if systemd {
+                capture_out(
+                    "sh",
+                    &["-c", &format!("journalctl --no-pager --since '-14 days' -g '{GPU_HANG_PATTERN}' 2>/dev/null | grep -cE '{GPU_HANG_PATTERN}'")],
+                )
+            } else {
+                String::new()
+            }
+        });
+        let gpu_lines = scope.spawn(move || {
+            if systemd {
+                capture_out(
+                    "sh",
+                    &["-c", &format!("journalctl --no-pager --since '-14 days' -g '{GPU_HANG_PATTERN}' 2>/dev/null || true")],
+                )
+            } else {
+                capture_out(
+                    "sh",
+                    &[
+                        "-c",
+                        &format!("dmesg 2>/dev/null | grep -E '{GPU_HANG_PATTERN}' || true"),
+                    ],
+                )
+            }
+        });
+        let coredumps = scope.spawn(move || {
+            if systemd {
+                capture_out(
+                    "sh",
+                    &[
+                        "-c",
+                        "coredumpctl list --no-pager 2>/dev/null | grep -iE 'Hyprland|Xwayland|quickshell|aquamarine' | tail -10 || true",
+                    ],
+                )
+            } else {
+                String::new()
+            }
+        });
+
         line(
-            "package channel: none (local redku-desktop package)".to_string(),
+            redku_i18n::t("Redku diagnostic report").to_string(),
             &mut out,
         );
         line(
-            format!(
-                "[redku] repo stanza in /etc/pacman.conf: {}",
-                read_file_safe("/etc/pacman.conf").contains("[redku]")
+            redku_i18n::tf("generated: %s", &[&crate::sys::now_rfc3339_utc()]),
+            &mut out,
+        );
+        line(
+            redku_i18n::t(
+                "Safe to share with the Redku maintainers: system state and recent error",
+            )
+            .to_string(),
+            &mut out,
+        );
+        line(
+            redku_i18n::tf(
+                "logs only, no passwords or keys. Open an issue: %s",
+                &[&REDKU_ISSUES_URL],
             ),
             &mut out,
         );
-    }
+        line("=".repeat(70), &mut out);
 
-    if crate::sys::is_btrfs("/") {
-        section!("storage (btrfs)");
-        cmd!("sudo", "-n", "btrfs", "filesystem", "usage", "/");
-        cmd!("sudo", "-n", "btrfs", "device", "stats", "/");
-        line(
-            format!("/proc/swaps:\n{}", read_file_safe("/proc/swaps")),
-            &mut out,
-        );
-        if (hooks.snapshots)().0 && crate::sys::exists("/etc/conf.d/snapper") {
+        section!("doctor findings");
+        for finding in findings {
             line(
                 format!(
-                    "/etc/conf.d/snapper values:\n{}",
-                    uncommented_config(&read_file_safe("/etc/conf.d/snapper"))
+                    "  {:<5} {}: {}",
+                    finding.res.status.label(),
+                    finding.name,
+                    finding.res.detail
+                ),
+                &mut out,
+            );
+            if !finding.res.remedy.is_empty() {
+                line(format!("        fix: {}", finding.res.remedy), &mut out);
+            }
+        }
+
+        section!("system");
+        cmd_out!("uname", uname.join().unwrap(), "-srvmo");
+        line(
+            format!(
+                "os-release:\n{}",
+                uncommented_config(&read_file_safe("/etc/os-release"))
+            ),
+            &mut out,
+        );
+
+        section!("memory");
+        for memory_line in
+            super::memory::memory_report_lines(&super::memory::gather_memory_diagnostics(
+                &init_system,
+                &super::doctor_memory_paths(hooks),
+            ))
+        {
+            line(memory_line, &mut out);
+        }
+
+        section!("redku");
+        cmd_out!("redku", redku_status.join().unwrap(), "status");
+        line(
+            format!("state dir:\n{}", state_ls.join().unwrap()),
+            &mut out,
+        );
+        if let Some(err) = &package_err {
+            line(format!("package manager: unknown ({err})"), &mut out);
+        } else {
+            line(
+                "package channel: none (local redku-desktop package)".to_string(),
+                &mut out,
+            );
+            line(
+                format!(
+                    "[redku] repo stanza in /etc/pacman.conf: {}",
+                    read_file_safe("/etc/pacman.conf").contains("[redku]")
                 ),
                 &mut out,
             );
         }
-    }
 
-    section!("packages");
-    if let Some(err) = &package_err {
-        line(format!("package manager: unknown ({err})"), &mut out);
-    } else {
-        line(format!("package manager: {package_manager}"), &mut out);
-    }
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut all_packages: Vec<String> = DIAGNOSTIC_PACKAGES.iter().map(|s| s.to_string()).collect();
-    all_packages.extend(compositor_diagnostic_packages());
-    for name in all_packages {
-        if !seen.insert(name.clone()) {
-            continue;
+        if crate::sys::is_btrfs("/") {
+            section!("storage (btrfs)");
+            cmd!("sudo", "-n", "btrfs", "filesystem", "usage", "/");
+            cmd!("sudo", "-n", "btrfs", "device", "stats", "/");
+            line(
+                format!("/proc/swaps:\n{}", read_file_safe("/proc/swaps")),
+                &mut out,
+            );
+            if (hooks.snapshots)().0 && crate::sys::exists("/etc/conf.d/snapper") {
+                line(
+                    format!(
+                        "/etc/conf.d/snapper values:\n{}",
+                        uncommented_config(&read_file_safe("/etc/conf.d/snapper"))
+                    ),
+                    &mut out,
+                );
+            }
         }
-        if let Some(version) = (hooks.report_package_version)(&name) {
-            line(format!("{name} {version}"), &mut out);
-        }
-    }
-    match (hooks.orphans)() {
-        Err(err) => line(format!("orphans: unavailable ({err})"), &mut out),
-        Ok(orphans) if orphans.is_empty() => line("orphans: (none)".to_string(), &mut out),
-        Ok(orphans) => line(format!("orphans:\n{}", orphans.join("\n")), &mut out),
-    }
-    let mut pending: Vec<String>;
-    match package_manager.as_str() {
-        "xbps" => pending = (hooks.find_pending_config)("*.new-*"),
-        "dnf" => {
-            pending = (hooks.find_pending_config)("*.rpmnew");
-            pending.extend((hooks.find_pending_config)("*.rpmsave"));
-        }
-        _ => pending = (hooks.find_pending_config)("*.pacnew"),
-    }
-    if pending.is_empty() {
-        line("pending config files: (none)".to_string(), &mut out);
-    } else {
-        line(
-            format!("pending config files:\n{}", pending.join("\n")),
-            &mut out,
-        );
-    }
-    if package_manager == "pacman" {
-        line(
-            format!(
-                "pacman.log (tail):\n{}",
-                tail_lines(&read_file_safe("/var/log/pacman.log"), 25)
-            ),
-            &mut out,
-        );
-    } else if package_manager == "xbps" && crate::sys::exists("/var/log/xbps.log") {
-        line(
-            format!(
-                "xbps.log (tail):\n{}",
-                tail_lines(&read_file_safe("/var/log/xbps.log"), 25)
-            ),
-            &mut out,
-        );
-    }
 
-    section!("services");
-    if let Some(err) = &init_err {
-        line(format!("service manager: unknown ({err})"), &mut out);
-    } else {
-        line(format!("service manager: {init_system}"), &mut out);
-        for service in DIAGNOSTIC_SERVICES {
-            let enabled_code = (hooks.service)(&[service.scope, "is-enabled", service.name]);
-            let active = service_active_label(hooks, &init_system, service, enabled_code);
+        section!("packages");
+        if let Some(err) = &package_err {
+            line(format!("package manager: unknown ({err})"), &mut out);
+        } else {
+            line(format!("package manager: {package_manager}"), &mut out);
+        }
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut all_packages: Vec<String> =
+            DIAGNOSTIC_PACKAGES.iter().map(|s| s.to_string()).collect();
+        all_packages.extend(compositor_diagnostic_packages());
+        for name in all_packages {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            if let Some(version) = (hooks.report_package_version)(&name) {
+                line(format!("{name} {version}"), &mut out);
+            }
+        }
+        match (hooks.orphans)() {
+            Err(err) => line(format!("orphans: unavailable ({err})"), &mut out),
+            Ok(orphans) if orphans.is_empty() => line("orphans: (none)".to_string(), &mut out),
+            Ok(orphans) => line(format!("orphans:\n{}", orphans.join("\n")), &mut out),
+        }
+        let mut pending: Vec<String>;
+        match package_manager.as_str() {
+            "xbps" => pending = (hooks.find_pending_config)("*.new-*"),
+            "dnf" => {
+                pending = (hooks.find_pending_config)("*.rpmnew");
+                pending.extend((hooks.find_pending_config)("*.rpmsave"));
+            }
+            _ => pending = (hooks.find_pending_config)("*.pacnew"),
+        }
+        if pending.is_empty() {
+            line("pending config files: (none)".to_string(), &mut out);
+        } else {
+            line(
+                format!("pending config files:\n{}", pending.join("\n")),
+                &mut out,
+            );
+        }
+        if package_manager == "pacman" {
             line(
                 format!(
-                    "{} {}: active={} enabled={}",
-                    service.scope.trim_start_matches("--"),
-                    service.name,
-                    active,
-                    host_state_label(enabled_code)
+                    "pacman.log (tail):\n{}",
+                    tail_lines(&read_file_safe("/var/log/pacman.log"), 25)
+                ),
+                &mut out,
+            );
+        } else if package_manager == "xbps" && crate::sys::exists("/var/log/xbps.log") {
+            line(
+                format!(
+                    "xbps.log (tail):\n{}",
+                    tail_lines(&read_file_safe("/var/log/xbps.log"), 25)
                 ),
                 &mut out,
             );
         }
-    }
-    if init_system == "systemd" {
-        line(
-            format!(
-                "journal errors this boot (tail):\n{}",
-                tail_lines(
-                    &capture_out("journalctl", &["-b", "-p", "err", "--no-pager"]),
-                    40
-                )
-            ),
-            &mut out,
-        );
-    }
 
-    section!("desktop");
-    cmd!("redku-shell", "status");
-    // The shell runs as `qs -c shell` and only the lockscreen runs as
-    // `quickshell`, so a bare "quickshell" pattern reports the shell
-    // missing in every bundle and matches this report's own command line
-    // besides. Anchor on the executable instead, which catches both
-    // spellings and nothing else.
-    cmd!("pgrep", "-af", r"^(\S*/)?(quickshell|qs)([[:space:]]|$)");
-    for var in ["WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"] {
-        line(
-            format!("{var}={}", std::env::var(var).unwrap_or_default()),
-            &mut out,
-        );
-    }
-    let detected = redku_wm::detect::detect();
-    line(
-        format!(
-            "window manager: name={} live={} source={}",
-            detected.name, detected.live, detected.source
-        ),
-        &mut out,
-    );
-
-    section!("hardware");
-    let devices = backlight_devices();
-    if devices.is_empty() {
-        line("backlight: (none found)".to_string(), &mut out);
-    }
-    for device in &devices {
-        let base = format!("/sys/class/backlight/{device}");
-        line(
-            format!(
-                "backlight {device}: type={} max={} cur={} actual={}",
-                read_file_safe(&format!("{base}/type")),
-                read_file_safe(&format!("{base}/max_brightness")),
-                read_file_safe(&format!("{base}/brightness")),
-                read_file_safe(&format!("{base}/actual_brightness"))
-            ),
-            &mut out,
-        );
-    }
-    line(
-        format!("gpu drivers loaded: {}", gpu_drivers_loaded().join(", ")),
-        &mut out,
-    );
-    cmd!(
-        "sh",
-        "-c",
-        "lspci -k 2>/dev/null | grep -iA3 'vga\\|3d controller' || true"
-    );
-    line(
-        format!("kernel cmdline: {}", read_file_safe("/proc/cmdline")),
-        &mut out,
-    );
-    if init_system == "systemd" {
-        line(
-            format!(
-                "kernel display log (tail):\n{}",
-                capture_out(
-                    "sh",
-                    &["-c", "journalctl -k -b --no-pager 2>/dev/null | grep -iE 'backlight|amdgpu|nvidia|i915|drm' | tail -30 || true"]
-                )
-            ),
-            &mut out,
-        );
-    } else {
-        line(
-            format!(
-                "kernel display log (tail):\n{}",
-                capture_out(
-                    "sh",
-                    &["-c", "dmesg 2>/dev/null | grep -iE 'backlight|amdgpu|nvidia|i915|drm' | tail -30 || true"]
-                )
-            ),
-            &mut out,
-        );
-    }
-
-    section!("gpu / compositor stability");
-    // The journal path searches across boots because a crash may force a
-    // reboot. On runit, where there is no journal, the report records
-    // the current kernel buffer instead.
-    const GPU_HANG: &str =
-        "GPU reset begin|device wedged|VRAM is lost|ring .* reset failed|NVRM: Xid|GPU HANG";
-    if init_system == "systemd" {
-        line(
-            format!(
-                "GPU resets/hangs (last 14 days): {}",
-                capture_out(
-                    "sh",
-                    &["-c", &format!("journalctl --no-pager --since '-14 days' -g '{GPU_HANG}' 2>/dev/null | grep -cE '{GPU_HANG}'")]
-                )
-            ),
-            &mut out,
-        );
-        line(
-            format!(
-                "recent GPU reset/hang lines:\n{}",
-                tail_lines(
-                    &capture_out(
-                        "sh",
-                        &["-c", &format!("journalctl --no-pager --since '-14 days' -g '{GPU_HANG}' 2>/dev/null || true")]
+        section!("services");
+        if let Some(err) = &init_err {
+            line(format!("service manager: unknown ({err})"), &mut out);
+        } else {
+            line(format!("service manager: {init_system}"), &mut out);
+            for service in DIAGNOSTIC_SERVICES {
+                let enabled_code = (hooks.service)(&[service.scope, "is-enabled", service.name]);
+                let active = service_active_label(hooks, &init_system, service, enabled_code);
+                line(
+                    format!(
+                        "{} {}: active={} enabled={}",
+                        service.scope.trim_start_matches("--"),
+                        service.name,
+                        active,
+                        host_state_label(enabled_code)
                     ),
-                    12
-                )
+                    &mut out,
+                );
+            }
+        }
+        if init_system == "systemd" {
+            line(
+                format!(
+                    "journal errors this boot (tail):\n{}",
+                    tail_lines(&journal_err.join().unwrap(), 40)
+                ),
+                &mut out,
+            );
+        }
+
+        section!("desktop");
+        cmd_out!("redku-shell", redku_shell_status.join().unwrap(), "status");
+        // The shell runs as `qs -c shell` and only the lockscreen runs as
+        // `quickshell`, so a bare "quickshell" pattern reports the shell
+        // missing in every bundle and matches this report's own command line
+        // besides. Anchor on the executable instead, which catches both
+        // spellings and nothing else.
+        cmd_out!(
+            "pgrep",
+            pgrep.join().unwrap(),
+            "-af",
+            r"^(\S*/)?(quickshell|qs)([[:space:]]|$)"
+        );
+        for var in ["WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"] {
+            line(
+                format!("{var}={}", std::env::var(var).unwrap_or_default()),
+                &mut out,
+            );
+        }
+        let detected = redku_wm::detect::detect();
+        line(
+            format!(
+                "window manager: name={} live={} source={}",
+                detected.name, detected.live, detected.source
             ),
+            &mut out,
+        );
+
+        section!("hardware");
+        let devices = backlight_devices();
+        if devices.is_empty() {
+            line("backlight: (none found)".to_string(), &mut out);
+        }
+        for device in &devices {
+            let base = format!("/sys/class/backlight/{device}");
+            line(
+                format!(
+                    "backlight {device}: type={} max={} cur={} actual={}",
+                    read_file_safe(&format!("{base}/type")),
+                    read_file_safe(&format!("{base}/max_brightness")),
+                    read_file_safe(&format!("{base}/brightness")),
+                    read_file_safe(&format!("{base}/actual_brightness"))
+                ),
+                &mut out,
+            );
+        }
+        line(
+            format!("gpu drivers loaded: {}", gpu_drivers_loaded().join(", ")),
+            &mut out,
+        );
+        cmd_out!(
+            "sh",
+            lspci_k.join().unwrap(),
+            "-c",
+            "lspci -k 2>/dev/null | grep -iA3 'vga\\|3d controller' || true"
+        );
+        line(
+            format!("kernel cmdline: {}", read_file_safe("/proc/cmdline")),
             &mut out,
         );
         line(
-            format!(
-                "compositor/session coredumps:\n{}",
-                capture_out(
-                    "sh",
-                    &["-c", "coredumpctl list --no-pager 2>/dev/null | grep -iE 'Hyprland|Xwayland|quickshell|aquamarine' | tail -10 || true"]
-                )
-            ),
+            format!("kernel display log (tail):\n{}", kernel_log.join().unwrap()),
             &mut out,
         );
-    } else {
-        line(
-            format!(
-                "recent GPU reset/hang lines:\n{}",
-                tail_lines(
-                    &capture_out(
-                        "sh",
-                        &[
-                            "-c",
-                            &format!("dmesg 2>/dev/null | grep -E '{GPU_HANG}' || true")
-                        ]
-                    ),
-                    12
-                )
-            ),
-            &mut out,
-        );
-    }
+
+        section!("gpu / compositor stability");
+        // The journal path searches across boots because a crash may force a
+        // reboot. On runit, where there is no journal, the report records
+        // the current kernel buffer instead.
+        if init_system == "systemd" {
+            line(
+                format!(
+                    "GPU resets/hangs (last 14 days): {}",
+                    gpu_count.join().unwrap()
+                ),
+                &mut out,
+            );
+            line(
+                format!(
+                    "recent GPU reset/hang lines:\n{}",
+                    tail_lines(&gpu_lines.join().unwrap(), 12)
+                ),
+                &mut out,
+            );
+            line(
+                format!(
+                    "compositor/session coredumps:\n{}",
+                    coredumps.join().unwrap()
+                ),
+                &mut out,
+            );
+        } else {
+            line(
+                format!(
+                    "recent GPU reset/hang lines:\n{}",
+                    tail_lines(&gpu_lines.join().unwrap(), 12)
+                ),
+                &mut out,
+            );
+        }
+    });
 
     out
 }

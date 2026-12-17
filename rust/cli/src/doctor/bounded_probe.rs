@@ -32,6 +32,7 @@ pub(crate) fn run_bounded_probe(
 
     let out = Arc::new(Mutex::new(Vec::<u8>::new()));
     let (done_tx, done_rx) = mpsc::channel::<()>();
+    let mut readers = 0usize;
     for mut pipe in [
         child
             .stdout
@@ -47,6 +48,7 @@ pub(crate) fn run_bounded_probe(
     {
         let out = out.clone();
         let done = done_tx.clone();
+        readers += 1;
         std::thread::spawn(move || {
             let mut chunk = [0u8; 4096];
             loop {
@@ -101,7 +103,15 @@ pub(crate) fn run_bounded_probe(
     }
     let _ = exit_rx.recv();
     // A child that left the group could keep a pipe open; the answer is in.
-    let _ = done_rx.recv_timeout(Duration::from_secs(1));
+    // Wait for every pipe reader, not just the first: taking the snapshot as
+    // soon as one reader finishes can truncate a fast command's output.
+    let drain_deadline = Instant::now() + Duration::from_secs(1);
+    for _ in 0..readers {
+        let remaining = drain_deadline.saturating_duration_since(Instant::now());
+        if done_rx.recv_timeout(remaining).is_err() {
+            break;
+        }
+    }
     snapshot(&out)
 }
 
@@ -140,6 +150,17 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!("the probe left process {pid} running");
+    }
+
+    #[test]
+    fn fast_command_output_is_not_truncated() {
+        for _ in 0..20 {
+            let (out, _) = probe(
+                "echo \"  INFO: Configuration Loaded\"\n",
+                Duration::from_secs(2),
+            );
+            assert!(out.contains("Configuration Loaded"), "output lost: {out:?}");
+        }
     }
 
     #[test]

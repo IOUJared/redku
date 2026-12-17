@@ -1,6 +1,8 @@
 //! Hyprland's runtime layout: the instance signature, the two sockets, and
-//! the one way this provider runs hyprctl. Mirrors
-//! `ryoku/wm/hyprland/session.go`.
+//! the one way this provider talks to the compositor. Mirrors
+//! `ryoku/wm/hyprland/session.go`; `dispatch` goes over the request socket
+//! directly because it is the keybind hot path, while the remaining commands
+//! keep using hyprctl.
 //!
 //! The signature rebind matters because the shell daemon restarts
 //! mid-session from an environment that can still name a compositor that
@@ -121,12 +123,16 @@ fn event_socket_path_in(sig: &str, runtime: Option<String>) -> PathBuf {
     candidates.into_iter().next().unwrap_or_default()
 }
 
-/// The production compositor: hyprctl for commands, the request socket
-/// (`query.rs`) for JSON reads.
+/// The production compositor: the request socket (`query.rs`) for JSON reads
+/// and dispatch, hyprctl for every other command.
 pub struct HyprctlCompositor;
 
 impl Compositor for HyprctlCompositor {
     fn ctl(&self, args: &[String]) -> Result<Vec<u8>, String> {
+        if args.first().map(String::as_str) == Some("dispatch") {
+            ensure_live_signature();
+            return crate::query::socket_ctl(args);
+        }
         run_ctl(args)
     }
 

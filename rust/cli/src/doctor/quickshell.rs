@@ -117,7 +117,7 @@ pub(crate) fn reconcile_quickshell(check_only: bool, hooks: &super::Hooks) -> su
             "redku doctor installs the repository build, which is rebuilt with Qt",
         ));
     }
-    if let Err(err) = crate::sys::sudo(&["redku-host", "pkg", "install", "quickshell"]) {
+    if let Err(err) = (hooks.quickshell_install)() {
         return super::fail_res(redku_i18n::tf(
             "could not replace %s with the repository quickshell: %v",
             &[&owner, &err],
@@ -385,6 +385,54 @@ mod tests {
         );
         assert_eq!(quickshell_too_old("no version here"), None);
         assert_eq!(quickshell_too_old("quickshell"), None);
+    }
+
+    #[test]
+    fn pkg_owning_resolves_relative_paths_from_empty_or_relative_path_components() {
+        use crate::sys::testenv::{env_lock, temp_dir, EnvGuard};
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let _env = env_lock();
+        let base = temp_dir("quickshell-pkg-owning");
+        let local = base.join("local");
+        let pkg = local.join("quickshell-synth-1-1");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(local.join("ALPM_DB_VERSION"), "9\n").unwrap();
+        let cwd_dir = base.join("cwd");
+        std::fs::create_dir_all(cwd_dir.join("relbin")).unwrap();
+        let write_exec = |path: &std::path::Path| {
+            std::fs::write(path, "").unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        write_exec(&cwd_dir.join("qs"));
+        write_exec(&cwd_dir.join("relbin").join("qs"));
+        let cwd_rel = cwd_dir
+            .to_string_lossy()
+            .trim_start_matches('/')
+            .to_string();
+        std::fs::write(
+            pkg.join("desc"),
+            "%NAME%\nquickshell-synth\n\n%VERSION%\n1-1\n\n%REASON%\n0\n",
+        )
+        .unwrap();
+        std::fs::write(
+            pkg.join("files"),
+            format!("%FILES%\n{cwd_rel}/qs\n{cwd_rel}/relbin/qs\n"),
+        )
+        .unwrap();
+
+        let hooks = super::super::Hooks::with_pacman_db_configured(&local, |_| {});
+        let _cwd = super::super::ScopedCwd::set(&cwd_dir);
+        {
+            // Empty PATH component means CWD; look_path returns "./qs".
+            let _path = EnvGuard::set(&[("PATH", ":")]);
+            assert_eq!(pkg_owning(&hooks, "qs"), "quickshell-synth");
+        }
+        {
+            // Relative PATH component; look_path returns "relbin/qs".
+            let _path = EnvGuard::set(&[("PATH", "relbin")]);
+            assert_eq!(pkg_owning(&hooks, "qs"), "quickshell-synth");
+        }
     }
 
     #[test]

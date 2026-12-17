@@ -51,7 +51,7 @@ pub(crate) fn nvidia_remove_package(hooks: &super::Hooks, name: &str) -> Result<
         }
         return Ok(());
     }
-    crate::sys::sudo(&kepler580_removal_args())
+    (hooks.kepler580_remove)()
 }
 
 // ---- Kepler recovery -------------------------------------------------------

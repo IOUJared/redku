@@ -373,4 +373,95 @@ mod tests {
         assert_eq!(result.status, super::super::RecStatus::Fixed, "{result:?}");
         assert_eq!(state.claimed.borrow().clone(), ["kitty"]);
     }
+
+    fn write_local_pkg(root: &std::path::Path, name: &str) {
+        let dir = root.join(format!("{name}-1.0-1"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("desc"),
+            format!("%NAME%\n{name}\n\n%VERSION%\n1.0-1\n\n%REASON%\n0\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("files"), format!("%FILES%\nusr/bin/{name}\n")).unwrap();
+    }
+
+    /// Fix-mode regression: a successful install writes the package into
+    /// the local DB during the reconciler, and the post-install
+    /// `package_installed` checks must see that fresh state (the earlier
+    /// one-shot snapshot reported "did not land").
+    #[test]
+    fn fix_mode_post_install_check_sees_fresh_local_db_state() {
+        let _lock = env_lock();
+        let home = temp_dir("shipped-home-fresh-db");
+        let _guard = EnvGuard::set(&[("XDG_STATE_HOME", &home.to_string_lossy())]);
+        let db_root = temp_dir("shipped-fresh-local-db");
+        let apps = shipped_apps();
+        let missing = apps
+            .first()
+            .map(|app| app.pkg.clone())
+            .expect("shipped app list");
+        for app in &apps {
+            if app.pkg != missing {
+                write_local_pkg(&db_root, &app.pkg);
+            }
+        }
+        let claimed = Rc::new(RefCell::new(Vec::new()));
+        let claimed_mark = claimed.clone();
+        let install_root = db_root.clone();
+        let install_pkg = missing.clone();
+        let mtime_root = db_root.clone();
+        // Configure the underlying commands before wiring so the wired
+        // production wrappers (explicit post-mutation invalidation) are what
+        // the reconciler actually calls.
+        let hooks = super::super::Hooks::with_pacman_db_configured(&db_root, move |hooks| {
+            hooks.mark_apps_explicit = Rc::new(move |pkgs: &[String]| {
+                claimed_mark.borrow_mut().extend(pkgs.iter().cloned());
+            });
+            hooks.install_shipped_apps = Rc::new(move |pkgs: &[String]| {
+                assert!(
+                    pkgs.contains(&install_pkg),
+                    "unexpected install batch {pkgs:?}"
+                );
+                let before = std::fs::metadata(&install_root)
+                    .and_then(|meta| meta.modified())
+                    .unwrap();
+                for pkg in pkgs {
+                    write_local_pkg(&install_root, pkg);
+                }
+                // Keep the local DB directory mtime unchanged: only the
+                // explicit invalidation wrapper (not mtime reload) can make
+                // the post-install probe see the new package.
+                std::fs::File::open(&mtime_root)
+                    .unwrap()
+                    .set_modified(before)
+                    .unwrap();
+                assert_eq!(
+                    std::fs::metadata(&mtime_root)
+                        .and_then(|meta| meta.modified())
+                        .unwrap(),
+                    before,
+                    "fixture failed to preserve local DB directory mtime"
+                );
+            });
+        });
+        // Prime the snapshot before the install mutation.
+        assert!(
+            !(hooks.package_installed)(&missing),
+            "missing app already present before install"
+        );
+        let result = reconcile_shipped_apps(false, &hooks);
+        assert_eq!(
+            result.status,
+            super::super::RecStatus::Fixed,
+            "post-install check read stale DB: {result:?}"
+        );
+        assert!(
+            result.detail.contains("installed"),
+            "expected install confirmation, got {result:?}"
+        );
+        assert!(
+            claimed.borrow().contains(&missing),
+            "newly landed app was not claimed: {claimed:?}"
+        );
+    }
 }

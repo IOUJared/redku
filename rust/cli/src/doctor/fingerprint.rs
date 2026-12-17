@@ -129,20 +129,7 @@ pub(crate) fn fingerprint_install(hooks: &super::Hooks) -> i32 {
     {
         return (hooks.package_install)(&[FINGERPRINT_PACKAGE.to_string()]);
     }
-    run_status(&["redku-host", "pkg", "install", "--aur", FINGERPRINT_PACKAGE])
-}
-
-fn run_status(argv: &[&str]) -> i32 {
-    match std::process::Command::new(argv[0])
-        .args(&argv[1..])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-    {
-        Ok(status) => status.code().unwrap_or(-1),
-        Err(_) => 1,
-    }
+    (hooks.aur_package_install)(FINGERPRINT_PACKAGE)
 }
 
 pub(crate) fn fingerprint_install_advice(hooks: &super::Hooks) -> String {

@@ -114,15 +114,20 @@ hl.bind(K(mod .. " + O"),         hl.dsp.exec_cmd("redku-app notes"))           
 hl.bind(K(mod .. " + ALT + E"),   hl.dsp.exec_cmd("kitty -e yazi"))               -- yazi file manager
 hl.bind(K(mod .. " + J"),         hl.dsp.exec_cmd("ryotunes"))                     -- open Ryotunes (single-instance: a second press focuses it)
 
--- Shell surfaces and tools
-hl.bind(K(mod .. " + Space"),     hl.dsp.global("redku:launcher"))                 -- open the app launcher
+-- Shell surfaces and tools. These exec the Rust daemon client instead of
+-- hl.dsp.global("redku:*"): a global shortcut only reaches a client after
+-- Quickshell has loaded and registered its GlobalShortcut objects, so a
+-- press in the first second after login was dropped by the compositor. The
+-- daemon client retries the socket while the user service is starting and
+-- the daemon topics hold a press until shell-ui attaches.
+hl.bind(K(mod .. " + Space"),     hl.dsp.exec_cmd("redku-shell launcher"))          -- open the app launcher
 hl.bind(K(mod .. " + K"),         hl.dsp.exec_cmd("redku-shell cheatsheet"))          -- Kit, or the bar style's own cheatsheet
 hl.bind(K(mod .. " + L"),         hl.dsp.exec_cmd("redku-shell lock"))             -- lock the screen
-hl.bind(K(mod .. " + Escape"),    hl.dsp.global("redku:power"), { dont_inhibit = true }) -- power menu: lock, logout, restart, shutdown (falls back to the Hub when shell-ui is off)
+hl.bind(K(mod .. " + Escape"),    hl.dsp.exec_cmd("redku-shell power"), { dont_inhibit = true }) -- power menu: lock, logout, restart, shutdown (falls back to the Hub when shell-ui is off)
 hl.bind(K(mod .. " + W"),         hl.dsp.exec_cmd("redku-shell wallpaper"))     -- wallpaper picker: the bar's image picker; hyprpaper paints the still
-hl.bind(K(mod .. " + V"),         hl.dsp.global("redku:clipboard")) -- clipboard (sidebar deep link)
-hl.bind(K(mod .. " + Tab"),       hl.dsp.global("redku:overview")) -- workspace overview (expo: live previews, drag windows between workspaces, cycle)
-hl.bind(K(mod .. " + ALT + Tab"), hl.dsp.global("redku:overview")) -- workspace overview, stepping desktops (Alt+Tab again inside cycles desktops)
+hl.bind(K(mod .. " + V"),         hl.dsp.exec_cmd("redku-shell clipboard")) -- clipboard
+hl.bind(K(mod .. " + Tab"),       hl.dsp.exec_cmd("redku-shell overview")) -- workspace overview (expo: live previews, drag windows between workspaces, cycle)
+hl.bind(K(mod .. " + ALT + Tab"), hl.dsp.exec_cmd("redku-shell overview")) -- workspace overview, stepping desktops (Alt+Tab again inside cycles desktops)
 hl.bind(K(mod .. " + grave"),     hl.dsp.exec_cmd("redku-shell voice"))             -- voice typing: speech-to-text with a mic wave (tap again to stop)
 hl.bind(K(mod .. " + comma"),     hl.dsp.exec_cmd("redku-shell settings"))      -- settings
 hl.bind(K(mod .. " + SHIFT + S"), hl.dsp.exec_cmd("redku-cmd-ryoshot")) -- screenshot: capture, annotate and beautify
@@ -133,12 +138,15 @@ hl.bind(K(mod .. " + mouse:272"), hl.dsp.window.drag(),   { mouse = true })
 hl.bind(K(mod .. " + mouse:273"), hl.dsp.window.resize(), { mouse = true })
 
 -- Workspaces. Super+N focuses the Nth workspace OF THE CURRENT DESKTOP (a
--- desktop is a block of 10 workspace ids; see scripts/redku-workspace and the
--- overview). On desktop 2, Super+3 -> ws13, never ws3, so each desktop keeps its
--- own 1..10 and windows never jump desktops. The helper also pulls the target to
--- the monitor under the cursor, so the keys drive whichever screen the mouse is
--- on. Super+Alt+N sends the active window to that slot, staying on this desktop.
-local ws_helper = (os.getenv("HOME") or "") .. "/.config/hypr/scripts/redku-workspace"
+-- desktop is a block of 10 workspace ids; see the overview and the neutral
+-- redku-workspace command). On desktop 2, Super+3 -> ws13, never ws3, so each
+-- desktop keeps its own 1..10 and windows never jump desktops. The command
+-- also pulls the target to the monitor under the cursor, so the keys drive
+-- whichever screen the mouse is on. Super+Alt+N sends the active window to that
+-- slot, staying on this desktop. The package installs redku-workspace as the
+-- provider's workspace verb (same binary, one process, direct socket dispatch),
+-- so this file names no compositor.
+local ws_helper = "redku-workspace"
 
 hl.bind(K(mod .. " + H"),          hl.dsp.exec_cmd(ws_helper .. " hide"))          -- hide the focused window in the scratchpad (press again on it to bring it back)
 -- Through the helper, not toggle_special directly: hiding the scratchpad has to

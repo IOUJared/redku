@@ -30,6 +30,13 @@ pub(crate) fn reconcile_hermes_agent(_check_only: bool, _hooks: &super::Hooks) -
 
 fn installed_hermes_agent_version() -> (String, bool) {
     if let Some(bin) = find_hermes_agent_binary() {
+        let dir = PathBuf::from(crate::sys::home()).join(HERMES_AGENT_INSTALL_DIR);
+        let from_stamp = std::fs::read_to_string(dir.join("install-stamp.json"))
+            .map(|stamp| stamp_version(&stamp))
+            .unwrap_or_default();
+        if !from_stamp.is_empty() {
+            return (from_stamp, true);
+        }
         return (probe_hermes_agent_version(&bin), true);
     }
     let dir = PathBuf::from(crate::sys::home()).join(HERMES_AGENT_INSTALL_DIR);
@@ -37,6 +44,24 @@ fn installed_hermes_agent_version() -> (String, bool) {
         .map(|info| info.is_dir())
         .unwrap_or(false);
     (String::new(), installed)
+}
+
+/// The version Hermes' own install stamp records, without starting its
+/// Python launcher (a diagnostic note does not justify a ~300 ms probe).
+/// displayVersion wins; baseVersion is the fallback.
+fn stamp_version(stamp: &str) -> String {
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(stamp) else {
+        return String::new();
+    };
+    for key in ["displayVersion", "baseVersion"] {
+        if let Some(value) = parsed.get(key).and_then(|value| value.as_str()) {
+            let version = normalize_hermes_agent_version(value);
+            if !version.is_empty() {
+                return version;
+            }
+        }
+    }
+    String::new()
 }
 
 fn find_hermes_agent_binary() -> Option<PathBuf> {
@@ -97,6 +122,19 @@ pub(crate) fn normalize_hermes_agent_version(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stamp_version_reads_display_or_base_version() {
+        let real =
+            r#"{"schemaVersion":2,"baseVersion":"0.23.4","displayVersion":"0.23.4","distance":0}"#;
+        assert_eq!(stamp_version(real), "0.23.4");
+        let base_only = r#"{"baseVersion":"v1.2.3"}"#;
+        assert_eq!(stamp_version(base_only), "1.2.3");
+        let future = r#"{"displayVersion":"0.23.4+2.gabc"}"#;
+        assert_eq!(stamp_version(future), "0.23.4+2.gabc");
+        assert_eq!(stamp_version("not json"), "");
+        assert_eq!(stamp_version(r#"{"displayVersion":"unknown"}"#), "");
+    }
 
     #[test]
     fn normalize_hermes_agent_version_cases() {

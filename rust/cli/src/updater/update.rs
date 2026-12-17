@@ -1250,7 +1250,22 @@ fn pending_updates() -> Vec<UpdateItem> {
     if !sys::has("checkupdates") {
         return Vec::new();
     }
-    let (out, _code, _err) = sys::run_out_timeout("checkupdates", &[], 120);
+    // Per-call CHECKUPDATES_DB: checkupdates' default shared temp DB
+    // (`${TMPDIR}/checkup-db-$UID`) collides when the daemon's
+    // background check, a manual bar re-check and an updater run
+    // overlap — concurrent runs silently undercount or fail with
+    // "Cannot fetch updates". A unique dir per call isolates them.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dbdir =
+        std::env::temp_dir().join(format!("redku-checkupdates-{}-{nanos}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dbdir);
+    let dbdir_str = dbdir.to_string_lossy().into_owned();
+    let (out, _code, _err) =
+        sys::run_out_timeout_env("checkupdates", &[], 120, &[("CHECKUPDATES_DB", &dbdir_str)]);
+    let _ = std::fs::remove_dir_all(&dbdir);
     parse_arrow_updates(&lines(&out))
 }
 
@@ -1266,17 +1281,33 @@ fn aur_updates() -> Vec<UpdateItem> {
     parse_arrow_updates(&lines(&out))
 }
 
+/// Runs the repo and AUR update lanes at the same time and keeps their
+/// output order: repo packages first, then AUR packages. Both lanes are
+/// independent process probes, so running them in sequence paid the sum
+/// of two network waits.
+fn combine_pending_and_aur(
+    pending: impl FnOnce() -> Vec<UpdateItem> + Send,
+    aur: impl FnOnce() -> Vec<UpdateItem> + Send,
+) -> Vec<UpdateItem> {
+    let (mut updates, aur_updates) = std::thread::scope(|scope| {
+        let pending = scope.spawn(pending);
+        let aur = scope.spawn(aur);
+        (
+            pending.join().unwrap_or_default(),
+            aur.join().unwrap_or_default(),
+        )
+    });
+    updates.extend(aur_updates);
+    updates
+}
+
 // systemPackageUpdates lists what a system upgrade would pull: repo
 // packages (checkupdates) and AUR packages (yay -Qua). Check-only.
 fn system_package_updates() -> Vec<UpdateItem> {
     match update_package_manager().as_str() {
         "xbps" => xbps_pending_updates(&[]),
         "dnf" => dnf_pending_updates(&[], &Hooks::default()),
-        _ => {
-            let mut updates = pending_updates();
-            updates.extend(aur_updates());
-            updates
-        }
+        _ => combine_pending_and_aur(pending_updates, aur_updates),
     }
 }
 
@@ -1288,9 +1319,12 @@ fn system_lane_pending() -> Vec<UpdateItem> {
         "dnf" => return dnf_pending_updates(&[], &Hooks::default()),
         _ => {}
     }
-    match sys::run_out("pacman", &["-Qu"]) {
-        Ok(out) => parse_arrow_updates(&lines(&out)),
-        Err(_) => Vec::new(),
+    // Bounded: a wedged pacman must not hang the whole update run.
+    let (out, code, _err) = sys::run_out_timeout("pacman", &["-Qu"], 30);
+    if code == 0 {
+        parse_arrow_updates(&lines(&out))
+    } else {
+        Vec::new()
     }
 }
 
@@ -2256,20 +2290,39 @@ fn list_inhibitors(guard: &UpdateSleepGuard) -> Result<Vec<Login1Inhibitor>, Str
             &(),
         )
         .map_err(|err| err.to_string())?;
-    let rows: Vec<(String, String, String, String, String, u32, u32)> =
-        reply.body().deserialize().map_err(|err| err.to_string())?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(_signature, what, who, why, mode, uid, pid)| Login1Inhibitor {
+    // systemd's ListInhibitors reply changed shape across versions:
+    // current systems return `a(ssssuu)` — (what, who, why, mode, uid,
+    // pid) — while older ones prepend an `id` string (`a(sssssuu)`).
+    // Deserializing only the old 5-string form failed the whole update
+    // at the sleep-guard verify step ("Signature mismatch: got
+    // `a(ssssuu)`, expected `a(sssssuu)`"). Try the current form
+    // first, then the legacy one.
+    type RowCurrent = (String, String, String, String, u32, u32);
+    type RowLegacy = (String, String, String, String, String, u32, u32);
+    if let Ok(rows) = reply.body().deserialize::<Vec<RowCurrent>>() {
+        return Ok(rows
+            .into_iter()
+            .map(|(what, who, why, mode, uid, pid)| Login1Inhibitor {
                 what,
                 who,
                 why,
                 mode,
                 uid,
                 pid,
-            },
-        )
+            })
+            .collect());
+    }
+    let rows: Vec<RowLegacy> = reply.body().deserialize().map_err(|err| err.to_string())?;
+    Ok(rows
+        .into_iter()
+        .map(|(_id, what, who, why, mode, uid, pid)| Login1Inhibitor {
+            what,
+            who,
+            why,
+            mode,
+            uid,
+            pid,
+        })
         .collect())
 }
 
@@ -3417,6 +3470,26 @@ mod tests {
     }
 
     #[test]
+    fn list_inhibitors_parses_live_systemd_reply() {
+        // Regression: current systemd returns ListInhibitors as
+        // `a(ssssuu)`; deserializing as the legacy `a(sssssuu)` made
+        // every update fail at the sleep-guard verify step with
+        // "Signature mismatch". Skips when no system bus is reachable.
+        let conn = match zbus::blocking::Connection::system() {
+            Ok(conn) => conn,
+            Err(_) => return,
+        };
+        let guard = UpdateSleepGuard {
+            conn: std::sync::Mutex::new(Some(conn)),
+            transient: false,
+        };
+        let rows = list_inhibitors(&guard).expect("live ListInhibitors reply must parse");
+        for row in &rows {
+            assert!(!row.mode.is_empty(), "inhibitor mode parsed: {row:?}");
+        }
+    }
+
+    #[test]
     fn dnf_sleep_guard_skipped_without_graphical_session() {
         let _lock = env_lock();
         let empty_bin = temp_dir("empty-bin-dnf");
@@ -3663,6 +3736,29 @@ mod tests {
                 err: "exit status 1".to_string(),
             }));
         assert!(!db_rejection(&err));
+    }
+
+    #[test]
+    fn parallel_update_lanes_keep_repo_then_aur_order() {
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        let item = |name: &str| UpdateItem {
+            name: name.to_string(),
+            old: "1".to_string(),
+            new: "2".to_string(),
+        };
+        let combined = combine_pending_and_aur(
+            || {
+                ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                vec![item("repo-a"), item("repo-b")]
+            },
+            || {
+                ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                vec![item("aur-a")]
+            },
+        );
+        assert_eq!(ran.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let names: Vec<&str> = combined.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["repo-a", "repo-b", "aur-a"]);
     }
 
     // The doctor an update runs is the CLI that update just moved.

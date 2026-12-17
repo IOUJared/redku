@@ -37,25 +37,12 @@ pub(crate) fn install_qmk(hooks: &super::Hooks) -> Result<(), String> {
     {
         (hooks.package_install)(&[QMK_PACKAGE.to_string()])
     } else {
-        run_status(&["redku-host", "pkg", "install", "--aur", QMK_PACKAGE])
+        (hooks.aur_package_install)(QMK_PACKAGE)
     };
     if code != super::EXIT_OK {
         return Err(format!("package install exited {code}"));
     }
     Ok(())
-}
-
-fn run_status(argv: &[&str]) -> i32 {
-    match std::process::Command::new(argv[0])
-        .args(&argv[1..])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-    {
-        Ok(status) => status.code().unwrap_or(-1),
-        Err(_) => 1,
-    }
 }
 
 pub(crate) fn reload_qmk_udev() -> Result<(), String> {

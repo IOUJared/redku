@@ -18,7 +18,7 @@ pub(crate) fn reconcile_shell_load(check_only: bool, hooks: &super::Hooks) -> su
     let mut live_since: Option<Instant> = None;
     let mut live_pid = 0i32;
     loop {
-        let log = shell_load_log();
+        let log = (hooks.shell_load_log)();
         if is_load_failure(&log) {
             report = log;
             break;
@@ -31,7 +31,10 @@ pub(crate) fn reconcile_shell_load(check_only: bool, hooks: &super::Hooks) -> su
             }
             if live_pid != shells[0].pid {
                 live_pid = shells[0].pid;
-                live_since = Some(now);
+                // Measure the crash window from the process's own start,
+                // not from when doctor first noticed it: a shell already
+                // older than the window has survived it.
+                live_since = Some(observed_since(now, (hooks.shell_proc_age)(shells[0].pid)));
             }
             if now.duration_since(live_since.unwrap_or(now)) >= (hooks.shell_load_stable_window)() {
                 return super::ok_res(redku_i18n::t("the desktop is loaded"));
@@ -113,10 +116,16 @@ pub(crate) fn reconcile_shell_load(check_only: bool, hooks: &super::Hooks) -> su
     ))
 }
 
+/// When this doctor run first observed the shell: adjusted back to the
+/// process's own start when its age is known.
+fn observed_since(now: Instant, age: Option<Duration>) -> Instant {
+    age.and_then(|age| now.checked_sub(age)).unwrap_or(now)
+}
+
 /// The current supervised attempt's combined output. The daemon
 /// truncates it on every start, so a stale failure cannot outlive
 /// its attempt.
-fn shell_load_log() -> String {
+pub(crate) fn shell_load_log() -> String {
     let log = PathBuf::from(crate::sys::xdg("XDG_STATE_HOME", ".local/state"))
         .join("redku/surfaces/shell.log");
     std::fs::read_to_string(log).unwrap_or_default()
@@ -453,5 +462,76 @@ mod tests {
         assert!(is_load_failure("Failed to load configuration"));
         assert!(is_load_failure("Unrecognized pragma"));
         assert!(!is_load_failure("Configuration Loaded"));
+    }
+
+    #[test]
+    fn crash_window_counts_from_process_start() {
+        let now = Instant::now();
+        let earlier = observed_since(now, Some(Duration::from_secs(10)));
+        assert!(now.duration_since(earlier) >= Duration::from_secs(10));
+        assert_eq!(observed_since(now, None), now);
+    }
+
+    fn shell_hooks(window: Duration, age: Option<Duration>) -> super::super::Hooks {
+        super::super::Hooks {
+            shell_load_log: std::rc::Rc::new(String::new),
+            live_shell_instances: std::rc::Rc::new(|| {
+                vec![super::super::shell_instances::ShellInstance {
+                    pid: 4242,
+                    ppid: 1,
+                    config: "shell".to_string(),
+                }]
+            }),
+            shell_proc_age: std::rc::Rc::new(move |_| age),
+            shell_load_stable_window: std::rc::Rc::new(move || window),
+            ..super::super::Hooks::default()
+        }
+    }
+
+    #[test]
+    fn old_shell_clears_the_crash_window_without_sleeping() {
+        // Would fail under the old behaviour: a shell started long before
+        // this doctor run used to wait out the full window (10 s here).
+        let started = Instant::now();
+        let result = reconcile_shell_load(
+            true,
+            &shell_hooks(Duration::from_secs(10), Some(Duration::from_secs(60))),
+        );
+        assert_eq!(result.status, super::super::RecStatus::Ok, "{result:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "waited {:?} for an old shell",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn young_shell_still_waits_out_the_crash_window() {
+        let started = Instant::now();
+        let result = reconcile_shell_load(
+            true,
+            &shell_hooks(Duration::from_millis(150), Some(Duration::ZERO)),
+        );
+        assert_eq!(result.status, super::super::RecStatus::Ok, "{result:?}");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= Duration::from_millis(150),
+            "returned too early: {elapsed:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "waited too long: {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn unknown_shell_age_falls_back_to_the_full_window() {
+        let started = Instant::now();
+        let result = reconcile_shell_load(true, &shell_hooks(Duration::from_millis(150), None));
+        assert_eq!(result.status, super::super::RecStatus::Ok, "{result:?}");
+        assert!(
+            started.elapsed() >= Duration::from_millis(150),
+            "unreadable /proc skipped the crash window"
+        );
     }
 }

@@ -33,6 +33,14 @@ pub const MENU_IFACE: &str = "com.canonical.dbusmenu";
 pub const PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
 pub const DBUS_NAME: &str = "org.freedesktop.DBus";
 pub const MENU_DEBOUNCE: Duration = Duration::from_millis(100);
+/// Upper bound for a single dbusmenu D-Bus call, so an unresponsive app
+/// cannot leave the menu stuck in Loading or stall a tray click.
+pub const MENU_CALL_TIMEOUT: Duration = Duration::from_secs(2);
+/// AboutToShow is only a hint to populate a lazy menu; do not wait long.
+pub const ABOUT_TO_SHOW_TIMEOUT: Duration = Duration::from_millis(800);
+/// Upper bound for a StatusNotifierItem property read or item call, so a
+/// stuck app cannot pin a refresh task or a socket call handler.
+pub const ITEM_CALL_TIMEOUT: Duration = Duration::from_secs(2);
 pub const ICON_TARGET: i32 = 24;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -81,6 +89,13 @@ struct ItemInner {
     item_is_menu: bool,
     menu: Option<TrayMenuItem>,
     menu_path: String,
+    menu_loading: bool,
+    menu_error: bool,
+    /// Bumped for every menu fetch and Menu path change; stale completions
+    /// compare it before writing the tree.
+    menu_generation: u64,
+    refresh_generation: u64,
+    pending_force_menu: bool,
 }
 
 #[derive(Debug)]
@@ -139,6 +154,17 @@ impl TrayItem {
             "itemIsMenu".to_string(),
             serde_json::Value::Bool(inner.item_is_menu),
         );
+        let has_menu = usable_menu_path(&inner.menu_path);
+        map.insert("hasMenu".to_string(), serde_json::Value::Bool(has_menu));
+        if has_menu {
+            map.insert(
+                "menuLoading".to_string(),
+                serde_json::Value::Bool(inner.menu_loading && inner.menu.is_none()),
+            );
+            if inner.menu_error && inner.menu.is_none() {
+                map.insert("menuError".to_string(), serde_json::Value::Bool(true));
+            }
+        }
         if let Some(menu) = &inner.menu {
             map.insert(
                 "menu".to_string(),
@@ -314,7 +340,6 @@ impl TrayShared {
         let shared = Arc::clone(self);
         tokio::spawn(async move {
             shared.refresh_item(&item).await;
-            shared.refresh_menu(&item).await;
         });
     }
 
@@ -378,24 +403,51 @@ impl TrayShared {
     /// Re-reads an item's properties and republishes. The D-Bus read and
     /// icon persistence happen off-lock; only the field swap is guarded.
     pub async fn refresh_item(&self, it: &TrayItem) {
+        self.refresh_item_with_menu_refresh(it, false).await;
+    }
+
+    async fn refresh_item_with_menu_refresh(&self, it: &TrayItem, force_menu: bool) {
         let Some(conn) = self.connection() else {
             return;
         };
-        let reply = conn
-            .call_method(
+        let generation = {
+            let mut inner = it.inner.lock().expect("item lock");
+            inner.refresh_generation = inner.refresh_generation.wrapping_add(1);
+            if force_menu {
+                inner.pending_force_menu = true;
+            }
+            inner.refresh_generation
+        };
+        let reply = match tokio::time::timeout(
+            ITEM_CALL_TIMEOUT,
+            conn.call_method(
                 Some(it.bus_name.as_str()),
                 it.path.as_str(),
                 Some(PROPS_IFACE),
                 "GetAll",
                 &(ITEM_IFACE,),
-            )
-            .await;
-        let Ok(reply) = reply else {
-            return;
+            ),
+        )
+        .await
+        {
+            Ok(Ok(reply)) => reply,
+            _ => {
+                let mut inner = it.inner.lock().expect("item lock");
+                if inner.refresh_generation == generation {
+                    inner.pending_force_menu = false;
+                }
+                return;
+            }
         };
         let props: HashMap<String, OwnedValue> = match reply.body().deserialize() {
             Ok(props) => props,
-            Err(_) => return,
+            Err(_) => {
+                let mut inner = it.inner.lock().expect("item lock");
+                if inner.refresh_generation == generation {
+                    inner.pending_force_menu = false;
+                }
+                return;
+            }
         };
         let icon = resolve_tray_icon(
             &TrayIconInput {
@@ -414,26 +466,45 @@ impl TrayShared {
             },
             &|path| Path::new(path).exists(),
         );
-        let mut icon_path = icon.path.clone();
-        if let Some(rgba) = &icon.rgba {
-            if let Some(png) = rgba_to_png(rgba, icon.w, icon.h) {
-                let path = self
-                    .cache_dir
-                    .join(format!("icon-{}.png", sanitize_key(&it.service)));
-                if std::fs::write(&path, png).is_ok() {
-                    icon_path = path.to_string_lossy().into_owned();
-                }
-            }
-        }
-        let menu_path = props
+        let raw_menu_path = props
             .get("Menu")
             .and_then(|value| match unwrap_value(value) {
                 Value::ObjectPath(path) => Some(path.as_str().to_string()),
                 _ => None,
             })
             .unwrap_or_default();
+        let menu_path = if usable_menu_path(&raw_menu_path) {
+            raw_menu_path
+        } else {
+            String::new()
+        };
+        if self
+            .item_by_service(&it.service)
+            .is_none_or(|current| !std::ptr::eq(Arc::as_ptr(&current), it))
         {
+            return;
+        }
+        let refresh_menu = {
             let mut inner = it.inner.lock().expect("item lock");
+            // A newer signal already started a refresh: this GetAll snapshot
+            // is older and must not overwrite its properties, menu path,
+            // pending force, or cached pixmap file.
+            if inner.refresh_generation != generation {
+                return;
+            }
+            let mut icon_path = icon.path.clone();
+            if let Some(rgba) = &icon.rgba {
+                if let Some(png) = rgba_to_png(rgba, icon.w, icon.h) {
+                    let path = self
+                        .cache_dir
+                        .join(format!("icon-{}.png", sanitize_key(&it.service)));
+                    if std::fs::write(&path, png).is_ok() {
+                        icon_path = path.to_string_lossy().into_owned();
+                    }
+                }
+            }
+            let force = inner.pending_force_menu;
+            inner.pending_force_menu = false;
             inner.id = prop_string(&props, "Id");
             inner.title = prop_string(&props, "Title");
             inner.status = prop_string(&props, "Status");
@@ -445,43 +516,83 @@ impl TrayShared {
                 .unwrap_or_default();
             inner.icon_name = icon.name.clone();
             inner.icon_path = icon_path;
-            if !menu_path.is_empty() {
+            let changed = inner.menu_path != menu_path;
+            if changed {
                 inner.menu_path = menu_path;
+                inner.menu = None;
+                inner.menu_generation = inner.menu_generation.wrapping_add(1);
             }
-        }
+            let needs_fetch =
+                !inner.menu_path.is_empty() && (force || changed || inner.menu.is_none());
+            if needs_fetch {
+                inner.menu_loading = inner.menu.is_none();
+                inner.menu_error = false;
+            } else if inner.menu_path.is_empty() {
+                inner.menu_loading = false;
+                inner.menu_error = false;
+            }
+            needs_fetch
+        };
         self.publish();
+        if refresh_menu
+            && self
+                .item_by_service(&it.service)
+                .is_some_and(|current| std::ptr::eq(Arc::as_ptr(&current), it))
+        {
+            self.refresh_menu(it).await;
+        }
     }
 
     /// Fetches the whole dbusmenu layout and republishes.
     pub async fn refresh_menu(&self, it: &TrayItem) {
-        let (bus, menu_path) = {
-            let inner = it.inner.lock().expect("item lock");
-            (it.bus_name.clone(), inner.menu_path.clone())
+        self.refresh_menu_with_timeout(it, MENU_CALL_TIMEOUT).await;
+    }
+
+    async fn refresh_menu_with_timeout(&self, it: &TrayItem, timeout: Duration) {
+        let (bus, menu_path, generation) = {
+            let mut inner = it.inner.lock().expect("item lock");
+            inner.menu_generation = inner.menu_generation.wrapping_add(1);
+            (
+                it.bus_name.clone(),
+                inner.menu_path.clone(),
+                inner.menu_generation,
+            )
         };
-        if menu_path.is_empty() {
+        if !usable_menu_path(&menu_path) {
+            let mut inner = it.inner.lock().expect("item lock");
+            if inner.menu_generation == generation {
+                inner.menu_loading = false;
+                inner.menu_error = false;
+            }
             return;
         }
-        let Some(conn) = self.connection() else {
+        let result = match self.connection() {
+            Some(conn) if timeout == MENU_CALL_TIMEOUT => {
+                fetch_menu_layout(&conn, &bus, &menu_path).await
+            }
+            Some(conn) => fetch_menu_layout_with_timeout(&conn, &bus, &menu_path, timeout).await,
+            None => Err("tray: no bus connection".to_string()),
+        };
+        let mut inner = it.inner.lock().expect("item lock");
+        // A newer Menu path superseded this fetch while it was in flight.
+        if inner.menu_path != menu_path || inner.menu_generation != generation {
             return;
-        };
-        let reply = conn
-            .call_method(
-                Some(bus.as_str()),
-                menu_path.as_str(),
-                Some(MENU_IFACE),
-                "GetLayout",
-                &(0i32, -1i32, Vec::<String>::new()),
-            )
-            .await;
-        let Ok(reply) = reply else {
-            return;
-        };
-        let (_revision, layout): (u32, OwnedValue) = match reply.body().deserialize() {
-            Ok(pair) => pair,
-            Err(_) => return,
-        };
-        let menu = parse_menu_node(&layout);
-        it.inner.lock().expect("item lock").menu = menu;
+        }
+        match result {
+            Ok(menu) => {
+                inner.menu = Some(menu);
+                inner.menu_loading = false;
+                inner.menu_error = false;
+            }
+            Err(err) => {
+                inner.menu_loading = false;
+                if inner.menu.is_none() {
+                    inner.menu_error = true;
+                    eprintln!("redku-shell: tray menu {menu_path}: {err}");
+                }
+            }
+        }
+        drop(inner);
         self.publish();
     }
 
@@ -593,14 +704,18 @@ impl TrayShared {
         let path = item.path.clone();
         let member = member.to_string();
         self.run_blocking(move || async move {
-            conn.call_method(
-                Some(bus.as_str()),
-                path.as_str(),
-                Some(ITEM_IFACE),
-                member.as_str(),
-                &(x, y),
+            tokio::time::timeout(
+                ITEM_CALL_TIMEOUT,
+                conn.call_method(
+                    Some(bus.as_str()),
+                    path.as_str(),
+                    Some(ITEM_IFACE),
+                    member.as_str(),
+                    &(x, y),
+                ),
             )
             .await
+            .map_err(|_| format!("tray: {member} timed out"))?
             .map(|_| ())
             .map_err(|err| err.to_string())
         })
@@ -617,14 +732,18 @@ impl TrayShared {
         let path = item.path.clone();
         let orientation = orientation.to_string();
         self.run_blocking(move || async move {
-            conn.call_method(
-                Some(bus.as_str()),
-                path.as_str(),
-                Some(ITEM_IFACE),
-                "Scroll",
-                &(delta, orientation.as_str()),
+            tokio::time::timeout(
+                ITEM_CALL_TIMEOUT,
+                conn.call_method(
+                    Some(bus.as_str()),
+                    path.as_str(),
+                    Some(ITEM_IFACE),
+                    "Scroll",
+                    &(delta, orientation.as_str()),
+                ),
             )
             .await
+            .map_err(|_| "tray: Scroll timed out".to_string())?
             .map(|_| ())
             .map_err(|err| err.to_string())
         })
@@ -645,16 +764,19 @@ impl TrayShared {
             item.owner.clone()
         };
         self.run_blocking(move || async move {
-            let reply = conn
-                .call_method(
+            let reply = tokio::time::timeout(
+                ITEM_CALL_TIMEOUT,
+                conn.call_method(
                     Some(DBUS_NAME),
                     "/org/freedesktop/DBus",
                     Some(DBUS_NAME),
                     "GetConnectionUnixProcessID",
                     &(name.as_str(),),
-                )
-                .await
-                .map_err(|err| err.to_string())?;
+                ),
+            )
+            .await
+            .map_err(|_| "tray: pid lookup timed out".to_string())?
+            .map_err(|err| err.to_string())?;
             reply
                 .body()
                 .deserialize::<u32>()
@@ -689,7 +811,7 @@ impl TrayShared {
             let inner = item.inner.lock().expect("item lock");
             (item.bus_name.clone(), inner.menu_path.clone())
         };
-        if menu_path.is_empty() {
+        if !usable_menu_path(&menu_path) {
             return Err(format!("no menu for {service}"));
         }
         let conn = self
@@ -710,61 +832,90 @@ impl TrayShared {
                 .map_err(|err| err.to_string())?
                 .build(&(id, "clicked", Value::I32(0), timestamp))
                 .map_err(|err| err.to_string())?;
-            conn.send(&message).await.map_err(|err| err.to_string())
+            tokio::time::timeout(ITEM_CALL_TIMEOUT, conn.send(&message))
+                .await
+                .map_err(|_| "tray: menu Event timed out".to_string())?
+                .map_err(|err| err.to_string())
         })
     }
 
     /// Asks the item's dbusmenu to populate itself, then re-reads the
     /// layout. The AboutToShow error is ignored, as in Go.
     pub fn about_to_show(&self, service: &str) -> Result<(), String> {
+        self.about_to_show_with_timeout(service, MENU_CALL_TIMEOUT, ABOUT_TO_SHOW_TIMEOUT)
+    }
+
+    fn about_to_show_with_timeout(
+        &self,
+        service: &str,
+        layout_timeout: Duration,
+        show_timeout: Duration,
+    ) -> Result<(), String> {
+        let Some(conn) = self.connection() else {
+            return Err("tray: no bus connection".to_string());
+        };
         let Some(item) = self.item_by_service(service) else {
             return Err(format!("no menu for {service}"));
         };
-        let (bus, menu_path) = {
-            let inner = item.inner.lock().expect("item lock");
-            (item.bus_name.clone(), inner.menu_path.clone())
+        let (bus, menu_path, generation) = {
+            let mut inner = item.inner.lock().expect("item lock");
+            if !usable_menu_path(&inner.menu_path) {
+                return Err(format!("no menu for {service}"));
+            }
+            if inner.menu.is_none() {
+                inner.menu_loading = true;
+                inner.menu_error = false;
+            }
+            inner.menu_generation = inner.menu_generation.wrapping_add(1);
+            (
+                item.bus_name.clone(),
+                inner.menu_path.clone(),
+                inner.menu_generation,
+            )
         };
-        if menu_path.is_empty() {
-            return Err(format!("no menu for {service}"));
-        }
-        let conn = self
-            .connection()
-            .ok_or_else(|| "tray: no bus connection".to_string())?;
+        self.publish();
         let bus2 = bus.clone();
         let path2 = menu_path.clone();
-        let item2 = Arc::clone(&item);
-        self.run_blocking(move || async move {
-            let _ = conn
-                .call_method(
+        let layout_path = menu_path.clone();
+        let result = self.run_blocking(move || async move {
+            let _ = tokio::time::timeout(
+                show_timeout,
+                conn.call_method(
                     Some(bus2.as_str()),
                     path2.as_str(),
                     Some(MENU_IFACE),
                     "AboutToShow",
                     &(0i32,),
-                )
-                .await;
-            let reply = conn
-                .call_method(
-                    Some(bus.as_str()),
-                    menu_path.as_str(),
-                    Some(MENU_IFACE),
-                    "GetLayout",
-                    &(0i32, -1i32, Vec::<String>::new()),
-                )
-                .await;
-            match reply {
-                Ok(reply) => {
-                    let (_rev, layout): (u32, OwnedValue) =
-                        reply.body().deserialize().map_err(|err| err.to_string())?;
-                    let menu = parse_menu_node(&layout);
-                    item2.inner.lock().expect("item lock").menu = menu;
-                    Ok(())
+                ),
+            )
+            .await;
+            fetch_menu_layout_with_timeout(&conn, &bus, &layout_path, layout_timeout).await
+        });
+        let mut inner = item.inner.lock().expect("item lock");
+        let still_current = inner.menu_path == menu_path && inner.menu_generation == generation;
+        match result {
+            Ok(menu) => {
+                if still_current {
+                    inner.menu = Some(menu);
+                    inner.menu_loading = false;
+                    inner.menu_error = false;
                 }
-                Err(err) => Err(err.to_string()),
+                drop(inner);
+                self.publish();
+                Ok(())
             }
-        })?;
-        self.publish();
-        Ok(())
+            Err(err) => {
+                if still_current {
+                    inner.menu_loading = false;
+                    if inner.menu.is_none() {
+                        inner.menu_error = true;
+                    }
+                }
+                drop(inner);
+                self.publish();
+                Err(err)
+            }
+        }
     }
 }
 
@@ -951,8 +1102,12 @@ pub async fn start_tray(daemon: &Daemon) -> Option<Arc<TrayShared>> {
 }
 
 fn register_tray_calls(daemon: &Daemon, shared: &Arc<TrayShared>) {
+    // Tray interactions are independent best-effort D-Bus actions, bounded by
+    // their own timeouts; a slow item must not stall later tray clicks queued
+    // on the same UI control connection. They opt into concurrent execution
+    // while state-mutating calls keep their per-connection order.
     let s = Arc::clone(shared);
-    daemon.register_call("tray.activate", move |raw| {
+    daemon.register_concurrent_call("tray.activate", move |raw| {
         let args = tray_point(&raw);
         let pid = s.item_pid(&args.service);
         let window = s.tray_window(pid);
@@ -963,19 +1118,19 @@ fn register_tray_calls(daemon: &Daemon, shared: &Arc<TrayShared>) {
             .map(|_| serde_json::Value::Null)
     });
     let s = Arc::clone(shared);
-    daemon.register_call("tray.secondaryActivate", move |raw| {
+    daemon.register_concurrent_call("tray.secondaryActivate", move |raw| {
         let args = tray_point(&raw);
         s.item_call_points(&args.service, "SecondaryActivate", args.x, args.y)
             .map(|_| serde_json::Value::Null)
     });
     let s = Arc::clone(shared);
-    daemon.register_call("tray.contextMenu", move |raw| {
+    daemon.register_concurrent_call("tray.contextMenu", move |raw| {
         let args = tray_point(&raw);
         s.item_call_points(&args.service, "ContextMenu", args.x, args.y)
             .map(|_| serde_json::Value::Null)
     });
     let s = Arc::clone(shared);
-    daemon.register_call("tray.scroll", move |raw| {
+    daemon.register_concurrent_call("tray.scroll", move |raw| {
         let service = raw
             .get("service")
             .and_then(|value| value.as_str())
@@ -995,7 +1150,7 @@ fn register_tray_calls(daemon: &Daemon, shared: &Arc<TrayShared>) {
             .map(|_| serde_json::Value::Null)
     });
     let s = Arc::clone(shared);
-    daemon.register_call("tray.menuEvent", move |raw| {
+    daemon.register_concurrent_call("tray.menuEvent", move |raw| {
         let service = raw
             .get("service")
             .and_then(|value| value.as_str())
@@ -1009,7 +1164,7 @@ fn register_tray_calls(daemon: &Daemon, shared: &Arc<TrayShared>) {
             .map(|_| serde_json::Value::Null)
     });
     let s = Arc::clone(shared);
-    daemon.register_call("tray.aboutToShow", move |raw| {
+    daemon.register_concurrent_call("tray.aboutToShow", move |raw| {
         let service = raw
             .get("service")
             .and_then(|value| value.as_str())
@@ -1039,8 +1194,28 @@ fn tray_point(raw: &serde_json::Value) -> TrayPointArgs {
 
 // --- signals ---
 
+#[cfg(test)]
 async fn next_message(stream: &mut MessageStream) -> Option<zbus::Result<Message>> {
     std::future::poll_fn(move |cx| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+/// Wakes when any stream in `streams` yields a message, polling round-robin
+/// from `start`. `None` means that stream has closed and can be dropped.
+async fn next_signal(
+    streams: &mut [MessageStream],
+    start: usize,
+) -> (usize, Option<zbus::Result<Message>>) {
+    let len = streams.len();
+    std::future::poll_fn(|cx| {
+        for offset in 0..len {
+            let index = (start + offset) % len;
+            if let std::task::Poll::Ready(item) = Pin::new(&mut streams[index]).poll_next(cx) {
+                return std::task::Poll::Ready((index, item));
+            }
+        }
+        std::task::Poll::Pending
+    })
+    .await
 }
 
 async fn watch_signals(shared: Arc<TrayShared>, conn: Connection, is_watcher: bool) {
@@ -1067,6 +1242,9 @@ async fn watch_signals(shared: Arc<TrayShared>, conn: Connection, is_watcher: bo
     if let Some(rule) = rule(MENU_IFACE, None, None) {
         rules.push(rule);
     }
+    if let Some(rule) = rule(PROPS_IFACE, Some("PropertiesChanged"), None) {
+        rules.push(rule);
+    }
     if let Some(rule) = rule(DBUS_NAME, Some("NameOwnerChanged"), Some(DBUS_NAME)) {
         rules.push(rule);
     }
@@ -1083,20 +1261,28 @@ async fn watch_signals(shared: Arc<TrayShared>, conn: Connection, is_watcher: bo
     if streams.is_empty() {
         return;
     }
-    // Signals are low-rate; poll each stream with a short timeout in
-    // rotation (tokio::select! would need a fixed arity over streams).
+    // Wait on every stream at once instead of timing out each one in turn:
+    // an idle tray then sleeps until the bus wakes it (the former 5 ms
+    // timeout-plus-sleep loop woke this task ~180 times a second).
+    let mut next = 0usize;
     loop {
-        let mut handled = false;
-        for stream in &mut streams {
-            if let Ok(Some(Ok(message))) =
-                tokio::time::timeout(Duration::from_millis(5), next_message(stream)).await
-            {
+        let (index, item) = next_signal(&mut streams, next).await;
+        match item {
+            Some(Ok(message)) => {
                 dispatch_signal(&shared, &message).await;
-                handled = true;
+                next = (index + 1) % streams.len();
             }
-        }
-        if !handled {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            Some(Err(_)) => {
+                // A single malformed message must not stop later signals.
+                next = (index + 1) % streams.len();
+            }
+            None => {
+                drop(streams.remove(index));
+                if streams.is_empty() {
+                    return;
+                }
+                next = index % streams.len();
+            }
         }
     }
 }
@@ -1145,16 +1331,40 @@ async fn dispatch_signal(shared: &Arc<TrayShared>, message: &Message) {
         }
         return;
     }
-    if let Some(rest) = full.strip_prefix(&format!("{ITEM_IFACE}.")) {
+    if full == format!("{PROPS_IFACE}.PropertiesChanged") {
         if let Some(item) = shared.item_by_sender(&sender) {
-            if rest == "NewMenu" {
-                shared.schedule_menu(item);
-            } else {
-                let shared = Arc::clone(shared);
-                tokio::spawn(async move {
-                    shared.refresh_item(&item).await;
-                });
+            if let Ok((iface, changed, invalidated)) =
+                message
+                    .body()
+                    .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
+            {
+                if iface == ITEM_IFACE && (!changed.is_empty() || !invalidated.is_empty()) {
+                    let menu_changed =
+                        changed.contains_key("Menu") || invalidated.iter().any(|p| p == "Menu");
+                    let shared = Arc::clone(shared);
+                    tokio::spawn(async move {
+                        shared
+                            .refresh_item_with_menu_refresh(&item, menu_changed)
+                            .await;
+                    });
+                }
             }
+        }
+        return;
+    }
+    if let Some(rest) = full.strip_prefix(&format!("{ITEM_IFACE}.")) {
+        // NewMenu and the New* property hints all mean "re-read the item's
+        // properties", so route NewMenu through refresh_item too: only
+        // refresh_item reparses the Menu path, clears a stale tree, and
+        // fetches the new path. refresh_menu alone would use a cached path.
+        if let Some(item) = shared.item_by_sender(&sender) {
+            let shared = Arc::clone(shared);
+            let force_menu = rest == "NewMenu";
+            tokio::spawn(async move {
+                shared
+                    .refresh_item_with_menu_refresh(&item, force_menu)
+                    .await;
+            });
         }
         return;
     }
@@ -1516,6 +1726,89 @@ fn dict_get<'v>(value: &'v Value<'static>, key: &str) -> Option<&'v Value<'stati
             }
         }),
         _ => None,
+    }
+}
+
+/// A dbusmenu `Menu` path is usable only when it names a real object path;
+/// the StatusNotifierItem spec uses `/NO_DBUSMENU` as its "no menu" sentinel.
+pub fn usable_menu_path(path: &str) -> bool {
+    !path.is_empty() && path != "/NO_DBUSMENU" && valid_object_path(path)
+}
+
+type MenuProps = HashMap<String, OwnedValue>;
+type MenuNode = (i32, MenuProps, Vec<OwnedValue>);
+type MenuLayoutReply = (u32, MenuNode);
+
+/// Fetches and parses `com.canonical.dbusmenu.GetLayout`. The reply signature
+/// is `u(ia{sv}av)`; deserializing the layout into `OwnedValue` expects a
+/// variant (`v`) and fails with a signature mismatch, leaving every tray menu
+/// empty. The typed tuple matches the real signature and parses every node.
+pub async fn fetch_menu_layout(
+    conn: &Connection,
+    bus: &str,
+    menu_path: &str,
+) -> Result<TrayMenuItem, String> {
+    fetch_menu_layout_with_timeout(conn, bus, menu_path, MENU_CALL_TIMEOUT).await
+}
+
+async fn fetch_menu_layout_with_timeout(
+    conn: &Connection,
+    bus: &str,
+    menu_path: &str,
+    timeout: Duration,
+) -> Result<TrayMenuItem, String> {
+    let reply = tokio::time::timeout(
+        timeout,
+        conn.call_method(
+            Some(bus),
+            menu_path,
+            Some(MENU_IFACE),
+            "GetLayout",
+            &(0i32, -1i32, Vec::<String>::new()),
+        ),
+    )
+    .await
+    .map_err(|_| format!("GetLayout timed out after {}ms", timeout.as_millis()))?
+    .map_err(|err| err.to_string())?;
+    let (_revision, (id, props, children)): MenuLayoutReply = reply
+        .body()
+        .deserialize()
+        .map_err(|err| format!("GetLayout reply: {err}"))?;
+    Ok(parse_menu_owned_node(id, &props, &children))
+}
+
+fn parse_menu_owned_node(id: i32, props: &MenuProps, children: &[OwnedValue]) -> TrayMenuItem {
+    let get_string = |key: &str| -> String {
+        props
+            .get(key)
+            .map(|value| value_string(value))
+            .unwrap_or_default()
+    };
+    let get_bool = |key: &str, default: bool| -> bool {
+        props
+            .get(key)
+            .map(|value| match unwrap_value(value) {
+                Value::Bool(flag) => *flag,
+                _ => default,
+            })
+            .unwrap_or(default)
+    };
+    TrayMenuItem {
+        id,
+        label: get_string("label"),
+        menu_type: get_string("type"),
+        toggle_type: get_string("toggle-type"),
+        icon_name: get_string("icon-name"),
+        enabled: get_bool("enabled", true),
+        visible: get_bool("visible", true),
+        toggle_state: props
+            .get("toggle-state")
+            .map(|value| value_int(value))
+            .unwrap_or(0),
+        children: children
+            .iter()
+            .filter_map(|child| parse_menu_node(child))
+            .collect(),
     }
 }
 
@@ -2019,3 +2312,816 @@ mod tests {
         wait_signal(&mut signals, "StatusNotifierItemUnregistered", &want2).await;
     }
 }
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct MenuState {
+        about_shown: bool,
+        events: Vec<(i32, String)>,
+    }
+
+    #[derive(Default)]
+    struct SniState {
+        menu_path: String,
+    }
+
+    struct MockItem {
+        state: Arc<Mutex<SniState>>,
+    }
+    #[interface(name = "org.kde.StatusNotifierItem")]
+    impl MockItem {
+        #[zbus(property)]
+        fn id(&self) -> String {
+            "mock".into()
+        }
+        #[zbus(property)]
+        fn title(&self) -> String {
+            "Mock".into()
+        }
+        #[zbus(property)]
+        fn status(&self) -> String {
+            "Active".into()
+        }
+        #[zbus(property)]
+        fn menu(&self) -> zbus::zvariant::OwnedObjectPath {
+            let path = self.state.lock().unwrap().menu_path.clone();
+            let path = if usable_menu_path(&path) {
+                path
+            } else {
+                "/NO_DBUSMENU".to_string()
+            };
+            zbus::zvariant::ObjectPath::try_from(path.as_str())
+                .unwrap()
+                .into()
+        }
+    }
+
+    struct MockMenu {
+        state: Arc<Mutex<MenuState>>,
+        label: Option<&'static str>,
+    }
+
+    type MockLayoutReply = (u32, (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>));
+
+    #[interface(name = "com.canonical.dbusmenu")]
+    impl MockMenu {
+        fn get_layout(&self, _parent: i32, _depth: i32, _names: Vec<String>) -> MockLayoutReply {
+            let mut root_props: HashMap<String, OwnedValue> = HashMap::new();
+            root_props.insert(
+                "children-display".into(),
+                OwnedValue::try_from(Value::from("submenu")).unwrap(),
+            );
+            let mut child_props: HashMap<String, OwnedValue> = HashMap::new();
+            let label = match self.label {
+                Some(label) => label,
+                None if self.state.lock().unwrap().about_shown => "Start updated",
+                None => "Start",
+            };
+            child_props.insert(
+                "label".into(),
+                OwnedValue::try_from(Value::from(label)).unwrap(),
+            );
+            child_props.insert("enabled".into(), true.into());
+            child_props.insert(
+                "toggle-type".into(),
+                OwnedValue::try_from(Value::from("checkmark")).unwrap(),
+            );
+            child_props.insert("toggle-state".into(), 1i32.into());
+            child_props.insert(
+                "icon-name".into(),
+                OwnedValue::try_from(Value::from("emblem")).unwrap(),
+            );
+            let child = (2i32, child_props, Vec::<OwnedValue>::new());
+            let child_value = OwnedValue::try_from(Value::new(child)).unwrap();
+            let mut sep_props: HashMap<String, OwnedValue> = HashMap::new();
+            sep_props.insert(
+                "type".into(),
+                OwnedValue::try_from(Value::from("separator")).unwrap(),
+            );
+            let sep = (3i32, sep_props, Vec::<OwnedValue>::new());
+            let sep_value = OwnedValue::try_from(Value::new(sep)).unwrap();
+            (1u32, (0i32, root_props, vec![child_value, sep_value]))
+        }
+
+        fn about_to_show(&self, _id: i32) -> bool {
+            self.state.lock().unwrap().about_shown = true;
+            false
+        }
+
+        fn event(&self, id: i32, event_id: String, _data: OwnedValue, _timestamp: u32) {
+            self.state.lock().unwrap().events.push((id, event_id));
+        }
+    }
+
+    pub(super) struct Reap(std::process::Child);
+    impl Drop for Reap {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    pub(super) async fn throwaway_bus() -> (String, Reap) {
+        use std::io::BufRead as _;
+        let mut daemon = std::process::Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("dbus-daemon");
+        let mut stdout = std::io::BufReader::new(daemon.stdout.take().unwrap());
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        (line.trim().to_string(), Reap(daemon))
+    }
+
+    #[test]
+    fn tray_calls_opt_into_concurrent_execution() {
+        let daemon = Daemon::new_shared();
+        let shared = Arc::new(TrayShared::new(
+            Arc::new(StateTopic::new()),
+            std::env::temp_dir().join("redku-tray-concurrency-test"),
+        ));
+        register_tray_calls(&daemon, &shared);
+        for method in [
+            "tray.activate",
+            "tray.secondaryActivate",
+            "tray.contextMenu",
+            "tray.scroll",
+            "tray.menuEvent",
+            "tray.aboutToShow",
+        ] {
+            assert_eq!(
+                daemon.calls.order(method),
+                crate::topics::CallOrder::Concurrent,
+                "{method} must not serialize connection-ordered state calls"
+            );
+        }
+    }
+
+    #[test]
+    fn usable_menu_path_rejects_missing_and_sentinel() {
+        assert!(usable_menu_path("/MenuBar"));
+        assert!(usable_menu_path("/org/ayatana/NotificationItem/steam/Menu"));
+        assert!(!usable_menu_path(""));
+        assert!(!usable_menu_path("/NO_DBUSMENU"));
+        assert!(!usable_menu_path("relative/path"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tray_menu_layout_loads_about_to_show_refreshes_and_events_dispatch() {
+        if std::env::var_os("PATH").is_none_or(|paths| {
+            !std::env::split_paths(&paths).any(|d| d.join("dbus-daemon").is_file())
+        }) {
+            eprintln!("dbus-daemon not installed; skipping tray menu regression test");
+            return;
+        }
+        let (addr, _reap) = throwaway_bus().await;
+        let state = Arc::new(Mutex::new(MenuState::default()));
+        let sni = Arc::new(Mutex::new(SniState {
+            menu_path: "/org/example/Menu".into(),
+        }));
+        let app_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .serve_at(
+                "/StatusNotifierItem",
+                MockItem {
+                    state: Arc::clone(&sni),
+                },
+            )
+            .unwrap()
+            .serve_at(
+                "/org/example/Menu",
+                MockMenu {
+                    state: Arc::clone(&state),
+                    label: None,
+                },
+            )
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let app_name = app_conn.unique_name().unwrap().as_str().to_string();
+
+        let watcher_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let shared = Arc::new(TrayShared::new(
+            Arc::new(StateTopic::new()),
+            std::env::temp_dir().join("redku-tray-menu-test"),
+        ));
+        shared.install_connection(watcher_conn);
+        let key = format!("{app_name}/StatusNotifierItem");
+        shared.add_item(&key, &app_name).await;
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        let menu = loop {
+            let found = shared
+                .item_by_service(&key)
+                .and_then(|it| it.inner.lock().unwrap().menu.clone());
+            if found.is_some() {
+                break found.unwrap();
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "tray menu was never populated from GetLayout"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        };
+        assert_eq!(menu.children.len(), 2, "both menu rows parsed");
+        assert_eq!(menu.children[0].label, "Start");
+        assert!(menu.children[0].enabled);
+        assert_eq!(menu.children[0].toggle_type, "checkmark");
+        assert_eq!(menu.children[0].toggle_state, 1);
+        assert_eq!(menu.children[0].icon_name, "emblem");
+        assert_eq!(menu.children[1].menu_type, "separator");
+
+        let item = shared.item_by_service(&key).unwrap();
+        let view = item.view();
+        assert_eq!(view["hasMenu"], true);
+        assert_eq!(view["menuLoading"], false);
+        assert_eq!(view["menu"]["children"][0]["label"], "Start");
+
+        // AboutToShow refreshes the layout and publishes the new tree.
+        shared.about_to_show(&key).expect("about_to_show");
+        let menu = shared
+            .item_by_service(&key)
+            .unwrap()
+            .inner
+            .lock()
+            .unwrap()
+            .menu
+            .clone()
+            .unwrap();
+        assert_eq!(menu.children[0].label, "Start updated");
+
+        // Clicking a menu row forwards dbusmenu Event(id, "clicked", ...).
+        shared.menu_event(&key, 2).expect("menu_event");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            let got = state.lock().unwrap().events.clone();
+            if !got.is_empty() {
+                assert_eq!(got[0], (2, "clicked".to_string()));
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "menu_event did not reach the dbusmenu"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    async fn wait_view(
+        shared: &Arc<TrayShared>,
+        key: &str,
+        what: &str,
+        check: impl Fn(&serde_json::Value) -> bool,
+    ) -> serde_json::Value {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(item) = shared.item_by_service(key) {
+                let view = item.view();
+                if check(&view) {
+                    return view;
+                }
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for tray view: {what}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn tray_menu_path_changes_via_properties_changed_and_new_menu() {
+        if std::env::var_os("PATH").is_none_or(|paths| {
+            !std::env::split_paths(&paths).any(|d| d.join("dbus-daemon").is_file())
+        }) {
+            eprintln!("dbus-daemon not installed; skipping tray menu regression test");
+            return;
+        }
+        let (addr, _reap) = throwaway_bus().await;
+        let state = Arc::new(Mutex::new(MenuState::default()));
+        let sni = Arc::new(Mutex::new(SniState {
+            // Starts as the SNI spec "no menu" sentinel.
+            menu_path: "/NO_DBUSMENU".into(),
+        }));
+        let app_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .serve_at(
+                "/StatusNotifierItem",
+                MockItem {
+                    state: Arc::clone(&sni),
+                },
+            )
+            .unwrap()
+            .serve_at(
+                "/org/example/MenuA",
+                MockMenu {
+                    state: Arc::clone(&state),
+                    label: Some("First"),
+                },
+            )
+            .unwrap()
+            .serve_at(
+                "/org/example/MenuB",
+                MockMenu {
+                    state: Arc::clone(&state),
+                    label: Some("Second"),
+                },
+            )
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let app_name = app_conn.unique_name().unwrap().as_str().to_string();
+        let watcher_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let shared = Arc::new(TrayShared::new(
+            Arc::new(StateTopic::new()),
+            std::env::temp_dir().join("redku-tray-menu-test"),
+        ));
+        *shared.is_watcher.lock().unwrap() = true;
+        shared.install_connection(watcher_conn.clone());
+        let watch_shared = Arc::clone(&shared);
+        tokio::spawn(async move {
+            watch_signals(watch_shared, watcher_conn, true).await;
+        });
+        let key = format!("{app_name}/StatusNotifierItem");
+        shared.add_item(&key, &app_name).await;
+
+        let view = wait_view(&shared, &key, "sentinel item", |v| {
+            v["title"] == "Mock" && v["hasMenu"] == false
+        })
+        .await;
+        assert!(view.get("menu").is_none(), "sentinel must have no menu");
+        assert!(view.get("menuLoading").is_none() || view["menuLoading"] == false);
+
+        // A PropertiesChanged for Menu on an item that previously had no
+        // usable path must be picked up and populate the menu.
+        sni.lock().unwrap().menu_path = "/org/example/MenuA".into();
+        let mut changed: HashMap<String, OwnedValue> = HashMap::new();
+        changed.insert(
+            "Menu".into(),
+            OwnedValue::try_from(Value::from("/org/example/MenuA")).unwrap(),
+        );
+        app_conn
+            .emit_signal(
+                None::<&str>,
+                "/StatusNotifierItem",
+                PROPS_IFACE,
+                "PropertiesChanged",
+                &(ITEM_IFACE, changed, Vec::<String>::new()),
+            )
+            .await
+            .unwrap();
+        let view = wait_view(&shared, &key, "MenuA loaded", |v| {
+            v["menu"]["children"][0]["label"] == "First"
+        })
+        .await;
+        assert_eq!(view["hasMenu"], true);
+        assert_eq!(view["menuLoading"], false);
+
+        // Changing the Menu path and emitting only NewMenu must re-read the
+        // Menu property (refresh_item), clear the old tree, and fetch MenuB.
+        sni.lock().unwrap().menu_path = "/org/example/MenuB".into();
+        app_conn
+            .emit_signal(
+                None::<&str>,
+                "/StatusNotifierItem",
+                ITEM_IFACE,
+                "NewMenu",
+                &(),
+            )
+            .await
+            .unwrap();
+        let view = wait_view(&shared, &key, "MenuB loaded after NewMenu", |v| {
+            v["menu"]["children"][0]["label"] == "Second"
+        })
+        .await;
+        assert_eq!(view["hasMenu"], true);
+        assert_eq!(view["menuLoading"], false);
+
+        // Dropping back to the sentinel clears hasMenu and the stale tree.
+        sni.lock().unwrap().menu_path = "/NO_DBUSMENU".into();
+        let mut changed: HashMap<String, OwnedValue> = HashMap::new();
+        changed.insert(
+            "Menu".into(),
+            OwnedValue::try_from(Value::from("/NO_DBUSMENU")).unwrap(),
+        );
+        app_conn
+            .emit_signal(
+                None::<&str>,
+                "/StatusNotifierItem",
+                PROPS_IFACE,
+                "PropertiesChanged",
+                &(ITEM_IFACE, changed, Vec::<String>::new()),
+            )
+            .await
+            .unwrap();
+        let view = wait_view(&shared, &key, "menu cleared", |v| v["hasMenu"] == false).await;
+        assert!(view.get("menu").is_none(), "sentinel must clear stale tree");
+    }
+
+    struct HangingMenu;
+
+    #[interface(name = "com.canonical.dbusmenu")]
+    impl HangingMenu {
+        async fn get_layout(
+            &self,
+            _parent: i32,
+            _depth: i32,
+            _names: Vec<String>,
+        ) -> MockLayoutReply {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            (1u32, (0i32, HashMap::new(), Vec::<OwnedValue>::new()))
+        }
+
+        async fn about_to_show(&self, _id: i32) -> bool {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            false
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn tray_menu_timeout_reports_error_and_removed_item_does_not_hang() {
+        if std::env::var_os("PATH").is_none_or(|paths| {
+            !std::env::split_paths(&paths).any(|d| d.join("dbus-daemon").is_file())
+        }) {
+            eprintln!("dbus-daemon not installed; skipping tray menu regression test");
+            return;
+        }
+        let (addr, _reap) = throwaway_bus().await;
+        let sni = Arc::new(Mutex::new(SniState {
+            menu_path: "/NO_DBUSMENU".into(),
+        }));
+        let app_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .serve_at(
+                "/StatusNotifierItem",
+                MockItem {
+                    state: Arc::clone(&sni),
+                },
+            )
+            .unwrap()
+            .serve_at("/Hang", HangingMenu)
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let app_name = app_conn.unique_name().unwrap().as_str().to_string();
+        let watcher_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let shared = Arc::new(TrayShared::new(
+            Arc::new(StateTopic::new()),
+            std::env::temp_dir().join("redku-tray-menu-test"),
+        ));
+        shared.install_connection(watcher_conn);
+        let key = format!("{app_name}/StatusNotifierItem");
+        shared.add_item(&key, &app_name).await;
+        wait_view(&shared, &key, "item registered", |v| {
+            v["title"] == "Mock" && v["hasMenu"] == false
+        })
+        .await;
+        let item = shared.item_by_service(&key).unwrap();
+        {
+            let mut inner = item.inner.lock().unwrap();
+            inner.menu_path = "/Hang".into();
+            inner.menu = None;
+            inner.menu_loading = true;
+            inner.menu_error = false;
+            inner.menu_generation = inner.menu_generation.wrapping_add(1);
+        }
+
+        let started = std::time::Instant::now();
+        shared
+            .refresh_menu_with_timeout(&item, Duration::from_millis(60))
+            .await;
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "a hanging GetLayout must time out promptly"
+        );
+        let view = item.view();
+        assert_eq!(view["hasMenu"], true);
+        assert_eq!(view["menuLoading"], false, "must not stay Loading");
+        assert_eq!(view["menuError"], true, "failure is surfaced");
+        assert!(view.get("menu").is_none());
+
+        let started = std::time::Instant::now();
+        let err = shared
+            .about_to_show_with_timeout(&key, Duration::from_millis(60), Duration::from_millis(60))
+            .expect_err("hanging menu must return an error");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "aboutToShow must not block the bar: {err}"
+        );
+        let view = item.view();
+        assert_eq!(view["menuLoading"], false);
+        assert_eq!(view["menuError"], true);
+
+        // An item disappearing mid-menu releases cleanly: pending debounced
+        // work is dropped and calls fail immediately instead of hanging.
+        shared.schedule_menu(Arc::clone(&item));
+        shared.remove_key(&key);
+        assert!(shared.service_list().is_empty());
+        assert!(shared.about_to_show(&key).is_err());
+        assert!(shared.menu_event(&key, 2).is_err());
+        tokio::time::sleep(MENU_DEBOUNCE + Duration::from_millis(80)).await;
+        assert!(
+            shared.service_list().is_empty(),
+            "in-flight menu refresh resurrected a removed tray item"
+        );
+    }
+
+    struct TimedProps {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+        first_started: Arc<tokio::sync::Notify>,
+        delay: Duration,
+        always_hang: bool,
+    }
+
+    #[interface(name = "org.kde.StatusNotifierItem")]
+    impl TimedProps {
+        #[zbus(property)]
+        fn id(&self) -> String {
+            "mock".into()
+        }
+        #[zbus(property)]
+        async fn title(&self) -> String {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            if call == 1 || self.always_hang {
+                self.first_started.notify_one();
+                tokio::time::sleep(self.delay).await;
+                return "Older".into();
+            }
+            "Newer".into()
+        }
+        #[zbus(property)]
+        fn status(&self) -> String {
+            "Active".into()
+        }
+        #[zbus(property)]
+        fn menu(&self) -> zbus::zvariant::OwnedObjectPath {
+            zbus::zvariant::ObjectPath::try_from("/NO_DBUSMENU")
+                .expect("sentinel path")
+                .into()
+        }
+    }
+
+    async fn start_timed_item(
+        delay: Duration,
+        always_hang: bool,
+    ) -> (
+        Arc<TrayShared>,
+        Arc<TrayItem>,
+        String,
+        Arc<std::sync::atomic::AtomicUsize>,
+        Arc<tokio::sync::Notify>,
+        zbus::Connection,
+        Reap,
+    ) {
+        let (addr, reap) = throwaway_bus().await;
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let first_started = Arc::new(tokio::sync::Notify::new());
+        let app_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .serve_at(
+                "/StatusNotifierItem",
+                TimedProps {
+                    calls: Arc::clone(&calls),
+                    first_started: Arc::clone(&first_started),
+                    delay,
+                    always_hang,
+                },
+            )
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let app_name = app_conn.unique_name().unwrap().as_str().to_string();
+        let watcher_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let shared = Arc::new(TrayShared::new(
+            Arc::new(StateTopic::new()),
+            std::env::temp_dir().join("redku-tray-refresh-test"),
+        ));
+        shared.install_connection(watcher_conn);
+        let key = format!("{app_name}/StatusNotifierItem");
+        shared.add_item(&key, &app_name).await;
+        let item = shared.item_by_service(&key).expect("item registered");
+        (shared, item, key, calls, first_started, app_conn, reap)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn stale_get_all_response_does_not_overwrite_a_newer_refresh() {
+        if std::env::var_os("PATH").is_none_or(|paths| {
+            !std::env::split_paths(&paths).any(|d| d.join("dbus-daemon").is_file())
+        }) {
+            eprintln!("dbus-daemon not installed; skipping tray refresh regression test");
+            return;
+        }
+        let (shared, item, _key, calls, first_started, _app_conn, _reap) =
+            start_timed_item(Duration::from_millis(250), false).await;
+        tokio::time::timeout(Duration::from_secs(2), first_started.notified())
+            .await
+            .expect("first GetAll started");
+
+        // The newer refresh returns immediately with "Newer".
+        shared.refresh_item(&item).await;
+        assert_eq!(item.view()["title"], "Newer");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "expected two GetAll calls"
+        );
+
+        // Let the delayed first snapshot finish; its older properties must be
+        // discarded instead of overwriting the newer state.
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        assert_eq!(
+            item.view()["title"],
+            "Newer",
+            "stale GetAll overwrote newer tray properties"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn hanging_get_all_is_bounded_and_removed_item_stays_gone() {
+        if std::env::var_os("PATH").is_none_or(|paths| {
+            !std::env::split_paths(&paths).any(|d| d.join("dbus-daemon").is_file())
+        }) {
+            eprintln!("dbus-daemon not installed; skipping tray GetAll timeout test");
+            return;
+        }
+        // A mock whose GetAll sleeps forever must not pin refresh_item beyond
+        // ITEM_CALL_TIMEOUT (2 s); removing the item mid-flight must also not
+        // resurrect it or hang the call.
+        let (shared, item, key, calls, _started, _app_conn, _reap) =
+            start_timed_item(Duration::from_secs(30), true).await;
+        let started = std::time::Instant::now();
+        let shared2 = Arc::clone(&shared);
+        let item2 = Arc::clone(&item);
+        let task = tokio::spawn(async move {
+            shared2.refresh_item(&item2).await;
+        });
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        shared.remove_key(&key);
+        assert!(shared.service_list().is_empty());
+        tokio::time::timeout(Duration::from_secs(4), task)
+            .await
+            .expect("hanging GetAll must be bounded")
+            .expect("refresh task");
+        assert!(
+            started.elapsed() < ITEM_CALL_TIMEOUT + Duration::from_secs(1),
+            "hanging GetAll must be bounded: {:?}",
+            started.elapsed()
+        );
+        assert!(
+            calls.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+            "refresh must have reached GetAll"
+        );
+        assert!(
+            shared.service_list().is_empty(),
+            "in-flight GetAll resurrected a removed tray item"
+        );
+    }
+
+    struct SlowAboutMenu {
+        calls: std::sync::atomic::AtomicUsize,
+        started: Arc<tokio::sync::Notify>,
+    }
+
+    fn layout_with_label(label: &str) -> MockLayoutReply {
+        let mut root_props: HashMap<String, OwnedValue> = HashMap::new();
+        root_props.insert(
+            "children-display".into(),
+            OwnedValue::try_from(Value::from("submenu")).unwrap(),
+        );
+        let mut child_props: HashMap<String, OwnedValue> = HashMap::new();
+        child_props.insert(
+            "label".into(),
+            OwnedValue::try_from(Value::from(label)).unwrap(),
+        );
+        child_props.insert("enabled".into(), true.into());
+        let child = (2i32, child_props, Vec::<OwnedValue>::new());
+        let child_value = OwnedValue::try_from(Value::new(child)).unwrap();
+        (1u32, (0i32, root_props, vec![child_value]))
+    }
+
+    #[interface(name = "com.canonical.dbusmenu")]
+    impl SlowAboutMenu {
+        fn get_layout(&self, _parent: i32, _depth: i32, _names: Vec<String>) -> MockLayoutReply {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let label = match call {
+                1 => "Initial",
+                2 => "Fresh",
+                _ => "Stale",
+            };
+            layout_with_label(label)
+        }
+
+        async fn about_to_show(&self, _id: i32) -> bool {
+            self.started.notify_one();
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            false
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn stale_about_to_show_result_does_not_overwrite_a_newer_fetch() {
+        if std::env::var_os("PATH").is_none_or(|paths| {
+            !std::env::split_paths(&paths).any(|d| d.join("dbus-daemon").is_file())
+        }) {
+            eprintln!("dbus-daemon not installed; skipping tray AboutToShow race test");
+            return;
+        }
+        let (addr, _reap) = throwaway_bus().await;
+        let started = Arc::new(tokio::sync::Notify::new());
+        let sni = Arc::new(Mutex::new(SniState {
+            menu_path: "/SlowAbout".into(),
+        }));
+        let app_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .serve_at(
+                "/StatusNotifierItem",
+                MockItem {
+                    state: Arc::clone(&sni),
+                },
+            )
+            .unwrap()
+            .serve_at(
+                "/SlowAbout",
+                SlowAboutMenu {
+                    calls: std::sync::atomic::AtomicUsize::new(0),
+                    started: Arc::clone(&started),
+                },
+            )
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let app_name = app_conn.unique_name().unwrap().as_str().to_string();
+        let watcher_conn = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let shared = Arc::new(TrayShared::new(
+            Arc::new(StateTopic::new()),
+            std::env::temp_dir().join("redku-tray-about-race-test"),
+        ));
+        shared.install_connection(watcher_conn);
+        let key = format!("{app_name}/StatusNotifierItem");
+        shared.add_item(&key, &app_name).await;
+        wait_view(&shared, &key, "initial menu loaded", |v| {
+            v["menu"]["children"][0]["label"] == "Initial"
+        })
+        .await;
+        let item = shared.item_by_service(&key).unwrap();
+
+        let shared2 = Arc::clone(&shared);
+        let key2 = key.clone();
+        let about = tokio::task::spawn_blocking(move || shared2.about_to_show(&key2));
+        tokio::time::timeout(Duration::from_secs(2), started.notified())
+            .await
+            .expect("AboutToShow started");
+
+        // A direct refresh supersedes the in-flight AboutToShow fetch.
+        shared.refresh_menu(&item).await;
+        let view = item.view();
+        assert_eq!(
+            view["menu"]["children"][0]["label"], "Fresh",
+            "newer GetLayout must apply"
+        );
+
+        // When the older AboutToShow fetch finishes it must be discarded.
+        tokio::time::timeout(Duration::from_secs(2), about)
+            .await
+            .expect("AboutToShow task bounded")
+            .expect("AboutToShow join")
+            .expect("AboutToShow ok");
+        assert_eq!(
+            item.view()["menu"]["children"][0]["label"],
+            "Fresh",
+            "stale AboutToShow overwrote a newer menu tree"
+        );
+    }
+}
+
+#[cfg(test)]
+#[path = "tray_watch_bench.rs"]
+mod tray_watch_bench;

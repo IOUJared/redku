@@ -208,6 +208,19 @@ pub(crate) fn daemon_pids() -> HashMap<i32, bool> {
     out
 }
 
+/// How long `pid` has been running, from its /proc start ticks and the
+/// system uptime. None when the process is gone or /proc is unreadable.
+pub(crate) fn proc_age(pid: i32) -> Option<Duration> {
+    let ticks = super::portal_session::proc_start_ticks(pid)?;
+    let uptime = std::fs::read_to_string("/proc/uptime").ok()?;
+    let uptime_secs: f64 = uptime.split_whitespace().next()?.parse().ok()?;
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let hz = if hz > 0 { hz as f64 } else { 100.0 };
+    Some(Duration::from_secs_f64(
+        (uptime_secs - ticks as f64 / hz).max(0.0),
+    ))
+}
+
 /// A process's parent from /proc, 0 when it cannot be read. The
 /// status file is used rather than stat: a process name can contain
 /// spaces and parentheses.
@@ -377,6 +390,14 @@ mod tests {
     fn proc_ppid_reads_the_parent() {
         assert!(proc_ppid(std::process::id() as i32) > 0);
         assert_eq!(proc_ppid(999999), 0);
+    }
+
+    #[test]
+    fn proc_age_reads_a_live_process_and_rejects_a_missing_one() {
+        let age = proc_age(std::process::id() as i32).expect("own process age");
+        assert!(age >= Duration::ZERO);
+        assert!(age < Duration::from_secs(24 * 3600), "{age:?}");
+        assert!(proc_age(999999).is_none());
     }
 
     #[test]

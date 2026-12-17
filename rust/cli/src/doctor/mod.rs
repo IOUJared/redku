@@ -77,6 +77,7 @@ pub(crate) mod nvidia_restart;
 pub(crate) mod obsidian;
 pub(crate) mod package_channel;
 pub(crate) mod pacman_candy;
+pub(crate) mod pacman_db;
 pub(crate) mod pacman_hooks;
 pub(crate) mod pacman_lock;
 pub(crate) mod pacnew;
@@ -128,6 +129,7 @@ pub(crate) mod zen_policy;
 pub(crate) mod zen_userchrome;
 pub(crate) mod zshrc;
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -168,6 +170,10 @@ pub(crate) type PackageInstalledFn = Rc<dyn Fn(&str) -> bool>;
 pub(crate) type PackageAvailabilityFn = Rc<dyn Fn(&str) -> i32>;
 /// `doctorPackageInstall`.
 pub(crate) type PackageInstallFn = Rc<dyn Fn(&[String]) -> i32>;
+/// AUR package install (`redku-host pkg install --aur <pkg>`).
+pub(crate) type AurPackageInstallFn = Rc<dyn Fn(&str) -> i32>;
+/// Replace a foreign or stale quickshell with the repository build.
+pub(crate) type QuickshellInstallFn = Rc<dyn Fn() -> Result<(), String>>;
 /// `doctorInstallAdvice`.
 pub(crate) type InstallAdviceFn = Rc<dyn Fn(&[String]) -> String>;
 /// `doctorService`.
@@ -194,8 +200,8 @@ pub(crate) type CurrentUserFn = Rc<dyn Fn() -> Result<user_context::DoctorUser, 
 pub(crate) type AccountExistsFn = Rc<dyn Fn(&str) -> bool>;
 /// `runOwnerLive`.
 pub(crate) type RunOwnerLiveFn = Rc<dyn Fn(i32) -> bool>;
-/// `pkgOwnsFile`.
-pub(crate) type PkgOwnsFileFn = Rc<dyn Fn(&str) -> bool>;
+/// Batched `pkgOwnsFile`: one pacman query for every candidate path.
+pub(crate) type PkgOwnsFilesFn = Rc<dyn Fn(&[String]) -> Vec<bool>>;
 /// `devPackageOwner`.
 pub(crate) type PackageOwnerFn = Rc<dyn Fn(&str) -> String>;
 /// `sys.PacmanConf` (a var in Go so tests point it at a temp file).
@@ -297,6 +303,10 @@ pub(crate) type StartSessionFn = Rc<dyn Fn() -> Result<(), String>>;
 pub(crate) type LiveShellInstancesFn = Rc<dyn Fn() -> Vec<shell_instances::ShellInstance>>;
 /// `shellLoadStableWindow`.
 pub(crate) type ShellLoadStableWindowFn = Rc<dyn Fn() -> std::time::Duration>;
+/// Process age from /proc; `shell_load` measures the crash window from it.
+pub(crate) type ShellProcAgeFn = Rc<dyn Fn(i32) -> Option<std::time::Duration>>;
+/// The current supervised shell attempt's log text.
+pub(crate) type ShellLoadLogFn = Rc<dyn Fn() -> String>;
 /// `shellProbeWindow`.
 pub(crate) type ShellProbeWindowFn = Rc<dyn Fn() -> std::time::Duration>;
 /// `liveInstance` (the compositor's per-session handle).
@@ -359,6 +369,8 @@ pub(crate) type RestoreNouveauConfigFn = Rc<dyn Fn() -> Result<(), String>>;
 pub(crate) type RebuildKeplerNouveauFn = Rc<dyn Fn() -> Result<(), String>>;
 /// `removeKepler580`.
 pub(crate) type RemoveKepler580Fn = Rc<dyn Fn(&str) -> Result<(), String>>;
+/// The pacman removal command `nvidia_remove_package` runs for Kepler 580xx.
+pub(crate) type Kepler580RemoveFn = Rc<dyn Fn() -> Result<(), String>>;
 /// `nvidiaModuleDir`.
 pub(crate) type NvidiaModuleDirFn = Rc<dyn Fn() -> String>;
 /// `nvidiaRestartStatus`.
@@ -398,6 +410,7 @@ pub(crate) struct Hooks {
     pub package_installed: PackageInstalledFn,
     pub package_availability: PackageAvailabilityFn,
     pub package_install: PackageInstallFn,
+    pub aur_package_install: AurPackageInstallFn,
     pub install_advice: InstallAdviceFn,
     pub service: ServiceFn,
     /// (failures, error): the system-scope failure carries the user ones
@@ -408,7 +421,7 @@ pub(crate) struct Hooks {
     pub material_symbols_visible: MaterialSymbolsVisibleFn,
     pub account_exists: AccountExistsFn,
     pub run_owner_live: RunOwnerLiveFn,
-    pub pkg_owns_file: PkgOwnsFileFn,
+    pub pkg_owns_files: PkgOwnsFilesFn,
     pub package_owner: PackageOwnerFn,
     pub pacman_conf: PacmanConfFn,
     pub boot_guard_checkout: BootGuardCheckoutFn,
@@ -458,6 +471,8 @@ pub(crate) struct Hooks {
     pub start_session: StartSessionFn,
     pub live_shell_instances: LiveShellInstancesFn,
     pub shell_load_stable_window: ShellLoadStableWindowFn,
+    pub shell_proc_age: ShellProcAgeFn,
+    pub shell_load_log: ShellLoadLogFn,
     pub shell_probe_window: ShellProbeWindowFn,
     pub wm_instance: WmInstanceFn,
     pub failed_units_by_scope: FailedUnitsByScopeFn,
@@ -483,11 +498,13 @@ pub(crate) struct Hooks {
     pub ppd_power_profiles_state: PpdPowerProfilesStateFn,
     pub gather_monitors: GatherMonitorsFn,
     pub package_remove: PackageRemoveFn,
+    pub quickshell_install: QuickshellInstallFn,
     pub nvidia_pci_output: NvidiaPciOutputFn,
     pub xbps_package_list: XbpsPackageListFn,
     pub restore_nouveau_config: RestoreNouveauConfigFn,
     pub rebuild_kepler_nouveau: RebuildKeplerNouveauFn,
     pub remove_kepler580: RemoveKepler580Fn,
+    pub kepler580_remove: Kepler580RemoveFn,
     pub nvidia_module_dir: NvidiaModuleDirFn,
     pub nvidia_restart_status: NvidiaRestartStatusFn,
     pub nvidia_package_installed: NvidiaPackageInstalledFn,
@@ -508,9 +525,12 @@ pub(crate) struct Hooks {
     pub resolved_user: Rc<Mutex<Option<user_context::DoctorUser>>>,
 }
 
-impl Default for Hooks {
-    fn default() -> Hooks {
-        Hooks {
+impl Hooks {
+    /// Host-command hooks before the pacman local-DB wiring is applied.
+    /// `wire_pacman_db` must run immediately after; composite hooks panic
+    /// until it does.
+    fn base() -> Hooks {
+        let hooks = Hooks {
             reconcilers: Rc::new(|hooks: &Hooks| reconcilers(hooks)),
             package_manager: Rc::new(default_package_manager),
             init_system: Rc::new(default_init_system),
@@ -521,6 +541,7 @@ impl Default for Hooks {
                 let refs: Vec<&str> = names.iter().map(String::as_str).collect();
                 host_pkg_code_refs(&refs)
             }),
+            aur_package_install: Rc::new(run_aur_package_install),
             install_advice: Rc::new(|names| {
                 let mut argv: Vec<&str> = vec!["pkg", "advice"];
                 argv.extend(names.iter().map(String::as_str));
@@ -569,16 +590,7 @@ impl Default for Hooks {
                 }
             }),
             run_owner_live: Rc::new(crate::updater::watch::is_update_process),
-            pkg_owns_file: Rc::new(|path: &str| {
-                std::process::Command::new("pacman")
-                    .args(["-Qo", path])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                    .map(|status| status.success())
-                    .unwrap_or(false)
-            }),
+            pkg_owns_files: Rc::new(conflicting_files::pacman_owns_files),
             package_owner: Rc::new(crate::updater::package_owner),
             pacman_conf: Rc::new(|| "/etc/pacman.conf".to_string()),
             boot_guard_checkout: Rc::new(|| crate::sys::resolve_repo().is_some()),
@@ -868,6 +880,8 @@ impl Default for Hooks {
             start_session: Rc::new(|| crate::sys::run("redku-power-cutover", &["session-start"])),
             live_shell_instances: Rc::new(shell_instances::live_shell_instances),
             shell_load_stable_window: Rc::new(|| std::time::Duration::from_secs(3)),
+            shell_proc_age: Rc::new(shell_instances::proc_age),
+            shell_load_log: Rc::new(shell_load::shell_load_log),
             shell_probe_window: Rc::new(|| std::time::Duration::from_secs(20)),
             wm_instance: Rc::new(|| {
                 redku_wm::Client::open()
@@ -951,16 +965,14 @@ impl Default for Hooks {
                 "/usr/lib/security/pam_fprintd_grosshack.so".to_string()
             }),
             fingerprint_reader_present: Rc::new(fingerprint::fingerprint_reader_present),
-            fingerprint_provider_available: Rc::new(|| {
-                fingerprint::fingerprint_provider_available(&Hooks::default())
-            }),
-            fingerprint_install: Rc::new(|| fingerprint::fingerprint_install(&Hooks::default())),
-            fingerprint_install_advice: Rc::new(|| {
-                fingerprint::fingerprint_install_advice(&Hooks::default())
-            }),
-            fingerprint_failure_advice: Rc::new(|| {
-                fingerprint::fingerprint_failure_advice(&Hooks::default())
-            }),
+            // Composite hooks are installed only by `wire_pacman_db`, over
+            // one snapshot sharing the run's local-DB state. Failing loudly
+            // here catches a composite added without wiring instead of
+            // silently running against unwired host hooks.
+            fingerprint_provider_available: Rc::new(|| panic!("unwired composite hook")),
+            fingerprint_install: Rc::new(|| panic!("unwired composite hook")),
+            fingerprint_install_advice: Rc::new(|| panic!("unwired composite hook")),
+            fingerprint_failure_advice: Rc::new(|| panic!("unwired composite hook")),
             gather_dgpu_state: Rc::new(dgpu_panel::gather_dgpu_state),
             ppd_power_profiles_state: Rc::new(ppd_amdgpu::ppd_power_profiles_state),
             gather_monitors: Rc::new(|| {
@@ -974,26 +986,17 @@ impl Default for Hooks {
                 argv.extend(names.iter().map(String::as_str));
                 host_pkg_code_refs(&argv)
             }),
+            quickshell_install: Rc::new(|| {
+                crate::sys::sudo(&["redku-host", "pkg", "install", "quickshell"])
+            }),
             nvidia_pci_output: Rc::new(|| crate::sys::run_out("lspci", &[]).unwrap_or_default()),
             xbps_package_list: Rc::new(|| report::capture_out("xbps-query", &["-l"])),
-            restore_nouveau_config: Rc::new(|| {
-                nvidia_modeset::restore_nouveau_config(&Hooks::default())
-            }),
-            rebuild_kepler_nouveau: Rc::new(
-                || nvidia_modeset::rebuild_initramfs(&Hooks::default()),
-            ),
-            remove_kepler580: Rc::new(|pkg: &str| {
-                kepler::nvidia_remove_package(&Hooks::default(), pkg)
-            }),
+            restore_nouveau_config: Rc::new(|| panic!("unwired composite hook")),
+            rebuild_kepler_nouveau: Rc::new(|| panic!("unwired composite hook")),
+            remove_kepler580: Rc::new(|_pkg: &str| panic!("unwired composite hook")),
+            kepler580_remove: Rc::new(|| crate::sys::sudo(&kepler::kepler580_removal_args())),
             nvidia_module_dir: Rc::new(|| "/sys/module/nvidia".to_string()),
-            nvidia_package_installed: Rc::new(|name: &str| {
-                let hooks = Hooks::default();
-                if kepler::nvidia_package_manager(&hooks) != "pacman" {
-                    (hooks.package_installed)(name)
-                } else {
-                    crate::sys::pkg_installed(name)
-                }
-            }),
+            nvidia_package_installed: Rc::new(|_name: &str| panic!("unwired composite hook")),
             box_installed_at: Rc::new(|| {
                 let first = std::fs::read_to_string("/var/log/pacman.log")
                     .ok()
@@ -1006,17 +1009,13 @@ impl Default for Hooks {
                     &|| crate::sys::run_out("modinfo", &["-F", "version", "nvidia"]),
                 )
             }),
-            asus_aura_status: Rc::new(|| asus_aura::probe_asus_aura_status(&Hooks::default())),
-            asus_provider_available: Rc::new(|| {
-                asus_aura::asus_provider_available(&Hooks::default())
-            }),
-            install_asus_aura: Rc::new(|| asus_aura::install_asus_aura(&Hooks::default())),
-            start_asus_aura: Rc::new(|| asus_aura::start_asus_aura(&Hooks::default())),
+            asus_aura_status: Rc::new(|| panic!("unwired composite hook")),
+            asus_provider_available: Rc::new(|| panic!("unwired composite hook")),
+            install_asus_aura: Rc::new(|| panic!("unwired composite hook")),
+            start_asus_aura: Rc::new(|| panic!("unwired composite hook")),
             qmk_status: Rc::new(qmk::probe_qmk_status),
-            qmk_provider_available_field: Rc::new(
-                || qmk::qmk_provider_available(&Hooks::default()),
-            ),
-            install_qmk: Rc::new(|| qmk::install_qmk(&Hooks::default())),
+            qmk_provider_available_field: Rc::new(|| panic!("unwired composite hook")),
+            install_qmk: Rc::new(|| panic!("unwired composite hook")),
             reload_qmk_udev: Rc::new(qmk::reload_qmk_udev),
             report_package_version: Rc::new(|name| {
                 crate::sys::run_out("redku-host", &["pkg", "version", name])
@@ -1028,7 +1027,313 @@ impl Default for Hooks {
             lookup_user: Rc::new(user_context::lookup_user),
             current_user: Rc::new(user_context::current_user),
             resolved_user: Rc::new(Mutex::new(None)),
-        }
+        };
+        // Composite hooks stay unwired until `wire_pacman_db` installs every
+        // one of them over a single wired snapshot sharing the run's DB.
+        hooks
+    }
+}
+
+impl Default for Hooks {
+    fn default() -> Hooks {
+        let manager_cache: Rc<RefCell<Option<Result<String, String>>>> =
+            Rc::new(RefCell::new(None));
+        let pacman_db = Rc::new(RefCell::new(pacman_db::PacmanDb::default()));
+        let pci_cache: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+        let mut hooks = Hooks::base();
+        wire_pacman_db(&mut hooks, pacman_db, manager_cache, pci_cache);
+        hooks
+    }
+}
+
+/// Replaces the package-related hooks with in-process local-DB probes and
+/// wraps every package-mutating hook with snapshot invalidation. Kept as one
+/// function so `Hooks::default` and tests exercise the same wiring.
+fn wire_pacman_db(
+    hooks: &mut Hooks,
+    pacman_db: Rc<RefCell<pacman_db::PacmanDb>>,
+    manager_cache: Rc<RefCell<Option<Result<String, String>>>>,
+    pci_cache: Rc<RefCell<Option<String>>>,
+) {
+    let fallback_installed = Rc::clone(&hooks.package_installed);
+    let fallback_owner = Rc::clone(&hooks.package_owner);
+    let fallback_dep = Rc::clone(&hooks.package_installed_as_dep);
+    let fallback_version = Rc::clone(&hooks.report_package_version);
+    let original_package_install = Rc::clone(&hooks.package_install);
+    let original_aur_package_install = Rc::clone(&hooks.aur_package_install);
+    let original_install_shipped_apps = Rc::clone(&hooks.install_shipped_apps);
+    let original_mark_apps_explicit = Rc::clone(&hooks.mark_apps_explicit);
+    let original_remove_retired_app = Rc::clone(&hooks.remove_retired_app);
+    let original_retired_compositor_run = Rc::clone(&hooks.retired_compositor_run);
+    let original_package_remove = Rc::clone(&hooks.package_remove);
+    let original_kepler580_remove = Rc::clone(&hooks.kepler580_remove);
+    let original_quickshell_install = Rc::clone(&hooks.quickshell_install);
+
+    hooks.package_manager = {
+        let cache = Rc::clone(&manager_cache);
+        Rc::new(move || cached_manager(&cache))
+    };
+    let pacman_host = {
+        let cache = Rc::clone(&manager_cache);
+        Rc::new(move || {
+            cached_manager(&cache)
+                .map(|manager| manager == "pacman")
+                .unwrap_or(false)
+        })
+    };
+    hooks.package_installed = {
+        let db = Rc::clone(&pacman_db);
+        let host = Rc::clone(&pacman_host);
+        Rc::new(move |name| {
+            if host() {
+                if let pacman_db::Answer::Value(answer) = db.borrow_mut().installed(name) {
+                    return answer;
+                }
+            }
+            fallback_installed(name)
+        })
+    };
+    hooks.package_install = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move |names| with_pacman_db_invalidation(&db, || original_package_install(names)))
+    };
+    hooks.aur_package_install = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move |pkg| with_pacman_db_invalidation(&db, || original_aur_package_install(pkg)))
+    };
+    hooks.package_owner = {
+        let db = Rc::clone(&pacman_db);
+        let host = Rc::clone(&pacman_host);
+        Rc::new(move |path: &str| {
+            if host() {
+                match db.borrow_mut().owner(path) {
+                    pacman_db::Answer::Value(owner) => return owner,
+                    pacman_db::Answer::Unavailable => return conflicting_files::pacman_owner(path),
+                }
+            }
+            fallback_owner(path)
+        })
+    };
+    hooks.package_installed_as_dep = {
+        let db = Rc::clone(&pacman_db);
+        let host = Rc::clone(&pacman_host);
+        Rc::new(move |pkg: &str| {
+            if host() {
+                if let pacman_db::Answer::Value(answer) = db.borrow_mut().installed_as_dep(pkg) {
+                    return answer;
+                }
+            }
+            fallback_dep(pkg)
+        })
+    };
+    hooks.install_shipped_apps = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move |pkgs: &[String]| {
+            with_pacman_db_invalidation(&db, || original_install_shipped_apps(pkgs))
+        })
+    };
+    hooks.mark_apps_explicit = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move |pkgs: &[String]| {
+            with_pacman_db_invalidation(&db, || original_mark_apps_explicit(pkgs))
+        })
+    };
+    hooks.remove_retired_app = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move |pkg: &str| {
+            with_pacman_db_invalidation(&db, || original_remove_retired_app(pkg))
+        })
+    };
+    hooks.retired_compositor_run = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move |args: &[&str]| {
+            with_pacman_db_invalidation(&db, || original_retired_compositor_run(args))
+        })
+    };
+    hooks.package_remove = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move |names: &[String]| {
+            with_pacman_db_invalidation(&db, || original_package_remove(names))
+        })
+    };
+    hooks.kepler580_remove = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move || with_pacman_db_invalidation(&db, || original_kepler580_remove()))
+    };
+    hooks.quickshell_install = {
+        let db = Rc::clone(&pacman_db);
+        Rc::new(move || with_pacman_db_invalidation(&db, || original_quickshell_install()))
+    };
+    hooks.nvidia_pci_output = {
+        let cache = Rc::clone(&pci_cache);
+        Rc::new(move || {
+            if let Some(cached) = cache.borrow().as_ref() {
+                return cached.clone();
+            }
+            let output = crate::sys::run_out("lspci", &[]).unwrap_or_default();
+            *cache.borrow_mut() = Some(output.clone());
+            output
+        })
+    };
+    hooks.nvidia_package_installed = {
+        let db = Rc::clone(&pacman_db);
+        let cache = Rc::clone(&manager_cache);
+        Rc::new(move |name: &str| {
+            // nvidiaPackageManager falls back to pacman when the host
+            // cannot name its manager.
+            let pacman = cached_manager(&cache)
+                .map(|manager| manager == "pacman")
+                .unwrap_or(true);
+            if pacman {
+                if let pacman_db::Answer::Value(answer) = db.borrow_mut().installed(name) {
+                    return answer;
+                }
+                return crate::sys::pkg_installed(name);
+            }
+            host_pkg_code(&["installed", name]) == EXIT_OK
+        })
+    };
+    hooks.report_package_version = {
+        let db = Rc::clone(&pacman_db);
+        let cache = Rc::clone(&manager_cache);
+        Rc::new(move |name| {
+            let pacman = cached_manager(&cache)
+                .map(|manager| manager == "pacman")
+                .unwrap_or(false);
+            if pacman {
+                match db.borrow_mut().version(name) {
+                    pacman_db::Answer::Value(version) => return version,
+                    pacman_db::Answer::Unavailable => {}
+                }
+            }
+            fallback_version(name)
+        })
+    };
+
+    // One wired snapshot for every composite hook (`fingerprint_install`,
+    // `install_qmk`, `install_asus_aura`, `remove_kepler580`, the status
+    // probes). They used to build a fresh `Hooks::default()` per call, which
+    // opened a second pacman DB snapshot that no mutation invalidation ever
+    // touched. They now share the run's DB, and each mutating entry point
+    // also invalidates explicitly around the whole operation.
+    let wired = hooks.clone();
+    hooks.fingerprint_provider_available = {
+        let wired = wired.clone();
+        Rc::new(move || fingerprint::fingerprint_provider_available(&wired))
+    };
+    hooks.fingerprint_install = {
+        let db = Rc::clone(&pacman_db);
+        let wired = wired.clone();
+        Rc::new(move || {
+            with_pacman_db_invalidation(&db, || fingerprint::fingerprint_install(&wired))
+        })
+    };
+    hooks.fingerprint_install_advice = {
+        let wired = wired.clone();
+        Rc::new(move || fingerprint::fingerprint_install_advice(&wired))
+    };
+    hooks.fingerprint_failure_advice = {
+        let wired = wired.clone();
+        Rc::new(move || fingerprint::fingerprint_failure_advice(&wired))
+    };
+    hooks.restore_nouveau_config = {
+        let wired = wired.clone();
+        Rc::new(move || nvidia_modeset::restore_nouveau_config(&wired))
+    };
+    hooks.rebuild_kepler_nouveau = {
+        let wired = wired.clone();
+        Rc::new(move || nvidia_modeset::rebuild_initramfs(&wired))
+    };
+    hooks.remove_kepler580 = {
+        let db = Rc::clone(&pacman_db);
+        let wired = wired.clone();
+        Rc::new(move |pkg: &str| {
+            with_pacman_db_invalidation(&db, || kepler::nvidia_remove_package(&wired, pkg))
+        })
+    };
+    hooks.asus_aura_status = {
+        let wired = wired.clone();
+        Rc::new(move || asus_aura::probe_asus_aura_status(&wired))
+    };
+    hooks.asus_provider_available = {
+        let wired = wired.clone();
+        Rc::new(move || asus_aura::asus_provider_available(&wired))
+    };
+    hooks.install_asus_aura = {
+        let db = Rc::clone(&pacman_db);
+        let wired = wired.clone();
+        Rc::new(move || with_pacman_db_invalidation(&db, || asus_aura::install_asus_aura(&wired)))
+    };
+    hooks.start_asus_aura = {
+        let wired = wired.clone();
+        Rc::new(move || asus_aura::start_asus_aura(&wired))
+    };
+    hooks.qmk_provider_available_field = {
+        let wired = wired.clone();
+        Rc::new(move || qmk::qmk_provider_available(&wired))
+    };
+    hooks.install_qmk = {
+        let db = Rc::clone(&pacman_db);
+        let wired = wired.clone();
+        Rc::new(move || with_pacman_db_invalidation(&db, || qmk::install_qmk(&wired)))
+    };
+}
+
+/// Runs a package-mutating operation and drops the local DB snapshot even if
+/// the operation failed: pacman may have committed part of the transaction,
+/// and a later probe must see whatever the DB now holds.
+fn with_pacman_db_invalidation<T>(
+    db: &Rc<RefCell<pacman_db::PacmanDb>>,
+    operation: impl FnOnce() -> T,
+) -> T {
+    let result = operation();
+    db.borrow_mut().invalidate();
+    result
+}
+
+#[cfg(test)]
+pub(crate) struct ScopedCwd {
+    previous: std::path::PathBuf,
+}
+
+#[cfg(test)]
+impl ScopedCwd {
+    /// Changes the process working directory and restores it on drop, for
+    /// tests that pin pacman's CWD-relative path semantics. Callers hold
+    /// `crate::sys::testenv::env_lock()`.
+    pub(crate) fn set(path: &std::path::Path) -> ScopedCwd {
+        let previous = std::env::current_dir().expect("current dir");
+        std::env::set_current_dir(path).expect("set current dir");
+        ScopedCwd { previous }
+    }
+}
+
+#[cfg(test)]
+impl Drop for ScopedCwd {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.previous);
+    }
+}
+
+#[cfg(test)]
+impl Hooks {
+    /// Production wiring against a fixture local database, for end-to-end
+    /// reconciler tests without touching the host DB. `configure` replaces
+    /// the underlying command closures *before* `wire_pacman_db` wraps them,
+    /// so tests exercise the real production invalidation wrapper rather
+    /// than bypassing it.
+    pub(crate) fn with_pacman_db_configured(
+        root: &std::path::Path,
+        configure: impl FnOnce(&mut Hooks),
+    ) -> Hooks {
+        let manager_cache: Rc<RefCell<Option<Result<String, String>>>> =
+            Rc::new(RefCell::new(Some(Ok("pacman".to_string()))));
+        let pacman_db = Rc::new(RefCell::new(pacman_db::PacmanDb::at(root)));
+        let pci_cache: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(Some(String::new())));
+        let mut hooks = Hooks::base();
+        configure(&mut hooks);
+        wire_pacman_db(&mut hooks, pacman_db, manager_cache, pci_cache);
+        hooks
     }
 }
 
@@ -1040,6 +1345,21 @@ fn host_pkg_code_refs(args: &[&str]) -> i32 {
     let mut argv: Vec<&str> = vec!["pkg"];
     argv.extend_from_slice(args);
     host_code(&argv)
+}
+
+/// `redku-host pkg install --aur <pkg>`, the AUR lane used for packages
+/// such as pam-fprint-grosshack and qmk-hid.
+fn run_aur_package_install(pkg: &str) -> i32 {
+    match std::process::Command::new("redku-host")
+        .args(["pkg", "install", "--aur", pkg])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+    {
+        Ok(status) => status.code().unwrap_or(-1),
+        Err(_) => 1,
+    }
 }
 
 fn host_service_code(args: &[&str]) -> i32 {
@@ -1063,6 +1383,17 @@ fn host_code(argv: &[&str]) -> i32 {
         Ok(status) => status.code().unwrap_or(-1),
         Err(_) => 1,
     }
+}
+
+/// One package-manager detection per doctor run: the probe spawns
+/// `redku-host pkgmgr`, and the manager cannot change mid-run.
+fn cached_manager(cache: &RefCell<Option<Result<String, String>>>) -> Result<String, String> {
+    if let Some(value) = cache.borrow().as_ref() {
+        return value.clone();
+    }
+    let value = default_package_manager();
+    *cache.borrow_mut() = Some(value.clone());
+    value
 }
 
 /// The host package manager (`host.Default().PackageManager`): the env
@@ -2656,6 +2987,310 @@ mod tests {
         assert_eq!(
             system_service_enable_advice(&xbps_hooks, "x.service", true),
             "sudo redku-host svc --system enable --now x.service"
+        );
+    }
+
+    #[test]
+    fn with_pacman_db_invalidation_reloads_desc_changes_that_leave_dir_mtime_alone() {
+        let root = temp_dir("doctor-pacman-invalidate");
+        let pkg = root.join("demo-1-1");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(
+            pkg.join("desc"),
+            "%NAME%\ndemo\n\n%VERSION%\n1-1\n\n%REASON%\n0\n",
+        )
+        .unwrap();
+        std::fs::write(pkg.join("files"), "%FILES%\nusr/bin/demo\n").unwrap();
+        let db = Rc::new(std::cell::RefCell::new(pacman_db::PacmanDb::at(&root)));
+        assert_eq!(
+            db.borrow_mut().installed_as_dep("demo"),
+            pacman_db::Answer::Value(false)
+        );
+        // Simulate mark_apps_explicit rewriting %REASON%; the local DB
+        // directory mtime does not change, so only the post-mutation
+        // invalidation can make the next probe see the new state.
+        with_pacman_db_invalidation(&db, || {
+            std::fs::write(
+                pkg.join("desc"),
+                "%NAME%\ndemo\n\n%VERSION%\n1-1\n\n%REASON%\n1\n",
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            db.borrow_mut().installed_as_dep("demo"),
+            pacman_db::Answer::Value(true)
+        );
+    }
+    fn write_db_package_reason(root: &std::path::Path, name: &str, reason: &str) {
+        let dir = root.join(format!("{name}-1-1"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("desc"),
+            format!("%NAME%\n{name}\n\n%VERSION%\n1-1\n\n%REASON%\n{reason}\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("files"), format!("%FILES%\nusr/bin/{name}\n")).unwrap();
+    }
+
+    fn preserve_root_mtime(root: &std::path::Path, change: impl FnOnce()) {
+        let before = std::fs::metadata(root)
+            .and_then(|meta| meta.modified())
+            .unwrap();
+        change();
+        std::fs::File::open(root)
+            .unwrap()
+            .set_modified(before)
+            .unwrap();
+        assert_eq!(
+            std::fs::metadata(root)
+                .and_then(|meta| meta.modified())
+                .unwrap(),
+            before,
+            "fixture failed to preserve local DB directory mtime"
+        );
+    }
+
+    fn add_package_preserving_root_mtime(root: &std::path::Path, name: &str) {
+        preserve_root_mtime(root, || write_db_package_reason(root, name, "0"));
+    }
+
+    fn remove_package_preserving_root_mtime(root: &std::path::Path, name: &str) {
+        preserve_root_mtime(root, || {
+            std::fs::remove_dir_all(root.join(format!("{name}-1-1"))).unwrap();
+        });
+    }
+
+    fn install_hook_scenario(
+        label: &str,
+        pkg: &str,
+        configure: impl FnOnce(&mut Hooks, std::path::PathBuf),
+        invoke: impl FnOnce(&Hooks),
+    ) {
+        let root = temp_dir(label);
+        // Keep a valid local DB present so probes never fall back to the
+        // host commands.
+        write_db_package_reason(&root, "sentinel", "0");
+        let cfg_root = root.clone();
+        let hooks = Hooks::with_pacman_db_configured(&root, move |hooks| {
+            configure(hooks, cfg_root);
+        });
+        assert!(
+            !(hooks.package_installed)(pkg),
+            "{label}: package present before mutation"
+        );
+        invoke(&hooks);
+        assert!(
+            (hooks.package_installed)(pkg),
+            "{label}: mutation did not invalidate the shared local DB snapshot"
+        );
+    }
+
+    fn remove_hook_scenario(
+        label: &str,
+        pkg: &str,
+        configure: impl FnOnce(&mut Hooks, std::path::PathBuf),
+        invoke: impl FnOnce(&Hooks),
+    ) {
+        let root = temp_dir(label);
+        write_db_package_reason(&root, pkg, "0");
+        let cfg_root = root.clone();
+        let hooks = Hooks::with_pacman_db_configured(&root, move |hooks| {
+            configure(hooks, cfg_root);
+        });
+        assert!(
+            (hooks.package_installed)(pkg),
+            "{label}: package missing before mutation"
+        );
+        invoke(&hooks);
+        assert!(
+            !(hooks.package_installed)(pkg),
+            "{label}: removal did not invalidate the shared local DB snapshot"
+        );
+    }
+
+    #[test]
+    fn production_wiring_explicitly_invalidates_every_pacman_mutating_hook() {
+        // Desc-only change (root mtime unchanged): only explicit invalidation
+        // can refresh `%REASON%`.
+        let root = temp_dir("doctor-wire-mark-explicit");
+        write_db_package_reason(&root, "demo", "0");
+        let cfg_root = root.clone();
+        let hooks = Hooks::with_pacman_db_configured(&root, move |hooks| {
+            hooks.mark_apps_explicit = Rc::new(move |_pkgs: &[String]| {
+                std::fs::write(
+                    cfg_root.join("demo-1-1").join("desc"),
+                    "%NAME%\ndemo\n\n%VERSION%\n1-1\n\n%REASON%\n1\n",
+                )
+                .unwrap();
+            });
+        });
+        assert!(
+            !(hooks.package_installed_as_dep)("demo"),
+            "fixture snapshot did not prime"
+        );
+        (hooks.mark_apps_explicit)(&["demo".to_string()]);
+        assert!(
+            (hooks.package_installed_as_dep)("demo"),
+            "mark_apps_explicit wrapper did not invalidate"
+        );
+
+        install_hook_scenario(
+            "doctor-wire-package-install",
+            "pkg-install",
+            |hooks, root| {
+                hooks.package_install = Rc::new(move |names: &[String]| {
+                    for name in names {
+                        add_package_preserving_root_mtime(&root, name);
+                    }
+                    EXIT_OK
+                });
+            },
+            |hooks| {
+                assert_eq!(
+                    (hooks.package_install)(&["pkg-install".to_string()]),
+                    EXIT_OK
+                );
+            },
+        );
+        install_hook_scenario(
+            "doctor-wire-aur-install",
+            "pkg-aur",
+            |hooks, root| {
+                hooks.aur_package_install = Rc::new(move |name: &str| {
+                    add_package_preserving_root_mtime(&root, name);
+                    EXIT_OK
+                });
+            },
+            |hooks| {
+                assert_eq!((hooks.aur_package_install)("pkg-aur"), EXIT_OK);
+            },
+        );
+        install_hook_scenario(
+            "doctor-wire-shipped-apps",
+            "pkg-shipped",
+            |hooks, root| {
+                hooks.install_shipped_apps = Rc::new(move |pkgs: &[String]| {
+                    for name in pkgs {
+                        add_package_preserving_root_mtime(&root, name);
+                    }
+                });
+            },
+            |hooks| {
+                (hooks.install_shipped_apps)(&["pkg-shipped".to_string()]);
+            },
+        );
+        remove_hook_scenario(
+            "doctor-wire-package-remove",
+            "pkg-remove",
+            |hooks, root| {
+                hooks.package_remove = Rc::new(move |names: &[String]| {
+                    for name in names {
+                        remove_package_preserving_root_mtime(&root, name);
+                    }
+                    EXIT_OK
+                });
+            },
+            |hooks| {
+                assert_eq!((hooks.package_remove)(&["pkg-remove".to_string()]), EXIT_OK);
+            },
+        );
+        remove_hook_scenario(
+            "doctor-wire-retired-app",
+            "ryomotion",
+            |hooks, root| {
+                hooks.remove_retired_app = Rc::new(move |name: &str| {
+                    remove_package_preserving_root_mtime(&root, name);
+                    Ok(())
+                });
+            },
+            |hooks| {
+                (hooks.remove_retired_app)("ryomotion").unwrap();
+            },
+        );
+        remove_hook_scenario(
+            "doctor-wire-retired-compositor",
+            "redku-desktop-mango",
+            |hooks, root| {
+                hooks.retired_compositor_run = Rc::new(move |args: &[&str]| {
+                    remove_package_preserving_root_mtime(
+                        &root,
+                        args.last().copied().unwrap_or("redku-desktop-mango"),
+                    );
+                    Ok(())
+                });
+            },
+            |hooks| {
+                (hooks.retired_compositor_run)(&["pacman", "-Rdd", "redku-desktop-mango"]).unwrap();
+            },
+        );
+        install_hook_scenario(
+            "doctor-wire-quickshell",
+            "quickshell",
+            |hooks, root| {
+                hooks.quickshell_install = Rc::new(move || {
+                    add_package_preserving_root_mtime(&root, "quickshell");
+                    Ok(())
+                });
+            },
+            |hooks| {
+                (hooks.quickshell_install)().unwrap();
+            },
+        );
+        // Composite hooks run on the shared wired snapshot, not a fresh
+        // `Hooks::default()` DB:
+        install_hook_scenario(
+            "doctor-wire-fingerprint",
+            "pam-fprint-grosshack",
+            |hooks, root| {
+                hooks.aur_package_install = Rc::new(move |name: &str| {
+                    add_package_preserving_root_mtime(&root, name);
+                    EXIT_OK
+                });
+            },
+            |hooks| {
+                assert_eq!((hooks.fingerprint_install)(), EXIT_OK);
+            },
+        );
+        install_hook_scenario(
+            "doctor-wire-qmk",
+            "qmk-hid",
+            |hooks, root| {
+                hooks.aur_package_install = Rc::new(move |name: &str| {
+                    add_package_preserving_root_mtime(&root, name);
+                    EXIT_OK
+                });
+            },
+            |hooks| {
+                (hooks.install_qmk)().unwrap();
+            },
+        );
+        install_hook_scenario(
+            "doctor-wire-asus-aura",
+            "asusctl",
+            |hooks, root| {
+                hooks.package_install = Rc::new(move |names: &[String]| {
+                    for name in names {
+                        add_package_preserving_root_mtime(&root, name);
+                    }
+                    EXIT_OK
+                });
+            },
+            |hooks| {
+                (hooks.install_asus_aura)().unwrap();
+            },
+        );
+        remove_hook_scenario(
+            "doctor-wire-kepler580",
+            "nvidia-580xx-dkms",
+            |hooks, root| {
+                hooks.kepler580_remove = Rc::new(move || {
+                    remove_package_preserving_root_mtime(&root, "nvidia-580xx-dkms");
+                    Ok(())
+                });
+            },
+            |hooks| {
+                (hooks.remove_kepler580)("nvidia-580xx-dkms").unwrap();
+            },
         );
     }
 }

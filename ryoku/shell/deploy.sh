@@ -823,17 +823,17 @@ case "$package_manager" in
   *) qtver="$(pkg-config --modversion Qt6Core 2>/dev/null || true)" ;;
 esac
 qtstamp="$qmldir/Ryoku/Blobs/.qt-version"
-piece blobs "Ryoku.Blobs, the frame renderer"
+piece blobs "Redku.Blobs, the frame renderer"
 if command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1; then
   if [ -z "$qtver" ] || [ "$(cat "$qtstamp" 2>/dev/null)" != "$qtver" ]; then
     rm -rf "${REDKU_BLOBS_BUILD:-$here/plugin/build}"
   fi
   "$here/plugin/build.sh" "$qmldir"
   [ -n "$qtver" ] && printf '%s\n' "$qtver" > "$qtstamp"
-  say "installed Ryoku.Blobs -> $qmldir/Ryoku/Blobs"
+  say "installed Redku.Blobs -> $qmldir/Ryoku/Blobs"
   piece_end
 else
-  say "skipping Ryoku.Blobs plugin (cmake/ninja not found)"
+  say "skipping Redku.Blobs plugin (cmake/ninja not found)"
   piece_end skipped
 fi
 
@@ -904,7 +904,7 @@ piece modules "shell and Hub modules"
 # started from a keybind needs QML_IMPORT_PATH from the session
 # (hyprland/modules/env.lua). An installed system puts it in /usr/lib/qt6/qml
 # instead, which Qt finds unaided.
-say "installing Ryoku.Ui module"
+say "installing Redku.Ui module"
 "$here/../ui/install.sh" "$qmldir"
 
 
@@ -1036,8 +1036,16 @@ done
 if [[ -n $wm_name && -d "$here/../$wm_name/scripts" ]]; then
   for s in "$here/../$wm_name/scripts"/redku-*; do
     [[ -f $s ]] || continue
+    # redku-workspace is the provider binary under its neutral command name;
+    # the script is only a checkout fallback when the provider is missing.
+    if [[ ${s##*/} == redku-workspace && -x $wm_bin ]]; then
+      continue
+    fi
     install -m755 "$s" "$bindir/${s##*/}"
   done
+  if [[ -x $wm_bin ]]; then
+    ln -sf "redku-wm-$wm_name" "$bindir/redku-workspace"
+  fi
   say "installed the $wm_name leaf scripts to $bindir"
 fi
 
