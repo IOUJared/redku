@@ -2975,6 +2975,8 @@ mod tests {
     fn run_rice_rejects_store_commands_and_dispatch_errors() {
         let _lock = crate::test_support::env_lock();
         let (_root, _env) = setup("rice-dispatch");
+        // Packaged rices on a real install would make `list` non-empty.
+        std::env::set_var("REDKU_SYSTEM_RICES_DIR", _root.path().join("empty-system"));
         let mut out: Vec<u8> = Vec::new();
         for command in ["catalog", "install"] {
             let err = run_rice(&[command.to_string()], &mut out).unwrap_err();
@@ -2993,6 +2995,7 @@ mod tests {
         let preflight: Value = serde_json::from_slice(&out).unwrap();
         assert!(preflight.is_object());
         assert_eq!(preflight["layers"], serde_json::json!([]));
+        std::env::remove_var("REDKU_SYSTEM_RICES_DIR");
     }
 
     #[test]
