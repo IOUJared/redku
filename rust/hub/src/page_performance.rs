@@ -1,4 +1,4 @@
-//! Performance page: the eleven `performance.json` switches from
+//! Performance page: the six `performance.json` switches from
 //! `PerformancePage.qml` (schema `schema/PerformancePage.js`), grouped
 //! POWER / EFFECTS / MOTION / MEMORY.
 //!
@@ -6,7 +6,7 @@
 //! `FileView` + `JsonAdapter` over `~/.config/redku/performance.json`)
 //! with a draft/committed ledger: toggles edit the draft, nothing lands
 //! until Save, Save writes the whole file and — only when a compositor
-//! key (`lowPowerMode`, `disableBlur`, `disableShadows`) changed — fires
+//! key (`lowPowerMode`) changed — fires
 //! `hub.wmAct("config.reload")` after the write. This port mirrors that
 //! exactly with plain file IO: `new` loads the file synchronously
 //! (seeding factory defaults when it is absent, like the QML
@@ -18,8 +18,8 @@
 //! The QML page calls no `redku-hub perf/cpu/gpu` verb, no
 //! `settings.patch` (performance keys are not in the daemon settings
 //! tree) and no powerprofiles daemon call, so neither is ported here.
-//! The three compositor-read keys carry the QML `liveConfigEval` cap:
-//! they are hidden unless the daemon settings snapshot's `caps` says
+//! The compositor-read key carries the QML `liveConfigEval` cap:
+//! it is hidden unless the daemon settings snapshot's `caps` says
 //! the active compositor evaluates its config live.
 //!
 //! Deviations from the QML page: every schema row is a switch
@@ -120,39 +120,6 @@ static ROWS: &[RowDef] = &[
         "Turns every effect switch here on at once.",
     ),
     row(
-        "EFFECTS",
-        "reduceMotion",
-        "Reduce motion",
-        "Shell transitions land instantly.",
-        false,
-    ),
-    compositor_row(
-        "EFFECTS",
-        "disableBlur",
-        "Disable blur",
-        "Drops the frosted-glass look everywhere.",
-    ),
-    compositor_row(
-        "EFFECTS",
-        "disableShadows",
-        "Disable shadows",
-        "Surfaces draw without a shadow pass.",
-    ),
-    row(
-        "MOTION",
-        "liveWallpaper60",
-        "60fps live wallpaper",
-        "Smoother video wallpaper, at a decode cost.",
-        false,
-    ),
-    row(
-        "MOTION",
-        "pauseLiveWallpaperWhenFullscreen",
-        "Pause video wallpaper",
-        "Stops the video behind a fullscreen window.",
-        true,
-    ),
-    row(
         "MOTION",
         "ambientBarMotion",
         "Bar drifts when silent",
@@ -176,7 +143,7 @@ static ROWS: &[RowDef] = &[
 ];
 
 /// The keys the compositor itself reads (`compositorKeys` in QML).
-const COMPOSITOR_KEYS: &[&str] = &["lowPowerMode", "disableBlur", "disableShadows"];
+const COMPOSITOR_KEYS: &[&str] = &["lowPowerMode"];
 
 const GROUPS: &[&str] = &["POWER", "EFFECTS", "MOTION", "MEMORY"];
 
@@ -869,20 +836,11 @@ mod tests {
     #[test]
     fn factory_defaults_mirror_qml() {
         let factory = factory_value();
-        assert_eq!(factory.as_object().unwrap().len(), 11);
+        assert_eq!(factory.as_object().unwrap().len(), 6);
         assert!(!perf_bool(&factory, "lowPowerMode", true));
         assert!(perf_bool(&factory, "powerProfileEffects", false));
         assert!(!perf_bool(&factory, "autoPowerSaverOnBattery", true));
-        assert!(!perf_bool(&factory, "reduceMotion", true));
-        assert!(!perf_bool(&factory, "disableBlur", true));
-        assert!(!perf_bool(&factory, "disableShadows", true));
-        assert!(!perf_bool(&factory, "liveWallpaper60", true));
         assert!(!perf_bool(&factory, "ambientBarMotion", true));
-        assert!(perf_bool(
-            &factory,
-            "pauseLiveWallpaperWhenFullscreen",
-            false
-        ));
         assert!(perf_bool(&factory, "unloadLauncherWhenIdle", false));
         assert!(perf_bool(&factory, "unloadOverviewWhenIdle", false));
         // normalize of nothing / of junk is the factory.
@@ -902,11 +860,6 @@ mod tests {
                 "powerProfileEffects",
                 "autoPowerSaverOnBattery",
                 "lowPowerMode",
-                "reduceMotion",
-                "disableBlur",
-                "disableShadows",
-                "liveWallpaper60",
-                "pauseLiveWallpaperWhenFullscreen",
                 "ambientBarMotion",
                 "unloadLauncherWhenIdle",
                 "unloadOverviewWhenIdle",
@@ -926,7 +879,7 @@ mod tests {
         assert_eq!(dirty_count(&committed, &committed), 0);
         assert!(!off_defaults(&committed));
         let mut draft = committed.clone();
-        draft["disableBlur"] = json!(true);
+        draft["lowPowerMode"] = json!(true);
         assert_eq!(dirty_count(&draft, &committed), 1);
         assert!(off_defaults(&draft));
         // Reset walks draft back to stock: clean against factory.
@@ -939,12 +892,9 @@ mod tests {
     fn compositor_reload_only_for_compositor_keys() {
         let committed = factory_value();
         let mut draft = committed.clone();
-        draft["reduceMotion"] = json!(true);
+        draft["ambientBarMotion"] = json!(true);
         assert!(!needs_compositor_reload(&draft, &committed));
         draft["lowPowerMode"] = json!(true);
-        assert!(needs_compositor_reload(&draft, &committed));
-        draft["lowPowerMode"] = json!(false);
-        draft["disableShadows"] = json!(true);
         assert!(needs_compositor_reload(&draft, &committed));
     }
 
@@ -958,7 +908,7 @@ mod tests {
         });
         let extra = extra_keys(&on_disk);
         assert_eq!(extra.get("motionSpeed"), Some(&json!(1.5)));
-        assert_eq!(extra.get("disableBlur"), None);
+        assert_eq!(extra.get("lowPowerMode"), None);
         let draft = normalize_perf(Some(&on_disk));
         let body = adapter_body(&draft);
         assert_eq!(body.get("lowPowerMode"), Some(&json!(true)));
@@ -973,20 +923,20 @@ mod tests {
     fn adopt_external_tracks_clean_keys_only() {
         let committed = normalize_perf(None);
         let mut draft = committed.clone();
-        draft["reduceMotion"] = json!(true);
+        draft["ambientBarMotion"] = json!(true);
         let external = normalize_perf(Some(&json!({
             "lowPowerMode": true,
-            "reduceMotion": false,
-            "disableBlur": true,
+            "ambientBarMotion": false,
+            "powerProfileEffects": false,
         })));
         let (adopted_draft, adopted_committed) =
             adopt_external_values(&draft, &committed, &external);
         // Clean key tracks external in both ledgers.
         assert_eq!(adopted_draft["lowPowerMode"], json!(true));
         assert_eq!(adopted_committed["lowPowerMode"], json!(true));
-        assert_eq!(adopted_draft["disableBlur"], json!(true));
+        assert_eq!(adopted_draft["powerProfileEffects"], json!(false));
         // Dirty key keeps the draft; committed tracks the file.
-        assert_eq!(adopted_draft["reduceMotion"], json!(true));
-        assert_eq!(adopted_committed["reduceMotion"], json!(false));
+        assert_eq!(adopted_draft["ambientBarMotion"], json!(true));
+        assert_eq!(adopted_committed["ambientBarMotion"], json!(false));
     }
 }

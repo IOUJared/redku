@@ -37,7 +37,7 @@ use serde_json::{json, Map, Value};
 
 use crate::backend;
 use crate::page_window::{
-    caps_from_frame, grouped_provider_sections, load_advanced, load_gate_snapshot, load_host_caps,
+    caps_from_frame, grouped_provider_sections, load_gate_snapshot, load_host_caps,
     pull_provider_fields, seg_options, sync_provider_fields, Gate, PageStore,
 };
 use crate::text_field::{Submitted, TextField};
@@ -2336,7 +2336,6 @@ pub struct LayerRulesPage {
     caps: Value,
     dead_keys: Vec<String>,
     host_caps: Value,
-    advanced: bool,
     schema_rows: Vec<Value>,
     provider_text_fields: Vec<(String, Entity<TextField>, bool)>,
     active_drag: Option<String>,
@@ -2388,7 +2387,6 @@ impl LayerRulesPage {
         let (caps, dead_keys) = load_gate_snapshot();
         let bespoke = !dead_keys.iter().any(|key| key == "wm.hyprland.layerRules");
         let host_caps = load_host_caps();
-        let advanced = load_advanced();
 
         let mut page = LayerRulesPage {
             store: json!({}),
@@ -2401,7 +2399,6 @@ impl LayerRulesPage {
             caps,
             dead_keys,
             host_caps,
-            advanced,
             schema_rows: schema_rows.clone(),
             provider_text_fields: Vec::new(),
             active_drag: None,
@@ -2442,11 +2439,6 @@ impl LayerRulesPage {
             cx.notify();
         });
         page
-    }
-
-    pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
-        self.advanced = advanced;
-        cx.notify();
     }
 
     fn pull_fields(&mut self, cx: &mut Context<Self>) {
@@ -2659,7 +2651,7 @@ impl Render for LayerRulesPage {
                     caps: &self.caps.clone(),
                     dead_keys: &self.dead_keys.clone(),
                     host_caps: &self.host_caps.clone(),
-                    advanced: self.advanced,
+                    advanced: true,
                 },
             );
             let mut list = div().flex().flex_col().gap_3();

@@ -154,6 +154,9 @@ Singleton {
     // zeroes it under reduceMotion, so the Hub retimes the desktop live.
     property real motionScale: 1.0
     property bool reduceMotion: false
+    // shell.json theme.effects ({glass, shadows}), read by Perf for the
+    // panels' own glass and shadow switches.
+    property var themeEffects: ({})
     function dur(ms) { return reduceMotion ? 0 : Math.round(ms * motionScale); }
 
     // ── per-monitor UI scale ─────────────────────────────────────────────
@@ -290,6 +293,9 @@ Singleton {
                         scale = m.scale;
                     reduce = m.reduce === true;
                 }
+                const ef = o && o.theme && o.theme.effects;
+                if (ef && typeof ef === "object")
+                    t.themeEffects = ef;
                 const displays = o && o.displays;
                 const u = displays && displays.ui_scale;
                 if (u && typeof u === "object" && u !== null)

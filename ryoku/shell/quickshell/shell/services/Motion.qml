@@ -8,12 +8,12 @@ Singleton {
     // reduceMotion (or the lowPowerMode master, or the Power Saver profile) collapses
     // every animation to an instant cut: durations go to 0, so Behaviors and
     // transitions stop forcing per-frame repaints -- the single biggest shell-animation
-    // win on a weak GPU. The decision is Perf's (it reads performance.json and the power
-    // profile once for the whole shell); the dwell and scheduling timers below (osdHide,
+    // win on a weak GPU. The decision is Perf's (it folds performance.json, the power
+    // profile and shell.json theme.motion once for the whole shell); the dwell and scheduling timers below (osdHide,
     // notifHide, startupReveal) are functional, not motion, so reduce never gates them.
     readonly property bool reduce: Perf.reduceMotion
 
-    // Global animation tempo: Perf's user multiplier (performance.json motionSpeed,
+    // Global animation tempo: Perf's user multiplier (shell.json theme.motion.scale,
     // default 1.0) scales every duration below, so the whole shell speeds up or eases
     // off in one place; reduce still wins by collapsing to an instant cut.
     readonly property real speed: Perf.motionSpeed

@@ -98,6 +98,8 @@ pub(crate) mod repo_pointer;
 pub(crate) mod report;
 pub(crate) mod retired_apps;
 pub(crate) mod retired_compositor;
+pub(crate) mod retired_hub_advanced;
+pub(crate) mod retired_perf_keys;
 pub(crate) mod ryogami_removed;
 pub(crate) mod ryowalls_removal;
 pub(crate) mod screenshot_menu;
@@ -1997,6 +1999,16 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "quick settings layout",
         Rc::new(quick_settings_layout::reconcile_quick_settings_layout),
+        &mut checks,
+    );
+    push(
+        "retired performance look switches",
+        Rc::new(retired_perf_keys::reconcile_retired_perf_keys),
+        &mut checks,
+    );
+    push(
+        "retired Hub Advanced switch",
+        Rc::new(retired_hub_advanced::reconcile_retired_hub_advanced),
         &mut checks,
     );
     push(

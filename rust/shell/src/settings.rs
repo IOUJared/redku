@@ -262,6 +262,7 @@ pub(crate) fn default_settings_map() -> Map<String, Value> {
             "theme": "Default",
             "matugen": { "preference": "Darkness", "scheme_type": "TonalSpot", "mode": "Dark", "contrast": 0 },
             "motion": { "scale": 1, "reduce": false },
+            "effects": { "glass": true, "shadows": true },
             "attributes": {
                 "font": { "primary": "", "secondary": "", "tertiary": "" },
                 "sizing": { "radius_widget": 8, "radius_window": 8, "border_width": 2 },
@@ -901,7 +902,7 @@ pub(crate) fn normalize_settings(
     // theme
     {
         let o = obj_at(tree, &["theme"])?;
-        prune_keys(o, &["theme", "matugen", "attributes", "motion"]);
+        prune_keys(o, &["theme", "matugen", "attributes", "motion", "effects"]);
         let m = obj_at(tree, &["theme", "matugen"])?;
         prune_keys(m, &["preference", "scheme_type", "mode", "contrast"]);
         let a = obj_at(tree, &["theme", "attributes"])?;
@@ -912,6 +913,8 @@ pub(crate) fn normalize_settings(
         prune_keys(s, &["radius_widget", "radius_window", "border_width"]);
         let mo = obj_at(tree, &["theme", "motion"])?;
         prune_keys(mo, &["scale", "reduce"]);
+        let ef = obj_at(tree, &["theme", "effects"])?;
+        prune_keys(ef, &["glass", "shadows"]);
     }
     let theme_val = expect_string(tree, &["theme", "theme"])?;
     if theme_val.is_empty() {
@@ -968,6 +971,8 @@ pub(crate) fn normalize_settings(
     clamp_float(tree, &["theme", "attributes", "window_opacity"], 0.0, 1.0)?;
     clamp_float(tree, &["theme", "motion", "scale"], 0.25, 3.0)?;
     expect_bool(tree, &["theme", "motion", "reduce"])?;
+    expect_bool(tree, &["theme", "effects", "glass"])?;
+    expect_bool(tree, &["theme", "effects", "shadows"])?;
     for f in ["primary", "secondary", "tertiary"] {
         expect_string(tree, &["theme", "attributes", "font", f])?;
     }

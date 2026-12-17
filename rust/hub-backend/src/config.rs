@@ -17,7 +17,6 @@ pub struct Config {
 pub struct UiConfig {
     pub section: String,
     pub update_interval: String,
-    pub advanced: String,
 }
 
 impl Default for UiConfig {
@@ -25,7 +24,6 @@ impl Default for UiConfig {
         UiConfig {
             section: "displays".to_string(),
             update_interval: "daily".to_string(),
-            advanced: String::new(),
         }
     }
 }
@@ -63,9 +61,6 @@ fn load_config_at(path: &Path) -> Config {
                 if let Some(interval) = ui.get("update_interval").and_then(toml::Value::as_str) {
                     config.ui.update_interval = interval.to_string();
                 }
-                if let Some(advanced) = ui.get("advanced").and_then(toml::Value::as_str) {
-                    config.ui.advanced = advanced.to_string();
-                }
             }
         }
     }
@@ -80,10 +75,9 @@ fn load_config_at(path: &Path) -> Config {
 /// bytes for the one table this file carries.
 fn render_config(config: &Config) -> String {
     format!(
-        "[ui]\n  section = {}\n  update_interval = {}\n  advanced = {}\n",
+        "[ui]\n  section = {}\n  update_interval = {}\n",
         toml_string(&config.ui.section),
-        toml_string(&config.ui.update_interval),
-        toml_string(&config.ui.advanced)
+        toml_string(&config.ui.update_interval)
     )
 }
 
@@ -137,7 +131,6 @@ pub fn config_get(key: &str) -> Option<String> {
     match key {
         "section" => Some(config.ui.section),
         "update_interval" => Some(config.ui.update_interval),
-        "advanced" => Some(config.ui.advanced),
         _ => None,
     }
 }
@@ -147,7 +140,6 @@ pub fn config_set(key: &str, value: &str) -> Result<(), String> {
     match key {
         "section" => config.ui.section = normalize_section(value),
         "update_interval" => config.ui.update_interval = value.to_string(),
-        "advanced" => config.ui.advanced = value.to_string(),
         _ => return Err(format!("unknown config key: {key}")),
     }
     save_config(&config)
@@ -175,18 +167,14 @@ mod tests {
         assert_eq!(loaded.ui.section, "displays");
         let mut config = loaded.clone();
         config.ui.section = "gpu".to_string();
-        config.ui.advanced = "on".to_string();
+        config.ui.update_interval = "weekly".to_string();
         save_config_at(&config, &path).unwrap();
         let body = std::fs::read_to_string(&path).unwrap();
         assert!(body.contains("[ui]"), "{body}");
         assert!(body.contains("section = \"gpu\""), "{body}");
         let reloaded = load_config_at(&path);
         assert_eq!(reloaded.ui.section, "gpu");
-        assert_eq!(
-            reloaded.ui.update_interval, "daily",
-            "omitted keys keep defaults"
-        );
-        assert_eq!(reloaded.ui.advanced, "on");
+        assert_eq!(reloaded.ui.update_interval, "weekly");
     }
 
     #[test]

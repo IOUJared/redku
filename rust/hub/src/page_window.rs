@@ -18,9 +18,10 @@
 //! - Per-output tiling mirrors QML: link toggle + output tabs when
 //!   the provider models per-workspace layouts; an unlinked
 //!   non-main output scopes the page to its live layout row.
-//! - The shell-motion card (`theme.motion` via the settings daemon) is out
-//!   of slice; the Animations page carries its own Preview/Save/Restore bar
-//!   because the GPUI shell has no shared action bar yet.
+//! - The shell-motion card (`theme.motion`/`theme.effects` via the
+//!   settings daemon) sits above the curve workshop; the Animations
+//!   page carries its own Preview/Save/Restore bar because the GPUI
+//!   shell has no shared action bar yet.
 //! - Sliders track by mouse position against bounds captured in prepaint
 //!   (the registry `drag_drop` pattern needs a dragged view with a payload,
 //!   which is heavier than a slider and cannot click-to-jump).
@@ -223,10 +224,28 @@ pub(crate) fn load_gate_snapshot() -> (Value, Vec<String>) {
     }
 }
 
-pub(crate) fn load_advanced() -> bool {
-    backend::config_get("advanced")
-        .map(|v| v.trim() == "1")
-        .unwrap_or(false)
+/// The shell-motion look from the settings snapshot: reduce-motion,
+/// motion scale, and the panels' glass/shadows switches, at their
+/// shipped defaults when the daemon or the keys are absent.
+fn load_shell_look() -> (bool, f64, bool, bool) {
+    let snap = backend::daemon_subscribe_snapshot("settings").unwrap_or_else(|_| json!({}));
+    shell_look_from(&snap)
+}
+
+fn shell_look_from(snap: &Value) -> (bool, f64, bool, bool) {
+    let reduce = snap
+        .pointer("/theme/motion/reduce")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let scale = snap
+        .pointer("/theme/motion/scale")
+        .and_then(Value::as_f64)
+        .filter(|v| *v > 0.0)
+        .unwrap_or(1.0)
+        .clamp(0.25, 3.0);
+    let glass = snap.pointer("/theme/effects/glass") != Some(&Value::Bool(false));
+    let shadows = snap.pointer("/theme/effects/shadows") != Some(&Value::Bool(false));
+    (reduce, scale, glass, shadows)
 }
 
 /// (linked, output names in order, live layout per output) from
@@ -1192,7 +1211,6 @@ pub struct WindowManagerPage {
     caps: Value,
     dead_keys: Vec<String>,
     host_caps: Value,
-    advanced: bool,
 }
 
 impl PageStore for WindowManagerPage {
@@ -1293,7 +1311,6 @@ impl WindowManagerPage {
 
         let (caps, dead_keys) = load_gate_snapshot();
         let host_caps = load_host_caps();
-        let advanced = load_advanced();
         let store_json = store.to_string();
         let page = WindowManagerPage {
             store,
@@ -1324,7 +1341,6 @@ impl WindowManagerPage {
             caps,
             dead_keys,
             host_caps,
-            advanced,
         };
         crate::live::poll_ticks_gated(
             cx,
@@ -1367,11 +1383,6 @@ impl WindowManagerPage {
             cx.notify();
         });
         page
-    }
-
-    pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
-        self.advanced = advanced;
-        cx.notify();
     }
 
     fn per_output(&self) -> bool {
@@ -2442,7 +2453,7 @@ impl Render for WindowManagerPage {
                     caps: &self.caps,
                     dead_keys: &self.dead_keys,
                     host_caps: &self.host_caps,
-                    advanced: self.advanced,
+                    advanced: true,
                 },
             ) {
                 content = content.child(section);
@@ -2742,6 +2753,13 @@ fn parse_coord(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LookField {
+    Reduce,
+    Glass,
+    Shadows,
+}
+
 pub struct AnimationsPage {
     store: Value,
     committed: Value,
@@ -2762,7 +2780,11 @@ pub struct AnimationsPage {
     caps: Value,
     dead_keys: Vec<String>,
     host_caps: Value,
-    advanced: bool,
+    motion_reduce: bool,
+    motion_scale: f64,
+    effects_glass: bool,
+    effects_shadows: bool,
+    motion_error: Option<String>,
 }
 
 impl PageStore for AnimationsPage {
@@ -2873,7 +2895,7 @@ impl AnimationsPage {
 
         let (caps, dead_keys) = load_gate_snapshot();
         let host_caps = load_host_caps();
-        let advanced = load_advanced();
+        let (motion_reduce, motion_scale, effects_glass, effects_shadows) = load_shell_look();
         let store_json = store.to_string();
         let page = AnimationsPage {
             store,
@@ -2895,7 +2917,11 @@ impl AnimationsPage {
             caps,
             dead_keys,
             host_caps,
-            advanced,
+            motion_reduce,
+            motion_scale,
+            effects_glass,
+            effects_shadows,
+            motion_error: None,
         };
         crate::live::poll_ticks_gated(
             cx,
@@ -2909,14 +2935,88 @@ impl AnimationsPage {
             let (caps, dead_keys) = caps_from_frame(&frame);
             this.caps = caps;
             this.dead_keys = dead_keys;
+            if frame.pointer("/theme/motion").is_some() || frame.pointer("/theme/effects").is_some()
+            {
+                let (reduce, scale, glass, shadows) = shell_look_from(&frame);
+                this.motion_reduce = reduce;
+                this.motion_scale = scale;
+                this.effects_glass = glass;
+                this.effects_shadows = shadows;
+            }
             cx.notify();
         });
 
         page
     }
 
-    pub fn set_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
-        self.advanced = advanced;
+    /// One `settings.patch` round trip for the shell-motion card;
+    /// false (and the error text kept) when the daemon refuses.
+    fn patch_look(&mut self, path: &str, value: Value) -> bool {
+        match backend::daemon_call(
+            "settings.patch",
+            Some(&json!({"path": path, "value": value})),
+        ) {
+            Ok(_) => {
+                self.motion_error = None;
+                true
+            }
+            Err(err) => {
+                self.motion_error = Some(err);
+                false
+            }
+        }
+    }
+
+    fn look_switch(
+        &self,
+        cx: &mut Context<Self>,
+        id: &'static str,
+        on: bool,
+        path: &'static str,
+        field: LookField,
+    ) -> gpui::AnyElement {
+        let knob_left = if on { 23.0 } else { 3.0 };
+        div()
+            .id(id)
+            .relative()
+            .w(px(44.))
+            .h(px(24.))
+            .rounded_full()
+            .cursor_pointer()
+            .bg(if on { accent() } else { track_off() })
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                let next = !on;
+                if this.patch_look(path, json!(next)) {
+                    match field {
+                        LookField::Reduce => this.motion_reduce = next,
+                        LookField::Glass => this.effects_glass = next,
+                        LookField::Shadows => this.effects_shadows = next,
+                    }
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(3.))
+                    .left(px(knob_left))
+                    .w(px(18.))
+                    .h(px(18.))
+                    .rounded_full()
+                    .bg(text_c()),
+            )
+            .into_any()
+    }
+
+    fn step_motion_scale(&mut self, cx: &mut Context<Self>, delta: f64) {
+        let next = (self.motion_scale + delta).clamp(0.25, 3.0);
+        let next = (next * 100.0).round() / 100.0;
+        if (next - self.motion_scale).abs() < f64::EPSILON {
+            return;
+        }
+        if self.patch_look("theme.motion.scale", json!(next)) {
+            self.motion_scale = next;
+        }
         cx.notify();
     }
 
@@ -3657,6 +3757,91 @@ impl Render for AnimationsPage {
         }
         content = content.child(section_card("MOTION", motion_rows));
 
+        // SHELL MOTION — theme.motion and theme.effects via the settings
+        // daemon. These write shell.json live (no Preview/Save cycle).
+        let speed_step =
+            |cx: &mut Context<Self>, id: &'static str, label: &'static str, delta: f64| {
+                div()
+                    .id(id)
+                    .px_2()
+                    .py_1()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .bg(card_bg())
+                    .text_size(px(13.))
+                    .text_color(text_c())
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.step_motion_scale(cx, delta);
+                    }))
+                    .child(label)
+                    .into_any()
+            };
+        let mut look_rows = vec![
+            labelled_row(
+                "Reduce motion",
+                "Shell transitions land instantly.",
+                self.look_switch(
+                    cx,
+                    "motion-reduce",
+                    self.motion_reduce,
+                    "theme.motion.reduce",
+                    LookField::Reduce,
+                ),
+            ),
+            labelled_row(
+                "Motion speed",
+                "How fast shell transitions play.",
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(speed_step(cx, "motion-speed-dec", "-", -0.25))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(text_c())
+                            .child(format!("{:.2}x", self.motion_scale)),
+                    )
+                    .child(speed_step(cx, "motion-speed-inc", "+", 0.25))
+                    .into_any(),
+            ),
+            labelled_row(
+                "Panel glass",
+                "Frosted blur on shell panels and the dock.",
+                self.look_switch(
+                    cx,
+                    "effects-glass",
+                    self.effects_glass,
+                    "theme.effects.glass",
+                    LookField::Glass,
+                ),
+            ),
+            labelled_row(
+                "Panel shadows",
+                "Shadows under shell panels and the dock.",
+                self.look_switch(
+                    cx,
+                    "effects-shadows",
+                    self.effects_shadows,
+                    "theme.effects.shadows",
+                    LookField::Shadows,
+                ),
+            ),
+        ];
+        if let Some(err) = &self.motion_error {
+            look_rows.push(
+                div()
+                    .px_4()
+                    .py_2()
+                    .text_size(px(12.))
+                    .text_color(error_c())
+                    .child(err.clone())
+                    .into_any(),
+            );
+        }
+        content = content.child(section_card("SHELL MOTION", look_rows));
+
         if self.has_hypr_anims {
             content = content.child(section_card(
                 "CURVE WORKSHOP",
@@ -3849,7 +4034,7 @@ impl Render for AnimationsPage {
                     caps: &self.caps,
                     dead_keys: &self.dead_keys,
                     host_caps: &self.host_caps,
-                    advanced: self.advanced,
+                    advanced: true,
                 },
             );
             if rendered.is_empty() {
