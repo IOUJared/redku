@@ -19,6 +19,7 @@ Item {
 
     property real s: 1
     required property bool open
+    property string linkingAddress: ""
 
     readonly property var adapter: Bluetooth.defaultAdapter
     readonly property bool hasAdapter: root.adapter !== null
@@ -100,6 +101,9 @@ Item {
         var a = [];
         if (!d)
             return a;
+        var progress = d.address === root.linkingAddress ? I18n.tr("Connecting…") : BtLink.progress(d);
+        if (progress !== "")
+            return [{ label: progress, act: "" }];
         if (d.paired && !d.connected)
             a.push({ label: I18n.tr("Connect"), act: "connect" });
         if (d.paired && d.connected)
@@ -136,11 +140,15 @@ Item {
     function link(d) {
         if (!d || linkProc.running)
             return;
-        linkProc.command = BtLink.linkCommand(d.address);
+        root.linkingAddress = d.address;
+        linkProc.command = BtLink.linkCommand(d.address, root.adapter);
         linkProc.running = false;
         linkProc.running = true;
     }
-    Process { id: linkProc }
+    Process {
+        id: linkProc
+        onExited: root.linkingAddress = ""
+    }
 
     RevealerRow {
         id: row
@@ -255,6 +263,7 @@ Item {
                         id: actionButton
                         required property var modelData
                         selected: true
+                        enabled: actionButton.modelData.act !== ""
                         width: parent.width
                         minH: actionLabel.implicitHeight + actionButton.pad * 2
                         onClicked: root.runDeviceAction(devRow.dev, actionButton.modelData.act)

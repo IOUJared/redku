@@ -52,8 +52,9 @@ Item {
     }
     readonly property var menu: root.currentItem ? root.currentItem.menu : null
 
-    // The app quit, or dropped its menu, while the card was open.
-    onMenuChanged: if (root.open && !root.menu) root.close();
+    // The app quit while the card was open. A missing tree alone is not
+    // fatal: the item may still be loading and aboutToShow will publish it.
+    onCurrentItemChanged: if (root.open && !root.currentItem) root.close();
 
     readonly property real m: 8 * root.scale         // keep-clear screen margin
     readonly property real gap: 6 * root.scale        // icon-to-card gap
@@ -217,6 +218,59 @@ Item {
                         width: parent.width
                         topPadding: 6 * root.scale
                         bottomPadding: 6 * root.scale
+
+                        Item {
+                            visible: root.open && root.currentItem !== null && !root.menu
+                                && root.currentItem.hasMenu === true
+                                && root.currentItem.menuError !== true
+                            width: parent.width
+                            height: visible ? 30 * root.scale : 0
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 12 * root.scale
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.tr("Loading")
+                                color: Theme.onSurfaceVariant
+                                font.family: Theme.fontPrimary
+                                font.pixelSize: 13 * root.scale
+                            }
+                        }
+
+                        Item {
+                            visible: root.open && root.currentItem !== null && !root.menu
+                                && root.currentItem.hasMenu === true
+                                && root.currentItem.menuError === true
+                            width: parent.width
+                            height: visible ? 30 * root.scale : 0
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 12 * root.scale
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.tr("Menu Unavailable")
+                                color: Theme.onSurfaceVariant
+                                font.family: Theme.fontPrimary
+                                font.pixelSize: 13 * root.scale
+                            }
+                        }
+
+                        Item {
+                            visible: root.open && root.currentItem !== null && !root.menu
+                                && root.currentItem.hasMenu !== true
+                            width: parent.width
+                            height: visible ? 30 * root.scale : 0
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 12 * root.scale
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.tr("No Menu")
+                                color: Theme.onSurfaceVariant
+                                font.family: Theme.fontPrimary
+                                font.pixelSize: 13 * root.scale
+                            }
+                        }
 
                         Repeater {
                             model: root.rows

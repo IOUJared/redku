@@ -154,6 +154,8 @@ mod tests {
 
     #[test]
     fn fast_command_output_is_not_truncated() {
+        // Spawns through PATH: serialize against env-mutating tests.
+        let _guard = crate::sys::testenv::env_lock();
         for _ in 0..20 {
             let (out, _) = probe(
                 "echo \"  INFO: Configuration Loaded\"\n",
@@ -165,6 +167,7 @@ mod tests {
 
     #[test]
     fn loaded_shell_is_answered_and_stopped() {
+        let _guard = crate::sys::testenv::env_lock();
         let start = Instant::now();
         let (out, pid_file) = probe(
             "sleep 300 & echo $! > \"$PIDFILE\"\necho \"  INFO: Configuration Loaded\"\nexec sleep 300\n",
@@ -184,6 +187,7 @@ mod tests {
 
     #[test]
     fn failed_shell_reports_its_cause() {
+        let _guard = crate::sys::testenv::env_lock();
         let (out, pid_file) = probe(
             "sleep 300 & echo $! > \"$PIDFILE\"\necho \" ERROR: Failed to load configuration\"\necho \" ERROR:   caused by @shell.qml[13:1]: module \\\"shell.services\\\" is not installed\"\nexit 255\n",
             Duration::from_secs(10),
@@ -197,6 +201,7 @@ mod tests {
 
     #[test]
     fn silent_shell_is_stopped_at_the_window() {
+        let _guard = crate::sys::testenv::env_lock();
         // Wider than Go's 300ms: under parallel test load the fake
         // shell may not get scheduled within 300ms of spawn. A spawn
         // that fails outright under load (the probe returns empty

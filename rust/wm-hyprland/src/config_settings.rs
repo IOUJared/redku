@@ -119,8 +119,11 @@ pub fn gen_lua(c: &dyn crate::session::Compositor, o: &Overrides, follow: bool) 
     if !unbinds.is_empty() {
         b.push_str(&unbinds);
     }
+    let number_row = crate::config_binds::number_row(o);
     for keybind in &o.keybinds {
-        let bind = crate::config_binds::gen_keybind(keybind);
+        let mut keybind = keybind.clone();
+        keybind.keys = number_row.main(keybind.keys.trim());
+        let bind = crate::config_binds::gen_keybind(&keybind);
         if !bind.is_empty() {
             b.push_str(&bind);
         }

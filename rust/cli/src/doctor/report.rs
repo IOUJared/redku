@@ -780,6 +780,8 @@ mod tests {
 
     #[test]
     fn capture_out_missing_binary_reports_like_go() {
+        // PATH is process-global: serialize against env-mutating tests.
+        let _guard = crate::sys::testenv::env_lock();
         let out = capture_out("redku-no-such-binary-xyz", &[]);
         assert_eq!(
             out,

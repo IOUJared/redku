@@ -1,16 +1,15 @@
 -- The Hyprland provider's login bootstrap; a second compositor ships its own.
 hl.on("hyprland.start", function()
-    -- Start the GNOME keyring's secrets + pkcs11 agents before anything that
-    -- might ask for a stored secret. Idempotent: if PAM already started it at
-    -- login (unlock-on-login mode), this just re-prints its env and exits.
-    hl.exec_cmd("gnome-keyring-daemon --start --components=secrets,pkcs11")
-    hl.exec_cmd("redku-wm-hyprland act cursor.set Bibata-Modern-Ice 24")
-    hl.exec_cmd("gsettings set org.gnome.desktop.interface color-scheme prefer-dark")
+    -- gnome-keyring is started by PAM/systemd at login; a second
+    -- --start here only re-printed its env (3rd starter incl. XDG
+    -- autostart). Cursor theme is set by env.lua and overridden by
+    -- settings.lua, so the old cursor.set here was pure waste.
+    hl.exec_cmd("gsettings set org.gnome.desktop.interface color-scheme prefer-dark && gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark")
     -- adw-gtk3-dark, not Adwaita-dark: stock Adwaita GTK3 hardcodes its colours,
     -- so the palette Redku generates barely reaches GTK3 apps, while adw-gtk3
     -- derives its rules from the named colours we already emit. The daemon owns
-    -- accent-color; do not set it here.
-    hl.exec_cmd("gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark")
+    -- accent-color; do not set it here. (Both gsettings calls now share the
+    -- single shell fork above.)
     -- Folder icons follow the wallpaper accent: redku-cmd-folders builds a small
     -- Papirus-Dark overlay under ~/.local/share/icons tinted to the palette and
     -- selects it. Rebuilt on every palette change by the shell's matugen hook.
@@ -19,12 +18,21 @@ hl.on("hyprland.start", function()
     -- the ordered environment handoff and stale-session restart on every
     -- supported service supervisor.
     hl.exec_cmd("redku-host session start xdg-desktop-portal-hyprland.service xdg-desktop-portal-gtk.service")
-    -- Polkit authentication is answered by the shell's own agent (the island
-    -- that matches the rest of the desktop), so the stock Qt agent must not
-    -- take the session's single agent slot. Stopping it is idempotent and
-    -- harmless when it was never started.
-    hl.exec_cmd("systemctl --user stop hyprpolkitagent 2>/dev/null || true")
-    hl.exec_cmd("command -v redku-monitor >/dev/null 2>&1 && redku-monitor autoscale")
+    -- Park one Nautilus window on a special workspace at login so the first
+    -- Super+E reuses the warm window (~30 ms) instead of a cold GTK start.
+    -- The inline workspace rule applies only to this command's own process
+    -- tree, so no window rule ever matches a real Nautilus window. The Rust
+    -- watcher bounds the parked window's lifetime and claims it on first open.
+    hl.dispatch(hl.dsp.exec_cmd("[workspace special:redku-file-warmup silent] redku-host app-prewarm files"))
+    -- Pre-warm the shell launcher behind the boot cover so the first
+    -- Super+R after login does not pay first-activation init cost.
+    hl.exec_cmd("command -v redku-shell-prewarm >/dev/null 2>&1 && redku-shell-prewarm")
+    -- Polkit: the shell's own agent owns the slot (REDKU_POLKIT_AGENT=1 in
+    -- env.lua). hyprpolkitagent's user unit is no longer enabled, so there
+    -- is nothing to stop here: the old stop only raced its start.
+    -- DPI autoscale runs from displays.lua on monitor.added/removed (which
+    -- fires at startup per output); the old hyprland.start call here was a
+    -- duplicate full script run per login (flock coalesced them anyway).
     -- per-output tiling kept while the display link is off; does nothing when linked
     hl.exec_cmd("command -v redku-output-tiling >/dev/null 2>&1 && redku-output-tiling restore")
     -- Per-device Bluetooth codec memory. WirePlumber restores a device's PROFILE

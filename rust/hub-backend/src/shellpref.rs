@@ -63,9 +63,12 @@ fn validate_shell_choice(
     Err(format!("{path} is not listed in /etc/shells"))
 }
 
-fn ensure_shell_loaders(home: &Path, key: &str) -> Result<bool, String> {
+/// Wires the shell's Redku loader into its rc files in order. Returns
+/// the files it rewrote as they were, so a caller whose next step
+/// fails can put them back; a failure here already put them back.
+fn ensure_shell_loaders(home: &Path, key: &str) -> Result<crate::desktop::FileSnapshot, String> {
     let files: Vec<(PathBuf, String)> = match key {
-        "fish" => return Ok(false),
+        "fish" => return Ok(crate::desktop::FileSnapshot(Vec::new())),
         "bash" => vec![
             (home.join(".bashrc"), BASH_LOADER.to_string()),
             (home.join(".bash_profile"), BASH_LOADER.to_string()),
@@ -73,12 +76,25 @@ fn ensure_shell_loaders(home: &Path, key: &str) -> Result<bool, String> {
         "zsh" => vec![(home.join(".zshrc"), ZSH_LOADER_TEMPLATE.trim().to_string())],
         other => return Err(format!("unknown shell {other:?}")),
     };
-    let mut changed = false;
+    let mut rewrote: Vec<crate::desktop::SavedFile> = Vec::new();
     for (path, line) in &files {
-        let one = ensure_loader_last(path, line)?;
-        changed = changed || one;
+        // Snapshot only what gets rewritten: a refused symlink must
+        // stay a symlink.
+        let result = crate::desktop::snapshot_files(std::slice::from_ref(path))
+            .and_then(|snap| ensure_loader_last(path, line).map(|changed| (changed, snap)));
+        match result {
+            Ok((true, snap)) => rewrote.extend(snap.0),
+            Ok((false, _)) => {}
+            Err(err) => {
+                let snap = crate::desktop::FileSnapshot(rewrote);
+                return match snap.restore() {
+                    Ok(()) => Err(err),
+                    Err(rerr) => Err(format!("{err}; restore rc files: {rerr}")),
+                };
+            }
+        }
     }
-    Ok(changed)
+    Ok(crate::desktop::FileSnapshot(rewrote))
 }
 
 fn ensure_loader_last(path: &Path, line: &str) -> Result<bool, String> {
@@ -112,7 +128,10 @@ fn ensure_loader_last(path: &Path, line: &str) -> Result<bool, String> {
         return Ok(false);
     }
     let tmp = tmp_sibling(path);
-    write_file_with_mode(&tmp, &body, mode)?;
+    if let Err(err) = write_file_with_mode(&tmp, &body, mode) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
     std::fs::rename(&tmp, path).map_err(|err| {
         let _ = std::fs::remove_file(&tmp);
         err.to_string()
@@ -366,7 +385,12 @@ pub fn run_shell_pref(args: &[String], out: &mut dyn Write) -> Result<(), String
     let Some(action) = args.first().map(String::as_str) else {
         return Err("shell needs get|set".to_string());
     };
-    let (username, home) = current_user()?;
+    let (username, passwd_home) = current_user()?;
+    // $HOME, not passwd: a private HOME must keep every write inside it.
+    let home = match std::env::var_os("HOME") {
+        Some(home) if !home.is_empty() => PathBuf::from(home),
+        _ => passwd_home,
+    };
     match action {
         "get" => {
             let path = passwd_shell(Path::new("/etc/passwd"), &username)?;
@@ -395,8 +419,15 @@ pub fn run_shell_pref(args: &[String], out: &mut dyn Write) -> Result<(), String
                 return Err("shell set needs fish, bash, or zsh".to_string());
             }
             let path = validate_shell_choice(&args[1], ACCOUNT_SHELLS, Path::new("/etc/shells"))?;
-            ensure_shell_loaders(&home, &args[1])?;
-            crate::desktop::escalate_self(&["shell", "apply", &args[1]])?;
+            // Wires the loaders, then sets the login shell as root; a
+            // dismissed prompt or failed usermod puts the rc files back.
+            let rewrote = ensure_shell_loaders(&home, &args[1])?;
+            if let Err(err) = crate::desktop::escalate_self(&["shell", "apply", &args[1]]) {
+                return match rewrote.restore() {
+                    Ok(()) => Err(err),
+                    Err(rerr) => Err(format!("{err}; restore rc files: {rerr}")),
+                };
+            }
             sync_session_shell(&path);
             Ok(())
         }
@@ -499,7 +530,7 @@ mod tests {
         std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o600)).unwrap();
 
         let changed = ensure_shell_loaders(home.path(), "bash").unwrap();
-        assert!(changed, "first ensure must change the files");
+        assert!(!changed.0.is_empty(), "first ensure must change the files");
 
         for path in [&bashrc, &profile] {
             let text = std::fs::read_to_string(path).unwrap();
@@ -513,21 +544,50 @@ mod tests {
         assert!(bashrc_text.contains("alias mine='yes'"));
 
         let changed = ensure_shell_loaders(home.path(), "bash").unwrap();
-        assert!(!changed, "second ensure must be unchanged");
+        assert!(changed.0.is_empty(), "second ensure must be unchanged");
     }
 
     #[test]
     fn ensure_shell_loaders_zsh_and_fish_and_unknown() {
         let home = crate::test_support::TempDir::new("shellpref-zsh");
-        assert!(!ensure_shell_loaders(home.path(), "fish").unwrap());
-        assert!(ensure_shell_loaders(home.path(), "zsh").unwrap());
+        assert!(ensure_shell_loaders(home.path(), "fish")
+            .unwrap()
+            .0
+            .is_empty());
+        assert!(!ensure_shell_loaders(home.path(), "zsh")
+            .unwrap()
+            .0
+            .is_empty());
         let zshrc = std::fs::read_to_string(home.path().join(".zshrc")).unwrap();
         assert_eq!(zshrc, format!("{}\n", ZSH_LOADER_TEMPLATE.trim()));
-        assert!(!ensure_shell_loaders(home.path(), "zsh").unwrap());
+        assert!(ensure_shell_loaders(home.path(), "zsh")
+            .unwrap()
+            .0
+            .is_empty());
         assert_eq!(
             ensure_shell_loaders(home.path(), "tcsh").unwrap_err(),
             "unknown shell \"tcsh\""
         );
+    }
+
+    #[test]
+    fn ensure_shell_loaders_restores_rewrote_files_on_failure() {
+        let home = crate::test_support::TempDir::new("shellpref-rollback");
+        let bashrc = home.path().join(".bashrc");
+        std::fs::write(&bashrc, "alias mine='yes'\n").unwrap();
+        let target = home.path().join("target");
+        std::fs::write(&target, "export MINE=1\n").unwrap();
+        let profile = home.path().join(".bash_profile");
+        std::os::unix::fs::symlink(&target, &profile).unwrap();
+
+        let err = ensure_shell_loaders(home.path(), "bash").unwrap_err();
+        assert!(err.starts_with("refusing to replace symlink "), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(&bashrc).unwrap(),
+            "alias mine='yes'\n",
+            "the first rc file was left rewritten"
+        );
+        assert!(profile.symlink_metadata().unwrap().file_type().is_symlink());
     }
 
     #[test]

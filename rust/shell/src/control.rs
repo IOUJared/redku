@@ -279,7 +279,11 @@ fn daemon_hub_window_addr(daemon: &Daemon) -> Option<String> {
 /// it. The section argument has no GPUI nav ipc yet and is ignored.
 /// Fire-and-forget.
 pub fn hub(daemon: &Daemon, sub: &str, section: &str) -> String {
-    let _ = section;
+    if let Ok(hooks) = daemon.hooks.lock() {
+        if let Some(hook) = hooks.hub.clone() {
+            return hook(daemon, sub, section);
+        }
+    }
     match sub {
         "open" => {
             let Some(path) = gpui_hub_path() else {
@@ -397,6 +401,39 @@ pub fn hub(daemon: &Daemon, sub: &str, section: &str) -> String {
             "ok".to_string()
         }
         _ => "err hub: expected open [section] or close".to_string(),
+    }
+}
+
+/// The cheatsheet overlay command (`qs -c keys`). Kept in one place so the
+/// daemon verb and QML never carry separate copies of the launch line.
+pub fn cheatsheet_command() -> &'static str {
+    "pkill -x -f 'qs -c keys' 2>/dev/null || flock -n -o /tmp/redku-keys.lock qs -c keys"
+}
+
+/// Toggles the keys overlay straight from the daemon: no Quickshell IPC
+/// round-trip is needed, so Super+K works while the main shell is still
+/// loading after login. The child is reaped on a detached thread.
+pub fn cheatsheet_toggle(daemon: &Daemon) -> String {
+    if let Ok(hooks) = daemon.hooks.lock() {
+        if let Some(hook) = hooks.cheatsheet.clone() {
+            return hook(daemon);
+        }
+    }
+    match std::process::Command::new("sh")
+        .arg("-c")
+        .arg(cheatsheet_command())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            "ok".to_string()
+        }
+        Err(err) => format!("err cheatsheet: {err}"),
     }
 }
 

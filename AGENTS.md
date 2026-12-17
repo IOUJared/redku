@@ -355,6 +355,58 @@ deviations (documented in the crate header): text-glyph icons, unit
 UI scale, surfaces keep their input region while transparent, and
 external volume changes appear only on daemon republishes.
 
+Upstream sync (2026-12-17, vs `upstream/unstable-dev` `6e4ca03c8`, base
+`0bf11741b`): of 1457 upstream commits most are other-compositor/distro/
+installer/lane work Redku trimmed. Ported into the rewrite: the `wm locks`
+verb (`redku-wm` client + Hyprland provider) with the QML LockKeys OSD
+chain; Steam process-tag/tearing/game-mode Lua; `redku-monitor`
+mirror-name, empty-output, settle and two-pass resolve fixes; systemd-oomd
+memory protection (`system/memory/` + manifest + packaging); matugen
+`primary` border colour, ZapFast excluded (no such app), Zed scopes and
+the `-0.03` dark-lightness baseline; palette-bridge stuck-removal ledger;
+doctor portal empty-source-mask, retired-compositor `user_edits` shelving,
+QML-cache pruning and checkout-first lockscreen source; hub transactional
+rollback for desktop/output/icon-theme saves, lock design applied only
+after the admin password (`admin-prompt`), icon-theme gsettings sync,
+cursor gsettings sync and Firefox-first browser fallback; `snapshots keep`
+in `redku-host`; keyboard layout slots 3/4 preserved across edits; atomic
+profile writes; and small QML fixes (eyebrow elide, fog glyph, deferred
+reads, Wm screen guard, `data:` cover art, colour-role fallback, Bluetooth
+link progress, VPN view stability, ryoshot letter keys, volume step/snap).
+Known remaining upstream items are listed in the sync report; GPUI
+lock-key OSD and the volume-step settings slice wait on the dirty
+shell/control work.
+
+Second sync pass (2026-12-17): doctor Quickshell Qt-compat probe and
+wm-plugin `inspect`/runtime-mismatch (provider roster split, config-tree
+shipped-provider/restart nuance); `windowPlace` capability; plain
+storage-limit wording; BtLink adapter parameter; Super+comma NoDisable
+(legend, catalogue, disabled-set filtering, Hub page, `hub open` bind);
+Cloudflare WARP row; compgen-free hardware scripts; hub transactional
+rollback for Starship and theme-state saves (now fallible); phone
+enable/disable rollback; `desktop keybind add|remove`; `audio`
+open contract namespace (`volumeStep` validated, unknown keys kept)
+with daemon `audio set-step` + `redku-volume set-step`; Bluetooth
+mouse stable ids; nightlight systemd-run scoping, schedule
+reconcile-on-change and boot-marker drop; sleep-guard backoff with a
+shared login1 bus and reconnect wake; tray ready-only publishing,
+identity-checked removal, NameHasOwner dead-owner drop and
+match-before-claim; touchpad pointer speed (store field, provider
+push, Hub row); number-row-by-key respelling (provider + legend +
+Hub display); quick-settings top-right migration (doctor marker,
+new defaults); compat-free monitor/brightness DDC memory with
+restore serialization and nightlight restore retries; launcher
+weather as a shell-service view with `tempC`; GPUI tiling chips
+(applied-first, workspace fallback), animation preset re-probe with
+row Reset/Reset-all/apply-curve, shortcut Swap, stale unhonored
+reasons, launcher entries (`apps entries` backend + Hub section),
+enterprise Wi-Fi (802-1x daemon profile, username on stdin) and the
+captive-portal opener. Deferred deliberately: the `performance.json`
+look-key retirement (the dirty decoration.lua still owns those keys),
+the Advanced-toggle removal (a live GPUI feature here; upstream
+removed it with the Lithic rebuild), install-reason flipping (no
+`[redku]` repo to bound scope), and the GPUI lock-key OSD.
+
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,
 `pkgmgr`, `snapshots [create <desc>]`, `repo channel`), mirroring

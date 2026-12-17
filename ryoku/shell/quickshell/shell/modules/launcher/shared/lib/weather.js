@@ -136,5 +136,48 @@ function parseJson(text) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { glyphFor, labelFor, unitFor, tempSymbol, formatTemp, parseForecast, parseLoc, parseJson, hhmmToSec, sunFrac };
+    module.exports = { glyphFor, labelFor, unitFor, tempSymbol, formatTemp, parseForecast, parseLoc, parseJson, hhmmToSec, sunFrac, displayTemp, clockToSec };
+}
+
+// The frame's display string in the launcher's unit. `shown` is the daemon's
+// formatted reading ("21°C"), `celsius` the measurement in celsius (the frame's
+// tempC), and `override` the launcher setting ("" follows the frame, "C"/"F"
+// force a scale).
+function displayTemp(shown, celsius, override) {
+    var text = String(shown || "");
+    if (text.length === 0)
+        return "";
+    var frameUnit = text.indexOf("F") >= 0 ? "F" : "C";
+    if (override !== "C" && override !== "F")
+        return text;
+    if (override === frameUnit)
+        return text;
+    if (celsius === null || celsius === undefined || celsius === "")
+        return text;
+    var c = Number(celsius);
+    if (!isFinite(c))
+        return text;
+    if (override === "F")
+        return Math.round(c * 9 / 5 + 32) + "\u00b0F";
+    return Math.round(c) + "\u00b0C";
+}
+
+// "05:24" or "5:24 AM" (the daemon's 24h or 12h clock) -> seconds since local
+// midnight, or -1 when unparseable.
+function clockToSec(clock) {
+    var m = /^\s*(\d{1,2}):(\d{2})\s*(AM|PM)?\s*$/i.exec(String(clock || ""));
+    if (!m)
+        return -1;
+    var hh = Number(m[1]);
+    var mm = Number(m[2]);
+    if (mm > 59)
+        return -1;
+    if (m[3]) {
+        if (hh < 1 || hh > 12)
+            return -1;
+        hh = hh % 12 + (m[3].toUpperCase() === "PM" ? 12 : 0);
+    } else if (hh > 23) {
+        return -1;
+    }
+    return hh * 3600 + mm * 60;
 }

@@ -686,6 +686,7 @@ pub static CATALOGUE: &[CatalogBind] = &[
         hint: "",
         chord: "SUPER + comma",
         kind: "shell",
+        no_disable: true,
         ..CatalogBind::PLAIN
     },
     CatalogBind {

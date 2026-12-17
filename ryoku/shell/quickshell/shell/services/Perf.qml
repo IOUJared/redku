@@ -93,10 +93,14 @@ Singleton {
     // "Sounding" is real audio reaching the sink, not just a media player's
     // reported state. Keying idle off MPRIS alone froze the analysers whenever
     // sound had no MPRIS interface -- games, browser tabs, system sounds -- or
-    // when the player under-reported between tracks (#61). The ground truth is an
-    // active PipeWire playback stream (Audio.streams, itself settled); Media.playing
-    // stays as a fast-path so a player that flips to playing before its stream is
-    // listed still counts instantly. The hard tiers still win outright below, so
+    // when the player under-reported between tracks (#61). The ground truth is
+    // a PipeWire playback link in the Active state (Audio.anyActiveStream):
+    // Audio.streams.length was tried first, but streams lists every linked
+    // node, and paused apps (tidal, discord, browsers) stay linked all
+    // session, so "sounding" was stuck true and nothing ever froze.
+    // Media.playing stays as a fast-path so a player that flips to playing
+    // before its link goes Active still counts instantly. The hard tiers
+    // still win outright below, so
     // Saver, lowPowerMode and Game Mode keep the analysers off even mid-track.
     //
     // Bridge brief gaps: a stream tears down and rebuilds for a beat between
@@ -107,7 +111,7 @@ Singleton {
     // grace (the same binding-vs-imperative trap as the analysers' `running`).
     // onSoundingChanged + audioGrace are the sole controllers; the initial state
     // is seeded once.
-    readonly property bool sounding: Media.playing || Audio.streams.length > 0
+    readonly property bool sounding: Media.playing || Audio.anyActiveStream
     property bool audioIdle: true
 
     Component.onCompleted: root.audioIdle = !root.sounding
@@ -152,7 +156,7 @@ Singleton {
     // poll is a process spawn competing with the game for the same cores.
     // msaa is the sample count for vector layers: crisp by default, halved under Saver.
     readonly property int pollFactor: gaming ? 4 : (onBattery || saver) ? 2 : 1
-    readonly property int msaa: (lowPower || saver || gaming) ? 2 : 8
+    readonly property int msaa: (lowPower || saver || gaming) ? 2 : 4
 
     FileView {
         id: file

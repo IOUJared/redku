@@ -59,7 +59,7 @@ ShellRoot {
     // Construct the shared services (ShellState's per-monitor state now, heavier
     // providers as surfaces migrate) at load rather than on the first keybind.
     ServiceLoader {
-        services: [ShellState, Keypresses, KeyboardLayout]
+        services: [ShellState, Keypresses, KeyboardLayout, LockKeys, SurfaceFeed, NotifHistory]
     }
 
     readonly property string reloadStatePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-reload-cover.json"
@@ -256,9 +256,14 @@ ShellRoot {
             // wait on a build), so they join the first wave and stay resident.
             // The capture overlays are per-flow: built on the flow's first
             // signal, kept across the flow's pauses, dropped 20 s after it ends.
+            // When the GPUI shell-ui owns feedback (REDKU_SHELL_UI_OSD=1,
+            // set by the daemon only while shell-ui runs), these QML OSDs
+            // are built at warm-up and permanently invisible — yet each
+            // still constructs an OsdSource + PwObjectTracker per monitor.
+            // Skip building them entirely in that mode.
             LazyLoader {
                 id: osdVolumeLoader
-                activeAsync: root.warm >= 1
+                activeAsync: root.warm >= 1 && !Config.styleOwnsFeedback
                 OsdWindow {
                     modelData: perScreen.modelData
                     kind: "volume"
@@ -266,7 +271,7 @@ ShellRoot {
             }
             LazyLoader {
                 id: osdMicLoader
-                activeAsync: root.warm >= 1
+                activeAsync: root.warm >= 1 && !Config.styleOwnsFeedback
                 OsdWindow {
                     modelData: perScreen.modelData
                     kind: "mic"
@@ -274,7 +279,7 @@ ShellRoot {
             }
             LazyLoader {
                 id: osdBrightnessLoader
-                activeAsync: root.warm >= 1
+                activeAsync: root.warm >= 1 && !Config.styleOwnsFeedback
                 OsdWindow {
                     modelData: perScreen.modelData
                     kind: "brightness"
@@ -282,14 +287,25 @@ ShellRoot {
             }
             LazyLoader {
                 id: osdKeyboardLoader
-                activeAsync: root.warm >= 1
+                activeAsync: root.warm >= 1 && !Config.styleOwnsFeedback
                 KeyboardOsdWindow {
                     modelData: perScreen.modelData
                 }
             }
             LazyLoader {
+                id: osdLockLoader
+                activeAsync: root.warm >= 1 && !Config.styleOwnsFeedback
+                LockOsdWindow {
+                    modelData: perScreen.modelData
+                }
+            }
+            LazyLoader {
                 id: notifsLoader
-                activeAsync: root.warm >= 1 || Notifs.popups.length > 0
+                // GPUI shell-ui owns notification popups when the daemon
+                // sets REDKU_SHELL_UI_NOTIFICATIONS=1; the QML column would
+                // otherwise sit resident-but-unmapped forever.
+                activeAsync: (root.warm >= 1 || Notifs.popups.length > 0)
+                             && !Config.styleOwnsNotifications
                 NotificationPopups {
                     modelData: perScreen.modelData
                 }
@@ -399,29 +415,89 @@ ShellRoot {
                 st.launcherOpen = !st.launcherOpen;
             break;
         case "overview":
-            if (Wm.caps.nativeOverview)
+            if (Wm.caps.nativeOverview) {
                 Wm.toggleOverview();
-            else if (Wm.caps.windowGeometry && st)
-                st.overviewOpen = !st.overviewOpen;
+            } else if (Wm.caps.windowGeometry) {
+                if (st)
+                    st.overviewOpen = !st.overviewOpen;
+            } else {
+                // The wm topic has not populated capabilities yet. Dropping
+                // the press here was silent; hold the parity and fire when
+                // Wm.caps arrives (or report it if it never does).
+                root.deferredOverview += 1;
+                overviewCapsWait.restart();
+            }
             break;
         case "quicksettings":
-            // The quick-settings sidebar is gone; the Hub is the settings UI.
-            Spawn.run(["redku-shell", "hub", "open"]);
-            break;
-        case "clipboard":
-            if (st)
-                st.clipboardOpen = !st.clipboardOpen;
-            break;
         case "settings":
-            Spawn.run(["redku-shell", "hub", "open"]);
+            // The daemon opens the Hub (preloaded resident) directly; both
+            // verbs work before the shell finishes loading.
+            Spawn.run(["redku-shell", "settings"]);
             break;
         case "cheatsheet":
-            Quickshell.execDetached(["sh", "-c", "pkill -x -f 'qs -c keys' 2>/dev/null || flock -n -o /tmp/redku-keys.lock qs -c keys"]);
+            Spawn.run(["redku-shell", "cheatsheet"]);
             break;
         case "screenshot":
             Quickshell.execDetached(["redku-cmd-ryoshot"]);
             break;
         }
+    }
+
+    // Deferred overview presses while the wm capabilities are still arriving.
+    // Two presses still cancel out (odd parity flips the surface).
+    property int deferredOverview: 0
+    function flushDeferredOverview() {
+        if (root.deferredOverview <= 0)
+            return;
+        if (!(Wm.caps.nativeOverview || Wm.caps.windowGeometry))
+            return;
+        const presses = root.deferredOverview;
+        root.deferredOverview = 0;
+        overviewCapsWait.stop();
+        if (presses % 2 === 1)
+            root.toggleSurface("overview");
+    }
+    Connections {
+        target: Wm
+        function onCapsChanged() { root.flushDeferredOverview(); }
+    }
+    Timer {
+        id: overviewCapsWait
+        interval: 2500
+        onTriggered: {
+            if (root.deferredOverview <= 0)
+                return;
+            root.deferredOverview = 0;
+            Quickshell.execDetached(["notify-send", "-a", "Redku", "Redku",
+                "Workspace overview is unavailable: the window-manager state did not arrive"]);
+        }
+    }
+
+    // One surface-request route shared by the daemon topic (SurfaceFeed), the
+    // shell IPC handler, the state bus and the global shortcuts.
+    function applySurfaceRequest(id, mon) {
+        const route = Config.surfaceRoute(id);
+        if (route === "forward") {
+            Spawn.run(["redku-shell", id]);
+            return;
+        }
+        if (route === "quicksettings") {
+            root.toggleSurface("quicksettings");
+            return;
+        }
+        if (route === "toggle") {
+            root.toggleSurface(id);
+            return;
+        }
+        if (mon && mon.length > 0)
+            ShellState.requestSurface(id, mon, undefined);
+        else
+            ShellState.requestSurfaceActive(id, undefined);
+    }
+
+    Connections {
+        target: SurfaceFeed
+        function onRequested(id, mon) { root.applySurfaceRequest(id, mon); }
     }
 
     // With no global-shortcuts protocol a keybind reaches the shell by spawning
@@ -433,29 +509,26 @@ ShellRoot {
         function onSurfaceRequested(id, mon, ctx) {
             switch (id) {
             case "power":
-                // Super+Escape lands here; the GPUI power menu owns
-                // it when shell-ui runs, otherwise fall back to the
-                // Hub (the old quicksettings behavior).
-                if (Config.styleOwnsPower)
-                    Spawn.run(["redku-shell", "power"]);
-                else
-                    root.toggleSurface("quicksettings");
-                break;
             case "launcher":
-                // The global-shortcut press lands here; when the GPUI
-                // shell-ui owns the launcher, forward it to the daemon
-                // verb (which publishes the toggle) instead of toggling
-                // the QML surface.
-                if (Config.styleOwnsLauncher)
-                    Spawn.run(["redku-shell", "launcher"]);
-                else
-                    root.toggleSurface(id);
-                break;
             case "clipboard":
             case "settings":
             case "cheatsheet":
-                if (!Config.styleOwns(id))
+                // Super+Space / Super+V / Super+Escape land here. The GPUI
+                // shell-ui owns its surfaces when the daemon sets the matching
+                // REDKU_SHELL_UI_* env; forward to the same daemon verb every
+                // other entry point uses instead of flipping a stood-down QML
+                // surface. Power falls back to the Hub when shell-ui is off.
+                switch (Config.surfaceRoute(id)) {
+                case "forward":
+                    Spawn.run(["redku-shell", id]);
+                    break;
+                case "quicksettings":
+                    root.toggleSurface("quicksettings");
+                    break;
+                case "toggle":
                     root.toggleSurface(id);
+                    break;
+                }
                 break;
             case "barToggle":
             case "overview":
@@ -502,7 +575,19 @@ ShellRoot {
         root.syncCaffeine(Flags.keepAwake ? "start" : "stop");
         if (Flags.gameMode)
             root.syncGameMode("start");
-        Devices.probeDisplays();
+        // Display probe (ddcutil detect walks every i2c bus, measured
+        // 11.5 s on a hybrid box) is deferred 15 s past boot instead of
+        // racing first paint; the external-monitor fader was never
+        // needed in the first seconds. startProbes() also probes on
+        // first surface open, so an early mixer open still works.
+        displayProbeTimer.restart();
+    }
+
+    Timer {
+        id: displayProbeTimer
+        interval: 15000
+        repeat: false
+        onTriggered: Devices.probeDisplays()
     }
 
     // Keep-Awake's durable inhibitor lives outside the shell so it survives a
@@ -634,18 +719,7 @@ ShellRoot {
         // An empty monitor means "wherever focus is": the daemon sends "" when
         // its focused-output cache is cold.
         function openSurface(mon: string, id: string): void {
-            if (id === "launcher" && Config.styleOwnsLauncher) {
-                Spawn.run(["redku-shell", "launcher"]);
-                return;
-            }
-            if (id === "launcher" || id === "clipboard" || id === "settings") {
-                root.toggleSurface(id);
-                return;
-            }
-            if (mon && mon.length > 0)
-                ShellState.requestSurface(id, mon, undefined);
-            else
-                ShellState.requestSurfaceActive(id, undefined);
+            root.applySurfaceRequest(id, mon);
         }
         function closeSurface(mon: string, id: string): void { ShellState.closeSurface(id, mon); }
         function keyringPrompt(payload: string): void {

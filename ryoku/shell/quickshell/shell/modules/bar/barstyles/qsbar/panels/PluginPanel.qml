@@ -31,6 +31,8 @@ PanelWindow {
     property var shownApi: null
     readonly property string pid: root.pluginPanelId
     onPidChanged: if (pid !== "") { shownApi = root.pluginPanelApi; shownId = pid }
+    // Born-open init for the LazyLoader host (pid already set at creation).
+    Component.onCompleted: if (pid !== "") { shownApi = root.pluginPanelApi; shownId = pid }
 
     readonly property var entry: shownId !== "" ? root.barPluginEntryFor(shownId) : null
     readonly property var man: (entry && entry.manifest) ? entry.manifest : ({})
@@ -40,7 +42,35 @@ PanelWindow {
     readonly property real anchorX: (root.pluginBarX && root.pluginBarX[shownId] !== undefined) ? root.pluginBarX[shownId] : 0
     readonly property real maxCardH: Math.max(120, height - barBottom - gap * 2 - 12)
 
-    property real reveal: root.pluginPanelVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: pp
+
+        property: "reveal"
+
+        value: root.pluginPanelVisible ? 1 : 0
+
+        when: pp.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: pp.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.pluginPanelVisible ? 160 : 120

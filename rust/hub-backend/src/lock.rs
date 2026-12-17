@@ -1,7 +1,8 @@
 //! Lock skin management behind the Hub. Mirrors `lock.go`: `list` scans the
-//! qylock themes tree (unioned with store receipts), `set` writes the session
-//! pref, prints `session-applied`, then escalates to install the SDDM greeter
-//! theme, and `apply-greeter` is the privileged half run under pkexec.
+//! qylock themes tree (unioned with store receipts), `set` escalates to
+//! install the SDDM greeter theme first and writes the session pref only
+//! after the admin password took, and `apply-greeter` is the privileged
+//! half run under pkexec.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -335,12 +336,18 @@ fn lock_desktop_description(path: &Path) -> String {
     String::new()
 }
 
-pub const LOCK_SESSION_APPLIED: &str = "session-applied";
+/// Printed before the admin prompt opens: the Hub stops timing the
+/// switch and waits for the person.
+pub const LOCK_ADMIN_PROMPT: &str = "admin-prompt";
 
 pub fn set_lock_skin(slug: &str, out: &mut dyn Write) -> Result<(), String> {
     set_lock_skin_with(slug, out, &|s, c| escalate_greeter(s, c))
 }
 
+/// Changes the sign-in screen first, because that is the half that needs
+/// the admin password. The lock screen's own preference is written only
+/// after it took, so a cancelled or refused prompt leaves both screens
+/// on the design they had.
 pub fn set_lock_skin_with<F>(slug: &str, out: &mut dyn Write, escalate: &F) -> Result<(), String>
 where
     F: Fn(&str, bool) -> Result<(), String>,
@@ -349,14 +356,15 @@ where
     if !file_exists(&dir.join(slug).join("Main.qml")) {
         return Err(format!("unknown lock skin: {slug}"));
     }
-    set_lock_skin_in(&dir, &qylock_theme_pref(), slug)?;
-    // The Hub marks the skin active on this line, while the admin prompt
-    // waits, so it must reach stdout (and flush) before pkexec runs.
-    out.write_all(format!("{LOCK_SESSION_APPLIED}\n").as_bytes())
+    out.write_all(format!("{LOCK_ADMIN_PROMPT}\n").as_bytes())
         .map_err(|err| err.to_string())?;
     out.flush().map_err(|err| err.to_string())?;
-    escalate(slug, clock_format_24h()).map_err(|err| {
-        format!("lock skin set for this session; the sign-in screen keeps its old one: {err}")
+    escalate(slug, clock_format_24h())?;
+    set_lock_skin_in(&dir, &qylock_theme_pref(), slug).map_err(|err| {
+        format!(
+            "the sign-in screen now uses {}, but the lock screen could not be changed: {err}",
+            lock_skin_meta(&dir, slug).name
+        )
     })
 }
 
@@ -400,6 +408,33 @@ fn valid_slug(slug: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The pkexec child's pid while it runs, so a stop signal to this
+/// process goes on to it and an open prompt closes with the Hub's own
+/// cancel instead of installing later (Go's `runForwardingStop`).
+static ESCALATE_CHILD_PID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+extern "C" fn forward_stop(sig: i32) {
+    let pid = ESCALATE_CHILD_PID.load(std::sync::atomic::Ordering::Relaxed);
+    if pid > 0 {
+        unsafe {
+            kill(pid, sig);
+        }
+    }
+}
+
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+    fn signal(signum: i32, handler: usize) -> usize;
+}
+
+fn last_line(text: &str) -> String {
+    let line = text.trim().rsplit('\n').next().unwrap_or_default();
+    line.trim()
+        .strip_prefix("redku-hub: ")
+        .unwrap_or(line.trim())
+        .to_string()
+}
+
 fn escalate_greeter(slug: &str, clock24h: bool) -> Result<(), String> {
     let self_exe = std::env::current_exe().map_err(|err| err.to_string())?;
     let mut cmd = std::process::Command::new("pkexec");
@@ -407,19 +442,83 @@ fn escalate_greeter(slug: &str, clock24h: bool) -> Result<(), String> {
         .args(["lock", "apply-greeter", slug])
         .arg(if clock24h { "true" } else { "false" })
         .stdin(std::process::Stdio::inherit())
-        .stderr(std::process::Stdio::inherit());
-    // The child's stdout folds into our stderr so the marker channel stays
-    // clean (Go wires Stdout to os.Stderr there).
-    if let Ok(stderr_file) = std::fs::OpenOptions::new().write(true).open("/dev/stderr") {
-        cmd.stdout(stderr_file);
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(
+                "pkexec is not installed, so the admin password cannot be asked".to_string(),
+            );
+        }
+        Err(err) => return Err(format!("the sign-in screen could not be installed: {err}")),
+    };
+    let pid = child.id() as i32;
+    ESCALATE_CHILD_PID.store(pid, std::sync::atomic::Ordering::Relaxed);
+    // SIGTERM=15, SIGINT=2, SIGHUP=1 on Linux.
+    for sig in [1, 2, 15] {
+        unsafe {
+            signal(sig, forward_stop as *const () as usize);
+        }
     }
-    match cmd.status() {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(format!(
-            "sign-in screen needs admin authentication: {status}"
-        )),
-        Err(err) => Err(format!("sign-in screen needs admin authentication: {err}")),
+    fn drain<R: std::io::Read + Send + 'static>(reader: R) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut reader = reader;
+            let mut buf = Vec::new();
+            let _ = reader.read_to_end(&mut buf);
+            buf
+        })
     }
+    let stdout_thread = child.stdout.take().map(drain);
+    let stderr_thread = child.stderr.take().map(drain);
+    let status = child.wait();
+    ESCALATE_CHILD_PID.store(0, std::sync::atomic::Ordering::Relaxed);
+    // Restore default dispositions (handler address 0 = SIG_DFL).
+    for sig in [1, 2, 15] {
+        unsafe {
+            signal(sig, 0);
+        }
+    }
+    let mut captured = Vec::new();
+    if let Some(thread) = stdout_thread {
+        if let Ok(bytes) = thread.join() {
+            captured.extend(bytes);
+        }
+    }
+    if let Some(thread) = stderr_thread {
+        if let Ok(bytes) = thread.join() {
+            captured.extend(bytes);
+        }
+    }
+    let status = match status {
+        Ok(status) => status,
+        Err(err) => return Err(format!("the sign-in screen could not be installed: {err}")),
+    };
+    if status.success() {
+        return Ok(());
+    }
+    match status.code() {
+        Some(126) => {
+            return Err("the admin prompt was cancelled".to_string());
+        }
+        Some(127) => {
+            return Err(
+                "the admin password was not accepted, or no admin prompt could be shown"
+                    .to_string(),
+            );
+        }
+        _ => {}
+    }
+    let text = String::from_utf8_lossy(&captured);
+    let message = last_line(&text);
+    if !message.is_empty() {
+        return Err(format!(
+            "the sign-in screen could not be installed: {message}"
+        ));
+    }
+    Err(format!(
+        "the sign-in screen could not be installed: {status}"
+    ))
 }
 
 fn parse_bool_go(value: &str) -> Option<bool> {
@@ -781,7 +880,7 @@ mod tests {
     }
 
     #[test]
-    fn set_prints_session_applied_before_escalation_error() {
+    fn set_prints_admin_prompt_and_writes_pref_only_after_escalation() {
         let _lock = crate::test_support::env_lock();
         let root = crate::test_support::TempDir::new("lock-set-marker");
         let data = root.path().join("data");
@@ -797,13 +896,20 @@ mod tests {
         std::env::set_var("XDG_CONFIG_HOME", &config);
         let themes = data.join("qylock/themes");
         mk_skin(&themes, "clockwork/orbital", false);
+        // A refused prompt leaves the preference untouched: both screens
+        // stay on the design they had.
         let mut out: Vec<u8> = Vec::new();
         let err = set_lock_skin_with("clockwork/orbital", &mut out, &|_, _| {
-            Err("sign-in screen needs admin authentication: exit status: 126".to_string())
+            Err("the admin prompt was cancelled".to_string())
         })
         .unwrap_err();
-        assert_eq!(String::from_utf8(out).unwrap(), "session-applied\n");
-        assert!(err.starts_with("lock skin set for this session; "), "{err}");
+        assert_eq!(String::from_utf8(out).unwrap(), "admin-prompt\n");
+        assert_eq!(err, "the admin prompt was cancelled");
+        assert_eq!(read_lock_pref(&qylock_theme_pref()), "");
+        // Once the password took, the preference is written.
+        let mut out: Vec<u8> = Vec::new();
+        set_lock_skin_with("clockwork/orbital", &mut out, &|_, _| Ok(())).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "admin-prompt\n");
         assert_eq!(read_lock_pref(&qylock_theme_pref()), "clockwork/orbital");
         for (key, value) in saved {
             match value {

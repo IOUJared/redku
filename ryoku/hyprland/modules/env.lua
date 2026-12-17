@@ -8,18 +8,31 @@ hl.env("HYPRCURSOR_SIZE",   "24")
 -- actually drives the internal panel, else let mesa auto-detect. Detect by the
 -- vendor of the card whose eDP/LVDS/DSI connector is connected -- stable across
 -- reboots and MUX/offload/dedicated modes, unlike backlight-interface names.
+local function read_file(path)
+    local f = io.open(path)
+    if not f then return nil end
+    local out = f:read("*a")
+    f:close()
+    return out
+end
+
+-- Direct sysfs reads instead of an io.popen shell loop: this runs on every
+-- config load/reload, and the shell fork was the only sync process spawn in
+-- Hyprland's config parse. Same walk: first connected eDP/LVDS/DSI panel.
 local function panel_vendor()
-    local p = io.popen([[
-        for c in /sys/class/drm/card*-eDP-* /sys/class/drm/card*-LVDS-* /sys/class/drm/card*-DSI-*; do
-            [ -e "$c/status" ] && [ "$(cat "$c/status")" = connected ] || continue
-            card=${c%-*}; card=${card%-*}
-            cat "$card/device/vendor" 2>/dev/null && break
-        done
-    ]])
-    if not p then return nil end
-    local out = p:read("*a") or ""
-    p:close()
-    return out:match("0x%x+")
+    for card = 0, 3 do
+        for _, conn in ipairs({ "eDP", "LVDS", "DSI" }) do
+            for n = 1, 3 do
+                local base = string.format("/sys/class/drm/card%d-%s-%d", card, conn, n)
+                local status = read_file(base .. "/status")
+                if status and status:match("^connected") then
+                    local vendor = read_file(string.format("/sys/class/drm/card%d/device/vendor", card))
+                    if vendor then return vendor:match("0x%x+") end
+                end
+            end
+        end
+    end
+    return nil
 end
 
 local nvidia = io.open("/proc/driver/nvidia/version")

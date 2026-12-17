@@ -123,7 +123,35 @@ PanelWindow {
         return ic ? ic : I18n.tr("Device")
     }
 
-    property real reveal: root.bluetoothVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: btPanel
+
+        property: "reveal"
+
+        value: root.bluetoothVisible ? 1 : 0
+
+        when: btPanel.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: btPanel.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.bluetoothVisible ? 160 : 120
@@ -231,7 +259,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "✕"; color: closeMa.containsMouse ? root.seal : root.sumi; font.pixelSize: 12
                         Behavior on color { ColorAnimation { duration: 120 } }
-                        MouseArea { id: closeMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.bluetoothVisible = false }
+                        MouseArea { id: closeMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.bluetoothVisible = false }
                     }
                 }
             }

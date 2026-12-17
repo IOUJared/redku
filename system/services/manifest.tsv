@@ -3,6 +3,7 @@
 id	scope	activation	systemd_unit	runit_service	user_disable_rule
 bluetooth	system	enable-once	bluetooth.service	bluetoothd	preserve:/var/lib/redku/bluetooth-enabled
 rtkit	system	enable-once	rtkit-daemon.service	-	preserve:/var/lib/redku/rtkit-enabled
+oomd	system	enable-once	systemd-oomd.service	-	preserve:/var/lib/redku/oomd-enabled
 power-profiles	system	enable-once	power-profiles-daemon.service	power-profiles-daemon	preserve:/var/lib/redku/power-profiles-enabled
 wifi-regdom	system	enable-once	redku-wifi-regdom.service	-	preserve:/var/lib/redku/wifi-regdom-enabled
 redku-var-state	system	boot	-	redku-var-state	none

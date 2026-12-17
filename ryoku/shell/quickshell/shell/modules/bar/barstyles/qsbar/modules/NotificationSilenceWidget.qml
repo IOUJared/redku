@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Ryoku.Ui.Singletons
+import shell.services
 
 Item {
     id: rootMod
@@ -15,19 +16,13 @@ Item {
     implicitHeight: 28
 
 
-    readonly property string tooltipText: I18n.tr("Notifications silenced")
+    readonly property string tooltipText: I18n.tr("Notifications silenced — click to unsilence")
 
     IconText {
         anchors.centerIn: parent
         text: "\uE7F6"   // notifications_off
         color: rootMod.contentColor
         font.pixelSize: 14
-    }
-
-    Process {
-        id: toggleProc
-        command: ["bash", "-c", "if command -v true >/dev/null 2>&1; then exec true; fi; exec omarchy toggle notification silencing"]
-        onExited: root.refreshStatusIndicators()
     }
 
     TooltipMixin { id: tip; root: rootMod.root; owner: rootMod; text: rootMod.tooltipText }
@@ -39,7 +34,8 @@ Item {
         onExited:  { tip.hide() }
         onClicked: {
             tip.hide()
-            toggleProc.running = false; toggleProc.running = true
+            Flags.dnd = !Flags.dnd
+            root.refreshStatusIndicators()
         }
     }
 }

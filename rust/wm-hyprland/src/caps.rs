@@ -43,6 +43,7 @@ pub static CAPS_MANIFEST: &[&str] = &[
     proto::CAP_OUTPUT_MIRROR,
     proto::CAP_OUTPUT_HDR,
     proto::CAP_WINDOW_FLOAT,
+    proto::CAP_WINDOW_PLACE,
     proto::CAP_TILED_LAYOUT,
     proto::CAP_PER_WORKSPACE_LAYOUT,
     proto::CAP_SESSION_EXIT,

@@ -96,6 +96,9 @@ struct ItemInner {
     menu_generation: u64,
     refresh_generation: u64,
     pending_force_menu: bool,
+    /// Set only after the first successful GetAll swap: an item whose
+    /// properties never arrived does not publish a hollow row.
+    ready: bool,
 }
 
 #[derive(Debug)]
@@ -238,6 +241,7 @@ impl TrayShared {
             order
                 .iter()
                 .filter_map(|key| items.get(key))
+                .filter(|item| item.inner.lock().expect("item lock").ready)
                 .map(|item| item.view())
                 .collect()
         };
@@ -349,11 +353,29 @@ impl TrayShared {
     }
 
     fn remove_key(self: &Arc<Self>, key: &str) {
+        self.remove_registration(key, None);
+    }
+
+    /// Removes the registration only when it is still the item the
+    /// caller meant: a late owner-loss for a dead registration must
+    /// not delete a replacement that reused the same service/path.
+    fn remove_registration(self: &Arc<Self>, key: &str, expected: Option<&Arc<TrayItem>>) {
         let removed = {
             let mut order = self.order.lock().expect("order lock");
             let mut items = self.items.lock().expect("items lock");
-            order.retain(|entry| entry != key);
-            items.remove(key).is_some()
+            let intended = match items.get(key) {
+                Some(current) => match expected {
+                    Some(expected) => std::ptr::eq(Arc::as_ptr(current), Arc::as_ptr(expected)),
+                    None => true,
+                },
+                None => false,
+            };
+            if intended {
+                order.retain(|entry| entry != key);
+                items.remove(key).is_some()
+            } else {
+                false
+            }
         };
         if removed {
             if self.is_watcher() {
@@ -373,18 +395,18 @@ impl TrayShared {
 
     /// Drops every item on a bus name that vanished.
     pub fn owner_lost(self: &Arc<Self>, name: &str) {
-        let gone: Vec<String> = {
+        let gone: Vec<(String, Arc<TrayItem>)> = {
             let items = self.items.lock().expect("items lock");
             items
                 .iter()
                 .filter(|(_, item)| {
                     item.bus_name == name || item.owner == name || item.alias == name
                 })
-                .map(|(key, _)| key.clone())
+                .map(|(key, item)| (key.clone(), Arc::clone(item)))
                 .collect()
         };
-        for key in gone {
-            self.remove_key(&key);
+        for (key, item) in gone {
+            self.remove_registration(&key, Some(&item));
         }
     }
 
@@ -402,11 +424,15 @@ impl TrayShared {
 
     /// Re-reads an item's properties and republishes. The D-Bus read and
     /// icon persistence happen off-lock; only the field swap is guarded.
-    pub async fn refresh_item(&self, it: &TrayItem) {
+    pub async fn refresh_item(self: &Arc<Self>, it: &Arc<TrayItem>) {
         self.refresh_item_with_menu_refresh(it, false).await;
     }
 
-    async fn refresh_item_with_menu_refresh(&self, it: &TrayItem, force_menu: bool) {
+    async fn refresh_item_with_menu_refresh(
+        self: &Arc<Self>,
+        it: &Arc<TrayItem>,
+        force_menu: bool,
+    ) {
         let Some(conn) = self.connection() else {
             return;
         };
@@ -432,10 +458,13 @@ impl TrayShared {
         {
             Ok(Ok(reply)) => reply,
             _ => {
-                let mut inner = it.inner.lock().expect("item lock");
-                if inner.refresh_generation == generation {
-                    inner.pending_force_menu = false;
+                {
+                    let mut inner = it.inner.lock().expect("item lock");
+                    if inner.refresh_generation == generation {
+                        inner.pending_force_menu = false;
+                    }
                 }
+                self.drop_if_owner_gone(it, &conn).await;
                 return;
             }
         };
@@ -480,7 +509,7 @@ impl TrayShared {
         };
         if self
             .item_by_service(&it.service)
-            .is_none_or(|current| !std::ptr::eq(Arc::as_ptr(&current), it))
+            .is_none_or(|current| !std::ptr::eq(Arc::as_ptr(&current), Arc::as_ptr(it)))
         {
             return;
         }
@@ -505,6 +534,7 @@ impl TrayShared {
             }
             let force = inner.pending_force_menu;
             inner.pending_force_menu = false;
+            inner.ready = true;
             inner.id = prop_string(&props, "Id");
             inner.title = prop_string(&props, "Title");
             inner.status = prop_string(&props, "Status");
@@ -537,9 +567,34 @@ impl TrayShared {
         if refresh_menu
             && self
                 .item_by_service(&it.service)
-                .is_some_and(|current| std::ptr::eq(Arc::as_ptr(&current), it))
+                .is_some_and(|current| std::ptr::eq(Arc::as_ptr(&current), Arc::as_ptr(it)))
         {
             self.refresh_menu(it).await;
+        }
+    }
+
+    /// A failed GetAll alone proves nothing (a slow or restarting bus
+    /// read is transient); only when the owner really left is the
+    /// registration dropped — including one whose disconnect was
+    /// consumed before its item was inserted.
+    async fn drop_if_owner_gone(self: &Arc<Self>, it: &Arc<TrayItem>, conn: &Connection) {
+        let reply = tokio::time::timeout(
+            ITEM_CALL_TIMEOUT,
+            conn.call_method(
+                Some(DBUS_NAME),
+                "/org/freedesktop/DBus",
+                Some(DBUS_NAME),
+                "NameHasOwner",
+                &(it.owner.as_str(),),
+            ),
+        )
+        .await;
+        if let Ok(Ok(reply)) = reply {
+            if let Ok((has_owner,)) = reply.body().deserialize::<(bool,)>() {
+                if !has_owner {
+                    self.remove_registration(&it.service, Some(it));
+                }
+            }
         }
     }
 
@@ -1074,16 +1129,23 @@ pub async fn start_tray(daemon: &Daemon) -> Option<Arc<TrayShared>> {
     daemon.topics.install("tray", Arc::clone(&shared.topic));
     shared.install_connection(conn.clone());
 
+    // Subscribe before claiming the watcher name: a registration that
+    // lands the moment the name is ours must not slip past the matches.
+    let mut streams = build_signal_streams(&conn, false).await;
+
     let is_watcher = matches!(
         conn.request_name_with_flags(WATCHER_NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into(),)
             .await,
         Ok(zbus::fdo::RequestNameReply::PrimaryOwner)
     );
     *shared.is_watcher.lock().expect("watcher lock") = is_watcher;
+    if !is_watcher {
+        streams.extend(build_signal_streams(&conn, true).await);
+    }
 
     let watch_shared = Arc::clone(&shared);
     tokio::spawn(async move {
-        watch_signals(watch_shared, conn, is_watcher).await;
+        watch_signals(watch_shared, streams).await;
     });
 
     if is_watcher {
@@ -1218,7 +1280,10 @@ async fn next_signal(
     .await
 }
 
-async fn watch_signals(shared: Arc<TrayShared>, conn: Connection, is_watcher: bool) {
+/// Builds the signal subscriptions. `watcher_only` selects just the
+/// watcher-interface stream a non-watcher needs (added after the name
+/// claim decides we are not the watcher).
+async fn build_signal_streams(conn: &Connection, watcher_only: bool) -> Vec<MessageStream> {
     fn rule(
         interface: &'static str,
         member: Option<&'static str>,
@@ -1234,30 +1299,35 @@ async fn watch_signals(shared: Arc<TrayShared>, conn: Connection, is_watcher: bo
         }
         Some(builder.build())
     }
-    let mut streams: Vec<MessageStream> = Vec::new();
     let mut rules: Vec<MatchRule<'static>> = Vec::new();
-    if let Some(rule) = rule(ITEM_IFACE, None, None) {
-        rules.push(rule);
-    }
-    if let Some(rule) = rule(MENU_IFACE, None, None) {
-        rules.push(rule);
-    }
-    if let Some(rule) = rule(PROPS_IFACE, Some("PropertiesChanged"), None) {
-        rules.push(rule);
-    }
-    if let Some(rule) = rule(DBUS_NAME, Some("NameOwnerChanged"), Some(DBUS_NAME)) {
-        rules.push(rule);
-    }
-    if !is_watcher {
+    if watcher_only {
         if let Some(rule) = rule(WATCHER_IFACE, None, None) {
             rules.push(rule);
         }
+    } else {
+        if let Some(rule) = rule(ITEM_IFACE, None, None) {
+            rules.push(rule);
+        }
+        if let Some(rule) = rule(MENU_IFACE, None, None) {
+            rules.push(rule);
+        }
+        if let Some(rule) = rule(PROPS_IFACE, Some("PropertiesChanged"), None) {
+            rules.push(rule);
+        }
+        if let Some(rule) = rule(DBUS_NAME, Some("NameOwnerChanged"), Some(DBUS_NAME)) {
+            rules.push(rule);
+        }
     }
+    let mut streams: Vec<MessageStream> = Vec::new();
     for rule in rules {
-        if let Ok(stream) = MessageStream::for_match_rule(rule, &conn, Some(128)).await {
+        if let Ok(stream) = MessageStream::for_match_rule(rule, conn, Some(128)).await {
             streams.push(stream);
         }
     }
+    streams
+}
+
+async fn watch_signals(shared: Arc<TrayShared>, mut streams: Vec<MessageStream>) {
     if streams.is_empty() {
         return;
     }
@@ -1862,6 +1932,59 @@ mod tests {
         }
     }
 
+    #[test]
+    fn tray_publishes_only_ready_items_and_removes_by_identity() {
+        let topic = Arc::new(StateTopic::new());
+        let shared = Arc::new(TrayShared::new(
+            topic.clone(),
+            std::env::temp_dir().join("redku-tray-ready-test"),
+        ));
+        let make_item = |service: &str| {
+            Arc::new(TrayItem {
+                service: service.to_string(),
+                bus_name: "app.example".to_string(),
+                owner: ":1.1".to_string(),
+                alias: "app.example".to_string(),
+                path: "/StatusNotifierItem".to_string(),
+                inner: Mutex::new(ItemInner::default()),
+                menu_gen: Mutex::new(0),
+            })
+        };
+        let key = "app.example/StatusNotifierItem".to_string();
+        let first = make_item(&key);
+        {
+            let mut items = shared.items.lock().unwrap();
+            let mut order = shared.order.lock().unwrap();
+            items.insert(key.clone(), Arc::clone(&first));
+            order.push(key.clone());
+        }
+        // Not ready yet: the frame carries no hollow row.
+        shared.publish();
+        let frame: serde_json::Value =
+            serde_json::from_slice(&topic.last_frame().unwrap()).unwrap();
+        assert_eq!(frame["items"], serde_json::json!([]));
+        // Ready after the first GetAll swap: it publishes.
+        first.inner.lock().unwrap().ready = true;
+        shared.publish();
+        let frame: serde_json::Value =
+            serde_json::from_slice(&topic.last_frame().unwrap()).unwrap();
+        assert_eq!(frame["items"].as_array().unwrap().len(), 1);
+
+        // A replacement reusing the service/path survives a stale
+        // owner-loss aimed at its predecessor.
+        let replacement = make_item(&key);
+        replacement.inner.lock().unwrap().ready = true;
+        shared
+            .items
+            .lock()
+            .unwrap()
+            .insert(key.clone(), Arc::clone(&replacement));
+        shared.remove_registration(&key, Some(&first));
+        assert!(shared.item_by_service(&key).is_some());
+        shared.remove_registration(&key, Some(&replacement));
+        assert!(shared.item_by_service(&key).is_none());
+    }
+
     // argbToRGBA rewrites each pixel from ARGB (network order) to RGBA.
     #[test]
     fn argb_to_rgba_cases() {
@@ -2208,9 +2331,9 @@ mod tests {
 
         // Signal watching on the watcher connection (NameOwnerChanged).
         let watch_shared = Arc::clone(&shared);
-        let watch_conn = watcher_conn.clone();
+        let streams = build_signal_streams(&watcher_conn, false).await;
         tokio::spawn(async move {
-            watch_signals(watch_shared, watch_conn, true).await;
+            watch_signals(watch_shared, streams).await;
         });
 
         let host_rule = MatchRule::builder()
@@ -2652,8 +2775,9 @@ mod integration_tests {
         *shared.is_watcher.lock().unwrap() = true;
         shared.install_connection(watcher_conn.clone());
         let watch_shared = Arc::clone(&shared);
+        let streams = build_signal_streams(&watcher_conn, false).await;
         tokio::spawn(async move {
-            watch_signals(watch_shared, watcher_conn, true).await;
+            watch_signals(watch_shared, streams).await;
         });
         let key = format!("{app_name}/StatusNotifierItem");
         shared.add_item(&key, &app_name).await;

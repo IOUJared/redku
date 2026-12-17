@@ -127,11 +127,32 @@ fn import_profile(src_path: &Path) -> Result<(), String> {
             .map_err(|err| format!(".ryoprofile hero image is not valid base64: {err}"))?;
     }
     let profile = raw_profile_segment(&raw).unwrap_or_else(|| b"{}".to_vec());
-    if let Some(hero) = &env.hero {
-        let name = go_base(&hero.name);
-        atomic_write(&profile_hero_dir().join(name), &hero_bytes, 0o644)?;
+    // Snapshot both files first: a failure on the second write puts
+    // the first back, so a refused import leaves the old profile.
+    let hero_path = env
+        .hero
+        .as_ref()
+        .map(|hero| profile_hero_dir().join(go_base(&hero.name)));
+    let mut paths = vec![profile_config_path()];
+    if let Some(hero_path) = &hero_path {
+        paths.push(hero_path.clone());
     }
-    atomic_write(&profile_config_path(), &profile, 0o644)
+    let before = crate::desktop::snapshot_files(&paths)?;
+    if let Some(hero_path) = &hero_path {
+        if let Err(err) = atomic_write(hero_path, &hero_bytes, 0o644) {
+            return match before.restore() {
+                Ok(()) => Err(err),
+                Err(rerr) => Err(format!("{err}; restore profile: {rerr}")),
+            };
+        }
+    }
+    if let Err(err) = atomic_write(&profile_config_path(), &profile, 0o644) {
+        return match before.restore() {
+            Ok(()) => Err(err),
+            Err(rerr) => Err(format!("{err}; restore profile: {rerr}")),
+        };
+    }
+    Ok(())
 }
 
 pub fn run_profile(args: &[String], _out: &mut dyn std::io::Write) -> Result<(), String> {

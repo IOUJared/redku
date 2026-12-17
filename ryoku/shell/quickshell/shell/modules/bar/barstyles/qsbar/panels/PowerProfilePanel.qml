@@ -37,7 +37,35 @@ PanelWindow {
         return allProfiles.filter(function(p) { return avail.indexOf(p.key) !== -1 })
     }
 
-    property real reveal: root.powerProfileVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: profilePanel
+
+        property: "reveal"
+
+        value: root.powerProfileVisible ? 1 : 0
+
+        when: profilePanel.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: profilePanel.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.powerProfileVisible ? 160 : 120
@@ -114,6 +142,7 @@ PanelWindow {
                     MouseArea {
                         id: closeMa
                         anchors.fill: parent
+                        anchors.margins: -6
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.powerProfileVisible = false

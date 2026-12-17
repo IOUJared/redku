@@ -89,6 +89,22 @@ pub fn list_icon_themes() -> Vec<IconThemeOption> {
     list_icon_themes_from_dirs(&crate::desktop::desktop_enum::icon_search_dirs())
 }
 
+/// A theme applies when any search dir holds its index.theme, offered or
+/// hidden: the listing filters hidden themes out (Adwaita ships
+/// Hidden=true), but picking one by name must still work.
+pub fn icon_theme_installed(theme: &str) -> bool {
+    icon_theme_installed_in(theme, &crate::desktop::desktop_enum::icon_search_dirs())
+}
+
+pub fn icon_theme_installed_in(theme: &str, roots: &[PathBuf]) -> bool {
+    if theme.is_empty() {
+        return false;
+    }
+    roots.iter().any(|root| {
+        std::fs::metadata(root.join(theme).join("index.theme")).is_ok_and(|info| !info.is_dir())
+    })
+}
+
 pub fn list_icon_themes_from_dirs(roots: &[PathBuf]) -> Vec<IconThemeOption> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut out: Vec<IconThemeOption> = Vec::new();
@@ -237,13 +253,42 @@ fn current_icon_theme_from_files() -> String {
     "hicolor".to_string()
 }
 
+pub fn sync_default_icon_theme() -> Result<(), String> {
+    sync_default_icon_theme_with(&RealIconCommands)
+}
+
+/// Covers a box with no remembered pick: GTK4 and libadwaita apps read the
+/// icon theme through the settings portal (gsettings), not settings.ini, so
+/// gsettings follows the theme the GTK config names. Nothing is remembered,
+/// so a later Hub pick or shipped default still wins.
+pub fn sync_default_icon_theme_with(runner: &dyn IconCommandRunner) -> Result<(), String> {
+    let path = crate::paths::config_home()
+        .join("gtk-3.0")
+        .join("settings.ini");
+    let Ok(body) = std::fs::read(&path) else {
+        return Ok(());
+    };
+    let theme = ini_value(&body, "Settings", "gtk-icon-theme-name")
+        .trim()
+        .trim_matches(|c| c == '\'' || c == '"')
+        .to_string();
+    if !icon_theme_installed(&theme) {
+        return Ok(());
+    }
+    runner
+        .run(
+            "gsettings",
+            &["set", "org.gnome.desktop.interface", "icon-theme", &theme],
+        )
+        .map_err(|err| format!("set org.gnome.desktop.interface icon-theme: {err}"))
+}
+
 pub fn apply_icon_theme(theme: &str) -> Result<(), String> {
     apply_icon_theme_with(theme, &RealIconCommands)
 }
 
 pub fn apply_icon_theme_with(theme: &str, runner: &dyn IconCommandRunner) -> Result<(), String> {
-    let installed = list_icon_themes().iter().any(|option| option.code == theme);
-    if !installed {
+    if !icon_theme_installed(theme) {
         return Err(format!("icon theme {theme:?} is not installed"));
     }
     let config = crate::paths::config_home();
@@ -265,23 +310,41 @@ pub fn apply_icon_theme_with(theme: &str, runner: &dyn IconCommandRunner) -> Res
         ),
         (config.join("kdeglobals"), "Icons", "Theme"),
     ];
-    for (path, section, key) in &writes {
-        set_ini_file_value(path, section, key, theme)
-            .map_err(|err| format!("write {}: {err}", path.display()))?;
-    }
-    crate::desktop::atomic_write_bytes(
-        &icon_theme_state_path(),
-        format!("{theme}\n").as_bytes(),
-        0o644,
-    )
-    .map_err(|err| format!("remember icon theme: {err}"))?;
-    runner
-        .run(
-            "gsettings",
-            &["set", "org.gnome.desktop.interface", "icon-theme", theme],
+    // Snapshot every file this writes first: a refusal at any step puts
+    // them all back, so the previous theme stays picked everywhere.
+    let mut paths: Vec<PathBuf> = vec![icon_theme_state_path()];
+    paths.extend(writes.iter().map(|(path, _, _)| path.clone()));
+    let before = crate::desktop::snapshot_files(&paths)?;
+    let write_all = || -> Result<(), String> {
+        for (path, section, key) in &writes {
+            set_ini_file_value(path, section, key, theme)
+                .map_err(|err| format!("write {}: {err}", path.display()))?;
+        }
+        crate::desktop::atomic_write_bytes(
+            &icon_theme_state_path(),
+            format!("{theme}\n").as_bytes(),
+            0o644,
         )
-        .map_err(|err| format!("set org.gnome.desktop.interface icon-theme: {err}"))?;
-    Ok(())
+        .map_err(|err| format!("remember icon theme: {err}"))?;
+        // gsettings runs last, so any failure leaves the session on the
+        // previous theme.
+        runner
+            .run(
+                "gsettings",
+                &["set", "org.gnome.desktop.interface", "icon-theme", theme],
+            )
+            .map_err(|err| format!("set org.gnome.desktop.interface icon-theme: {err}"))?;
+        Ok(())
+    };
+    match write_all() {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            if let Err(rerr) = before.restore() {
+                return Err(format!("{err}; restore icon theme files: {rerr}"));
+            }
+            Err(err)
+        }
+    }
 }
 
 pub fn set_ini_file_value(
@@ -672,5 +735,147 @@ mod tests {
             !icon_theme_state_path().exists(),
             "invalid selection wrote state"
         );
+    }
+
+    struct FailingRunner;
+
+    impl IconCommandRunner for FailingRunner {
+        fn run(&self, _name: &str, _args: &[&str]) -> Result<(), String> {
+            Err("gsettings refused".to_string())
+        }
+
+        fn output(&self, _name: &str, _args: &[&str]) -> Result<Vec<u8>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn apply_icon_theme_refusal_puts_every_file_back() {
+        let _lock = crate::test_support::env_lock();
+        let home = TempDir::new("icon-rollback-home");
+        let config_root = TempDir::new("icon-rollback-config");
+        let data = TempDir::new("icon-rollback-data");
+        let _env = EnvGuard::set(&[
+            ("HOME", home.path().to_str().unwrap()),
+            ("XDG_CONFIG_HOME", config_root.path().to_str().unwrap()),
+            ("XDG_DATA_HOME", data.path().to_str().unwrap()),
+            ("XDG_DATA_DIRS", ""),
+        ]);
+        write_icon_theme(
+            &data.path().join("icons"),
+            "pretty",
+            "[Icon Theme]\nName=Pretty Icons\nDirectories=apps\n",
+            &["apps"],
+        );
+        let ini = config_root.path().join("gtk-3.0").join("settings.ini");
+        std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
+        std::fs::write(&ini, "[Settings]\ngtk-icon-theme-name=Old\n").unwrap();
+
+        let err = apply_icon_theme_with("pretty", &FailingRunner).unwrap_err();
+        assert!(err.contains("gsettings refused"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(&ini).unwrap(),
+            "[Settings]\ngtk-icon-theme-name=Old\n",
+            "a refused apply rewrote the GTK config"
+        );
+        assert!(
+            !icon_theme_state_path().exists(),
+            "a refused apply remembered the theme anyway"
+        );
+        assert!(
+            !config_root.path().join("gtk-4.0/settings.ini").exists(),
+            "a refused apply left new config files behind"
+        );
+    }
+
+    #[test]
+    fn sync_default_icon_theme_sets_gsettings_without_remembering() {
+        let _lock = crate::test_support::env_lock();
+        let home = TempDir::new("icon-sync-home");
+        let config_root = TempDir::new("icon-sync-config");
+        let data = TempDir::new("icon-sync-data");
+        let _env = EnvGuard::set(&[
+            ("HOME", home.path().to_str().unwrap()),
+            ("XDG_CONFIG_HOME", config_root.path().to_str().unwrap()),
+            ("XDG_DATA_HOME", data.path().to_str().unwrap()),
+            ("XDG_DATA_DIRS", ""),
+        ]);
+        write_icon_theme(
+            &data.path().join("icons"),
+            "pretty",
+            "[Icon Theme]\nName=Pretty Icons\nDirectories=apps\n",
+            &["apps"],
+        );
+        let ini = config_root.path().join("gtk-3.0").join("settings.ini");
+        std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
+        std::fs::write(&ini, "[Settings]\ngtk-icon-theme-name='pretty'\n").unwrap();
+
+        let runner = StubRunner {
+            commands: RefCell::new(Vec::new()),
+            output_bytes: Vec::new(),
+        };
+        sync_default_icon_theme_with(&runner).unwrap();
+        assert_eq!(
+            runner.commands.borrow().clone(),
+            vec![vec![
+                "gsettings".to_string(),
+                "set".to_string(),
+                "org.gnome.desktop.interface".to_string(),
+                "icon-theme".to_string(),
+                "pretty".to_string(),
+            ]]
+        );
+        assert!(
+            !icon_theme_state_path().exists(),
+            "sync remembered a pick the user never made"
+        );
+    }
+
+    #[test]
+    fn sync_default_icon_theme_noops_without_installed_ini_theme() {
+        let _lock = crate::test_support::env_lock();
+        let home = TempDir::new("icon-sync2-home");
+        let config_root = TempDir::new("icon-sync2-config");
+        let data = TempDir::new("icon-sync2-data");
+        let _env = EnvGuard::set(&[
+            ("HOME", home.path().to_str().unwrap()),
+            ("XDG_CONFIG_HOME", config_root.path().to_str().unwrap()),
+            ("XDG_DATA_HOME", data.path().to_str().unwrap()),
+            ("XDG_DATA_DIRS", ""),
+        ]);
+        // No gtk-3.0/settings.ini at all.
+        let runner = StubRunner {
+            commands: RefCell::new(Vec::new()),
+            output_bytes: Vec::new(),
+        };
+        sync_default_icon_theme_with(&runner).unwrap();
+        assert!(runner.commands.borrow().is_empty());
+
+        // The ini names a theme that is not installed.
+        let ini = config_root.path().join("gtk-3.0").join("settings.ini");
+        std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
+        std::fs::write(&ini, "[Settings]\ngtk-icon-theme-name=missing\n").unwrap();
+        sync_default_icon_theme_with(&runner).unwrap();
+        assert!(runner.commands.borrow().is_empty());
+    }
+
+    #[test]
+    fn hidden_theme_is_installed_by_stat() {
+        let root = TempDir::new("icon-hidden");
+        write_icon_theme(
+            root.path(),
+            "adwaita-like",
+            "[Icon Theme]\nName=Adwaita Like\nHidden=true\nDirectories=apps\n",
+            &["apps"],
+        );
+        assert!(icon_theme_installed_in(
+            "adwaita-like",
+            &[root.path().to_path_buf()]
+        ));
+        assert!(!icon_theme_installed_in(
+            "missing",
+            &[root.path().to_path_buf()]
+        ));
+        assert!(!icon_theme_installed_in("", &[root.path().to_path_buf()]));
     }
 }

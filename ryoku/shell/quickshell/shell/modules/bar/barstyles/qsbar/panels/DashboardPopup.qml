@@ -23,7 +23,35 @@ PanelWindow {
     readonly property int barBottom: root.v2BarHeight
     readonly property int gap: 6
 
-    property real reveal: root.dashboardVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: dash
+
+        property: "reveal"
+
+        value: root.dashboardVisible ? 1 : 0
+
+        when: dash.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: dash.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.dashboardVisible ? 220 : 150
@@ -34,7 +62,7 @@ PanelWindow {
     WlrLayershell.keyboardFocus: root.dashboardVisible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     // ── live clock ──
-    SystemClock { id: sysClock; precision: SystemClock.Seconds }
+    SystemClock { id: sysClock; precision: SystemClock.Seconds; enabled: dash.visible }
     readonly property date now: sysClock.date
     function pad(n) { return n < 10 ? "0" + n : String(n) }
     readonly property string timeMain: {
@@ -114,6 +142,23 @@ PanelWindow {
             if (event.key === Qt.Key_Escape) { root.dashboardVisible = false; event.accepted = true }
         }
         MouseArea { anchors.fill: parent; onClicked: {} }
+
+        // Close affordance (other panels have a header ✕; the dashboard
+        // bento has no header row, so pin one to the card corner).
+        UiText {
+            anchors { top: parent.top; right: parent.right }
+            anchors.margins: 10
+            text: "✕"
+            color: dashCloseMa.containsMouse ? dash.root.seal : dash.root.sumi
+            font.pixelSize: 12
+            Behavior on color { ColorAnimation { duration: 120 } }
+            MouseArea {
+                id: dashCloseMa
+                anchors.fill: parent; anchors.margins: -6
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: dash.root.dashboardVisible = false
+            }
+        }
 
         // ═══════════════════════════ bento grid ═══════════════════════════
         Item {

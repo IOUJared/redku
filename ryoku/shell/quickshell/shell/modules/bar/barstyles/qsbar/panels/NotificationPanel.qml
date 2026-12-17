@@ -22,173 +22,28 @@ PanelWindow {
     readonly property int barBottom: root.v2BarHeight
     readonly property int gap: 6
 
-    // ── native quickshell notification server ──────────────────────────────
-    // Quickshell becomes its own org.freedesktop.Notifications D-Bus provider,
-    // unless the daemon owns the name (REDKU_SHELL_UI_NOTIFICATIONS=1):
-    // only one process may hold it, so the Loader never creates this
-    // server then (the bar panel reads the daemon feed from the bar slice on).
-    Loader {
-        id: serverLoader
-        active: !Config.styleOwnsNotifications
-        sourceComponent: serverComponent
-    }
-
-    Component {
-        id: serverComponent
-
-    NotificationServer {
-        id: notifServer
-        keepOnReload: true       // survive quickshell hot-reloads
-        bodySupported: true
-        // This legacy QS Bar store keeps text only; the resident server owns
-        // opt-in image notifications.
-        imageSupported: false
-        actionsSupported: true
-
-        onNotification: function(notification) {
-            notification.tracked = true   // keep it alive / don't auto-discard
-
-            var key = "n:" + notification.id + ":" + (++notifPanel.seq)
-
-            // keep a transient (non-persisted) live reference so dismiss/invoke
-            // can still reach the real Notification object while it's alive
-            var lm = notifPanel.liveMap
-            lm[key] = notification
-            notifPanel.liveMap = lm
-
-            var entry = {
-                key: key,
-                appName: notification.appName || "",
-                summary: notification.summary || "",
-                body: notification.body || "",
-                firstSeen: notifPanel.seq
-            }
-
-            var out = [entry].concat(notifPanel.recent)
-            if (out.length > 50) out = out.slice(0, 50)
-            notifPanel.recent = out            // reassign → bindings fire
-            notifPanel.pruneDismissed()
-
-            // when the notification closes (app withdrew it, expired, or we
-            // dismissed it) drop the live ref; the history entry stays put
-            notification.closed.connect(function(reason) {
-                var lm2 = notifPanel.liveMap
-                delete lm2[key]
-                notifPanel.liveMap = lm2
-            })
-
-            notifPanel.saveCache()
-        }
-    }
-    }
-
-    property var recent: []             // [{key,appName,summary,body,firstSeen}]
-    property var dismissed: ({})         // key -> true (persisted)
-    property var liveMap: ({})           // key -> live Notification (transient, not persisted)
-    property int seq: 0                  // monotonic first-seen counter (ordering)
-    property bool cacheLoaded: false
-    property string lastSaved: ""
-
-    // pending = not dismissed → drives both the list and the badge
-    readonly property var pending: {
-        var out = []
-        for (var i = 0; i < recent.length; i++)
-            if (!dismissed[recent[i].key]) out.push(recent[i])
-        return out
-    }
+    // ── notification history: the persisted store ─────────────────────────
+    // NotifHistory is fed by the daemon in GPUI-owned mode and by Notifs'
+    // notificationRecorded signal in QML fallback mode; both write the same
+    // cache file and expose app name, summary, body, arrival time and actions.
+    readonly property var pending: NotifHistory.items
     readonly property int unreadCount: pending.length
     // scrollable list height cap, clamped to the monitor
     readonly property int listCap: Math.max(120, Math.min(420, notifPanel.height - 220))
 
     Binding { target: root; property: "notifCount"; value: notifPanel.unreadCount }
 
-    // ── persistent cache (quickshell is the sole writer; write only on change) ──
-    readonly property string cachePath: Quickshell.env("HOME") + "/.cache/qs-rise-notifications.json"
-    FileView {
-        id: cacheFile
-        path: notifPanel.cachePath
-        onLoaded: {
-            try {
-                var j = JSON.parse(cacheFile.text())
-                notifPanel.seq       = j.seq || 0
-                notifPanel.recent    = Array.isArray(j.recent) ? j.recent : []
-                notifPanel.dismissed = (j.dismissed && typeof j.dismissed === "object") ? j.dismissed : ({})
-                notifPanel.lastSaved = cacheFile.text()
-            } catch (e) {
-                notifPanel.recent = []; notifPanel.dismissed = ({})
-            }
-            notifPanel.cacheLoaded = true
-        }
-        onLoadFailed: {                  // first run: no cache yet
-            notifPanel.cacheLoaded = true
-        }
-    }
-    // force the initial load (don't rely on implicit auto-load)
-    Component.onCompleted: cacheFile.reload()
-
-    function saveCache() {
-        if (!notifPanel.cacheLoaded) return
-        var state = JSON.stringify({
-            seq: notifPanel.seq,
-            recent: notifPanel.recent,
-            dismissed: notifPanel.dismissed
-        })
-        if (state === notifPanel.lastSaved) return   // no real change → no write
-        notifPanel.lastSaved = state
-        cacheFile.setText(state)
-    }
-
-    // prune dismissed keys that fell off the (max 50) retained history
-    function pruneDismissed() {
-        var present = {}
-        for (var i = 0; i < notifPanel.recent.length; i++) present[notifPanel.recent[i].key] = true
-        var nd = {}, changed = false
-        for (var k in notifPanel.dismissed) {
-            if (present[k]) nd[k] = true; else changed = true
-        }
-        if (changed) notifPanel.dismissed = nd
-    }
-
     // ── actions ──
     function dismissOne(entry) {
-        var nd = {}
-        for (var k in notifPanel.dismissed) nd[k] = true
-        nd[entry.key] = true
-        notifPanel.dismissed = nd                // reassign → bindings update
-
-        var live = notifPanel.liveMap[entry.key]
-        if (live) {
-            live.tracked = false                 // == live.dismiss()
-            var lm = notifPanel.liveMap
-            delete lm[entry.key]
-            notifPanel.liveMap = lm
-        }
-        notifPanel.saveCache()
+        NotifHistory.dismiss(entry)
     }
 
     function dismissAll() {
-        var nd = {}
-        for (var k in notifPanel.dismissed) nd[k] = true
-        for (var i = 0; i < notifPanel.recent.length; i++) nd[notifPanel.recent[i].key] = true
-        notifPanel.dismissed = nd
-
-        for (var k2 in notifPanel.liveMap) notifPanel.liveMap[k2].tracked = false
-        notifPanel.liveMap = ({})
-
-        notifPanel.recent = []                   // clear own history; re-arriving
-                                                    // notifications with the same key
-                                                    // stay filtered out via `dismissed`
-        notifPanel.saveCache()
+        NotifHistory.clearAll()
     }
 
     function openNotification(entry) {
-        var live = notifPanel.liveMap[entry.key]
-        if (live && live.actions && live.actions.length > 0) {
-            live.actions[0].invoke()             // trigger the default action
-        } else if (live) {
-            live.tracked = false                 // no action to run → just acknowledge
-        }
-        // history/cache-only entries (no live ref) → nothing to invoke
+        NotifHistory.open(entry)
         root.notifVisible = false
     }
 
@@ -269,6 +124,7 @@ PanelWindow {
                     MouseArea {
                         id: closeMa
                         anchors.fill: parent
+                        anchors.margins: -6
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.notifVisible = false
@@ -306,6 +162,14 @@ PanelWindow {
                             border.width: 1
                             Behavior on color { ColorAnimation { duration: 120 } }
 
+                            MouseArea {
+                                id: entryMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: notifPanel.openNotification(modelData)
+                            }
+
                             Column {
                                 id: entryCol
                                 anchors { left: parent.left; right: parent.right; top: parent.top }
@@ -314,14 +178,33 @@ PanelWindow {
                                 anchors.rightMargin: 26
                                 spacing: 3
 
-                                UiText {
-                                    text: modelData.appName || "App"
-                                    color: root.sumiHi
-                                    font.family: root.mono
-                                    font.pixelSize: 10
-                                    font.letterSpacing: 0.5
+                                Item {
                                     width: parent.width
-                                    elide: Text.ElideRight
+                                    height: Math.max(appLabel.implicitHeight, timeLabel.implicitHeight)
+
+                                    UiText {
+                                        id: appLabel
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.right: timeLabel.left
+                                        anchors.rightMargin: 6
+                                        text: modelData.appName || "App"
+                                        color: root.sumiHi
+                                        font.family: root.mono
+                                        font.pixelSize: 10
+                                        font.letterSpacing: 0.5
+                                        elide: Text.ElideRight
+                                    }
+                                    UiText {
+                                        id: timeLabel
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: NotifHistory.timeLabel(modelData)
+                                        color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.45)
+                                        font.family: root.mono
+                                        font.pixelSize: 9
+                                        visible: text !== ""
+                                    }
                                 }
                                 UiText {
                                     text: modelData.summary || ""
@@ -343,14 +226,47 @@ PanelWindow {
                                     elide: Text.ElideRight
                                     visible: text !== ""
                                 }
-                            }
 
-                            MouseArea {
-                                id: entryMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: notifPanel.openNotification(modelData)
+                                Column {
+                                    id: actionCol
+                                    width: parent.width
+                                    spacing: 4
+                                    visible: (modelData.visibleActions || []).length > 0
+
+                                    Repeater {
+                                        model: modelData.visibleActions || []
+
+                                        delegate: Rectangle {
+                                            id: actionBtn
+                                            required property var modelData
+                                            width: actionCol.width
+                                            height: actionText.implicitHeight + 8
+                                            radius: root.panelButtonRadius
+                                            color: actionMa.containsMouse ? root.fillHover : root.fillIdle
+                                            border.color: root.sep
+                                            border.width: 1
+
+                                            UiText {
+                                                id: actionText
+                                                anchors.centerIn: parent
+                                                width: parent.width - 12
+                                                horizontalAlignment: Text.AlignHCenter
+                                                text: actionBtn.modelData.text || ""
+                                                color: root.ink
+                                                font.family: root.mono
+                                                font.pixelSize: 10
+                                                elide: Text.ElideRight
+                                            }
+                                            MouseArea {
+                                                id: actionMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: actionBtn.modelData.invoke()
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             Rectangle {

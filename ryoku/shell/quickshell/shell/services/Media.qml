@@ -65,7 +65,9 @@ Singleton {
     }
 
     Timer {
-        interval: 5000
+        // Backstop only: player signals above drive repick on every
+        // isPlaying/metadata/set change, so 30 s is plenty (was 5 s).
+        interval: 30000
         repeat: true
         running: root.candidateCount > 1
         onTriggered: root.repick()

@@ -347,11 +347,13 @@ Singleton {
 
     // The status file is authoritative for starts and orderly exits. While a
     // capture is live, IPC also advances the clock and catches an abrupt backend
-    // death; while idle it is only a slow stale-state watchdog.
+    // death. While idle the old 60 s poll was pure overhead: the status
+    // FileView already adopts external starts, and a death can only strand
+    // state while active, which is exactly when this timer runs.
     Timer {
         id: tick
-        interval: root.anyActive ? 1000 : 60000
-        running: root.available
+        interval: 1000
+        running: root.available && root.anyActive
         repeat: true
         onTriggered: {
             if (root.anyActive && root.startedAt > 0)

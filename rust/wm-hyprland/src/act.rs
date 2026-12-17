@@ -445,6 +445,17 @@ fn touchpad(
             touchpad_set(c, hooks, touchpad_off())
         }
         "restore" => {
+            // The touchpad's own speed is a per-device override the
+            // compositor drops on reload: re-push it on every restore,
+            // locked or not (the Lua module calls this at start and on
+            // every reload).
+            if let Ok(names) = touchpad_names(c) {
+                let input = load_store(&desktop_store_path()).input;
+                let lua = pad_speed_lua(&input, &names);
+                if !lua.is_empty() {
+                    let _ = eval_lua(c, &lua);
+                }
+            }
             if !touchpad_off() {
                 return Ok(());
             }
@@ -500,7 +511,24 @@ fn set_pads(c: &dyn Compositor, enable: bool) -> Result<bool, String> {
     Ok(found)
 }
 
-fn touchpad_names(c: &dyn Compositor) -> Result<Vec<String>, String> {
+/// Per-touchpad speed lines for `hl.device` eval, empty when the
+/// store sets no touchpad speed (the global sensitivity stands).
+pub fn pad_speed_lua(input: &crate::config_store::Input, pads: &[String]) -> String {
+    let Some(speed) = input.touch_sensitivity else {
+        return String::new();
+    };
+    let mut lua = String::new();
+    for name in pads {
+        lua.push_str(&format!(
+            "hl.device({{ name = {}, sensitivity = {} }})\n",
+            lua_str(name),
+            crate::config_store::lua_num(speed)
+        ));
+    }
+    lua
+}
+
+pub(crate) fn touchpad_names(c: &dyn Compositor) -> Result<Vec<String>, String> {
     let raw = c.query(&["devices".to_string()])?;
     #[derive(serde::Deserialize, Default)]
     struct Devices {
@@ -1133,6 +1161,60 @@ mod tests {
         act(&fake, &hooks, &["input.touchpad", "restore"]).unwrap();
         assert_eq!(fake.ctl_calls().len(), before);
         std::env::remove_var("XDG_STATE_HOME");
+    }
+
+    #[test]
+    fn touchpad_restore_pushes_pad_speed_even_when_not_off() {
+        let _guard = env_lock();
+        let dir = TempDir::new("touchpad-speed");
+        std::env::set_var("XDG_CONFIG_HOME", dir.path());
+        std::fs::create_dir_all(dir.path().join("redku")).unwrap();
+        std::fs::write(
+            dir.path().join("redku/desktop.json"),
+            br#"{"desktop":{"input":{"touchSensitivity":0.35}}}"#,
+        )
+        .unwrap();
+        let fake = FakeCompositor::new(true);
+        fake.on_query(
+            &["devices"],
+            br#"{"mice":[{"name":"synps/2-touchpad"},{"name":"Logitech USB Mouse"}]}"#,
+        );
+        fake.on_ctl(
+            &[
+                "eval",
+                "hl.device({ name = \"synps/2-touchpad\", sensitivity = 0.35 })\n",
+            ],
+            b"ok\n",
+        );
+        let hooks = FakeHooks::default();
+        // No off flag: the speed push still happens (reload case).
+        act(&fake, &hooks, &["input.touchpad", "restore"]).unwrap();
+        let calls = fake.ctl_calls();
+        assert!(
+            calls.iter().any(|call| call.iter().any(|arg| {
+                arg.contains("sensitivity = 0.35") && arg.contains("synps/2-touchpad")
+            })),
+            "pad speed not pushed: {calls:?}"
+        );
+        assert!(
+            !calls
+                .iter()
+                .any(|call| call.iter().any(|arg| arg.contains("Logitech"))),
+            "mouse device named in pad speed: {calls:?}"
+        );
+        std::env::remove_var("XDG_CONFIG_HOME");
+    }
+
+    #[test]
+    fn pad_speed_lua_follows_unset_touch_sensitivity() {
+        let mut input = crate::config_store::Input::default();
+        assert_eq!(pad_speed_lua(&input, &["pad".to_string()]), "");
+        input.touch_sensitivity = Some(-0.5);
+        assert_eq!(
+            pad_speed_lua(&input, &["pad".to_string()]),
+            "hl.device({ name = \"pad\", sensitivity = -0.5 })\n"
+        );
+        assert_eq!(pad_speed_lua(&input, &[]), "");
     }
 
     #[test]

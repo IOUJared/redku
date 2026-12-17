@@ -112,7 +112,35 @@ PanelWindow {
     WlrLayershell.namespace: "redku-control"
     WlrLayershell.keyboardFocus: cc.root.controlVisible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    property real reveal: cc.root.controlVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: cc
+
+        property: "reveal"
+
+        value: cc.root.controlVisible ? 1 : 0
+
+        when: cc.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: cc.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: cc.root.controlVisible ? tk.revealOpen : tk.revealClose

@@ -17,6 +17,10 @@ import Ryoku.Ui.Singletons
 Singleton {
     id: root
 
+    // Emitted for every Notify, including replacements and DND-suppressed
+    // ones, so NotifHistory can record the persisted tray history.
+    signal notificationRecorded(var notification)
+
     // Shell-owned Do Not Disturb; gates popups only.
     property bool dnd: false
 
@@ -162,7 +166,7 @@ Singleton {
     function timeLabel(n) {
         if (!n)
             return "";
-        var ts = root.arrivalMs[n.id];
+        var ts = n.arrivalMs !== undefined ? Number(n.arrivalMs) : root.arrivalMs[n.id];
         if (!ts)
             return "";
         return TimeFormat.format(new Date(ts));
@@ -280,6 +284,7 @@ Singleton {
                 root.chime(n);
             }
             root.trimHistory();
+            root.notificationRecorded(n);
         }
     }
     }

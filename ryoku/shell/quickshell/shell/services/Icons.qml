@@ -118,6 +118,7 @@ Singleton {
         path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/gtk-3.0/settings.ini"
         watchChanges: true
         printErrors: false
-        onFileChanged: root.reload()
+        // Same 2 s coalescing debounce as DesktopEntries bursts.
+        onFileChanged: appsDebounce.restart()
     }
 }

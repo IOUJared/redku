@@ -36,28 +36,38 @@ Item {
     // visibly loses.
     readonly property bool streamLive: active && !Perf.reduceMotion
         && (root.audioLive || Perf.ambientMotion)
+    // Audio level only feeds modes 1-6 (see `aud` uses in the dead
+    // Canvas branch below); modes 7/8 never read it, so claiming the
+    // cava analyzer there ran a whole PipeWire capture for nothing.
+    readonly property bool usesAudio: root.mode >= 1 && root.mode <= 6
     onStreamLiveChanged: {
         // The analyser is a separate question: there is nothing to analyse in
         // silence, so the feed is only claimed while audio is actually playing.
-        AudioBars.setActive(root, streamLive && root.audioLive);
+        AudioBars.setActive(root, root.usesAudio && streamLive && root.audioLive);
         if (!streamLive)
             root.requestFrame();
     }
     onAudioLiveChanged: {
-        AudioBars.setActive(root, root.streamLive && root.audioLive);
+        AudioBars.setActive(root, root.usesAudio && root.streamLive && root.audioLive);
         // Levels flatten as the feed is released, so land one calm frame rather
         // than leaving the last loud one on screen while the drift takes over.
         if (!root.audioLive)
             root.requestFrame();
     }
-    Component.onCompleted: AudioBars.setActive(root, root.streamLive && root.audioLive)
+    Component.onCompleted: AudioBars.setActive(root, root.usesAudio && root.streamLive && root.audioLive)
     Component.onDestruction: AudioBars.setActive(root, false)
     property int  mode:   1          // 1=stream, 2=surge, 3=bolt, 4=bolt2, 5=stream2, 6=surge2, 7=reactor, 8=quotes
     property string monitor: ""      // this bar's output (for monitor-focus pulses)
     readonly property bool reactorMode7: mode === 7
     readonly property bool ambientField7: mode === 7
-    readonly property int reactorFrameTick7: 16
-    readonly property int reactorHoldTick7: 16
+    // 33 ms (30 fps), not 16: at 60 fps the full-width Canvas repaint
+    // dominated shell CPU while any media played; particle motion is
+    // visually unchanged at 30 fps (StreamShader modes already tick 33).
+    readonly property int reactorFrameTick7: 33
+    // Hold phase (text formed, only 0.4px breathing) at 66 ms: positions
+    // derive from Date.now(), so this only coarsens sampling. Fly-in,
+    // release and warnings keep the 33 ms fast tick.
+    readonly property int reactorHoldTick7: 66
     readonly property int reactorDormantTick7: 500
     readonly property int maxPulseCount7: 8
     readonly property int maxSweepParticleCount7: 36

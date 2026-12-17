@@ -129,7 +129,8 @@ async fn watch_signals_returns_when_the_bus_closes() {
     ));
     *shared.is_watcher.lock().expect("watcher lock") = true;
     let conn = connect(&addr).await;
-    let task = tokio::spawn(watch_signals(shared, conn, true));
+    let streams = build_signal_streams(&conn, false).await;
+    let task = tokio::spawn(watch_signals(shared, streams));
     tokio::time::sleep(Duration::from_millis(100)).await;
     drop(reap);
     tokio::time::timeout(Duration::from_secs(2), task)
@@ -230,7 +231,8 @@ async fn watch_signals_idle_bench() {
     ));
     *shared.is_watcher.lock().expect("watcher lock") = true;
     let conn = connect(&addr).await;
-    let event = tokio::spawn(watch_signals(shared, conn, true));
+    let streams = build_signal_streams(&conn, false).await;
+    let event = tokio::spawn(watch_signals(shared, streams));
     let (elapsed, ticks, ctx) = idle_window(8).await;
     event.abort();
     let _ = event.await;

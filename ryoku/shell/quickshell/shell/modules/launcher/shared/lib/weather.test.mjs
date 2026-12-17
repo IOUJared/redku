@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const { glyphFor, labelFor, unitFor, tempSymbol, formatTemp, parseForecast, parseLoc, parseJson, hhmmToSec, sunFrac } = require("./weather.js");
+const { glyphFor, labelFor, unitFor, tempSymbol, formatTemp, parseForecast, parseLoc, parseJson, hhmmToSec, sunFrac, displayTemp, clockToSec } = require("./weather.js");
 
 let failed = 0;
 function eq(actual, expected, msg) {
@@ -134,6 +134,25 @@ eq(sunFrac(43200, SR, SR), null, "sunFrac null when sunset==sunrise");
 eq(sunFrac(NaN, SR, SS), null, "sunFrac null on NaN nowSec");
 eq(sunFrac(Infinity, SR, SS), null, "sunFrac null on Infinity nowSec");
 eq(sunFrac(-Infinity, SR, SS), null, "sunFrac null on -Infinity nowSec");
+
+// displayTemp converts from the celsius measurement (tempC), not the
+// frame's rounded display number.
+eq(displayTemp("21°C", 21.4, ""), "21°C", "displayTemp follows frame without override");
+eq(displayTemp("21°C", 21.4, "C"), "21°C", "displayTemp same unit keeps shown");
+eq(displayTemp("21°C", 21.4, "F"), "71°F", "displayTemp C->F from measurement");
+eq(displayTemp("71°F", 21.4, "C"), "21°C", "displayTemp F->C from measurement");
+eq(displayTemp("71°F", 21.6, "C"), "22°C", "displayTemp F->C rounds the measurement");
+eq(displayTemp("21°C", null, "F"), "21°C", "displayTemp missing measurement keeps shown");
+eq(displayTemp("", 21.4, "F"), "", "displayTemp empty shown stays empty");
+
+// clockToSec parses the daemon's 24h and 12h clock strings.
+eq(clockToSec("05:24"), 5 * 3600 + 24 * 60, "clockToSec 24h");
+eq(clockToSec("5:24 PM"), 17 * 3600 + 24 * 60, "clockToSec 12h PM");
+eq(clockToSec("12:00 AM"), 0, "clockToSec midnight");
+eq(clockToSec("12:00 PM"), 12 * 3600, "clockToSec noon");
+eq(clockToSec("24:00"), -1, "clockToSec rejects 24h overflow");
+eq(clockToSec(""), -1, "clockToSec empty");
+eq(clockToSec(null), -1, "clockToSec null");
 
 if (failed > 0) { console.log("\n" + failed + " test(s) FAILED"); process.exit(1); }
 console.log("\nAll tests PASSED");

@@ -425,7 +425,35 @@ PanelWindow {
         })
     }
 
-    property real reveal: root.networkVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: netPanel
+
+        property: "reveal"
+
+        value: root.networkVisible ? 1 : 0
+
+        when: netPanel.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: netPanel.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.networkVisible ? 160 : 120
@@ -525,7 +553,7 @@ PanelWindow {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     text: "✕"; color: closeMa.containsMouse ? root.seal : root.sumi; font.pixelSize: 12
                     Behavior on color { ColorAnimation { duration: 120 } }
-                    MouseArea { id: closeMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.networkVisible = false }
+                    MouseArea { id: closeMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.networkVisible = false }
                 }
             }
 
@@ -1642,16 +1670,25 @@ PanelWindow {
         }
     }
 
+    // Shown-branch of onVisibleChanged, factored out: the LazyLoader host
+    // can create this panel already-visible (born-open), when no
+    // visible-change transition fires.
+    function panelShown() {
+        if (!root.useNM) {
+            rfkillState.running = false; rfkillState.running = true
+        } else if (nmAdapterReady) {
+            nmAdapter.item.refresh()
+        }
+        netData.running = false; netData.running = true
+        devProbe.running = false; devProbe.running = true
+        speedProc.running = false; speedProc.running = true
+    }
+
+    Component.onCompleted: if (visible) panelShown()
+
     onVisibleChanged: {
         if (visible) {
-            if (!root.useNM) {
-                rfkillState.running = false; rfkillState.running = true
-            } else if (nmAdapterReady) {
-                nmAdapter.item.refresh()
-            }
-            netData.running = false; netData.running = true
-            devProbe.running = false; devProbe.running = true
-            speedProc.running = false; speedProc.running = true
+            panelShown()
         } else {
             if (speedTest.running)
                 speedTest.cancel()

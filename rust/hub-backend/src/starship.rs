@@ -213,6 +213,8 @@ fn render_starship(state: &StarshipState) -> Result<Vec<u8>, String> {
 
 fn apply_starship(state: &StarshipState, persist: bool) -> Result<(), String> {
     let bytes = render_starship(state)?;
+    let paths = [starship_config_path(), starship_state_path()];
+    let before = crate::desktop::snapshot_files(&paths)?;
     atomic_write_bytes(&starship_config_path(), &bytes, 0o644)
         .map_err(|err| format!("write Starship config: {err}"))?;
     if !persist {
@@ -221,7 +223,13 @@ fn apply_starship(state: &StarshipState, persist: bool) -> Result<(), String> {
     let value = serde_json::to_value(state).map_err(|err| err.to_string())?;
     let mut state_bytes = must_json(&value);
     state_bytes.push(b'\n');
-    atomic_write_bytes(&starship_state_path(), &state_bytes, 0o644)
+    if let Err(err) = atomic_write_bytes(&starship_state_path(), &state_bytes, 0o644) {
+        return match before.restore() {
+            Ok(()) => Err(err),
+            Err(rerr) => Err(format!("{err}; restore Starship config: {rerr}")),
+        };
+    }
+    Ok(())
 }
 
 pub fn run_starship(args: &[String], out: &mut dyn Write) -> Result<(), String> {

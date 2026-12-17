@@ -30,102 +30,105 @@ Item {
     }
 
     // ── FULL / muse: compact real-audio waveform ───────────────────
+    // Sliced from the shared 30 fps AudioBars feed (MusicBars pattern).
+    // This used to spawn a private 60 fps cava per monitor and repaint a
+    // Canvas per line — a second capture of the same sink for no gain.
     readonly property int museBands: 24
-    property var museLevels: []
-
-    function resetMuseLevels() {
-        var rest = []
-        for (var i = 0; i < museBands; i++) rest.push(0.04)
-        museLevels = rest
+    readonly property bool museWanted: rootMod.visible && rootMod.active
+        && rootMod.fullMode && rootMod.playing && rootMod.motionAllowed
+    onMuseWantedChanged: AudioBars.setActive(rootMod, rootMod.museWanted || rootMod.eqWanted)
+    Component.onCompleted: {
+        AudioBars.setActive(rootMod, rootMod.museWanted || rootMod.eqWanted)
+        syncVinylSpin()
     }
+    Component.onDestruction: AudioBars.setActive(rootMod, false)
 
-    Component.onCompleted: resetMuseLevels()
-
-    Process {
-        id: museCava
-        running: rootMod.visible && rootMod.active && rootMod.fullMode && rootMod.playing && rootMod.motionAllowed
-        command: ["bash", "-c",
-            "command -v cava >/dev/null 2>&1 || exit 0; " +
-            "exec cava -p <(printf '%s\\n' " +
-            "'[general]' 'bars = 24' 'framerate = 60' 'autosens = 1' 'sleep_timer = 0' " +
-            "'[input]' 'method = pipewire' 'source = auto' " +
-            "'[output]' 'method = raw' 'raw_target = /dev/stdout' " +
-            "'data_format = ascii' 'ascii_max_range = 100' " +
-            "'[smoothing]' 'monstercat = 0' 'waves = 0' 'noise_reduction = 20')"
-        ]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: function(line) {
-                if (!rootMod.playing || !rootMod.fullMode || !rootMod.motionAllowed) return
-                var parts = line.split(";")
-                var out = []
-                for (var i = 0; i < rootMod.museBands; i++) {
-                    var value = parseInt(parts[i])
-                    out.push(isNaN(value) ? 0 : Math.min(1, value / 100))
-                }
-                rootMod.museLevels = out
+    readonly property var museLevels: {
+        if (!rootMod.museWanted)
+            return []
+        var src = AudioBars.levels
+        var n = AudioBars.bars
+        var out = []
+        for (var i = 0; i < rootMod.museBands; i++) {
+            var lo = Math.floor(i / rootMod.museBands * n)
+            var hi = Math.max(lo + 1, Math.floor((i + 1) / rootMod.museBands * n))
+            var sum = 0, cnt = 0
+            for (var k = lo; k < hi && k < n; k++) {
+                sum += (src && k < src.length) ? src[k] : 0
+                cnt++
             }
+            out.push(Math.min(1, Math.pow(cnt > 0 ? sum / cnt : 0, 0.7)))
         }
+        return out
     }
 
     // ── equalizer bar heights (0.0 - 1.0) ──
-    property real barH1: 0.08
-    property real barH2: 0.08
-    property real barH3: 0.08
+    // Driven by the shared AudioBars feed (30 fps cava): real levels at a
+    // bounded commit rate. This replaced three infinite
+    // SequentialAnimations bouncing fake levels — those ticked every
+    // vsync (540/s on DP-1), forcing a bar commit per frame all playback.
+    readonly property bool eqWanted: rootMod.visible && rootMod.playing && rootMod.motionAllowed
+    readonly property bool eqActive: rootMod.eqWanted && !rootMod.fullMode
+    onEqWantedChanged: AudioBars.setActive(rootMod, rootMod.eqWanted || rootMod.museWanted)
 
-    // bounce sequences - regular animations with explicit target, no PVS conflict
-    SequentialAnimation {
-        id: anim1
-        running: rootMod.visible && rootMod.playing && !rootMod.fullMode && rootMod.motionAllowed; loops: Animation.Infinite
-        NumberAnimation { target: rootMod; property: "barH1"; to: 0.85; duration: 220; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH1"; to: 0.18; duration: 300; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH1"; to: 0.70; duration: 260; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH1"; to: 0.10; duration: 280; easing.type: Easing.InOutSine }
-    }
-    SequentialAnimation {
-        id: anim2
-        running: rootMod.visible && rootMod.playing && !rootMod.fullMode && rootMod.motionAllowed; loops: Animation.Infinite
-        NumberAnimation { target: rootMod; property: "barH2"; to: 0.45; duration: 310; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH2"; to: 0.92; duration: 280; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH2"; to: 0.28; duration: 340; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH2"; to: 0.65; duration: 290; easing.type: Easing.InOutSine }
-    }
-    SequentialAnimation {
-        id: anim3
-        running: rootMod.visible && rootMod.playing && !rootMod.fullMode && rootMod.motionAllowed; loops: Animation.Infinite
-        NumberAnimation { target: rootMod; property: "barH3"; to: 0.60; duration: 380; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH3"; to: 0.12; duration: 320; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH3"; to: 0.95; duration: 350; easing.type: Easing.InOutSine }
-        NumberAnimation { target: rootMod; property: "barH3"; to: 0.32; duration: 400; easing.type: Easing.InOutSine }
-    }
-
-    // drop bars to rest when paused
-    ParallelAnimation {
-        id: dropAnim
-        NumberAnimation { target: rootMod; property: "barH1"; to: 0.08; duration: 380; easing.type: Easing.OutCubic }
-        NumberAnimation { target: rootMod; property: "barH2"; to: 0.08; duration: 430; easing.type: Easing.OutCubic }
-        NumberAnimation { target: rootMod; property: "barH3"; to: 0.08; duration: 480; easing.type: Easing.OutCubic }
-    }
-    onPlayingChanged: {
-        if (!playing) {
-            dropAnim.restart()
-            resetMuseLevels()
+    function feedLevel(lo, hi) {
+        var src = AudioBars.levels
+        var n = AudioBars.bars
+        if (!src || n === 0)
+            return 0.08
+        var sum = 0, cnt = 0
+        for (var k = lo; k < hi && k < n; k++) {
+            sum += src[k] || 0
+            cnt++
         }
+        return Math.max(0.08, Math.min(1, Math.pow(cnt > 0 ? sum / cnt : 0, 0.7)))
+    }
+
+    readonly property real barH1: rootMod.eqActive ? rootMod.feedLevel(0, 10) : 0.08
+    readonly property real barH2: rootMod.eqActive ? rootMod.feedLevel(10, 26) : 0.08
+    readonly property real barH3: rootMod.eqActive ? rootMod.feedLevel(26, 40) : 0.08
+
+    // Vinyl rotation is a vsync-paced NumberAnimation driven here rather than
+    // an implicit `NumberAnimation on rotation`: an implicit animation reverts
+    // its property to the declared base value (0) whenever it stops, so
+    // leaving full mode or hiding the widget snapped the record back to 0.
+    // The animation is stopped (not left running paused) whenever it is not
+    // wanted, so no animation clock ticks while paused; stopping this explicit
+    // target/property animation leaves spinAngle at the held angle, and
+    // resuming continues from there.
+    function syncVinylSpin() {
+        if (!vinylSpin) return
+        var want = rootMod.visible && rootMod.fullMode && rootMod.active
+            && rootMod.playing && rootMod.motionAllowed
+        if (!want) {
+            vinylSpin.stop()
+            return
+        }
+        if (vinylSpin.running) return
+        var angle = ((vinylMark.spinAngle % 360) + 360) % 360
+        vinylMark.spinAngle = angle
+        if (angle <= 0.001) {
+            vinylSpin.from = 0
+            vinylSpin.duration = 3200
+            vinylSpin.loops = Animation.Infinite
+        } else {
+            vinylSpin.from = angle
+            vinylSpin.duration = Math.max(1, Math.round((360 - angle) * 3200 / 360))
+            vinylSpin.loops = 1
+        }
+        vinylSpin.start()
     }
     onMotionAllowedChanged: {
-        if (!motionAllowed) {
-            dropAnim.stop()
-            barH1 = 0.08
-            barH2 = 0.08
-            barH3 = 0.08
-            resetMuseLevels()
-        }
         if (marqueeClip) marqueeClip.resetMarquee()
+        syncVinylSpin()
     }
     onFullModeChanged: {
-        resetMuseLevels()
         if (!fullMode) marqueeClip.resetMarquee()
+        syncVinylSpin()
     }
+    onVisibleChanged: syncVinylSpin()
+    onActiveChanged: syncVinylSpin()
+    onPlayingChanged: syncVinylSpin()
 
     visible: implicitWidth > 0.5
     implicitWidth: root.modMpris
@@ -140,6 +143,16 @@ Item {
 
     Behavior on implicitWidth {
         NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+    }
+
+    // Whole-widget fallback click: hits the padding and gaps the individual
+    // glyph MouseAreas do not cover. Transport buttons and the title areas sit
+    // above this and keep their own actions.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton
+        cursorShape: Qt.PointingHandCursor
+        onClicked: { tip.hide(); root.mprisVisible = !root.mprisVisible }
     }
 
     // ── idle: a single music-note, clickable to open the no-song panel ──
@@ -169,6 +182,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: ""
             font.pixelSize: 13
+            fill: 1
             color: (rootMod.player && rootMod.player.canGoPrevious)
                 ? Qt.rgba(rootMod.contentColor.r, rootMod.contentColor.g, rootMod.contentColor.b, 0.7)
                 : Qt.rgba(rootMod.contentColor.r, rootMod.contentColor.g, rootMod.contentColor.b, 0.22)
@@ -184,6 +198,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: rootMod.playing ? "" : ""
             font.pixelSize: 13
+            fill: 1
             color: rootMod.accentColor
             MouseArea {
                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -196,6 +211,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: ""
             font.pixelSize: 13
+            fill: 1
             color: (rootMod.player && rootMod.player.canGoNext)
                 ? Qt.rgba(rootMod.contentColor.r, rootMod.contentColor.g, rootMod.contentColor.b, 0.7)
                 : Qt.rgba(rootMod.contentColor.r, rootMod.contentColor.g, rootMod.contentColor.b, 0.22)
@@ -206,41 +222,17 @@ Item {
             }
         }
 
-        // hidden alpha-mask source for the marquee fade - defined BEFORE the masked
-        // item so the layer.effect can resolve the id; visible:false → no Row layout.
-        Item {
-            id: marqueeFadeMask
-            width: rootMod.titleWidth; height: 28
-            visible: false
-            layer.enabled: true
-            Rectangle {
-                anchors.fill: parent
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0;  color: "white" }
-                    GradientStop { position: 0.92; color: "white" }
-                    GradientStop { position: 1.0;  color: "transparent" }
-                }
-            }
-        }
-
         // ── marquee title ──
+        // Plain clipping now: the old MultiEffect masked layer re-rasterised
+        // an FBO + mask pass on every scroll tick (60/s), the single most
+        // expensive item in the bar while a long title scrolled.
         Item {
             id: marqueeClip
             implicitWidth: rootMod.titleWidth
             width: rootMod.titleWidth
             height: 28
             anchors.verticalCenter: parent.verticalCenter
-            // alpha-mask fade of the right edge: the scrolling title dissolves into
-            // the real pixels behind it (no fixed colour → no seam on the translucent
-            // pill). layer.enabled also clips to bounds like the old clip:true.
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: marqueeFadeMask
-                maskThresholdMin: 0.5
-                maskSpreadAtMin: 0.5
-            }
+            clip: true
 
             // The title is the widget's own surface -- the transport glyphs beside
             // it keep their own clicks -- so this is where a click means "show me
@@ -265,11 +257,40 @@ Item {
             }
             onWidthChanged: if (marqueeText) resetMarquee()
 
+            readonly property real overflow: Math.max(0,
+                marqueeText.implicitWidth - marqueeClip.width + 4)
+            readonly property bool marqueeScrolling: overflow > 0
+                && rootMod.visible && rootMod.playing && !rootMod.fullMode && rootMod.motionAllowed
+            onOverflowChanged: resetMarquee()
+            onMarqueeScrollingChanged: resetMarquee()
+
+            // Vsync-paced scroll (50 px/s) with a 2 s hold at start and 0.9 s at
+            // the end. Only a plain Text x transform runs while playing; the
+            // animation is stopped and reset whenever the marquee is not scrolling.
+            SequentialAnimation {
+                id: scrollAnim
+                loops: Animation.Infinite
+                PauseAnimation { duration: 2000 }
+                NumberAnimation {
+                    target: marqueeText
+                    property: "x"
+                    from: 0
+                    to: -marqueeClip.overflow
+                    duration: Math.max(1, Math.round(marqueeClip.overflow * 20))
+                    easing.type: Easing.Linear
+                }
+                PauseAnimation { duration: 900 }
+                // Loop boundary: return to the start before the leading 2 s
+                // hold, otherwise every repeat parks at the clipped tail.
+                ScriptAction { script: marqueeText.x = 0 }
+            }
+
             function resetMarquee() {
-                marqueeAnim.stop()
+                if (!marqueeText) return
                 marqueeText.x = 0
-                if (rootMod.visible && rootMod.playing && !rootMod.fullMode && rootMod.motionAllowed && marqueeText.implicitWidth > marqueeClip.width)
-                    marqueeAnim.start()
+                if (!scrollAnim) return
+                scrollAnim.stop()
+                if (marqueeScrolling) scrollAnim.restart()
             }
 
             Connections {
@@ -277,72 +298,36 @@ Item {
                 function onPlayingChanged() { marqueeClip.resetMarquee() }
                 function onVisibleChanged() { marqueeClip.resetMarquee() }   // stop/restart the scroll when the widget is hidden (toggle off)
             }
-
-            SequentialAnimation {
-                id: marqueeAnim
-                loops: Animation.Infinite
-                PauseAnimation  { duration: 2000 }
-                NumberAnimation {
-                    target: marqueeText; property: "x"
-                    to: -(marqueeText.implicitWidth - marqueeClip.width + 4)
-                    duration: Math.max(100, marqueeText.implicitWidth - marqueeClip.width + 4) * 20
-                    easing.type: Easing.Linear
-                }
-                PauseAnimation  { duration: 900 }
-                NumberAnimation { target: marqueeText; property: "x"; to: 0; duration: 0 }
-            }
         }
 
-        // ── equalizer canvas ──
-        Canvas {
-            id: eqCanvas
+        // ── equalizer bars ──
+        // Three scene-graph rectangles bound to the shared AudioBars feed;
+        // the height Behavior smooths the 30 fps analyser updates at vsync and
+        // is disabled at rest so no animation timer runs while paused.
+        Item {
+            id: eqBars
             implicitWidth: 16
             width: 16
             height: 14
             anchors.verticalCenter: parent.verticalCenter
 
-            property color tint: rootMod.accentColor
-            onTintChanged: requestPaint()
+            readonly property color tint: rootMod.accentColor
 
-            onPaint: {
-                var ctx = getContext("2d")
-                ctx.clearRect(0, 0, width, height)
-
-                var bars   = [rootMod.barH1, rootMod.barH2, rootMod.barH3]
-                var bw     = 3
-                var gap    = 2
-                var totalW = bars.length * bw + (bars.length - 1) * gap
-                var startX = (width - totalW) / 2
-                var maxH   = height - 1
-                var r      = bw / 2
-
-                ctx.fillStyle = eqCanvas.tint
-
-                for (var i = 0; i < bars.length; i++) {
-                    var bh = Math.max(r * 2, bars[i] * maxH)
-                    var x  = startX + i * (bw + gap)
-                    var y  = height - bh
-
-                    ctx.beginPath()
-                    ctx.moveTo(x + r, y)
-                    ctx.lineTo(x + bw - r, y)
-                    ctx.arcTo(x + bw, y,      x + bw, y + r,      r)
-                    ctx.lineTo(x + bw, y + bh - r)
-                    ctx.arcTo(x + bw, y + bh, x + bw - r, y + bh, r)
-                    ctx.lineTo(x + r,  y + bh)
-                    ctx.arcTo(x,       y + bh, x, y + bh - r,      r)
-                    ctx.lineTo(x, y + r)
-                    ctx.arcTo(x, y,    x + r,  y,                   r)
-                    ctx.closePath()
-                    ctx.fill()
+            Repeater {
+                model: 3
+                Rectangle {
+                    required property int index
+                    width: 3
+                    radius: 1.5
+                    height: Math.max(3, (index === 0 ? rootMod.barH1 : index === 1 ? rootMod.barH2 : rootMod.barH3) * (eqBars.height - 1))
+                    Behavior on height {
+                        enabled: rootMod.eqActive
+                        NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
+                    }
+                    x: 1.5 + index * 5
+                    anchors.bottom: parent.bottom
+                    color: eqBars.tint
                 }
-            }
-
-            Connections {
-                target: rootMod
-                function onBarH1Changed() { eqCanvas.requestPaint() }
-                function onBarH2Changed() { eqCanvas.requestPaint() }
-                function onBarH3Changed() { eqCanvas.requestPaint() }
             }
             MouseArea {
                 anchors.fill: parent
@@ -350,7 +335,6 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: { tip.hide(); root.mprisVisible = !root.mprisVisible }
             }
-            Component.onCompleted: requestPaint()
         }
     }
 
@@ -379,6 +363,29 @@ Item {
                     height: 18
                     anchors.verticalCenter: parent.verticalCenter
                     transformOrigin: Item.Center
+                    property real spinAngle: 0
+                    rotation: spinAngle
+                    // Vsync-paced spin, stopped at its current angle when playback
+                    // pauses, when the widget is hidden, full mode is off, or
+                    // motion is reduced. Stopping instead of holding `paused`
+                    // keeps the animation clock idle while paused.
+                    NumberAnimation {
+                        id: vinylSpin
+                        target: vinylMark
+                        property: "spinAngle"
+                        from: 0; to: 360; duration: 3200
+                        loops: Animation.Infinite
+                        running: false
+                        onFinished: {
+                            if (!rootMod.visible || !rootMod.fullMode || !rootMod.active
+                                    || !rootMod.playing || !rootMod.motionAllowed)
+                                return
+                            vinylSpin.from = 0
+                            vinylSpin.duration = 3200
+                            vinylSpin.loops = Animation.Infinite
+                            vinylSpin.start()
+                        }
+                    }
 
                     Canvas {
                         id: vinylCanvas
@@ -411,13 +418,6 @@ Item {
                         Component.onCompleted: requestPaint()
                     }
 
-                    NumberAnimation on rotation {
-                        from: 0
-                        to: 360
-                        duration: 3200
-                        loops: Animation.Infinite
-                        running: rootMod.visible && rootMod.fullMode && rootMod.playing && rootMod.motionAllowed
-                    }
                 }
 
                 Item {
@@ -426,49 +426,25 @@ Item {
                     height: 22
                     anchors.verticalCenter: parent.verticalCenter
 
-                    Canvas {
-                        id: museCanvas
-                        anchors.fill: parent
-                        antialiasing: true
-                        property color tint: rootMod.accentColor
-                        onTintChanged: requestPaint()
-                        onPaint: {
-                            var ctx = getContext("2d")
-                            ctx.clearRect(0, 0, width, height)
-                            var levels = rootMod.museLevels
-                            var count = rootMod.museBands
-                            var barWidth = 2
-                            var gap = (width - count * barWidth) / (count - 1)
-                            var centerY = height / 2
-                            var maxHalf = centerY - 1
-                            ctx.fillStyle = tint
-
-                            for (var i = 0; i < count; i++) {
-                                var level = levels && levels[i] !== undefined ? levels[i] : 0.04
-                                var half = 1 + level * (maxHalf - 1)
-                                var x = i * (barWidth + gap)
-                                var y = centerY - half
-                                var barHeight = half * 2
-                                var radius = barWidth / 2
-
-                                ctx.beginPath()
-                                ctx.moveTo(x + radius, y)
-                                ctx.arcTo(x + barWidth, y, x + barWidth, y + radius, radius)
-                                ctx.lineTo(x + barWidth, y + barHeight - radius)
-                                ctx.arcTo(x + barWidth, y + barHeight, x + radius, y + barHeight, radius)
-                                ctx.arcTo(x, y + barHeight, x, y + barHeight - radius, radius)
-                                ctx.lineTo(x, y + radius)
-                                ctx.arcTo(x, y, x + radius, y, radius)
-                                ctx.closePath()
-                                ctx.fill()
+                    // Scene-graph bars over the shared AudioBars feed;
+                    // was a Canvas repainting per 60 fps cava line.
+                    Repeater {
+                        model: rootMod.museBands
+                        Rectangle {
+                            required property int index
+                            readonly property real lvl: rootMod.museLevels[index] !== undefined
+                                                        ? rootMod.museLevels[index] : 0.04
+                            width: 2
+                            radius: 1
+                            height: 2 + lvl * 18
+                            Behavior on height {
+                                enabled: rootMod.museWanted
+                                NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
                             }
+                            y: (parent.height - height) / 2
+                            x: index * 4.087
+                            color: rootMod.accentColor
                         }
-
-                        Connections {
-                            target: rootMod
-                            function onMuseLevelsChanged() { museCanvas.requestPaint() }
-                        }
-                        Component.onCompleted: requestPaint()
                     }
                 }
 

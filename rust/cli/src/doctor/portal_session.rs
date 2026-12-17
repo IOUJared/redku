@@ -59,11 +59,33 @@ pub(crate) fn user_unit_main_pid(hooks: &super::Hooks, unit: &str) -> i32 {
     (hooks.portal_main_pid)(unit)
 }
 
-/// Which portal interfaces the running frontend publishes. The
-/// probeable half is false when the bus cannot be reached at all
-/// (no session, or no busctl), which is not a finding.
-pub(crate) fn portal_interface_exposed(hooks: &super::Hooks, iface: &str) -> (bool, bool) {
+/// Which portal interfaces the running frontend publishes, and whether
+/// the ScreenCast source mask reads empty. The probeable half is false
+/// when the bus cannot be reached at all (no session, or no busctl),
+/// which is not a finding.
+pub(crate) fn portal_interface_exposed(hooks: &super::Hooks, iface: &str) -> (bool, bool, bool) {
     (hooks.portal_interface_exposed)(iface)
+}
+
+/// Names the ScreenCast interface and its empty source mask out of a
+/// `busctl introspect` listing. A backend crash can leave ScreenCast
+/// published with a stale, empty mask: the interface is there, but it
+/// offers no sources. The mask only counts inside the ScreenCast
+/// interface block, mirroring Go's parse.
+pub(crate) fn parse_screencast_probe(out: &str, iface: &str) -> (bool, bool) {
+    let (mut exposed, mut empty) = (false, false);
+    for line in out.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() >= 2 && fields[1] == "interface" {
+            if exposed {
+                break;
+            }
+            exposed = fields[0] == iface;
+        } else if exposed && fields.len() >= 4 && fields[0] == ".AvailableSourceTypes" {
+            empty = fields[3] == "0";
+        }
+    }
+    (exposed, empty)
 }
 
 fn portal_backend_fault(hooks: &super::Hooks) -> super::RecResult {
@@ -96,7 +118,7 @@ fn portal_backend_fault(hooks: &super::Hooks) -> super::RecResult {
 
 pub(crate) fn reconcile_portal_session(check_only: bool, hooks: &super::Hooks) -> super::RecResult {
     let fe_pid = user_unit_main_pid(hooks, "xdg-desktop-portal.service");
-    let (exposed, probeable) = portal_interface_exposed(hooks, PORTAL_SCREEN_CAST_INTERFACE);
+    let (exposed, empty, probeable) = portal_interface_exposed(hooks, PORTAL_SCREEN_CAST_INTERFACE);
     if !probeable {
         // No bus to interrogate: fall back to the lifetime check,
         // which is the only signal available and still catches a
@@ -116,7 +138,7 @@ pub(crate) fn reconcile_portal_session(check_only: bool, hooks: &super::Hooks) -
             .unwrap_or(false)
     };
 
-    if exposed && !stale(hooks) {
+    if exposed && !empty && !stale(hooks) {
         return super::ok_res(redku_i18n::t("screen share can offer a source picker"));
     }
 
@@ -126,6 +148,12 @@ pub(crate) fn reconcile_portal_session(check_only: bool, hooks: &super::Hooks) -
     // at all. Restarting is the one action that can fix the first
     // and is a cheap re-test for the second.
     if check_only {
+        if empty {
+            return super::would_res(redku_i18n::t(
+                "the desktop portal has no screen sharing sources",
+            ))
+            .with_fix("redku doctor --only portal-session");
+        }
         if exposed {
             return super::would_res(redku_i18n::t("the portal frontend predates this login session; screen share can silently share nothing"))
                 .with_fix(redku_i18n::t("redku doctor restarts xdg-desktop-portal"));
@@ -144,7 +172,8 @@ pub(crate) fn reconcile_portal_session(check_only: bool, hooks: &super::Hooks) -
         }
         for _ in 0..6 {
             std::thread::sleep(Duration::from_millis(500));
-            if portal_interface_exposed(hooks, PORTAL_SCREEN_CAST_INTERFACE).0 {
+            let (exposed, empty, _) = portal_interface_exposed(hooks, PORTAL_SCREEN_CAST_INTERFACE);
+            if exposed && !empty {
                 return super::fixed_res(redku_i18n::t(
                     "restarted the portal frontend; screen share picks a source again",
                 ));
@@ -251,7 +280,7 @@ mod tests {
     #[test]
     fn portal_session_passes_only_when_screencast_published() {
         let mut hooks = portal_hooks();
-        hooks.portal_interface_exposed = Rc::new(|_| (true, true));
+        hooks.portal_interface_exposed = Rc::new(|_| (true, false, true));
         hooks.session_start_ticks = Rc::new(|| None);
         hooks.portal_main_pid = Rc::new(|_| 0);
         let result = reconcile_portal_session(false, &hooks);
@@ -261,7 +290,7 @@ mod tests {
     #[test]
     fn portal_session_names_missing_backend_package() {
         let mut hooks = portal_hooks();
-        hooks.portal_interface_exposed = Rc::new(|_| (false, true));
+        hooks.portal_interface_exposed = Rc::new(|_| (false, false, true));
         hooks.session_start_ticks = Rc::new(|| None);
         hooks.portal_main_pid = Rc::new(|_| 0);
         hooks.package_installed = Rc::new(|_| false);
@@ -279,7 +308,7 @@ mod tests {
     #[test]
     fn portal_session_distinguishes_dead_backend_from_missing() {
         let mut hooks = portal_hooks();
-        hooks.portal_interface_exposed = Rc::new(|_| (false, true));
+        hooks.portal_interface_exposed = Rc::new(|_| (false, false, true));
         hooks.session_start_ticks = Rc::new(|| None);
         hooks.portal_main_pid = Rc::new(|_| 0);
         hooks.package_installed = Rc::new(|_| true);
@@ -296,7 +325,7 @@ mod tests {
     #[test]
     fn portal_session_stays_quiet_without_a_bus() {
         let mut hooks = portal_hooks();
-        hooks.portal_interface_exposed = Rc::new(|_| (false, false));
+        hooks.portal_interface_exposed = Rc::new(|_| (false, false, false));
         hooks.session_start_ticks = Rc::new(|| None);
         hooks.portal_main_pid = Rc::new(|_| 0);
         let result = reconcile_portal_session(false, &hooks);
@@ -304,10 +333,71 @@ mod tests {
     }
 
     #[test]
+    fn parse_screencast_probe_reads_the_source_mask() {
+        let out = "\
+org.freedesktop.portal.ScreenCast          interface  -
+.AvailableSourceTypes                     property  u      0
+org.freedesktop.portal.Screenshot         interface  -
+.AvailableSourceTypes                     property  u      7
+";
+        assert_eq!(
+            parse_screencast_probe(out, PORTAL_SCREEN_CAST_INTERFACE),
+            (true, true),
+            "an empty mask inside ScreenCast is the broken picker"
+        );
+        let out = "\
+org.freedesktop.portal.ScreenCast          interface  -
+.AvailableSourceTypes                     property  u      7
+";
+        assert_eq!(
+            parse_screencast_probe(out, PORTAL_SCREEN_CAST_INTERFACE),
+            (true, false)
+        );
+        assert_eq!(
+            parse_screencast_probe(
+                "org.freedesktop.portal.Screenshot interface -",
+                PORTAL_SCREEN_CAST_INTERFACE
+            ),
+            (false, false)
+        );
+        // A mask outside the ScreenCast block never counts.
+        let out = "\
+org.freedesktop.portal.Screenshot         interface  -
+.AvailableSourceTypes                     property  u      0
+";
+        assert_eq!(
+            parse_screencast_probe(out, PORTAL_SCREEN_CAST_INTERFACE),
+            (false, false)
+        );
+    }
+
+    #[test]
+    fn portal_session_empty_mask_is_would_in_check_mode() {
+        let mut hooks = portal_hooks();
+        hooks.portal_interface_exposed = Rc::new(|_| (true, true, true));
+        hooks.session_start_ticks = Rc::new(|| None);
+        hooks.portal_main_pid = Rc::new(|_| 0);
+        let result = reconcile_portal_session(true, &hooks);
+        assert_eq!(
+            result.status,
+            super::super::RecStatus::WouldFix,
+            "{result:?}"
+        );
+        assert!(
+            result.detail.contains("no screen sharing sources"),
+            "{result:?}"
+        );
+        assert!(
+            result.remedy.contains("--only portal-session"),
+            "{result:?}"
+        );
+    }
+
+    #[test]
     fn portal_session_runit_uses_host_package_state() {
         let mut hooks = portal_hooks();
         hooks.init_system = Rc::new(|| Ok("runit".to_string()));
-        hooks.portal_interface_exposed = Rc::new(|_| (false, true));
+        hooks.portal_interface_exposed = Rc::new(|_| (false, false, true));
         hooks.session_start_ticks = Rc::new(|| None);
         hooks.portal_main_pid = Rc::new(|_| 0);
         hooks.package_installed = Rc::new(|_| true);

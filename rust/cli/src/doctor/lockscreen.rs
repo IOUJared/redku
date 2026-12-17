@@ -15,36 +15,60 @@ use super::greeter::{GREETER_COMPOSITOR_BIN, GREETER_THEME_DIR};
 
 const DEFAULT_LOCK_SKIN: &str = "clockwork/orbital";
 
-/// The shipped qylock bundle: the package payload first, the
-/// checkout on a dev box.
-fn lock_bundle() -> String {
-    let payload = "/usr/share/redku/lockscreen/qylock";
-    if crate::sys::exists(payload) {
-        return payload.to_string();
-    }
-    if let Some(repo) = crate::sys::resolve_repo() {
-        let candidate = PathBuf::from(repo).join("ryoku/lockscreen/qylock");
-        if crate::sys::exists(&candidate.to_string_lossy()) {
-            return candidate.to_string_lossy().into_owned();
+/// The package payload lockscreen tree.
+const PACKAGED_LOCKSCREEN: &str = "/usr/share/redku/lockscreen";
+
+/// The lockscreen tree this box runs. A box that updates from a source
+/// checkout deploys that checkout's lock, and its packages can be an
+/// older line (a stable package under a dev checkout), so the checkout
+/// comes first there; measuring against the package would restage the
+/// older lock after every update. A packaged box uses the payload.
+fn pick_lockscreen_source(repo_dir: Option<&Path>, payload_dir: &Path) -> Option<PathBuf> {
+    if let Some(dir) = repo_dir {
+        if crate::sys::exists(&dir.join("qylock").to_string_lossy()) {
+            return Some(dir.to_path_buf());
         }
     }
-    String::new()
+    if crate::sys::exists(&payload_dir.join("qylock").to_string_lossy()) {
+        return Some(payload_dir.to_path_buf());
+    }
+    None
 }
 
-/// The shipped installer: the package payload first, the checkout
-/// on a dev box.
+fn lockscreen_source() -> String {
+    let repo_dir =
+        crate::sys::resolve_repo().map(|repo| PathBuf::from(repo).join("ryoku/lockscreen"));
+    pick_lockscreen_source(repo_dir.as_deref(), Path::new(PACKAGED_LOCKSCREEN))
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The qylock bundle of the lockscreen tree this box runs.
+fn lock_bundle() -> String {
+    let source = lockscreen_source();
+    if source.is_empty() {
+        return String::new();
+    }
+    let bundle = PathBuf::from(source).join("qylock");
+    if crate::sys::exists(&bundle.to_string_lossy()) {
+        bundle.to_string_lossy().into_owned()
+    } else {
+        String::new()
+    }
+}
+
+/// The shipped installer of the lockscreen tree this box runs.
 fn lockscreen_installer() -> String {
-    let payload = "/usr/share/redku/lockscreen/install-qylock";
-    if crate::sys::exists(payload) {
-        return payload.to_string();
+    let source = lockscreen_source();
+    if source.is_empty() {
+        return String::new();
     }
-    if let Some(repo) = crate::sys::resolve_repo() {
-        let candidate = PathBuf::from(repo).join("ryoku/lockscreen/install-qylock");
-        if crate::sys::exists(&candidate.to_string_lossy()) {
-            return candidate.to_string_lossy().into_owned();
-        }
+    let installer = PathBuf::from(source).join("install-qylock");
+    if crate::sys::exists(&installer.to_string_lossy()) {
+        installer.to_string_lossy().into_owned()
+    } else {
+        String::new()
     }
-    String::new()
 }
 
 fn home() -> PathBuf {
@@ -596,6 +620,32 @@ mod tests {
     fn write_executable(path: &Path, body: &str) {
         std::fs::write(path, body).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn lockscreen_source_prefers_the_checkout_on_a_source_box() {
+        let repo = crate::sys::testenv::temp_dir("lockscreen-repo");
+        let repo_tree = repo.join("ryoku/lockscreen");
+        std::fs::create_dir_all(repo_tree.join("qylock")).unwrap();
+        let payload = crate::sys::testenv::temp_dir("lockscreen-payload");
+        std::fs::create_dir_all(payload.join("qylock")).unwrap();
+
+        // Both present: the checkout wins, so a dev box never restages
+        // the older packaged lock over its own tree.
+        assert_eq!(
+            pick_lockscreen_source(Some(&repo_tree), &payload),
+            Some(repo_tree.clone())
+        );
+        // A checkout without a qylock bundle falls back to the payload.
+        let empty_repo = crate::sys::testenv::temp_dir("lockscreen-empty-repo");
+        assert_eq!(
+            pick_lockscreen_source(Some(&empty_repo), &payload),
+            Some(payload.clone())
+        );
+        assert_eq!(pick_lockscreen_source(None, &payload), Some(payload));
+        let missing = crate::sys::testenv::temp_dir("lockscreen-missing");
+        assert_eq!(pick_lockscreen_source(Some(&missing), &missing), None);
+        assert_eq!(pick_lockscreen_source(None, &missing), None);
     }
 
     #[test]

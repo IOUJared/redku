@@ -2,9 +2,10 @@
 //! `doctor/reconcile_wm_plugins.go`: a compositor plugin is
 //! ABI-locked to the exact compositor build, so a distro bumping a
 //! dependency leaves an enabled plugin no longer loading. The
-//! provider owns the plugin tier (list and rebuild); this converges
-//! the enabled plugins whose receipts no longer match. Gated on
-//! CapPlugins.
+//! provider owns the plugin tier (inspect and rebuild); this converges
+//! the enabled plugins whose receipts no longer match, and warns
+//! (without rebuilding) about plugins incompatible at runtime.
+//! Gated on CapPlugins.
 
 use serde::Deserialize;
 
@@ -13,6 +14,8 @@ pub(crate) struct WmPluginState {
     pub capable: bool,
     pub listed: bool,
     pub stale: Vec<String>,
+    /// Incompatible at runtime; no local rebuild would help.
+    pub mismatch: Vec<String>,
     pub enabled: i32,
     pub toolchain: bool,
     pub missing: Vec<String>,
@@ -46,6 +49,8 @@ struct PluginEntry {
     current: bool,
     #[serde(default)]
     rebuildable: bool,
+    #[serde(default)]
+    status: String,
 }
 
 fn gather_wm_plugins(hooks: &super::Hooks) -> WmPluginState {
@@ -54,10 +59,19 @@ fn gather_wm_plugins(hooks: &super::Hooks) -> WmPluginState {
         return state;
     }
     state.capable = true;
-    let Ok(out) = (hooks.provider_plugins)(&["list"]) else {
+    // The interactive list can load enabled plugins. A check must not.
+    let Ok(out) = (hooks.provider_plugins)(&["inspect"]) else {
         return state;
     };
-    let Ok(roster) = serde_json::from_slice::<PluginRoster>(&out) else {
+    parse_wm_plugin_roster(&out)
+}
+
+fn parse_wm_plugin_roster(out: &[u8]) -> WmPluginState {
+    let mut state = WmPluginState {
+        capable: true,
+        ..WmPluginState::default()
+    };
+    let Ok(roster) = serde_json::from_slice::<PluginRoster>(out) else {
         return state;
     };
     state.listed = true;
@@ -70,9 +84,12 @@ fn gather_wm_plugins(hooks: &super::Hooks) -> WmPluginState {
         state.enabled += 1;
         if plugin.installed && !plugin.current && plugin.rebuildable {
             state.stale.push(plugin.id.clone());
+        } else if plugin.installed && plugin.status == "stale" {
+            state.mismatch.push(plugin.id.clone());
         }
     }
     state.stale.sort();
+    state.mismatch.sort();
     state
 }
 
@@ -99,6 +116,35 @@ pub(crate) type PluginRepairFn<'a> =
     dyn Fn(&[String]) -> Result<std::collections::HashMap<String, String>, String> + 'a;
 
 pub(crate) fn plan_wm_plugins(
+    state: &WmPluginState,
+    check_only: bool,
+    hooks: &super::Hooks,
+    repair: &PluginRepairFn<'_>,
+) -> super::RecResult {
+    let mut res = plan_plugin_rebuild(state, check_only, hooks, repair);
+    if state.mismatch.is_empty() {
+        return res;
+    }
+    let detail = redku_i18n::tf(
+        "plugins incompatible with the running compositor: %s",
+        &[&state.mismatch.join(", ")],
+    );
+    if res.status == super::RecStatus::Ok || res.status == super::RecStatus::Fixed {
+        if res.status == super::RecStatus::Fixed {
+            let detail = format!("{}. {}", res.detail, detail);
+            return super::warn_res(detail).with_fix(redku_i18n::t(
+                "update the compositor and plugins together, then log out and back in",
+            ));
+        }
+        return super::warn_res(detail).with_fix(redku_i18n::t(
+            "update the compositor and plugins together, then log out and back in",
+        ));
+    }
+    res.detail = format!("{}. {}", res.detail, detail);
+    res
+}
+
+fn plan_plugin_rebuild(
     state: &WmPluginState,
     check_only: bool,
     hooks: &super::Hooks,
@@ -211,10 +257,59 @@ mod tests {
             capable: true,
             listed: true,
             stale: vec!["hyprbars".to_string()],
+            mismatch: Vec::new(),
             enabled: 1,
             toolchain: true,
             missing: Vec::new(),
         }
+    }
+
+    #[test]
+    fn roster_splits_stale_from_runtime_mismatch() {
+        let roster = br#"{
+            "toolchain": {"ok": true, "missing": []},
+            "plugins": [
+                {"id":"headers-ready","enabled":true,"installed":true,"current":true,"rebuildable":true,"status":"stale"},
+                {"id":"no-source","enabled":true,"installed":true,"current":false,"rebuildable":false,"status":"stale"},
+                {"id":"off","enabled":false,"installed":true,"current":false,"rebuildable":true,"status":"stale"},
+                {"id":"works","enabled":true,"installed":true,"current":true,"rebuildable":true,"status":"running"},
+                {"id":"rebuildable","enabled":true,"installed":true,"current":false,"rebuildable":true,"status":"stale"}
+            ]}"#;
+        let state = parse_wm_plugin_roster(roster);
+        assert_eq!(state.mismatch.join(","), "headers-ready,no-source");
+        assert_eq!(state.stale, vec!["rebuildable".to_string()]);
+        assert_eq!(state.enabled, 4);
+
+        let hooks = hooks_for(true);
+        // Mismatch alone is a warning in both modes: nothing to rebuild.
+        let mut mismatch_only = state.clone();
+        mismatch_only.stale.clear();
+        for check_only in [true, false] {
+            let result = plan_wm_plugins(&mismatch_only, check_only, &hooks, &|_ids| {
+                Ok(HashMap::new())
+            });
+            assert_eq!(
+                result.status,
+                super::super::RecStatus::Warn,
+                "check_only={check_only}: {result:?}"
+            );
+            assert!(
+                result.detail.contains("headers-ready"),
+                "check_only={check_only}: {result:?}"
+            );
+            assert!(!result.remedy.is_empty(), "check_only={check_only}");
+        }
+        // Rebuilding the stale one does not clear the mismatch warning,
+        // and the repair is only ever handed the stale ids.
+        let repaired = std::cell::RefCell::new(Vec::new());
+        let result = plan_wm_plugins(&state, false, &hooks, &|ids| {
+            repaired.borrow_mut().extend(ids.iter().cloned());
+            Ok(HashMap::new())
+        });
+        assert_eq!(result.status, super::super::RecStatus::Warn, "{result:?}");
+        assert!(result.detail.contains("rebuildable"), "{result:?}");
+        assert!(result.detail.contains("no-source"), "{result:?}");
+        assert_eq!(repaired.borrow().clone(), vec!["rebuildable".to_string()]);
     }
 
     #[test]

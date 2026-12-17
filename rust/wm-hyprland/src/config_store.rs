@@ -213,6 +213,10 @@ pub struct Input {
     pub clickfinger: bool,
     pub middle_emulation: bool,
     pub touch_scroll_factor: f64,
+    /// The touchpad's own pointer speed; `None` follows `sensitivity`
+    /// (Hyprland has no touchpad-only leaf, so the provider pushes it
+    /// per device instead of writing config).
+    pub touch_sensitivity: Option<f64>,
     pub disable_while_typing: bool,
     pub repeat_rate: i64,
     pub repeat_delay: i64,
@@ -243,6 +247,7 @@ impl Default for Input {
             clickfinger: false,
             middle_emulation: false,
             touch_scroll_factor: 0.0,
+            touch_sensitivity: None,
             disable_while_typing: false,
             repeat_rate: 0,
             repeat_delay: 0,
@@ -746,6 +751,7 @@ pub fn default_overrides() -> Overrides {
             clickfinger: true,
             middle_emulation: false,
             touch_scroll_factor: 1.0,
+            touch_sensitivity: None,
             disable_while_typing: true,
             repeat_rate: 25,
             repeat_delay: 600,

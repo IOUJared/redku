@@ -3,6 +3,7 @@
 //! redku-shell: a subcommand prints data on stdout or mutates persisted
 //! state. Mirrors `ryoku/hub/backend/main.go` dispatch and usage.
 
+mod appentries;
 mod apps;
 mod clipboard;
 mod config;
@@ -41,7 +42,13 @@ fn main() {
     }
     let result: Result<(), String> = match args[1].as_str() {
         "keybinds" => keybinds::print_keybinds(&mut out),
-        "apps" => apps::print_apps(&mut out),
+        "apps" => {
+            if rest.first().map(String::as_str) == Some("entries") {
+                appentries::run_app_entries(&rest[1..], &mut out)
+            } else {
+                apps::print_apps(&mut out)
+            }
+        }
         "config" => run_config(&rest),
         "shell" => shellpref::run_shell_pref(&rest, &mut out),
         "desktop" => desktop::run_desktop(&rest, &mut out),

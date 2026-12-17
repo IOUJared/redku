@@ -68,8 +68,9 @@ pub fn snapshot_label(path: &str) -> String {
     }
 }
 
-/// The `snapshots` verb: report availability (bare `snapshots`), or take a
-/// numbered snapshot plus cleanup (`snapshots create <description>`).
+/// The `snapshots` verb: report availability (bare `snapshots`), take a
+/// numbered snapshot plus cleanup (`snapshots create <description>`), or
+/// read/set how many numbered snapshots snapper keeps (`snapshots keep`).
 /// `args[0]` is the verb, exactly as Go's `Execute` dispatch passes the full
 /// argument list to each case.
 pub fn snapshot_verb(app: &mut App, args: &[String]) -> i32 {
@@ -83,21 +84,14 @@ pub fn snapshot_verb(app: &mut App, args: &[String]) -> i32 {
     if args.len() == 1 {
         return EXIT_OK;
     }
+    if args[1] == "keep" {
+        return snapshots_keep(app, &args[2..]);
+    }
     if args.len() != 3 || args[1] != "create" || args[2].trim().is_empty() {
         return EXIT_USAGE;
     }
-    if !app.look_path("snapper") {
-        app.write_stderr_line(redku_i18n::t("snapper is not installed"));
-        return EXIT_ABSENT;
-    }
-    match std::fs::metadata(app.snapper_root_config()) {
-        Ok(info) if !info.is_dir() => {}
-        _ => {
-            app.write_stderr_line(redku_i18n::t(
-                "snapper's root configuration is not available",
-            ));
-            return EXIT_ABSENT;
-        }
+    if let Some(code) = snapper_ready(app) {
+        return code;
     }
     let create = app.run(
         "snapper",
@@ -118,11 +112,90 @@ pub fn snapshot_verb(app: &mut App, args: &[String]) -> i32 {
     command_exit(&cleanup)
 }
 
+/// The snapper preflight both verbs share: the tool on PATH and its root
+/// config present as a file. `None` is ready; `Some(code)` is the answer.
+fn snapper_ready(app: &mut App) -> Option<i32> {
+    if !app.look_path("snapper") {
+        app.write_stderr_line(redku_i18n::t("snapper is not installed"));
+        return Some(EXIT_ABSENT);
+    }
+    match std::fs::metadata(app.snapper_root_config()) {
+        Ok(info) if !info.is_dir() => None,
+        _ => {
+            app.write_stderr_line(redku_i18n::t(
+                "snapper's root configuration is not available",
+            ));
+            Some(EXIT_ABSENT)
+        }
+    }
+}
+
+// Below two, an update's before and after pair could not both be kept.
+const MIN_SNAPSHOTS_KEPT: i64 = 2;
+const MAX_SNAPSHOTS_KEPT: i64 = 100;
+
+/// The `snapshots keep` verb: print how many numbered snapshots snapper
+/// keeps (bare), or set the number. Snapper's own config is the only
+/// copy; its next cleanup applies a new number.
+fn snapshots_keep(app: &mut App, args: &[String]) -> i32 {
+    if args.len() > 1 {
+        return EXIT_USAGE;
+    }
+    if args.len() == 1 {
+        match args[0].parse::<i64>() {
+            Ok(n) if (MIN_SNAPSHOTS_KEPT..=MAX_SNAPSHOTS_KEPT).contains(&n) => {}
+            _ => return EXIT_USAGE,
+        }
+    }
+    if let Some(code) = snapper_ready(app) {
+        return code;
+    }
+    if args.is_empty() {
+        let result = app.run("snapper", &["-c", "root", "--jsonout", "get-config"]);
+        if result.code != 0 {
+            return command_exit(&result);
+        }
+        let config: std::collections::HashMap<String, String> =
+            match serde_json::from_str(&result.output) {
+                Ok(config) => config,
+                Err(err) => {
+                    return app.failf("read the snapper configuration: %v", &[&err]);
+                }
+            };
+        let mut limit = config.get("NUMBER_LIMIT").cloned().unwrap_or_default();
+        // A range keeps at least the first number, and the second where
+        // space allows.
+        if let Some((_, upper)) = limit.split_once('-') {
+            limit = upper.to_string();
+        }
+        if limit.is_empty() {
+            limit = "50".to_string();
+        }
+        app.write_stdout_line(&limit);
+        return EXIT_OK;
+    }
+    if app.uid() != 0 {
+        let result = app.run("pkexec", &["redku-host", "snapshots", "keep", &args[0]]);
+        return command_exit(&result);
+    }
+    let result = app.run(
+        "snapper",
+        &[
+            "-c",
+            "root",
+            "set-config",
+            &format!("NUMBER_LIMIT={}", args[0]),
+            &format!("NUMBER_LIMIT_IMPORTANT={}", args[0]),
+        ],
+    );
+    command_exit(&result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::runner::Result;
-    use crate::testutil::{argv, test_app, FakeRunner};
+    use crate::testutil::{argv, test_app, Capture, FakeRunner};
 
     fn temp_file(name: &str, body: &str) -> String {
         let path = std::env::temp_dir().join(format!("redku-host-test-{name}"));
@@ -325,6 +398,108 @@ mod tests {
         );
         assert_eq!(stdout.text(), format!("{reason}\n"));
         assert!(runner.commands().is_empty());
+    }
+
+    fn keep_app(runner: FakeRunner) -> (crate::app::App, Capture, Capture) {
+        runner.path("snapper", true);
+        let (mut app, stdout, stderr) = test_app(runner, &[("REDKU_HOST_PKGMGR", "pacman")]);
+        app.set_snapper_root_config(temp_file("snapper-keep-root", "[root]\n"));
+        (app, stdout, stderr)
+    }
+
+    #[test]
+    fn keep_prints_the_upper_bound_of_the_range() {
+        let runner = FakeRunner::new();
+        runner.result(Result {
+            code: 0,
+            output: "{\"NUMBER_LIMIT\":\"5-10\"}".to_string(),
+            ..Result::default()
+        });
+        let (mut app, stdout, _) = keep_app(runner.clone());
+        assert_eq!(
+            snapshot_verb(&mut app, &["snapshots".to_string(), "keep".to_string()]),
+            EXIT_OK
+        );
+        assert_eq!(stdout.text(), "10\n");
+        let commands: Vec<String> = runner.commands().iter().map(argv).collect();
+        assert_eq!(commands, vec!["snapper -c root --jsonout get-config"]);
+    }
+
+    #[test]
+    fn keep_defaults_to_fifty_without_a_limit() {
+        for body in ["{}", "{\"NUMBER_LIMIT\":\"\"}"] {
+            let runner = FakeRunner::new();
+            runner.result(Result {
+                code: 0,
+                output: body.to_string(),
+                ..Result::default()
+            });
+            let (mut app, stdout, _) = keep_app(runner);
+            assert_eq!(
+                snapshot_verb(&mut app, &["snapshots".to_string(), "keep".to_string()]),
+                EXIT_OK
+            );
+            assert_eq!(stdout.text(), "50\n", "config {body}");
+        }
+    }
+
+    #[test]
+    fn keep_rejects_out_of_range_and_extra_args() {
+        for args in [
+            vec!["snapshots", "keep", "1"],
+            vec!["snapshots", "keep", "101"],
+            vec!["snapshots", "keep", "ten"],
+            vec!["snapshots", "keep", "5", "6"],
+        ] {
+            let runner = FakeRunner::new();
+            let (mut app, _, _) = keep_app(runner.clone());
+            let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            assert_eq!(snapshot_verb(&mut app, &owned), EXIT_USAGE, "{args:?}");
+            assert!(runner.commands().is_empty(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn keep_as_root_sets_both_limits() {
+        let runner = FakeRunner::new();
+        let (mut app, _, _) = keep_app(runner.clone());
+        app.set_uid(0);
+        assert_eq!(
+            snapshot_verb(
+                &mut app,
+                &[
+                    "snapshots".to_string(),
+                    "keep".to_string(),
+                    "10".to_string()
+                ]
+            ),
+            EXIT_OK
+        );
+        let commands: Vec<String> = runner.commands().iter().map(argv).collect();
+        assert_eq!(
+            commands,
+            vec!["snapper -c root set-config NUMBER_LIMIT=10 NUMBER_LIMIT_IMPORTANT=10"]
+        );
+    }
+
+    #[test]
+    fn keep_as_non_root_escalates_through_pkexec() {
+        let runner = FakeRunner::new();
+        let (mut app, _, _) = keep_app(runner.clone());
+        app.set_uid(1000);
+        assert_eq!(
+            snapshot_verb(
+                &mut app,
+                &[
+                    "snapshots".to_string(),
+                    "keep".to_string(),
+                    "10".to_string()
+                ]
+            ),
+            EXIT_OK
+        );
+        let commands: Vec<String> = runner.commands().iter().map(argv).collect();
+        assert_eq!(commands, vec!["pkexec redku-host snapshots keep 10"]);
     }
 
     #[test]

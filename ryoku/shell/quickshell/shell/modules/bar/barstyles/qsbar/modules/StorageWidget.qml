@@ -21,20 +21,18 @@ Item {
         anchors.centerIn: parent
         spacing: 4
 
-        UiText {
+        IconText {
             anchors.verticalCenter: parent.verticalCenter
-            width: 15
-            text: "󰋊"
+            text: "hard_drive"
             color: rootMod.contentColor
-            font.family: root.mono
             font.pixelSize: 15
-            horizontalAlignment: Text.AlignHCenter
+            fill: 1
         }
 
         UiText {
             visible: !root.iconOnly("G18")
             anchors.verticalCenter: parent.verticalCenter
-            text: String(Math.min(100, rootMod.percent)).padStart(2, "0") + "%"
+            text: Math.min(100, rootMod.percent) + "%"
             color: rootMod.contentColor
             font.family: root.mono
             font.pixelSize: 12

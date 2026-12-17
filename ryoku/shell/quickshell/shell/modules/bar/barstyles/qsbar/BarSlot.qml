@@ -828,18 +828,24 @@ PanelWindow {
             if (g) gids.push(g)
         }
         var n = Math.max(baseCount, gids.length)
-        if (m.count === n) {
-            var same = true
-            for (var j = 0; j < n; j++) {
-                var row = m.get(j)
-                var want = j < gids.length ? gids[j] : ""
-                if (row.gid !== want || row.extra !== (j >= baseCount)) { same = false; break }
+        // Mutate rows in place instead of clear+rebuild: a clear()
+        // destroys every slot delegate (widget state included), so
+        // the boot-time applyLayout() used to build every seeded
+        // default widget, throw them away, and rebuild the real set.
+        // In-place sets only rebuild slots whose gid actually moved.
+        while (m.count > n)
+            m.remove(m.count - 1)
+        for (var k = 0; k < n; k++) {
+            var want = k < gids.length ? gids[k] : ""
+            var wantExtra = k >= baseCount
+            if (k < m.count) {
+                var row = m.get(k)
+                if (row.gid !== want || row.extra !== wantExtra)
+                    m.set(k, { gid: want, extra: wantExtra })
+            } else {
+                m.append({ gid: want, extra: wantExtra })
             }
-            if (same) return
         }
-        m.clear()
-        for (var k = 0; k < n; k++)
-            m.append({ gid: k < gids.length ? gids[k] : "", extra: k >= baseCount })
     }
     function applyLayout() {
         // Until Theme has loaded (or migrated) a real layout, keep the shipped
@@ -1236,6 +1242,25 @@ PanelWindow {
         "G18": compStorage, "G19": compLayout,
         "G20": compVitals
     })
+
+    // Group master switches: a slot whose group is toggled off loads no
+    // widget tree at all (its width was already 0 via the widget's own
+    // mod gate, but the tree, timers and processes still ran). Toggling
+    // the group on in settings activates the Loader then.
+    function groupOn(gid) {
+        switch (gid) {
+        case "G6": return root.modVolume
+        case "G9": return root.modMpris
+        case "G10": return root.modQuick
+        case "G11": return root.modNetwork
+        case "G14": return root.modPower
+        case "G15": return root.modBluetooth
+        case "G18": return root.modStorage
+        case "G19": return root.modLayout
+        case "G20": return root.modVitals
+        default: return true
+        }
+    }
 
     // ───────────────────── reusable region row of slots ─────────────────────
     component SlotRow: Row {
@@ -1706,7 +1731,7 @@ PanelWindow {
                     id: ldr
                     x: slot.pad
                     anchors.verticalCenter: parent.verticalCenter
-                    sourceComponent: !slot.occupied ? null
+                    sourceComponent: (!slot.occupied || !barSlot.groupOn(slot.gid)) ? null
                         : (slot.isPlugin ? pluginHostComp : barSlot.registry[slot.gid])
                     // dim the original while its ghost is being dragged
                     opacity: (barSlot.dragItem === ldr && barSlot.dragActive) ? 0.25 : 1.0
@@ -2251,7 +2276,7 @@ PanelWindow {
             centerRow: centerRowItem
             rightRow: rightRowItem
             monitor: barSlot.screenName
-            shellVisible: barSlot.visible
+            shellVisible: barSlot.barShown
             gapInset: barSlot.islandsShell ? barSlot.islandsPad : 0
             pillRects: island.pillRects
         }

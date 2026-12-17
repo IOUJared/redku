@@ -52,7 +52,8 @@ install_pkgs() {
 }
 
 has_any_gpu() {
-  compgen -G '/sys/class/drm/card[0-9]*' >/dev/null
+  local cards=(/sys/class/drm/card[0-9]*)
+  [[ -e ${cards[0]} ]]
 }
 
 if ! has_any_gpu; then

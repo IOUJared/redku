@@ -95,7 +95,7 @@ fn enough_boot_headroom(st: &BootImageSpace) -> bool {
 }
 
 /// MiB up to a gibibyte, then GiB with one decimal.
-fn human_size(n: u64) -> String {
+pub(crate) fn human_size(n: u64) -> String {
     if n >= (1 << 30) {
         format!("{:.1} GiB", n as f64 / (1u64 << 30) as f64)
     } else {

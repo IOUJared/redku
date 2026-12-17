@@ -45,6 +45,8 @@ type StrFn = dyn Fn(&str) + Send + Sync;
 type KnownSoundFn = dyn Fn(&str) -> bool + Send + Sync;
 type OnWmOutputsFn = dyn Fn(&Daemon, &[redku_wm_protocol::Output]) + Send + Sync;
 type OnWmKeyboardFn = dyn Fn(&Daemon, &str, &[String]) + Send + Sync;
+type HubFn = dyn Fn(&Daemon, &str, &str) -> String + Send + Sync;
+type CheatsheetFn = dyn Fn(&Daemon) -> String + Send + Sync;
 
 /// Verb handlers owned by other subsystem chunks. `register` installs the
 /// real thing; until it does, dispatch falls back to the Go behaviour for a
@@ -60,6 +62,8 @@ pub struct DaemonHooks {
     pub gtk_reload: Option<Arc<StrFn>>,
     pub record_verb: Option<Arc<DaemonArgsFn>>,
     pub powerprofiles_cli: Option<Arc<DaemonArgsFn>>,
+    pub cheatsheet: Option<Arc<CheatsheetFn>>,
+    pub hub: Option<Arc<HubFn>>,
     pub play_sound: Option<Arc<StrFn>>,
     pub known_sound: Option<Arc<KnownSoundFn>>,
     pub ensure_locked: Option<Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
@@ -202,6 +206,12 @@ impl Daemon {
         self.topics.register_event(name)
     }
 
+    /// Idempotent ordered-topic registration: keeps an existing topic (and any
+    /// subscribers or held event) instead of replacing it.
+    pub fn ensure_event_topic(&self, name: &str) -> Arc<crate::topics::StateTopic> {
+        self.topics.ensure_event(name)
+    }
+
     pub fn topic(&self, name: &str) -> Option<Arc<crate::topics::StateTopic>> {
         self.topics.get(name)
     }
@@ -211,6 +221,16 @@ impl Daemon {
         F: Fn(serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync + 'static,
     {
         self.calls.register(method, handler);
+    }
+
+    /// Registers a call handler that is independent of connection-ordered
+    /// state mutations and may run concurrently with other calls on the same
+    /// connection (tray interactions waiting on D-Bus apps).
+    pub fn register_concurrent_call<F>(&self, method: &str, handler: F)
+    where
+        F: Fn(serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync + 'static,
+    {
+        self.calls.register_concurrent(method, handler);
     }
 
     pub fn quit_receiver(&self) -> watch::Receiver<bool> {
@@ -505,6 +525,11 @@ pub fn sock_path() -> std::path::PathBuf {
 /// themselves into the topic/call registries.
 pub async fn run_daemon() -> Result<(), String> {
     let daemon = Daemon::new_shared();
+    // Register the shell-ui toggle topics before supervision, the socket, or
+    // any client exists: a keypress that arrives while shell-ui is still
+    // starting must find its topic addressable and is held for shell-ui's
+    // first subscriber rather than dropped.
+    crate::dispatch::register_ui_topics(&daemon);
     crate::lifecycle::bootstrap(&daemon).await?;
     crate::dbus_services::register_services(&daemon).await?;
     crate::settings::register(&daemon);

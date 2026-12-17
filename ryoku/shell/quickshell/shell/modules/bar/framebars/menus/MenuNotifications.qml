@@ -20,7 +20,7 @@ Item {
     required property bool open
     signal requestClose()
 
-    readonly property var notifs: root.open ? Notifs.history : []
+    readonly property var notifs: root.open ? NotifHistory.items : []
 
     implicitWidth: 410 * s
     implicitHeight: 560 * s
@@ -89,7 +89,7 @@ Item {
                 HoverHandler { id: clearHov; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
-                        Notifs.clearAll();
+                        NotifHistory.clearAll();
                         root.requestClose();
                     }
                 }

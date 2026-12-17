@@ -127,42 +127,86 @@ fn lock_session_via(daemon: &Daemon) -> String {
     }
 }
 
-/// Publishes a launcher toggle on the `launcher-ui` event topic for
-/// the GPUI shell-ui. The seq keeps repeat toggles from being
-/// suppressed as byte-identical frames, and the trailing idle frame
-/// clears the retained toggle so a (re)subscribe cannot replay it
-/// (the clipboard toggle contract).
-fn publish_launcher_toggle(daemon: &Daemon) {
-    let topic = daemon
-        .topics
-        .get("launcher-ui")
-        .unwrap_or_else(|| daemon.register_event_topic("launcher-ui"));
-    static TOGGLE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = TOGGLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    topic.publish_json(&json!({
-        "action": "toggle",
-        "seq": seq,
-        "monitor": daemon.active_monitor()
-    }));
-    topic.publish_json(&json!({"action": "idle", "seq": seq}));
+/// The GPUI shell-ui toggle topics. They are registered once at daemon start
+/// (`register_ui_topics`) so shell-ui's subscription threads attach before the
+/// first keypress: topics registered lazily inside `publish_*` were still
+/// "unknown topic" while the first press published into the void.
+pub const LAUNCHER_UI_TOPIC: &str = "launcher-ui";
+pub const POWER_UI_TOPIC: &str = "power-ui";
+pub const CLIPBOARD_UI_TOPIC: &str = "clipboard-ui";
+/// Ordered surface channel owned by the Quickshell shell (overview, bar,
+/// menus, notifications, plugins, stand-down surfaces). Carrying these over a
+/// daemon topic instead of spawning `qs ipc` per keypress means a press while
+/// the shell is still loading waits in the daemon instead of being dropped.
+pub const SHELL_SURFACE_TOPIC: &str = "shell-surface";
+
+/// Registers every surface toggle topic on a fresh daemon. Idempotent: an
+/// existing topic is kept, never replaced, so a repeat call cannot drop live
+/// subscribers or a held pending press. Called before the control socket binds
+/// so no client can observe a daemon whose topics are not yet addressable.
+pub fn register_ui_topics(daemon: &Daemon) {
+    daemon.ensure_event_topic(LAUNCHER_UI_TOPIC);
+    daemon.ensure_event_topic(POWER_UI_TOPIC);
+    daemon.ensure_event_topic(CLIPBOARD_UI_TOPIC);
+    daemon.ensure_event_topic(SHELL_SURFACE_TOPIC);
 }
 
-/// Publishes a power-menu toggle on the `power-ui` event topic for
-/// the GPUI shell-ui (same seq + trailing-idle contract as the
-/// launcher toggle).
-fn publish_power_toggle(daemon: &Daemon) {
-    let topic = daemon
-        .topics
-        .get("power-ui")
-        .unwrap_or_else(|| daemon.register_event_topic("power-ui"));
+/// Publishes one toggle+idle pair for a shell-ui surface. The seq keeps
+/// repeat toggles from being suppressed as byte-identical frames; the
+/// trailing idle frame clears the retained state so a later resubscribe
+/// cannot replay a stale toggle. A toggle published while shell-ui is not
+/// subscribed is held by the topic for the first subscriber instead of being
+/// lost (see `StateTopic::publish_toggle_json`).
+fn publish_ui_toggle(daemon: &Daemon, topic_name: &str) {
+    let topic = daemon.ensure_event_topic(topic_name);
     static TOGGLE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = TOGGLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    topic.publish_json(&json!({
-        "action": "toggle",
-        "seq": seq,
-        "monitor": daemon.active_monitor()
-    }));
-    topic.publish_json(&json!({"action": "idle", "seq": seq}));
+    topic.publish_toggle_json(
+        &json!({
+            "action": "toggle",
+            "seq": seq,
+            "monitor": daemon.active_monitor()
+        }),
+        &json!({"action": "idle", "seq": seq}),
+    );
+}
+
+/// Publishes a toggle for a Quickshell-hosted surface on the shared
+/// `shell-surface` topic. Keyed by surface id so presses for two different
+/// surfaces while the shell boots are both held; two presses for the same
+/// surface still cancel out.
+pub(crate) fn publish_shell_surface(daemon: &Daemon, id: &str) {
+    let topic = daemon.ensure_event_topic(SHELL_SURFACE_TOPIC);
+    static SHELL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SHELL_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    topic.publish_toggle_keyed_json(
+        id,
+        &json!({
+            "action": "toggle",
+            "id": id,
+            "seq": seq,
+            "monitor": daemon.active_monitor()
+        }),
+        &json!({"action": "idle", "seq": seq}),
+    );
+}
+
+/// Publishes a non-parity request (`voice` show/off) for a Quickshell
+/// surface; the newest request for the same id replaces an older pending one.
+pub(crate) fn publish_shell_request(daemon: &Daemon, id: &str) {
+    let topic = daemon.ensure_event_topic(SHELL_SURFACE_TOPIC);
+    static REQUEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = REQUEST_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    topic.publish_request_keyed_json(
+        id,
+        &json!({
+            "action": "surface",
+            "id": id,
+            "seq": seq,
+            "monitor": daemon.active_monitor()
+        }),
+        &json!({"action": "idle", "seq": seq}),
+    );
 }
 
 pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
@@ -180,7 +224,7 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
             if args.len() == 1 && args[0] == "app-launcher" && lifecycle::shell_ui_enabled() {
                 // The GPUI shell-ui owns the launcher surface: toggle
                 // it over its topic instead of routing to the QS shell.
-                publish_launcher_toggle(daemon);
+                publish_ui_toggle(daemon, LAUNCHER_UI_TOPIC);
                 return "ok".to_string();
             }
             if args.len() == 1
@@ -231,35 +275,20 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
         }
         "clipboard" if lifecycle::shell_ui_enabled() => {
             // The GPUI shell-ui owns the clipboard surface: toggle it
-            // over its topic instead of routing to the QS shell. The
-            // seq keeps repeat toggles from being suppressed as
-            // byte-identical frames by the topic.
-            let topic = daemon
-                .topics
-                .get("clipboard-ui")
-                .unwrap_or_else(|| daemon.register_event_topic("clipboard-ui"));
-            static TOGGLE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let seq = TOGGLE_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            topic.publish_json(&json!({
-                "action": "toggle",
-                "seq": seq,
-                "monitor": daemon.active_monitor()
-            }));
-            // Clear the retained frame so a (re)subscribe does not
-            // replay the toggle and spuriously flip the surface.
-            topic.publish_json(&json!({"action": "idle", "seq": seq}));
+            // over its topic instead of routing to the QS shell.
+            publish_ui_toggle(daemon, CLIPBOARD_UI_TOPIC);
             return "ok".to_string();
         }
         "launcher" if lifecycle::shell_ui_enabled() => {
             // The GPUI shell-ui owns the launcher surface (see the
             // menu app-launcher arm above).
-            publish_launcher_toggle(daemon);
+            publish_ui_toggle(daemon, LAUNCHER_UI_TOPIC);
             return "ok".to_string();
         }
         "power" if lifecycle::shell_ui_enabled() => {
             // The GPUI shell-ui owns the power menu; its destructive
             // items still route through the confirm dialog.
-            publish_power_toggle(daemon);
+            publish_ui_toggle(daemon, POWER_UI_TOPIC);
             return "ok".to_string();
         }
         _ => Some(cmd.clone()),
@@ -267,18 +296,26 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
 
     if let Some(route_line) = route_cmd.as_deref() {
         if route(route_line) {
+            let id = route_surface_id(route_line);
+            // The Hub and the keys overlay are launched by the daemon
+            // directly: neither depends on Quickshell having finished
+            // loading, and spawning `qs ipc` here used to fail after a
+            // 1.5 s retry and swallow the first press after login.
+            if id == "settings" {
+                return control::hub(daemon, "open", "");
+            }
+            if id == "cheatsheet" {
+                return control::cheatsheet_toggle(daemon);
+            }
             // `shell` is never disabled; ensure is idempotent, and an
-            // explicit open wins over the idle-unload gate.
+            // explicit open wins over the idle-unload gate. The topic holds
+            // the press until the shell's SurfaceFeed subscribes.
             daemon.ensure_component("shell");
             if lifecycle::parkable("shell") {
                 daemon.set_gate("shell", true);
             }
-            let id = route_surface_id(route_line);
-            return control::daemon_shell_ipc(
-                daemon,
-                "openSurface",
-                &[daemon.active_monitor(), id],
-            );
+            publish_shell_surface(daemon, &id);
+            return "ok".to_string();
         }
     }
 
@@ -395,8 +432,20 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
             }
         }
         "audio" => {
+            if args.len() == 2 && args[0] == "set-step" {
+                let Ok(step) = args[1].parse::<i64>() else {
+                    return "err audio: step must be an integer from 1 to 20".to_string();
+                };
+                if !(1..=20).contains(&step) {
+                    return "err audio: step must be an integer from 1 to 20".to_string();
+                }
+                return match settings_patch(daemon, "audio.volumeStep", json!(step)) {
+                    Ok(()) => "ok".to_string(),
+                    Err(err) => format!("err audio: {err}"),
+                };
+            }
             if args.len() != 1 {
-                return "err audio: expected up, down, or mute".to_string();
+                return "err audio: expected up, down, mute, or set-step <1-20>".to_string();
             }
             control::audio(daemon, &args[0])
         }
@@ -433,7 +482,15 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
         },
         "wallpaper" => {
             if args.is_empty() {
-                return actions::ipc_call_n("shell", "picker", "wallpaper", &[]);
+                // Same daemon-topic route as every other surface: a press
+                // while Quickshell is still loading waits in the topic
+                // instead of burning ten `qs ipc` retries and vanishing.
+                daemon.ensure_component("shell");
+                if lifecycle::parkable("shell") {
+                    daemon.set_gate("shell", true);
+                }
+                publish_shell_surface(daemon, "picker:wallpaper");
+                return "ok".to_string();
             }
             if args[0] == "set" && args.len() >= 2 {
                 let path = args[1..].join(" ");
@@ -524,11 +581,8 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
                 return "err plugin: missing id".to_string();
             }
             daemon.ensure_component("shell");
-            control::daemon_shell_ipc(
-                daemon,
-                "openSurface",
-                &[daemon.active_monitor(), format!("plugin:{}", args[0])],
-            )
+            publish_shell_surface(daemon, &format!("plugin:{}", args[0]));
+            "ok".to_string()
         }
         "plugins" => {
             if !args.is_empty() && args[0] == "reload" {
@@ -616,6 +670,14 @@ mod tests {
             assert!(
                 got.starts_with(prefix),
                 "dispatch({cmd:?}) = {got:?}, want prefix {prefix}"
+            );
+        }
+        // audio set-step validates its range before touching settings.
+        for cmd in ["audio set-step 0", "audio set-step 21", "audio set-step x"] {
+            let got = dispatch_verb(&daemon, cmd).await;
+            assert!(
+                got.starts_with("err audio: step must be an integer from 1 to 20"),
+                "dispatch({cmd:?}) = {got:?}"
             );
         }
     }
@@ -793,10 +855,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn surface_verbs_route_to_shell_ipc() {
+    async fn surface_verbs_use_the_shell_surface_topic_and_direct_verbs() {
         let daemon = Daemon::new_shared();
         let calls: RecordedCalls = Arc::new(Mutex::new(Vec::new()));
         let recorded = calls.clone();
+        let hubs: RecordedCalls = Arc::new(Mutex::new(Vec::new()));
+        let hubs_rec = hubs.clone();
+        let sheets = Arc::new(Mutex::new(0u32));
+        let sheets_rec = sheets.clone();
         daemon.install_hooks(move |hooks| {
             hooks.shell_ipc = Some(Arc::new(move |func: &str, args: &[String]| {
                 recorded
@@ -805,24 +871,68 @@ mod tests {
                     .push((func.to_string(), args.to_vec()));
                 "ok".to_string()
             }));
+            hooks.hub = Some(Arc::new(move |_d, sub: &str, section: &str| {
+                hubs_rec
+                    .lock()
+                    .unwrap()
+                    .push((sub.to_string(), vec![section.to_string()]));
+                "ok".to_string()
+            }));
+            hooks.cheatsheet = Some(Arc::new(move |_d| {
+                *sheets_rec.lock().unwrap() += 1;
+                "ok".to_string()
+            }));
         });
-        // The launcher verbs are covered by
-        // launcher_verbs_toggle_shell_ui_when_enabled: with shell-ui
-        // enabled they publish a topic toggle instead of routing here.
-        for (verb, id) in [
-            ("menu theme", "theme"),
-            ("menu theme#gallery", "theme#gallery"),
-            ("quicksettings", "settings"),
-        ] {
-            calls.lock().unwrap().clear();
-            // activeMonitor is "" on a cold cache; the framed call is
-            // openSurface(mon, id) either way.
-            assert_eq!(dispatch_verb(&daemon, verb).await, "ok", "{verb}");
-            let seen = calls.lock().unwrap();
-            assert_eq!(seen.len(), 1, "{verb}: {seen:?}");
-            assert_eq!(seen[0].0, "openSurface");
-            assert_eq!(seen[0].1[1], id, "{verb}");
+        register_ui_topics(&daemon);
+        // A press before the QML shell subscribes (boot) waits on the topic.
+        assert_eq!(dispatch_verb(&daemon, "overview").await, "ok");
+        let mut reader = serve_on_pair(&daemon, SHELL_SURFACE_TOPIC);
+        {
+            let topic = daemon.topic(SHELL_SURFACE_TOPIC).expect("topic registered");
+            for _ in 0..200 {
+                if topic.subscriber_count() > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(topic.subscriber_count() > 0, "subscriber never registered");
         }
+        let held = next_topic_frame(&mut reader).await;
+        assert_eq!(held["action"], json!("idle"));
+        let held = next_topic_frame(&mut reader).await;
+        assert_eq!(held["action"], json!("toggle"));
+        assert_eq!(held["id"], json!("overview"));
+        // Another surface is queued independently while the shell is booting.
+        assert_eq!(dispatch_verb(&daemon, "menu theme").await, "ok");
+        let frame = next_topic_frame(&mut reader).await;
+        assert_eq!(frame["action"], json!("toggle"));
+        assert_eq!(frame["id"], json!("theme"));
+        let _ = next_topic_frame(&mut reader).await; // trailing idle
+                                                     // The wallpaper picker (Super+W) uses the same topic, keyed by
+                                                     // its picker id, rather than the old blocking `qs ipc` path.
+        assert_eq!(dispatch_verb(&daemon, "wallpaper").await, "ok");
+        let frame = next_topic_frame(&mut reader).await;
+        assert_eq!(frame["action"], json!("toggle"));
+        assert_eq!(frame["id"], json!("picker:wallpaper"));
+        let _ = next_topic_frame(&mut reader).await; // trailing idle
+                                                     // Settings opens the Hub directly; cheatsheet spawns its overlay
+                                                     // directly: neither waits on Quickshell IPC.
+        assert_eq!(dispatch_verb(&daemon, "quicksettings").await, "ok");
+        assert_eq!(dispatch_verb(&daemon, "menu quick-settings").await, "ok");
+        assert_eq!(dispatch_verb(&daemon, "cheatsheet").await, "ok");
+        assert_eq!(*sheets.lock().unwrap(), 1);
+        {
+            let seen = hubs.lock().unwrap();
+            assert_eq!(seen.len(), 2, "{seen:?}");
+            assert!(seen
+                .iter()
+                .all(|(sub, args)| sub == "open" && args == &vec![String::new()]));
+        }
+        assert!(
+            calls.lock().unwrap().is_empty(),
+            "surface verbs must not spawn qs ipc: {:?}",
+            calls.lock().unwrap()
+        );
     }
 
     /// Serves one subscription on a socketpair and returns the client end
@@ -896,22 +1006,37 @@ mod tests {
             }));
         });
 
-        // Disabled (no resolvable shell-ui binary): the verbs route to
-        // the QS shell over IPC, as before.
-        assert_eq!(dispatch_verb(&daemon, "launcher").await, "ok");
-        assert_eq!(dispatch_verb(&daemon, "menu app-launcher").await, "ok");
+        // Disabled (no resolvable shell-ui binary): the verbs publish over
+        // the QML shell-surface topic instead of spawning qs ipc.
+        register_ui_topics(&daemon);
+        let mut qml_reader = serve_on_pair(&daemon, SHELL_SURFACE_TOPIC);
         {
-            let seen = calls.lock().unwrap();
-            assert_eq!(seen.len(), 2, "{seen:?}");
-            assert!(seen.iter().all(|(func, args)| func == "openSurface"
-                && args.get(1).map(String::as_str) == Some("launcher")));
+            let topic = daemon.topic(SHELL_SURFACE_TOPIC).expect("topic registered");
+            for _ in 0..200 {
+                if topic.subscriber_count() > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
         }
+        assert_eq!(dispatch_verb(&daemon, "launcher").await, "ok");
+        let qframe = next_topic_frame(&mut qml_reader).await;
+        assert_eq!(qframe["action"], json!("toggle"));
+        assert_eq!(qframe["id"], json!("launcher"));
+        let _ = next_topic_frame(&mut qml_reader).await; // idle
+        assert_eq!(dispatch_verb(&daemon, "menu app-launcher").await, "ok");
+        let qframe = next_topic_frame(&mut qml_reader).await;
+        assert_eq!(qframe["action"], json!("toggle"));
+        let _ = next_topic_frame(&mut qml_reader).await; // idle
+        assert!(calls.lock().unwrap().is_empty(), "no QS IPC while disabled");
 
         // Enabled: both verbs publish toggle+idle on launcher-ui and
         // never reach the QS IPC.
         std::env::set_var("REDKU_SHELL_UI_BIN", &bin);
-        daemon.register_event_topic("launcher-ui");
-        let mut reader = serve_on_pair(&daemon, "launcher-ui");
+        // Production order: topics exist before any client subscribes or any
+        // verb runs; the subscriber is attached before the first press.
+        register_ui_topics(&daemon);
+        let mut reader = serve_on_pair(&daemon, LAUNCHER_UI_TOPIC);
         // The serving task subscribes asynchronously; publishing before
         // it registers would leave only the trailing idle frame for the
         // replay. Wait for the subscription to land.
@@ -939,7 +1064,7 @@ mod tests {
             "repeat toggles must carry a fresh seq: {toggle} -> {toggle2}"
         );
         let _ = next_topic_frame(&mut reader).await; // trailing idle
-        assert_eq!(calls.lock().unwrap().len(), 2, "no QS IPC while enabled");
+        assert_eq!(calls.lock().unwrap().len(), 0, "no QS IPC at all");
 
         for (key, old) in saved {
             match old {
@@ -976,6 +1101,8 @@ mod tests {
         let daemon = Daemon::new_shared();
         let calls: RecordedCalls = Arc::new(Mutex::new(Vec::new()));
         let recorded = calls.clone();
+        let hubs: RecordedCalls = Arc::new(Mutex::new(Vec::new()));
+        let hubs_rec = hubs.clone();
         daemon.install_hooks(move |hooks| {
             hooks.shell_ipc = Some(Arc::new(move |func: &str, args: &[String]| {
                 recorded
@@ -984,21 +1111,28 @@ mod tests {
                     .push((func.to_string(), args.to_vec()));
                 "ok".to_string()
             }));
+            hooks.hub = Some(Arc::new(move |_d, sub: &str, section: &str| {
+                hubs_rec
+                    .lock()
+                    .unwrap()
+                    .push((sub.to_string(), vec![section.to_string()]));
+                "ok".to_string()
+            }));
         });
 
-        // Disabled: routes to the QS settings surface (the Hub).
+        // Disabled: the daemon opens the Hub directly (no Quickshell IPC
+        // round-trip that can fail while the shell is loading).
         assert_eq!(dispatch_verb(&daemon, "power").await, "ok");
         {
-            let seen = calls.lock().unwrap();
+            let seen = hubs.lock().unwrap();
             assert_eq!(seen.len(), 1, "{seen:?}");
-            assert_eq!(seen[0].0, "openSurface");
-            assert_eq!(seen[0].1[1], "settings");
+            assert_eq!(seen[0].0, "open");
         }
 
         // Enabled: publishes toggle+idle on power-ui, no QS IPC.
         std::env::set_var("REDKU_SHELL_UI_BIN", &bin);
-        daemon.register_event_topic("power-ui");
-        let mut reader = serve_on_pair(&daemon, "power-ui");
+        register_ui_topics(&daemon);
+        let mut reader = serve_on_pair(&daemon, POWER_UI_TOPIC);
         {
             let topic = daemon.topic("power-ui").expect("topic registered");
             for _ in 0..200 {
@@ -1015,7 +1149,7 @@ mod tests {
         let idle = next_topic_frame(&mut reader).await;
         assert_eq!(idle["action"], json!("idle"));
         assert_eq!(idle["seq"], toggle["seq"]);
-        assert_eq!(calls.lock().unwrap().len(), 1, "no QS IPC while enabled");
+        assert!(calls.lock().unwrap().is_empty(), "no QS IPC at all");
 
         for (key, old) in saved {
             match old {
@@ -1023,6 +1157,166 @@ mod tests {
                 None => std::env::remove_var(key),
             }
         }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    fn save_shell_ui_env() -> Vec<(&'static str, Option<std::ffi::OsString>)> {
+        ["HOME", "XDG_CONFIG_HOME", "REDKU_SHELL_UI_BIN", "PATH"]
+            .iter()
+            .map(|key| (*key, std::env::var_os(key)))
+            .collect()
+    }
+
+    fn restore_env(saved: Vec<(&'static str, Option<std::ffi::OsString>)>) {
+        for (key, old) in saved {
+            match old {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+
+    fn install_shell_ui_fixture(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("redku-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("cfg")).expect("temp cfg");
+        let bin = home.join("redku-shell-ui");
+        std::fs::write(&bin, "#!/bin/sh\n").expect("temp bin");
+        std::fs::set_permissions(&bin, Permissions::from_mode(0o755)).expect("chmod bin");
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", home.join("cfg"));
+        std::env::set_var("REDKU_SHELL_UI_BIN", &bin);
+        std::env::set_var("PATH", "");
+        (home, bin)
+    }
+
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test]
+    async fn first_press_reaches_pre_subscribed_shell_ui_for_every_surface() {
+        // Production order: register the UI topics at daemon start, let
+        // shell-ui subscribe, then press each global keybind once. Every
+        // first press must deliver a toggle; none may wait for a second press.
+        let _guard = env_guard();
+        let saved = save_shell_ui_env();
+        let (home, _bin) = install_shell_ui_fixture("first-press");
+        let daemon = Daemon::new_shared();
+        register_ui_topics(&daemon);
+        let mut readers = vec![
+            (
+                "launcher",
+                LAUNCHER_UI_TOPIC,
+                serve_on_pair(&daemon, LAUNCHER_UI_TOPIC),
+            ),
+            (
+                "power",
+                POWER_UI_TOPIC,
+                serve_on_pair(&daemon, POWER_UI_TOPIC),
+            ),
+            (
+                "clipboard",
+                CLIPBOARD_UI_TOPIC,
+                serve_on_pair(&daemon, CLIPBOARD_UI_TOPIC),
+            ),
+        ];
+        for (_, topic, _) in &readers {
+            let topic = daemon.topic(topic).expect("topic registered");
+            for _ in 0..200 {
+                if topic.subscriber_count() > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(topic.subscriber_count() > 0, "subscriber never registered");
+        }
+        for (verb, _topic, reader) in readers.iter_mut() {
+            assert_eq!(dispatch_verb(&daemon, verb).await, "ok", "{verb}");
+            let toggle = next_topic_frame(reader).await;
+            assert_eq!(toggle["action"], json!("toggle"), "{verb}: {toggle}");
+            let idle = next_topic_frame(reader).await;
+            assert_eq!(idle["action"], json!("idle"), "{verb}: {idle}");
+            assert_eq!(idle["seq"], toggle["seq"], "{verb}");
+        }
+        restore_env(saved);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[tokio::test]
+    async fn register_ui_topics_twice_keeps_subscribers_and_pending() {
+        let daemon = Daemon::new_shared();
+        register_ui_topics(&daemon);
+        let topic = daemon.topic(LAUNCHER_UI_TOPIC).expect("topic registered");
+        let mut reader = serve_on_pair(&daemon, LAUNCHER_UI_TOPIC);
+        for _ in 0..200 {
+            if topic.subscriber_count() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(topic.subscriber_count() > 0, "subscriber never registered");
+
+        // A second call must not replace the topic: doing so would drop the
+        // live subscriber's channel and any held press.
+        register_ui_topics(&daemon);
+        let again = daemon.topic(LAUNCHER_UI_TOPIC).expect("still registered");
+        assert!(
+            Arc::ptr_eq(&topic, &again),
+            "second call replaced the topic"
+        );
+        assert_eq!(again.subscriber_count(), 1, "subscriber was dropped");
+        topic.publish_toggle_json(
+            &json!({"action": "toggle", "seq": 1, "monitor": "DP-1"}),
+            &json!({"action": "idle", "seq": 1}),
+        );
+        let toggle = next_topic_frame(&mut reader).await;
+        assert_eq!(toggle["action"], json!("toggle"), "{toggle}");
+        let idle = next_topic_frame(&mut reader).await;
+        assert_eq!(idle["action"], json!("idle"), "{idle}");
+
+        // Pending delivery also survives a repeat registration.
+        let power = daemon.topic(POWER_UI_TOPIC).expect("power topic");
+        power.publish_toggle_json(
+            &json!({"action": "toggle", "seq": 2, "monitor": "DP-2"}),
+            &json!({"action": "idle", "seq": 2}),
+        );
+        register_ui_topics(&daemon);
+        assert!(
+            Arc::ptr_eq(&power, &daemon.topic(POWER_UI_TOPIC).unwrap()),
+            "second call replaced the power topic"
+        );
+        let mut reader = serve_on_pair(&daemon, POWER_UI_TOPIC);
+        let first = next_topic_frame(&mut reader).await;
+        let toggle = if first["action"] == json!("toggle") {
+            first
+        } else {
+            next_topic_frame(&mut reader).await
+        };
+        assert_eq!(toggle["action"], json!("toggle"), "{toggle}");
+        assert_eq!(toggle["monitor"], json!("DP-2"));
+    }
+
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test]
+    async fn toggle_without_a_subscriber_waits_for_shell_ui() {
+        // A keypress in the instant between daemon start and shell-ui's
+        // subscribe must be delivered when shell-ui attaches, not lost to
+        // the trailing idle frame.
+        let _guard = env_guard();
+        let saved = save_shell_ui_env();
+        let (home, _bin) = install_shell_ui_fixture("pending-toggle");
+        let daemon = Daemon::new_shared();
+        register_ui_topics(&daemon);
+        assert_eq!(dispatch_verb(&daemon, "launcher").await, "ok");
+        let mut reader = serve_on_pair(&daemon, LAUNCHER_UI_TOPIC);
+        let first = next_topic_frame(&mut reader).await;
+        let toggle = if first["action"] == json!("toggle") {
+            first
+        } else {
+            next_topic_frame(&mut reader).await
+        };
+        assert_eq!(toggle["action"], json!("toggle"), "held toggle: {toggle}");
+        restore_env(saved);
         let _ = std::fs::remove_dir_all(&home);
     }
 

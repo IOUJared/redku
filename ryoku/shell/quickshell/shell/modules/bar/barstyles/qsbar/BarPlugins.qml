@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import shell.services
 
 // Discovery for installed plugins that can ride the bar. Runs the shared
 // discover.sh in --all mode (every installed plugin, enabled or not) so it can
@@ -24,19 +25,12 @@ Item {
     property var plugins: []
     property var pluginIds: []
 
-    readonly property string _shellDir: Quickshell.env("REDKU_SHELL_DIR")
-    readonly property string _script: (_shellDir && _shellDir.length > 0)
-        ? _shellDir + "/quickshell/plugins/discover.sh"
-        : (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config"))
-            + "/quickshell/plugins/discover.sh"
-
     width: 0
     height: 0
 
-    function reload() {
-        discoverProc.running = false
-        discoverProc.running = true
-    }
+    // Discovery is the shared PluginDiscovery singleton (one --all run
+    // per shell); reload() stays as the daemon/IPC entry point.
+    function reload() { PluginDiscovery.reload() }
 
     // Entry for any installed plugin id (searches the full --all set so the
     // catalogue and the render host resolve the same manifest/dir).
@@ -79,24 +73,10 @@ Item {
         if (!same) root.pluginIds = ids
     }
 
-    Process {
-        id: discoverProc
-        command: ["bash", root._script, "--all"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var list = []
-                try { list = JSON.parse(this.text || "[]") } catch (e) { list = [] }
-                root.syncPlugins(Array.isArray(list) ? list : [])
-            }
-        }
+    Connections {
+        target: PluginDiscovery
+        function onAllChanged() { root.syncPlugins(PluginDiscovery.all) }
     }
 
-    FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config"))
-            + "/redku/plugins.json"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: root.reload()
-    }
+    Component.onCompleted: root.syncPlugins(PluginDiscovery.all)
 }

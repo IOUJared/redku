@@ -51,7 +51,11 @@ pub fn run_apply(c: &dyn Compositor, args: &[String], out: &mut dyn Write) -> Re
     let overrides = load_store(store_path);
 
     if preview {
-        push_eval(c, &live_lua(c, &overrides));
+        let pads = crate::act::touchpad_names(c).unwrap_or_default();
+        push_eval(
+            c,
+            &(live_lua(c, &overrides) + &crate::act::pad_speed_lua(&overrides.input, &pads)),
+        );
         let report = proto::ApplyReport {
             provider: proto::PROVIDER_HYPRLAND.to_string(),
             written: Vec::new(),

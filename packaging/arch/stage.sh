@@ -339,6 +339,20 @@ install -Dm644 "$repo/system/hardware/input/99-redku-uinput.conf" \
 # The sessionless lid policy belongs to logind.
 install -Dm644 "$repo/system/hardware/power/logind-redku-lid.conf" \
   "$pkgdir/usr/lib/systemd/logind.conf.d/10-redku-lid.conf"
+# Memory pressure: systemd-oomd kills the app that fills memory (see
+# system/memory/README.md); the manifest turns the service on.
+install -Dm644 "$repo/system/memory/oomd.conf" \
+  "$pkgdir/usr/lib/systemd/oomd.conf.d/10-redku.conf"
+install -Dm644 "$repo/system/memory/app.slice.conf" \
+  "$pkgdir/usr/lib/systemd/user/app.slice.d/10-redku-oomd.conf"
+install -Dm644 "$repo/system/memory/session.slice.conf" \
+  "$pkgdir/usr/lib/systemd/user/session.slice.d/10-redku-memory.conf"
+for parent in user.slice user-.slice; do
+  install -Dm644 "$repo/system/memory/user-memory-low.conf" \
+    "$pkgdir/usr/lib/systemd/system/$parent.d/10-redku-memory.conf"
+done
+install -Dm644 "$repo/system/memory/user-service-memory-low.conf" \
+  "$pkgdir/usr/lib/systemd/system/user@.service.d/10-redku-memory.conf"
 # Pacman hooks: the power cutover (logind drop-in) and the polkit reload.
 for h in "$repo/system/hardware/power"/9[45]-redku-power-cutover*.hook \
   "$repo/system/policy/96-redku-polkit-reload.hook"; do

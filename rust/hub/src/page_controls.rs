@@ -75,6 +75,43 @@ const fn el(id: &'static str, label: &'static str) -> ElementDef {
 
 static SECTIONS: &[SectionDef] = &[
     SectionDef {
+        id: "connections",
+        label: "Connections",
+        kana: "接続",
+        visible: true,
+        elements: &[
+            el("wifi", "Wi-Fi"),
+            el("bluetooth", "Bluetooth"),
+            el("ethernet", "Ethernet"),
+            el("vpn", "VPN"),
+        ],
+    },
+    SectionDef {
+        id: "levels",
+        label: "Levels",
+        kana: "音量",
+        visible: true,
+        elements: &[el("volume", "Volume"), el("brightness", "Brightness")],
+    },
+    SectionDef {
+        id: "media",
+        label: "Now playing",
+        kana: "音楽",
+        visible: false,
+        elements: &[
+            el("mediaArtwork", "Artwork"),
+            el("mediaTrack", "Track details"),
+            el("mediaTransport", "Transport"),
+        ],
+    },
+    SectionDef {
+        id: "powerProfile",
+        label: "Power profile",
+        kana: "電力",
+        visible: true,
+        elements: &[],
+    },
+    SectionDef {
         id: "vitals",
         label: "Vitals",
         kana: "状態",
@@ -90,43 +127,6 @@ static SECTIONS: &[SectionDef] = &[
             el("disk", "Disk"),
             el("battery", "Battery"),
         ],
-    },
-    SectionDef {
-        id: "connections",
-        label: "Connections",
-        kana: "接続",
-        visible: true,
-        elements: &[
-            el("wifi", "Wi-Fi"),
-            el("bluetooth", "Bluetooth"),
-            el("ethernet", "Ethernet"),
-            el("vpn", "VPN"),
-        ],
-    },
-    SectionDef {
-        id: "powerProfile",
-        label: "Power profile",
-        kana: "電力",
-        visible: true,
-        elements: &[],
-    },
-    SectionDef {
-        id: "media",
-        label: "Now playing",
-        kana: "音楽",
-        visible: false,
-        elements: &[
-            el("mediaArtwork", "Artwork"),
-            el("mediaTrack", "Track details"),
-            el("mediaTransport", "Transport"),
-        ],
-    },
-    SectionDef {
-        id: "levels",
-        label: "Levels",
-        kana: "音量",
-        visible: true,
-        elements: &[el("volume", "Volume"), el("brightness", "Brightness")],
     },
     SectionDef {
         id: "bottomControls",
@@ -204,9 +204,9 @@ fn normalize_controls(value: Option<&Value>) -> Value {
         .and_then(|item| item.as_str())
     {
         Some("top-center") => "top-center",
-        Some("top-right") => "top-right",
+        Some("top-left") => "top-left",
         Some("center") => "center",
-        _ => "top-left",
+        _ => "top-right",
     };
 
     let edge_gap = clamp_edge_gap(js_number(source.and_then(|item| item.get("edgeGap"))));
@@ -280,7 +280,7 @@ fn defaults_controls() -> Value {
         .map(|section| json!({"id": section.id, "visible": section.visible}))
         .collect();
     json!({
-        "position": "top-left",
+        "position": "top-right",
         "edgeGap": 12,
         "sections": ordered,
         "hidden": [],
@@ -333,7 +333,7 @@ fn control_position(config: &Value) -> String {
     normalize_controls(Some(config))
         .get("position")
         .and_then(|value| value.as_str())
-        .unwrap_or("top-left")
+        .unwrap_or("top-right")
         .to_string()
 }
 
@@ -1304,18 +1304,18 @@ mod tests {
     #[test]
     fn defaults_match_js() {
         let defaults = defaults_controls();
-        assert_eq!(defaults["position"], json!("top-left"));
+        assert_eq!(defaults["position"], json!("top-right"));
         assert_eq!(defaults["edgeGap"], json!(12));
         assert_eq!(defaults["hidden"], json!([]));
         let sections = control_sections(&defaults);
         assert_eq!(
             sections,
             vec![
-                ("vitals".to_string(), true),
                 ("connections".to_string(), true),
-                ("powerProfile".to_string(), true),
-                ("media".to_string(), false),
                 ("levels".to_string(), true),
+                ("media".to_string(), false),
+                ("powerProfile".to_string(), true),
+                ("vitals".to_string(), true),
                 ("bottomControls".to_string(), true),
             ]
         );
@@ -1360,7 +1360,7 @@ mod tests {
             "hidden": ["cpu", "cpu", "nope", "gpu", 42]
         });
         let normalized = normalize_controls(Some(&value));
-        assert_eq!(normalized["position"], json!("top-left"));
+        assert_eq!(normalized["position"], json!("top-right"));
         assert_eq!(normalized["edgeGap"], json!(96));
         assert_eq!(normalized["hidden"], json!(["cpu", "gpu"]));
         // String numbers coerce like JS Number("24"); junk falls to 12.
@@ -1375,7 +1375,7 @@ mod tests {
         let base = defaults_controls();
         let hidden_media = with_section_visible(&base, "media", true);
         assert_eq!(
-            control_sections(&hidden_media)[3],
+            control_sections(&hidden_media)[2],
             ("media".to_string(), true)
         );
 
@@ -1388,15 +1388,15 @@ mod tests {
             ids,
             vec![
                 "connections",
-                "powerProfile",
+                "levels",
                 "vitals",
                 "media",
-                "levels",
+                "powerProfile",
                 "bottomControls"
             ]
         );
         // Moving to the current spot is a no-op; out-of-range clamps.
-        assert_eq!(with_section_moved(&base, "vitals", 0), base);
+        assert_eq!(with_section_moved(&base, "vitals", 4), base);
         let clamped = with_section_moved(&base, "vitals", 99);
         assert_eq!(control_sections(&clamped).last().unwrap().0, "vitals");
 
@@ -1418,7 +1418,10 @@ mod tests {
             control_position(&with_position(&base, "top-right")),
             "top-right"
         );
-        assert_eq!(control_position(&with_position(&base, "bogus")), "top-left");
+        assert_eq!(
+            control_position(&with_position(&base, "bogus")),
+            "top-right"
+        );
         assert_eq!(control_edge_gap(&with_edge_gap(&base, 500)), 96);
         assert!(same_config(&base, &defaults_controls()));
         assert!(!same_config(&base, &with_edge_gap(&base, 13)));

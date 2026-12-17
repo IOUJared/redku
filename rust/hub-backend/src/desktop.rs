@@ -136,7 +136,7 @@ fn wm_split_uncached() -> (String, HashSet<String>) {
 
 pub fn run_desktop(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let Some(verb) = args.first().map(String::as_str) else {
-        return Err("desktop needs get|defaults|schema|unhonored|save|preview|restore|set-rebind|cursors|icons|icon-theme|layouts|variants|plugins|scheme|anim-preset".to_string());
+        return Err("desktop needs get|defaults|schema|unhonored|save|preview|restore|set-rebind|keybind|cursors|icons|icon-theme|layouts|variants|plugins|scheme|anim-preset".to_string());
     };
     match verb {
         "get" => {
@@ -169,6 +169,12 @@ pub fn run_desktop(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             let chosen = args.get(2).map(String::as_str).unwrap_or("");
             set_rebind(def, chosen)
         }
+        "keybind" => {
+            if args.len() != 4 || (args[1] != "add" && args[1] != "remove") {
+                return Err("desktop keybind needs add|remove <keys> <command>".to_string());
+            }
+            set_custom_keybind(args[1] == "add", &args[2], &args[3])
+        }
         "plugins" => plugins_desktop(&args[1..], out),
         "cursors" => print_json(out, &desktop_enum::list_cursor_themes()),
         "icons" => {
@@ -194,7 +200,7 @@ pub fn run_desktop(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             Some("apply") => {
                 let theme = icon_theme::stored_icon_theme();
                 if theme.is_empty() {
-                    Ok(())
+                    icon_theme::sync_default_icon_theme()
                 } else {
                     icon_theme::apply_icon_theme(&theme)
                 }
@@ -310,14 +316,93 @@ fn parse_draft(raw: &str) -> Result<Map<String, Value>, String> {
     parsed.ok_or_else(|| "desktop settings must be a JSON object".to_string())
 }
 
+/// Files as they were before a multi-step write, so a failed step can
+/// put every one back byte for byte and the write leaves no trace.
+/// Mirrors `filetx.go` (`snapshotFiles`/`restore`).
+pub(crate) type SavedFile = (PathBuf, Option<(Vec<u8>, u32)>);
+
+#[derive(Debug)]
+pub(crate) struct FileSnapshot(pub Vec<SavedFile>);
+
+pub(crate) fn snapshot_files(paths: &[PathBuf]) -> Result<FileSnapshot, String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut snap = Vec::with_capacity(paths.len());
+    for path in paths {
+        match std::fs::metadata(path) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                snap.push((path.clone(), None));
+            }
+            Err(err) => return Err(err.to_string()),
+            Ok(info) => {
+                let data = std::fs::read(path).map_err(|err| err.to_string())?;
+                snap.push((
+                    path.clone(),
+                    Some((data, info.permissions().mode() & 0o777)),
+                ));
+            }
+        }
+    }
+    Ok(FileSnapshot(snap))
+}
+
+impl FileSnapshot {
+    pub(crate) fn restore(&self) -> Result<(), String> {
+        let mut errors: Vec<String> = Vec::new();
+        for (path, saved) in &self.0 {
+            let result = match saved {
+                None => match std::fs::remove_file(path) {
+                    Ok(()) => Ok(()),
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(err) => Err(err.to_string()),
+                },
+                Some((data, mode)) => atomic_write_bytes(path, data, *mode),
+            };
+            if let Err(err) = result {
+                errors.push(err);
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+}
+
+/// Writes desktop.json and runs `apply`; a refused apply puts the
+/// previous store back and re-applies it, so no later session loads
+/// the refused value. Mirrors `commitDesktopStore`.
+fn commit_desktop_store(
+    bytes: &[u8],
+    apply: impl Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    let store_path = desktop_store_path();
+    let before = snapshot_files(std::slice::from_ref(&store_path))?;
+    atomic_write_bytes(&store_path, bytes, 0o644)?;
+    match apply() {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            if let Err(rerr) = before.restore() {
+                return Err(format!("{err}; restore desktop.json: {rerr}"));
+            }
+            // Re-apply the restored store; its result does not change
+            // the refusal being reported.
+            let _ = apply();
+            Err(err)
+        }
+    }
+}
+
 /// Persists the draft the GUI sent and applies it live.
 pub fn save_desktop(raw: &str) -> Result<(), String> {
     let draft = parse_draft(raw)?;
     with_desktop_lock(|| {
         let (before, _) = effective_cursor();
-        atomic_write_json(&desktop_store_path(), &Value::Object(draft.clone()), 0o644)?;
-        let _ = std::fs::remove_file(desktop_preview_path());
-        apply_live()?;
+        let bytes = must_json(&Value::Object(draft.clone()));
+        commit_desktop_store(&bytes, || {
+            let _ = std::fs::remove_file(desktop_preview_path());
+            apply_live()
+        })?;
         let (after, _) = effective_cursor();
         // Enabling the wallpaper-following pointer needs more than a
         // reload: recolour to the live accent right away. The full
@@ -420,9 +505,91 @@ pub fn set_rebind(def: &str, chosen: &str) -> Result<(), String> {
             desktop.insert("keybindRebinds".to_string(), Value::Object(rebinds));
         }
         store.insert("desktop".to_string(), Value::Object(desktop));
-        atomic_write_json(&desktop_store_path(), &Value::Object(store), 0o644)?;
-        apply_desktop_core()
+        let bytes = must_json(&Value::Object(store));
+        commit_desktop_store(&bytes, apply_desktop_core)
     })
+}
+
+/// Adds or removes one exec entry of `desktop.keybinds` under the file
+/// lock, then applies, so an app's installer gets a shortcut on every
+/// compositor without becoming a second writer of the store. Remove
+/// drops only the exact entry add wrote. Add is a no-op when that
+/// entry is already there and refuses a chord the effective legend
+/// already uses, since a custom bind would silently take it over.
+pub fn set_custom_keybind(add: bool, keys: &str, command: &str) -> Result<(), String> {
+    let keys = keys.trim();
+    let command = command.trim();
+    if keys.is_empty() || command.is_empty() {
+        return Err("keybind: empty keys or command".to_string());
+    }
+    with_desktop_lock(|| {
+        let mut store = read_json_map(&desktop_store_path());
+        let mut desktop = child_map(&store, "desktop");
+        let list = match desktop.get("keybinds") {
+            Some(Value::Array(items)) => items.clone(),
+            _ => Vec::new(),
+        };
+        let legend: Vec<redku_wm::protocol::BindRow> = if add {
+            desktop_client().binds().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let Some(kept) = patch_custom_keybinds(&list, add, keys, command, &legend)? else {
+            return Ok(());
+        };
+        if kept.is_empty() {
+            desktop.remove("keybinds");
+        } else {
+            desktop.insert("keybinds".to_string(), Value::Array(kept));
+        }
+        store.insert("desktop".to_string(), Value::Object(desktop));
+        let bytes = must_json(&Value::Object(store));
+        commit_desktop_store(&bytes, apply_desktop_core)
+    })
+}
+
+/// The patched `desktop.keybinds` list, or `None` when nothing
+/// changes (the exact entry already there, or already gone).
+fn patch_custom_keybinds(
+    list: &[Value],
+    add: bool,
+    keys: &str,
+    command: &str,
+    legend: &[redku_wm::protocol::BindRow],
+) -> Result<Option<Vec<Value>>, String> {
+    let norm = redku_wm::binds::norm_chord(keys);
+    let same = |item: &Value| {
+        let Some(map) = item.as_object() else {
+            return false;
+        };
+        let k = map.get("keys").and_then(Value::as_str).unwrap_or("");
+        let a = map.get("action").and_then(Value::as_str).unwrap_or("");
+        let v = map.get("value").and_then(Value::as_str).unwrap_or("");
+        redku_wm::binds::norm_chord(k).eq_ignore_ascii_case(&norm)
+            && (a == "exec" || a.is_empty())
+            && v.trim() == command
+    };
+    let mut kept: Vec<Value> = list.iter().filter(|item| !same(item)).cloned().collect();
+    if add {
+        if kept.len() < list.len() {
+            return Ok(None);
+        }
+        for row in legend {
+            if !row.disabled && redku_wm::binds::norm_chord(&row.chord).eq_ignore_ascii_case(&norm)
+            {
+                return Err(format!("keybind: {keys} is already used by {}", row.label));
+            }
+        }
+        kept.push(serde_json::json!({
+            "keys": keys,
+            "action": "exec",
+            "value": command,
+            "release": false,
+        }));
+    } else if kept.len() == list.len() {
+        return Ok(None);
+    }
+    Ok(Some(kept))
 }
 
 /// Forwards to the provider's plugin subsystem. `remove` reports the
@@ -494,11 +661,24 @@ pub fn reload_desktop() {
 }
 
 pub fn set_live_cursor(theme: &str, size: i64) {
+    set_live_cursor_with(theme, size, &icon_theme::RealIconCommands);
+}
+
+fn set_live_cursor_with(theme: &str, size: i64, runner: &dyn icon_theme::IconCommandRunner) {
     if theme.trim().is_empty() {
         return;
     }
     let size = size.to_string();
     let _ = desktop_client().act(ACTION_CURSOR_SET, &[theme, &size]);
+    // GTK draws its own pointer from GSettings, which not every compositor fills.
+    let _ = runner.run(
+        "gsettings",
+        &["set", "org.gnome.desktop.interface", "cursor-theme", theme],
+    );
+    let _ = runner.run(
+        "gsettings",
+        &["set", "org.gnome.desktop.interface", "cursor-size", &size],
+    );
 }
 
 pub fn set_live_cursor_from_store() {
@@ -1070,6 +1250,148 @@ esac
             "wm.hyprland.plugins.extra.foo"
         ));
         assert!(!delete_dotted_path(&mut store, "wm.nope.deep.leaf"));
+    }
+
+    struct CursorStubRunner {
+        commands: std::cell::RefCell<Vec<Vec<String>>>,
+    }
+
+    impl icon_theme::IconCommandRunner for CursorStubRunner {
+        fn run(&self, name: &str, args: &[&str]) -> Result<(), String> {
+            let mut command = vec![name.to_string()];
+            command.extend(args.iter().map(|arg| arg.to_string()));
+            self.commands.borrow_mut().push(command);
+            Ok(())
+        }
+
+        fn output(&self, _name: &str, _args: &[&str]) -> Result<Vec<u8>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn set_live_cursor_syncs_gsettings() {
+        let runner = CursorStubRunner {
+            commands: std::cell::RefCell::new(Vec::new()),
+        };
+        set_live_cursor_with("Bibata-Modern-Ice", 32, &runner);
+        assert_eq!(
+            runner.commands.borrow().clone(),
+            vec![
+                vec![
+                    "gsettings".to_string(),
+                    "set".to_string(),
+                    "org.gnome.desktop.interface".to_string(),
+                    "cursor-theme".to_string(),
+                    "Bibata-Modern-Ice".to_string(),
+                ],
+                vec![
+                    "gsettings".to_string(),
+                    "set".to_string(),
+                    "org.gnome.desktop.interface".to_string(),
+                    "cursor-size".to_string(),
+                    "32".to_string(),
+                ],
+            ]
+        );
+        // An empty theme never reaches either sink.
+        set_live_cursor_with("  ", 24, &runner);
+        assert_eq!(runner.commands.borrow().len(), 2);
+    }
+
+    #[test]
+    fn commit_desktop_store_restores_refused_writes() {
+        let _lock = crate::test_support::env_lock();
+        let config = TempDir::new("commit-store");
+        let _env = EnvGuard::set(&[("XDG_CONFIG_HOME", config.path().to_str().unwrap())]);
+        let store = desktop_store_path();
+        std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+        std::fs::write(&store, "{\"old\":true}\n").unwrap();
+
+        // A refused apply puts the previous store back and re-applies.
+        let calls = std::cell::Cell::new(0usize);
+        let refused = commit_desktop_store(b"{\"new\":true}\n", || {
+            calls.set(calls.get() + 1);
+            Err("compositor refused".to_string())
+        });
+        assert_eq!(refused, Err("compositor refused".to_string()));
+        assert_eq!(calls.get(), 2, "refusal must re-apply the restored store");
+        assert_eq!(
+            std::fs::read_to_string(&store).unwrap(),
+            "{\"old\":true}\n",
+            "refused value must not survive to the next sign-in"
+        );
+
+        // A successful apply keeps the new store, applied once.
+        let calls = std::cell::Cell::new(0usize);
+        commit_desktop_store(b"{\"new\":true}\n", || {
+            calls.set(calls.get() + 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(std::fs::read_to_string(&store).unwrap(), "{\"new\":true}\n");
+
+        // A store that did not exist before is removed again on refusal.
+        std::fs::remove_file(&store).unwrap();
+        let refused =
+            commit_desktop_store(
+                b"{\"new\":true}\n",
+                || Err("compositor refused".to_string()),
+            );
+        assert!(refused.is_err());
+        assert!(!store.exists(), "refused first write left a store behind");
+    }
+
+    #[test]
+    fn custom_keybind_patch_idempotent_exact_and_conflict_aware() {
+        use redku_wm::protocol::BindRow;
+        let entry = |keys: &str, value: &str| serde_json::json!({"keys": keys, "action": "exec", "value": value, "release": false});
+        let list = vec![entry("SUPER + F9", "myapp")];
+
+        // Add is a no-op when the exact entry is already there, under
+        // any chord spelling.
+        assert_eq!(
+            patch_custom_keybinds(&list, true, "super+f9", "myapp", &[]).unwrap(),
+            None
+        );
+        // A different command on the same chord is a second entry by
+        // the exact-match rule (the legend check is what refuses it).
+        let added = patch_custom_keybinds(&list, true, "SUPER + F9", "other", &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(added.len(), 2);
+
+        // Remove drops only the exact entry; removing again is a no-op.
+        let removed = patch_custom_keybinds(&list, false, "SUPER + F9", "myapp", &[])
+            .unwrap()
+            .unwrap();
+        assert!(removed.is_empty());
+        assert_eq!(
+            patch_custom_keybinds(&list, false, "SUPER + F9", "other", &[]).unwrap(),
+            None
+        );
+
+        // A chord the effective legend already uses is refused, naming
+        // its owner; a disabled legend row does not block.
+        let legend = vec![
+            BindRow {
+                id: "app.term".to_string(),
+                label: "Terminal".to_string(),
+                chord: "SUPER + F9".to_string(),
+                ..BindRow::default()
+            },
+            BindRow {
+                id: "app.off".to_string(),
+                label: "Off thing".to_string(),
+                chord: "SUPER + F10".to_string(),
+                disabled: true,
+                ..BindRow::default()
+            },
+        ];
+        let err = patch_custom_keybinds(&list, true, "super+f9", "other", &legend).unwrap_err();
+        assert!(err.contains("already used by Terminal"), "{err}");
+        assert!(patch_custom_keybinds(&list, true, "SUPER + F10", "x", &legend).is_ok());
     }
 
     #[test]

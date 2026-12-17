@@ -118,7 +118,7 @@ Item {
             return;
         root.busyAddr = d.address;
         root.errorText = "";
-        linkProc.command = BtLink.linkCommand(d.address);
+        linkProc.command = BtLink.linkCommand(d.address, root.adapter);
         linkProc.running = false;
         linkProc.running = true;
     }

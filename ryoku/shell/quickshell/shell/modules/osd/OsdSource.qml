@@ -23,6 +23,8 @@ QtObject {
     readonly property bool isMic: kind === "mic"
     readonly property bool isBrightness: kind === "brightness"
     readonly property bool isKeyboard: kind === "keyboard"
+    // A lock readout is a produced line like the keyboard layout, not a level.
+    readonly property bool isLock: kind === "lock"
 
     readonly property var device: isVolume ? Pipewire.defaultAudioSink
         : isMic ? Pipewire.defaultAudioSource : null
@@ -39,13 +41,15 @@ QtObject {
     readonly property bool over: root.value > 1.005
     readonly property string layout: KeyboardLayout.variant || I18n.tr("Unknown")
     readonly property string label: isKeyboard
-        ? root.layout : Math.round(root.value * 100) + "%"
+        ? root.layout : isLock ? OsdFeed.lockText : Math.round(root.value * 100) + "%"
 
     // Muted wins, then audio and microphone use the reference 66/33/0 buckets.
     // Brightness uses high above 66, medium above 33 and low below that.
     readonly property string iconName: {
         if (isKeyboard)
             return "input-keyboard";
+        if (isLock)
+            return OsdFeed.lockIcon;
         const pct = Math.round(value * 100);
         if (isBrightness)
             return pct > 66 ? "brightness-high" : pct > 33 ? "brightness-medium" : "brightness-low";
@@ -87,7 +91,7 @@ QtObject {
         root.hideTimer.stop();
         flashing = false;
     }
-    Component.onCompleted: root.armWhenReady()
+    Component.onCompleted: { root.armWhenReady(); if (root.isLock) root.showLock(true); }
 
     property Timer armTimer: Timer {
         interval: 700
@@ -131,5 +135,25 @@ QtObject {
     property Connections keyboardEvents: Connections {
         target: root.isKeyboard ? KeyboardLayout : null
         function onVariantChanged() { root.flash(false); }
+    }
+
+    // A lock readout is already an explicit user action, so it skips the
+    // startup grace the other kinds arm under.
+    property int seenLock: 0
+    property Connections lockEvents: Connections {
+        target: root.isLock ? OsdFeed : null
+        function onLockSeqChanged() { root.showLock(false); }
+    }
+
+    function showLock(replay) {
+        if (!root.isLock || OsdFeed.lockSeq === root.seenLock)
+            return;
+        root.seenLock = OsdFeed.lockSeq;
+        if (OsdFeed.lockSeq <= 0)
+            return;
+        if (replay === true && (OsdFeed.lockAt <= 0
+                || Date.now() - OsdFeed.lockAt > OsdFeed.lockReplayMs))
+            return;
+        root.flash(true);
     }
 }

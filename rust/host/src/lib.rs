@@ -27,7 +27,9 @@ pub mod package;
 pub mod package_status;
 pub mod phone;
 pub mod power;
+pub mod prewarm;
 pub mod repo;
+pub mod role;
 pub mod runner;
 pub mod service;
 pub mod service_manifest;
@@ -53,6 +55,7 @@ Host detection:
   init
   pkgmgr
   snapshots [create <description>]
+  snapshots keep [<2-100>]
   capabilities
   repo channel
   repo set-channel <stable|testing|TAG>
@@ -67,6 +70,8 @@ Services:
 
 Process helpers:
   app [--cwd DIR] [--label DESKTOP_ID] -- ARGV...
+  app-role <role> [-- <program> [arg...]]   launch a desktop app role (redku-app)
+  app-prewarm <role>                       park a warm window for the files role
   inhibit <systemd-inhibit arguments...>
   transient start <name> [--scope] [--slice S] [--prop KEY=VALUE]... [--env KEY=VALUE]... -- <command> [args...]
   transient stop <name>
@@ -163,6 +168,8 @@ fn dispatch(app: &mut App, args: &[String]) -> i32 {
         "session" => session::session_verb(app, args),
         "capabilities" => capabilities::capabilities_verb(app, args),
         "app" => app::app_verb(app, args),
+        "app-role" => role::app_role_verb(app, args),
+        "app-prewarm" => prewarm::app_prewarm_verb(app, args),
         "inhibit" => environment::inhibit_verb(app, args),
         "transient" => transient::transient_verb(app, args),
         "pkg" => package::package_verb(app, args),

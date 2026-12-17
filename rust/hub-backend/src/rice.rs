@@ -1242,7 +1242,7 @@ fn apply_rice_with(
         if theme_look_empty {
             state.scheme = String::new();
         }
-        save_theme_state(&state);
+        let _ = save_theme_state(&state);
         if let Some(palette) = read_palette(&dir.join(&rice.color.palette)) {
             write_palette(&palette);
         }
@@ -1250,7 +1250,7 @@ fn apply_rice_with(
         select_shell_theme("Wallpaper");
         let mut state = rice_theme_state(theme_apps_choice);
         state.follow_wallpaper = true;
-        save_theme_state(&state);
+        let _ = save_theme_state(&state);
     }
 
     if !rice.assets.hero.is_empty() {

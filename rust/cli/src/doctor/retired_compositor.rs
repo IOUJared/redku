@@ -41,6 +41,7 @@ fn artifacts_present(hooks: &super::Hooks) -> bool {
         PathBuf::from(&home)
             .join(".local/bin")
             .join(&legacy.provider_binary),
+        PathBuf::from(crate::sys::user_edits_dir()).join(&legacy.config_dir),
     ] {
         if crate::sys::path_present(&path.to_string_lossy()) {
             return true;
@@ -121,10 +122,29 @@ fn remove_retired_compositor(hooks: &super::Hooks) -> Result<(), String> {
         .join(".local/bin")
         .join(&legacy.provider_binary);
     match std::fs::remove_file(&binary) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err.to_string()),
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.to_string()),
     }
+    shelve_retired_edits(&legacy.config_dir)
+}
+
+/// Moves the user's edits for a retired compositor out of the overlay.
+/// Every update laid them back, and with them the config just removed.
+fn shelve_retired_edits(dir: &str) -> Result<(), String> {
+    let edits = PathBuf::from(crate::sys::user_edits_dir()).join(dir);
+    if !crate::sys::path_present(&edits.to_string_lossy()) {
+        return Ok(());
+    }
+    let data_home = crate::sys::xdg("XDG_DATA_HOME", ".local/share");
+    let shelf = PathBuf::from(data_home)
+        .join("redku")
+        .join("retired")
+        .join(format!("{dir}-edits-{}", crate::sys::now_compact_utc()));
+    if let Some(parent) = shelf.parent() {
+        crate::sys::make_dir_all_0755(parent)?;
+    }
+    std::fs::rename(&edits, &shelf).map_err(|err| err.to_string())
 }
 
 fn remove_all(path: &std::path::Path) -> Result<(), String> {
@@ -202,11 +222,21 @@ mod tests {
         let _guard = EnvGuard::set(&[
             ("HOME", &home.to_string_lossy()),
             ("XDG_CONFIG_HOME", &config.to_string_lossy()),
+            (
+                "XDG_DATA_HOME",
+                &home.join(".local/share").to_string_lossy(),
+            ),
             ("REDKU_WM", "hyprland"),
             ("MANGO_INSTANCE_SIGNATURE", ""),
         ]);
         let config_dir = config.join(&legacy.config_dir);
         std::fs::create_dir_all(&config_dir).unwrap();
+        let edits_dir = config
+            .join("redku")
+            .join("user_edits")
+            .join(&legacy.config_dir);
+        std::fs::create_dir_all(&edits_dir).unwrap();
+        std::fs::write(edits_dir.join("mine.lua"), "-- mine\n").unwrap();
         let binary = home.join(".local/bin").join(&legacy.provider_binary);
         std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
         std::fs::write(&binary, "").unwrap();
@@ -275,6 +305,17 @@ mod tests {
         assert_eq!(calls, expected);
         assert!(!config_dir.exists(), "legacy config dir survived");
         assert!(!binary.exists(), "legacy binary survived");
+        assert!(!edits_dir.exists(), "retired overlay edits survived");
+        let shelf_root = home.join(".local/share/redku/retired");
+        let shelved: Vec<_> = std::fs::read_dir(&shelf_root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .collect();
+        assert_eq!(shelved.len(), 1, "edits shelf: {shelved:?}");
+        assert_eq!(
+            std::fs::read_to_string(shelved[0].path().join("mine.lua")).unwrap(),
+            "-- mine\n"
+        );
         let installed_now = installed.borrow().clone();
         assert!(installed_now.contains("redku-desktop-hyprland"));
         assert!(!installed_now.contains("redku-desktop-mango"));

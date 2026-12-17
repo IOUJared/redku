@@ -41,9 +41,24 @@ Item {
     // shell's surface bus (a rail status click, a keybind, the daemon) asks here
     // rather than for a surface of its own.
     function toggleNotifications() {
-        controlCenter.close()
+        closeControl()
         theme.notifVisible = !theme.notifVisible
     }
+
+    // ControlCenter proxy: the panel is LazyLoader-built (below), so IPC /
+    // logo callers go through here and a route requested before the item
+    // exists is queued in pendingCcRoute and consumed on creation.
+    property string pendingCcRoute: ""
+    function openControl(route) {
+        pendingCcRoute = (route === undefined || route === null) ? "" : String(route)
+        if (ccLoader.item) {
+            ccLoader.item.open(pendingCcRoute)
+            pendingCcRoute = ""
+        } else {
+            theme.controlVisible = true
+        }
+    }
+    function closeControl() { theme.controlVisible = false }
 
     // One bar per physical output, from the shared deduped screen list
     // (services/lib/screens.js): it drops the transient nameless/0x0 placeholder
@@ -247,26 +262,150 @@ Item {
     }
 
     TooltipOverlay { root: theme }
-    DashboardPopup { root: theme }
-    PowerProfilePanel { root: theme }
-    MemoryPanel { root: theme }
-    CpuPanel { root: theme }
-    StoragePanel { root: theme }
-    VolumePanel { root: theme }
-    TrayPanel { root: theme }
-    NotificationPanel { root: theme }
-    NetworkPanel { root: theme }
-    BluetoothPanel { root: theme }
-    PluginPanel { root: theme }
-    MprisPanel { root: theme }
-    WorkspacePanel { root: theme }
-    ControlCenter { id: controlCenter; root: theme }
-    TrayMenu { root: theme }
 
-    // Picker variants: only the selected pickerStyle is instantiated.
-    LazyLoader { active: theme.pickerStyle === "tanzaku" || theme.pickerStyle === "";  ImageCarouselPanel       { root: theme } }
-    LazyLoader { active: theme.pickerStyle === "hearthstone";                           ImageCarouselHearthstone { root: theme } }
-    LazyLoader { active: theme.pickerStyle === "carousel";                              ImageCarouselCarousel    { root: theme } }
+    // Leaf panels are built on first open and destroyed 1 s after close
+    // (the shell.qml LazyLoader pattern): panel state stays in Theme, so
+    // teardown loses nothing, and at boot none of their item trees,
+    // services or timers exist. Born-open items init their reveal at 1,
+    // so the first open skips the slide-in; reopens inside the hold
+    // keep the animation. NotificationPanel stays resident (it hosts a
+    // NotificationServer), as do Network/Bluetooth/Mpris panels and
+    // ControlCenter (Phase-2 lifecycle work; ControlCenter's id is an
+    // IPC target below).
+    LazyLoader {
+        property bool open: theme.dashboardVisible
+        activeAsync: open || dashboardHold.running
+        onOpenChanged: if (!open && active) dashboardHold.restart()
+        DashboardPopup { root: theme }
+    }
+    Timer { id: dashboardHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.powerProfileVisible
+        activeAsync: open || powerProfileHold.running
+        onOpenChanged: if (!open && active) powerProfileHold.restart()
+        PowerProfilePanel { root: theme }
+    }
+    Timer { id: powerProfileHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.memVisible
+        activeAsync: open || memHold.running
+        onOpenChanged: if (!open && active) memHold.restart()
+        MemoryPanel { root: theme }
+    }
+    Timer { id: memHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.cpuVisible
+        activeAsync: open || cpuHold.running
+        onOpenChanged: if (!open && active) cpuHold.restart()
+        CpuPanel { root: theme }
+    }
+    Timer { id: cpuHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.storageVisible
+        activeAsync: open || storageHold.running
+        onOpenChanged: if (!open && active) storageHold.restart()
+        StoragePanel { root: theme }
+    }
+    Timer { id: storageHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.volVisible
+        activeAsync: open || volHold.running
+        onOpenChanged: if (!open && active) volHold.restart()
+        VolumePanel { root: theme }
+    }
+    Timer { id: volHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.trayVisible
+        activeAsync: open || trayHold.running
+        onOpenChanged: if (!open && active) trayHold.restart()
+        TrayPanel { root: theme }
+    }
+    Timer { id: trayHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.pluginPanelVisible
+        activeAsync: open || pluginHold.running
+        onOpenChanged: if (!open && active) pluginHold.restart()
+        PluginPanel { root: theme }
+    }
+    Timer { id: pluginHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.workspaceVisible
+        activeAsync: open || workspaceHold.running
+        onOpenChanged: if (!open && active) workspaceHold.restart()
+        WorkspacePanel { root: theme }
+    }
+    Timer { id: workspaceHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.trayMenuVisible
+        activeAsync: open || trayMenuHold.running
+        onOpenChanged: if (!open && active) trayMenuHold.restart()
+        TrayMenu { root: theme }
+    }
+    Timer { id: trayMenuHold; interval: 1000 }
+
+    NotificationPanel { root: theme }
+
+    // Phase-2 lazy panels: built on first open, destroyed 1 s after
+    // close. Born-open init lives in each panel (NetworkPanel
+    // panelShown(), MprisPanel claim/refresh onCompleted);
+    // BluetoothPanel needs none (destruction stops its scan).
+    LazyLoader {
+        property bool open: theme.networkVisible
+        activeAsync: open || networkHold.running
+        onOpenChanged: if (!open && active) networkHold.restart()
+        NetworkPanel { root: theme }
+    }
+    Timer { id: networkHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.bluetoothVisible
+        activeAsync: open || bluetoothHold.running
+        onOpenChanged: if (!open && active) bluetoothHold.restart()
+        BluetoothPanel { root: theme }
+    }
+    Timer { id: bluetoothHold; interval: 1000 }
+    LazyLoader {
+        property bool open: theme.mprisVisible
+        activeAsync: open || mprisHold.running
+        onOpenChanged: if (!open && active) mprisHold.restart()
+        MprisPanel { root: theme }
+    }
+    Timer { id: mprisHold; interval: 1000 }
+    LazyLoader {
+        id: ccLoader
+        property bool open: theme.controlVisible
+        activeAsync: open || ccHold.running
+        onOpenChanged: if (!open && active) ccHold.restart()
+        onItemChanged: {
+            if (item && theme.controlVisible) {
+                item.open(pendingCcRoute)
+                pendingCcRoute = ""
+            }
+        }
+        ControlCenter { root: theme }
+    }
+    Timer { id: ccHold; interval: 1000 }
+
+    // Picker variants: only the selected pickerStyle, and only while the
+    // picker is (or recently was) open — not resident from boot.
+    LazyLoader {
+        property bool open: theme.imagePickerVisible && (theme.pickerStyle === "tanzaku" || theme.pickerStyle === "")
+        activeAsync: open || pickerHold.running
+        onOpenChanged: if (!open && active) pickerHold.restart()
+        ImageCarouselPanel { root: theme }
+    }
+    LazyLoader {
+        property bool open: theme.imagePickerVisible && theme.pickerStyle === "hearthstone"
+        activeAsync: open || pickerHold.running
+        onOpenChanged: if (!open && active) pickerHold.restart()
+        ImageCarouselHearthstone { root: theme }
+    }
+    LazyLoader {
+        property bool open: theme.imagePickerVisible && theme.pickerStyle === "carousel"
+        activeAsync: open || pickerHold.running
+        onOpenChanged: if (!open && active) pickerHold.restart()
+        ImageCarouselCarousel { root: theme }
+    }
+    Timer { id: pickerHold; interval: 1000 }
     LazyLoader { active: theme.mediaBrowserVisible && (theme.pickerStyle === "tanzaku" || theme.pickerStyle === "");  MediaBrowserPanel        { root: theme } }
     LazyLoader { active: theme.mediaBrowserVisible && theme.pickerStyle === "hearthstone";                             MediaBrowserHearthstone  { root: theme } }
     LazyLoader { active: theme.mediaBrowserVisible && theme.pickerStyle === "carousel";                                MediaBrowserCarousel     { root: theme } }
@@ -278,8 +417,8 @@ Item {
     IpcHandler {
         target: "qsbar"
         function settings(route: string): void {
-            if (route === "close") controlCenter.close()
-            else controlCenter.open(route)
+            if (route === "close") closeControl()
+            else openControl(route)
         }
         function layout(): string { return JSON.stringify(theme.barLayout) }
         function notifications(): void { root.toggleNotifications() }
@@ -292,6 +431,8 @@ Item {
         function onSurfaceRequested(id, mon, ctx) {
             if (id === "notifications")
                 root.toggleNotifications()
+            else if (id.startsWith("picker:"))
+                root.openPicker(id.slice(7))
         }
     }
 
@@ -299,6 +440,6 @@ Item {
     // panel lives here, so wire the request to the ControlCenter instance.
     Connections {
         target: theme
-        function onBarSettingsOpenRequested(route) { controlCenter.open(route) }
+        function onBarSettingsOpenRequested(route) { openControl(route) }
     }
 }

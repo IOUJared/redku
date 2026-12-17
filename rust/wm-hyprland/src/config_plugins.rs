@@ -18,10 +18,13 @@ use crate::session::Compositor;
 
 pub fn run_plugins(c: &dyn Compositor, args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let Some(verb) = args.first() else {
-        return Err("plugins needs list|rebuild|sync|add|remove".to_string());
+        return Err("plugins needs list|inspect|rebuild|sync|add|remove".to_string());
     };
     match verb.as_str() {
-        "list" => print_json(&plugin_roster_now(c), out),
+        "list" => print_json(&plugin_roster_now(c, true), out),
+        // Inspect never loads a plugin: a check must not disturb the
+        // running compositor (and must not rewrite receipts).
+        "inspect" => print_json(&plugin_roster_now(c, false), out),
         "rebuild" => run_plugin_rebuild(c, &args[1..], out),
         "sync" => run_plugin_sync(c, out),
         "add" => run_plugin_add(c, &args[1..], out),

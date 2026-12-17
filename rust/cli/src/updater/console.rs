@@ -679,7 +679,7 @@ impl Console {
 
     fn header(&self, inner: &mut ConsoleInner) {
         let in_w = inner.inner_width();
-        let word = "R Y O K U";
+        let word = "R E D K U";
         let right = inner.lane.clone();
         let gap = in_w
             - rune_count(word) as i32
@@ -1745,7 +1745,7 @@ mod tests {
 
     #[test]
     fn piece_line_layout_keeps_status_visible() {
-        let label = "Ryoku.Blobs, the frame renderer";
+        let label = "Redku.Blobs, the frame renderer";
         let right = "━━━━━━╸──────  62%  8s / ~12s";
         for width in [100, 50] {
             let line = layout_piece_line("├─", "⠹", label, right, width);
@@ -1776,9 +1776,9 @@ mod tests {
         let ok = closing_piece_line(runstate::STEP_DONE, 4, "", "12s", 100).text();
         assert!(ok.contains("╰─ ✓  4 pieces built"), "ok close = {ok:?}");
         assert!(ok.ends_with("12s"), "ok close = {ok:?}");
-        let failed = closing_piece_line(runstate::STEP_FAILED, 3, "Ryoku.Blobs", "8s", 50).text();
+        let failed = closing_piece_line(runstate::STEP_FAILED, 3, "Redku.Blobs", "8s", 50).text();
         assert!(
-            failed.contains("╰─ ✗  stopped while building Ryoku.Blobs"),
+            failed.contains("╰─ ✗  stopped while building Redku.Blobs"),
             "failed close = {failed:?}"
         );
         assert!(

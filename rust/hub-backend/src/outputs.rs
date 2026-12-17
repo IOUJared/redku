@@ -223,12 +223,18 @@ fn save_profile(name: &str, raw: &str, out: &mut dyn Write) -> Result<(), String
     let layout = parse_layout(raw)?;
     let body = serde_json::to_string(&layout).map_err(|err| err.to_string())?;
     std::fs::create_dir_all(profiles_dir()).map_err(|err| err.to_string())?;
-    crate::rice::atomic_write_bytes(
-        &profiles_dir().join(format!("{name}.json")),
-        body.as_bytes(),
-        0o644,
-    )?;
-    apply_layout(&layout, out)
+    let path = profiles_dir().join(format!("{name}.json"));
+    let before = crate::desktop::snapshot_files(std::slice::from_ref(&path))?;
+    crate::rice::atomic_write_bytes(&path, body.as_bytes(), 0o644)?;
+    // No re-apply after restore: the provider was handed the layout, not
+    // this file, and the old profile was never necessarily live.
+    if let Err(err) = apply_layout(&layout, out) {
+        if let Err(rerr) = before.restore() {
+            return Err(format!("{err}; restore output profile: {rerr}"));
+        }
+        return Err(err);
+    }
+    Ok(())
 }
 
 fn load_profile(name: &str, out: &mut dyn Write) -> Result<(), String> {
@@ -498,6 +504,27 @@ mod tests {
         assert!(!presets_dir().join("recording.json").exists());
         // Removing an absent preset is quiet.
         rm_preset("recording", &mut out).unwrap();
+    }
+
+    #[test]
+    fn snapshot_restore_puts_profile_files_back() {
+        // save_profile snapshots the profile file before writing and
+        // restores it when the provider refuses the layout; the helper
+        // is exercised directly so no live compositor is involved.
+        let dir = crate::test_support::TempDir::new("profile-snapshot");
+        let path = dir.path().join("desk.json");
+        std::fs::write(&path, "{\"old\":true}").unwrap();
+        let before = crate::desktop::snapshot_files(std::slice::from_ref(&path)).unwrap();
+        std::fs::write(&path, "{\"new\":true}").unwrap();
+        before.restore().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"old\":true}");
+
+        // A profile that did not exist is removed again.
+        let fresh = dir.path().join("fresh.json");
+        let before = crate::desktop::snapshot_files(std::slice::from_ref(&fresh)).unwrap();
+        std::fs::write(&fresh, "{}").unwrap();
+        before.restore().unwrap();
+        assert!(!fresh.exists());
     }
 
     #[test]

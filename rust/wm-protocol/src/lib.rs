@@ -65,6 +65,7 @@ pub const ALL_CAPABILITIES: &[&str] = &[
     CAP_OUTPUT_MIRROR,
     CAP_OUTPUT_HDR,
     CAP_WINDOW_FLOAT,
+    CAP_WINDOW_PLACE,
     CAP_TILED_LAYOUT,
     CAP_PER_WORKSPACE_LAYOUT,
     CAP_COLUMN_FILL,
@@ -110,6 +111,10 @@ pub const CAP_MONITOR_CONFIG: &str = "monitorConfig";
 pub const CAP_OUTPUT_MIRROR: &str = "outputMirror";
 pub const CAP_OUTPUT_HDR: &str = "outputHdr";
 pub const CAP_WINDOW_FLOAT: &str = "windowFloat";
+/// The provider can also put a floating window at a position/size, which
+/// is separate from `windowFloat`: a compositor can float a window
+/// without offering any way to position or size one.
+pub const CAP_WINDOW_PLACE: &str = "windowPlace";
 pub const CAP_TILED_LAYOUT: &str = "tiledLayout";
 /// Per-workspace tiling layouts, live.
 pub const CAP_PER_WORKSPACE_LAYOUT: &str = "perWorkspaceLayout";
@@ -494,8 +499,8 @@ pub const ACTION_OUTPUT_ENABLE: &str = "output.enable";
 /// gate on one lookup instead of keeping their own table.
 pub fn action_capability(action: &str) -> &'static str {
     match action {
+        ACTION_WINDOW_PLACE => CAP_WINDOW_PLACE,
         ACTION_WINDOW_FLOAT
-        | ACTION_WINDOW_PLACE
         | ACTION_WINDOW_MOVE_BY
         | ACTION_WINDOW_RESIZE_BY
         | ACTION_WINDOW_PRESET_HEIGHT
@@ -567,6 +572,14 @@ pub struct BindRow {
     /// The user's own decision that this bind holds no chord.
     #[serde(default, skip_serializing_if = "is_false")]
     pub disabled: bool,
+    /// Mirrors the catalogue flag: the bind can move but never be
+    /// switched off, so the Hub offers no Turn off for it.
+    #[serde(rename = "noDisable", default, skip_serializing_if = "is_false")]
+    pub no_disable: bool,
+    /// The shipped chord as the active layout sends it, when that
+    /// differs (e.g. SUPER + minus on AZERTY); empty otherwise.
+    #[serde(rename = "layoutChord", default, skip_serializing_if = "is_empty_str")]
+    pub layout_chord: String,
 }
 
 #[cfg(test)]
@@ -631,10 +644,12 @@ mod tests {
     #[test]
     fn action_capability_table() {
         assert_eq!(action_capability(ACTION_WINDOW_FLOAT), CAP_WINDOW_FLOAT);
+        assert_eq!(action_capability(ACTION_WINDOW_PLACE), CAP_WINDOW_PLACE);
+        assert!(ALL_CAPABILITIES.contains(&"windowPlace"));
         assert_eq!(action_capability(ACTION_WORKSPACE_FOCUS), CAP_WORKSPACES);
         assert_eq!(action_capability(ACTION_CURSOR_REASSERT), "");
         assert_eq!(action_capability("bogus.action"), "");
-        assert_eq!(ALL_CAPABILITIES.len(), 39);
+        assert_eq!(ALL_CAPABILITIES.len(), 40);
         assert_eq!(ALL_CAPABILITIES[0], "workspaces");
     }
 

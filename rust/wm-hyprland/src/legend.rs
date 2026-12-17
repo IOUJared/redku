@@ -51,10 +51,20 @@ pub fn build_bind_rows(modules_dir: &Path, overrides: &Overrides) -> Vec<BindRow
     let off = redku_wm::binds::disabled_set(&overrides.keybind_disabled);
     let rebinds: BTreeMapLike = overrides.keybind_rebinds.clone().unwrap_or_default();
 
+    let number_row = crate::config_binds::number_row(overrides);
     let mut rows: Vec<BindRow> = Vec::new();
     for catalog in redku_wm::binds::shipped_binds() {
         let matched = match_catalog(catalog, &bound, &mut consumed);
-        rows.push(catalog_row(catalog, matched, &rebinds, &off));
+        let mut row = catalog_row(catalog, matched, &rebinds, &off);
+        let shipped = number_row.shipped(catalog.chord);
+        if shipped != catalog.chord {
+            row.layout_chord = shipped.clone();
+            if row.chord == catalog.chord {
+                row.chord = shipped.clone();
+                row.keys = Some(redku_wm::binds::display_keys(&shipped));
+            }
+        }
+        rows.push(row);
     }
     for bind in &parsed {
         let norm = redku_wm::binds::norm_chord(&bind.combo);
@@ -142,6 +152,8 @@ fn catalog_row(
         locked: catalog.locked,
         unhonored: String::new(),
         disabled,
+        no_disable: catalog.no_disable,
+        layout_chord: String::new(),
     };
     if disabled {
         row.keys = None;
@@ -229,6 +241,8 @@ fn exclusive_row(bind: &ParsedBind, off: &HashSet<String>) -> BindRow {
         locked: false,
         unhonored: String::new(),
         disabled,
+        no_disable: false,
+        layout_chord: String::new(),
     }
 }
 
@@ -249,6 +263,8 @@ fn custom_row(index: usize, keybind: &Keybind) -> Option<BindRow> {
         locked: false,
         unhonored: custom_unhonored(keybind).unwrap_or_default(),
         disabled: false,
+        no_disable: false,
+        layout_chord: String::new(),
     };
     if row.unhonored.is_empty() {
         row.unhonored = String::new();

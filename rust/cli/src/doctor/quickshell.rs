@@ -3,8 +3,9 @@
 //! API, which breaks across Qt minor releases. An AUR build
 //! (quickshell-git) satisfies the dependency through provides, so
 //! the next Qt update turns every Redku surface into a black
-//! screen. A locally built stale QML module breaks the same way and
-//! is moved aside.
+//! screen; even a repository package can lag behind a Qt update
+//! and pass --version while its surfaces fail to render. A locally
+//! built stale QML module breaks the same way and is moved aside.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -28,7 +29,7 @@ pub(crate) fn reconcile_quickshell(check_only: bool, hooks: &super::Hooks) -> su
         }
     };
 
-    let (out, run_err) = quickshell_version(&bin);
+    let (out, run_err) = quickshell_probe(&bin, "--version");
     let owner = pkg_owning(hooks, &bin);
     let foreign = !owner.is_empty() && pkg_is_foreign(hooks, &owner);
 
@@ -40,13 +41,33 @@ pub(crate) fn reconcile_quickshell(check_only: bool, hooks: &super::Hooks) -> su
             ))
             .with_fix(quickshell_upgrade_advice(hooks));
         }
+        // Older releases reject the flag. A nonzero exit alone proves
+        // nothing: only the built-against-Qt wording is a mismatch.
+        let (compat, compat_err) = quickshell_probe(&bin, "--private-check-compat");
+        if compat_err.is_some() && compat.contains("was built against Qt") {
+            if foreign {
+                return super::note_res(redku_i18n::tf(
+                    "quickshell from %s was built against a different Qt version",
+                    &[&owner],
+                ))
+                .with_fix(redku_i18n::t(
+                    "rebuild the package against the installed Qt, then run `redku reload`",
+                ));
+            }
+            return super::note_res(redku_i18n::t(
+                "quickshell was built against a different Qt version and may crash",
+            ))
+            .with_fix(redku_i18n::t(
+                "install the matching quickshell update when available, then run `redku reload`",
+            ));
+        }
         if foreign && qt_newer_than(&bin) {
             return super::note_res(redku_i18n::tf(
                 "quickshell comes from %s, built before the installed Qt; a Qt update can stop it loading",
                 &[&owner],
             ))
             .with_fix(redku_i18n::t(
-                "sudo pacman -S quickshell takes the repository build, which is rebuilt with Qt",
+                "rebuild the package against the installed Qt, then run `redku reload`",
             ));
         }
         if foreign {
@@ -113,9 +134,7 @@ pub(crate) fn reconcile_quickshell(check_only: bool, hooks: &super::Hooks) -> su
             "quickshell (%s) was built against another Qt and will not start: %s",
             &[&owner, &reason],
         ))
-        .with_fix(redku_i18n::t(
-            "redku doctor installs the repository build, which is rebuilt with Qt",
-        ));
+        .with_fix(redku_i18n::t("redku doctor installs the repository build"));
     }
     if let Err(err) = (hooks.quickshell_install)() {
         return super::fail_res(redku_i18n::tf(
@@ -127,7 +146,7 @@ pub(crate) fn reconcile_quickshell(check_only: bool, hooks: &super::Hooks) -> su
             &[&(hooks.install_advice)(&["quickshell".to_string()])],
         ));
     }
-    if quickshell_version(&bin).1.is_some() {
+    if quickshell_probe(&bin, "--version").1.is_some() {
         return super::fail_res(redku_i18n::t(
             "quickshell still will not start after taking the repository build",
         ))
@@ -216,10 +235,10 @@ fn quickshell_upgrade_advice(hooks: &super::Hooks) -> String {
 /// Running it is the only honest test: the break is a link failure,
 /// invisible to any version compare. Combined output, killed after
 /// 15s.
-fn quickshell_version(bin: &str) -> (String, Option<String>) {
+fn quickshell_probe(bin: &str, arg: &str) -> (String, Option<String>) {
     let mut command = std::process::Command::new(bin);
     command
-        .arg("--version")
+        .arg(arg)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -432,6 +451,67 @@ mod tests {
             // Relative PATH component; look_path returns "relbin/qs".
             let _path = EnvGuard::set(&[("PATH", "relbin")]);
             assert_eq!(pkg_owning(&hooks, "qs"), "quickshell-synth");
+        }
+    }
+
+    #[test]
+    fn quickshell_checks_private_qt_compatibility() {
+        use crate::sys::testenv::{env_lock, temp_dir, EnvGuard};
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let _lock = env_lock();
+        let bin = temp_dir("quickshell-compat-bin");
+        let write_exec = |name: &str, body: &str| {
+            let path = bin.join(name);
+            std::fs::write(&path, body).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        write_exec(
+            "pacman",
+            "#!/bin/sh\nif [ \"$1\" = \"-Qmq\" ]; then echo other-pkg; fi\n",
+        );
+        let hooks = super::super::Hooks {
+            package_manager: std::rc::Rc::new(|| Ok("pacman".to_string())),
+            package_owner: std::rc::Rc::new(|_| "quickshell".to_string()),
+            quickshell_install: std::rc::Rc::new(|| Ok(())),
+            ..super::super::Hooks::default()
+        };
+
+        // (compat script tail, want Note?)
+        let cases: [(&str, bool); 3] = [
+            (
+                "echo 'COMPATIBILITY WARNING: Quickshell was built against Qt 6.12.0 but the system has updated to Qt 6.12.1' >&2; exit 1",
+                true,
+            ),
+            ("exit 0", false),
+            ("echo 'unknown option --private-check-compat' >&2; exit 1", false),
+        ];
+        for (tail, want_note) in cases {
+            write_exec(
+                "qs",
+                &format!(
+                    "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'Quickshell 0.3.2'; exit 0; fi\n{tail}\n"
+                ),
+            );
+            let _path = EnvGuard::set(&[("PATH", &bin.to_string_lossy())]);
+            for check_only in [true, false] {
+                let result = reconcile_quickshell(check_only, &hooks);
+                if want_note {
+                    assert_eq!(
+                        result.status,
+                        super::super::RecStatus::Note,
+                        "tail={tail} check_only={check_only}: {result:?}"
+                    );
+                    assert!(result.detail.contains("Qt"), "{result:?}");
+                    assert!(!result.remedy.is_empty(), "{result:?}");
+                } else {
+                    assert_eq!(
+                        result.status,
+                        super::super::RecStatus::Ok,
+                        "tail={tail} check_only={check_only}: {result:?}"
+                    );
+                }
+            }
         }
     }
 

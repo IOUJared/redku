@@ -1394,7 +1394,7 @@ Item {
         id: memoryHardwareProc
         command: ["bash", "-c",
             "if command -v inxi >/dev/null 2>&1; then LC_ALL=C inxi -m -c 0 --no-host 2>/dev/null; fi"]
-        running: true
+        // Not running:true — triggered by onMemVisibleChanged (first open).
         stdout: StdioCollector { onStreamFinished: theme.parseMemoryHardware(this.text) }
     }
 
@@ -1445,7 +1445,9 @@ Item {
 
     Timer {
         interval: ((theme.modVitals || theme.cpuVisible || theme.memVisible) ? 2000 : 10000) * Perf.pollFactor
-        running: true; repeat: true; triggeredOnStart: true
+        // Stop entirely when no vitals consumer exists (was: 10 s reloads forever).
+        running: theme.modVitals || theme.cpuVisible || theme.memVisible
+        repeat: true; triggeredOnStart: true
         onTriggered: {
             systemCpuFile.reload()
             systemLoadFile.reload()
@@ -1478,16 +1480,21 @@ Item {
     }
 
     Timer {
-        interval: 30000 * Perf.pollFactor
+        // df telemetry feeds the bar storage readout; 30 s while the
+        // panel is open, 5 min background refresh otherwise.
+        interval: (theme.storageVisible ? 30000 : 300000) * Perf.pollFactor
         running: theme.modStorage || theme.storageVisible
         repeat: true
         triggeredOnStart: true
         onTriggered: if (!storageTelemetryProc.running) storageTelemetryProc.running = true
     }
 
+    // lsblk inventory is static hardware info the storage panel reads;
+    // polling it every 60 s forever (modStorage defaults on) was waste.
+    // It now runs only while the storage panel is open.
     Timer {
-        interval: (theme.storageVisible ? 5000 : 60000) * Perf.pollFactor
-        running: theme.modStorage || theme.storageVisible
+        interval: 5000 * Perf.pollFactor
+        running: theme.storageVisible
         repeat: true
         triggeredOnStart: true
         onTriggered: if (!storageInventoryProc.running) storageInventoryProc.running = true
@@ -1495,7 +1502,13 @@ Item {
 
     // ── Memory panel state ──
     property bool memVisible: false
-    onMemVisibleChanged: popupOpened("memVisible")
+    onMemVisibleChanged: {
+        popupOpened("memVisible")
+        // inxi hardware scan is static; run it on first panel open
+        // instead of at every shell boot.
+        if (memVisible && memoryType === "" && !memoryHardwareProc.running)
+            memoryHardwareProc.running = true
+    }
 
     // ── Volume panel state ──
     property bool volVisible: false
@@ -1567,10 +1580,13 @@ Item {
     readonly property bool _statusPollingWanted: modStatus
     readonly property bool _voxActive: voxState === "recording" || voxState === "transcribing"
 
-    function refreshIdleStatus() {
+    function refreshIdleStatus(force) {
         if (!_idleBackendChecked) return
         if (_idleRyokuShellSystem) {
-            idleStateFile.reload()
+            // Watched by idleStateFile (watchChanges); reload only when
+            // force-armed by the backend probe that just flipped us onto
+            // the system backend, not every 1.5 s tick.
+            if (force) idleStateFile.reload()
             return
         }
         if (!idleProc.running) idleProc.running = true
@@ -1627,10 +1643,12 @@ Item {
             notifSilenced = false
         }
     }
-    function refreshNotificationStatus() {
+    function refreshNotificationStatus(force) {
         if (!_notifBackendChecked) return
         if (_notifRyokuShellSystem) {
-            notificationsStateFile.reload()
+            // Watched by notificationsStateFile; reload only on the
+            // backend-flip probe (force), not every 1.5 s tick.
+            if (force) notificationsStateFile.reload()
             return
         }
         // No Redku notification backend: read DND from mako, but only if it is
@@ -1647,7 +1665,10 @@ Item {
         recordingPidProc.running = true
     }
     function reconcileSlowStatusIndicators() {
-        refreshRecordingStatus()
+        // Idle transitions arrive via screenRecordingStateFile's watcher;
+        // the gsr-cli probe is only a death-watch while recording.
+        if (screenRecording)
+            refreshRecordingStatus()
     }
     function setScreenRecordingPid(pid) {
         pid = String(pid || "").trim()
@@ -1690,7 +1711,7 @@ Item {
             theme._idleRyokuShellSystem = exitCode !== 2
             theme._idleRyokuShellBackend = exitCode === 0
             theme._idleBackendChecked = true
-            theme.refreshIdleStatus()
+            theme.refreshIdleStatus(true)
             theme.finishRyokuBackendReprobe()
         }
     }
@@ -1717,7 +1738,7 @@ Item {
             theme._notifRyokuShellSystem = exitCode !== 2
             theme._notifRyokuShellBackend = exitCode === 0
             theme._notifBackendChecked = true
-            theme.refreshNotificationStatus()
+            theme.refreshNotificationStatus(true)
             theme.finishRyokuBackendReprobe()
         }
     }
@@ -1864,7 +1885,12 @@ Item {
     }
 
     Timer {
-        interval: 1500
+        // 1.5 s only until the backend probes settle; 30 s backstop when
+        // both state files are watcher-driven (system backends), 10 s on
+        // the pgrep/makoctl fallback path (indicator staleness invisible).
+        interval: (theme._idleBackendChecked && theme._notifBackendChecked
+                   && theme._idleRyokuShellSystem && theme._notifRyokuShellSystem) ? 30000
+                  : (theme._idleBackendChecked && theme._notifBackendChecked) ? 10000 : 1500
         running: theme._statusPollingWanted
         repeat: true
         triggeredOnStart: true
@@ -1911,7 +1937,7 @@ Item {
         }
     }
     Timer {
-        interval: theme._voxActive ? 1000 : (theme.voxAvailable ? 10000 : 60000)
+        interval: theme._voxActive ? 1000 : 30000
         running: theme._statusPollingWanted
         repeat: true
         triggeredOnStart: true

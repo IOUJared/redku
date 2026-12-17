@@ -95,6 +95,8 @@ Item {
                 source: LauncherConfig.heroImage !== ""
                     ? LauncherConfig.heroImage
                     : Qt.resolvedUrl("../../shared/art/hands-adam.png")
+                // Card is ~720px wide; a 4K user wallpaper decoded native.
+                sourceSize.width: 1440
                 opacity: LauncherConfig.heroStrength
                 asynchronous: true
                 smooth: true

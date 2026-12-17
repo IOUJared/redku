@@ -182,7 +182,11 @@ Item {
                     if (event.button === Qt.LeftButton) {
                         const g = cell.mapToGlobal(0, cell.height);
                         Tray.activate(it.service, Math.round(g.x), Math.round(g.y));
-                    } else if (it.menu) {
+                    } else if (it.menu || it.hasMenu === true) {
+                        // A usable Menu path whose tree is still loading (or
+                        // failed) opens the in-shell card, which triggers
+                        // aboutToShow; only genuinely menu-less items fall
+                        // back to the app's ContextMenu.
                         trayMenu.openFor(it, cell);
                     } else {
                         const g = cell.mapToGlobal(0, cell.height);

@@ -40,19 +40,34 @@ Item {
         return rootMod.weatherUnavailable ? I18n.tr("Weather offline") : I18n.tr("Weather\u2026");
     }
 
-    implicitWidth: root.modWeather ? ico.implicitWidth : 0
+    implicitWidth: root.modWeather ? weatherRow.implicitWidth : 0
     implicitHeight: 28
 
-    Text {
-        id: ico
+    Row {
+        id: weatherRow
         anchors.centerIn: parent
-        text: rootMod.weatherLoaded ? rootMod.weatherIcon
-              : (rootMod.weatherUnavailable ? "?" : "·")
-        color: rootMod.weatherUnavailable && !rootMod.weatherLoaded
-               ? Qt.rgba(rootMod.contentColor.r, rootMod.contentColor.g, rootMod.contentColor.b, 0.4)
-               : rootMod.contentColor
-        font.family: root.mono
-        font.pixelSize: 14
+        spacing: 4
+
+        Text {
+            id: ico
+            anchors.verticalCenter: parent.verticalCenter
+            text: rootMod.weatherLoaded ? rootMod.weatherIcon
+                  : (rootMod.weatherUnavailable ? "?" : "·")
+            color: rootMod.weatherUnavailable && !rootMod.weatherLoaded
+                   ? Qt.rgba(rootMod.contentColor.r, rootMod.contentColor.g, rootMod.contentColor.b, 0.4)
+                   : rootMod.contentColor
+            font.family: root.mono
+            font.pixelSize: 14
+        }
+
+        UiText {
+            visible: rootMod.weatherLoaded
+            anchors.verticalCenter: parent.verticalCenter
+            text: rootMod.weatherTempStr
+            color: rootMod.contentColor
+            font.family: root.mono
+            font.pixelSize: 12
+        }
     }
 
     TooltipMixin { id: tip; root: rootMod.root; owner: rootMod; text: rootMod.tooltipText }

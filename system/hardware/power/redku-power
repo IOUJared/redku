@@ -36,6 +36,8 @@ ORIG_ARGV=("$@")
 SYSFS_ROOT="${REDKU_SYSFS_ROOT:-/sys}"
 PS_DIR="${REDKU_POWER_SUPPLY_DIR:-$SYSFS_ROOT/class/power_supply}"
 ASPM_FILE="${REDKU_ASPM_POLICY_FILE:-$SYSFS_ROOT/module/pcie_aspm/parameters/policy}"
+ASPM_LOCK="${REDKU_ASPM_LOCK_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/redku/aspm-firmware-locked}"
+ASPM_REFUSED=3
 CONFIG="${REDKU_POWER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/redku/power.json}"
 CPU_DIR="${REDKU_CPU_DIR:-$SYSFS_ROOT/devices/system/cpu}"
 PLATFORM_PROFILE_FILE="${REDKU_PLATFORM_PROFILE_FILE:-$SYSFS_ROOT/firmware/acpi/platform_profile}"
@@ -99,14 +101,48 @@ priv_write() {
   # this a settled machine would pkexec on each one for nothing.
   [[ "$(cat "$path" 2>/dev/null || true)" == "$value" ]] && return
   if [[ -w $path || $EUID -eq 0 ]]; then
-    printf '%s\n' "$value" >"$path"
-    return
+    printf '%s\n' "$value" 2>/dev/null >"$path" && return
+    cfg_rollback
+    if [[ $path == "$ASPM_FILE" ]]; then
+      log "this computer's firmware keeps PCIe power saving under its own control, so Linux cannot change it"
+      aspm_refused
+    fi
+    log "cannot write $value to $path"
+    exit 1
   fi
   if ! command -v pkexec >/dev/null 2>&1; then
     log "cannot write $path: not writable and pkexec is unavailable"
+    cfg_rollback
     exit 1
   fi
-  exec pkexec "$PRIVILEGED_HELPER" "${ORIG_ARGV[@]}"
+  # Not exec'd: a dismissed prompt or a failed escalated write must put the
+  # caller's power.json back. The apply lock is let go first, or the escalated
+  # run would wait out its flock behind us.
+  exec 9>&-
+  local rc=0
+  pkexec "$PRIVILEGED_HELPER" "${ORIG_ARGV[@]}" || rc=$?
+  (( rc == 0 )) || cfg_rollback
+  (( rc != ASPM_REFUSED )) || aspm_refused
+  exit "$rc"
+}
+
+# power.json as it was before this command changed it. `apply` re-applies the
+# file at every login, so it must never keep a value the hardware refused.
+CFG_BACKUP=""
+cfg_remember() {
+  [[ -z $CFG_BACKUP ]] || return 0
+  CFG_BACKUP=absent
+  [[ -f $CONFIG ]] || return 0
+  CFG_BACKUP="$(mktemp "${CONFIG}.before.XXXXXX")"
+  trap 'rm -f -- "$CFG_BACKUP"' EXIT
+  cp -p -- "$CONFIG" "$CFG_BACKUP"
+}
+cfg_rollback() {
+  case $CFG_BACKUP in
+    "") ;;
+    absent) rm -f -- "$CONFIG" ;;
+    *) mv -f -- "$CFG_BACKUP" "$CONFIG" ;;
+  esac
 }
 
 # ── config (~/.config/redku/power.json, parsed with jq, a desktop dependency) ──
@@ -120,6 +156,7 @@ cfg_get() { # key -> value, empty when file/key absent or null
 
 cfg_set_num() { # key number -- merge, preserving other keys
   escalated && return 0
+  cfg_remember
   local key="$1" val="$2" tmp
   mkdir -p "$(dirname "$CONFIG")"
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
@@ -133,6 +170,7 @@ cfg_set_num() { # key number -- merge, preserving other keys
 
 cfg_set_str() { # key string -- merge, preserving other keys
   escalated && return 0
+  cfg_remember
   local key="$1" val="$2" tmp
   mkdir -p "$(dirname "$CONFIG")"
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
@@ -146,6 +184,7 @@ cfg_set_str() { # key string -- merge, preserving other keys
 
 cfg_del() { # key -- drop it, leaving the hardware to its firmware default
   escalated && return 0
+  cfg_remember
   local key="$1" tmp
   [[ -f $CONFIG ]] || return 0
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
@@ -282,7 +321,40 @@ cmd_charge_limit() {
 
 # ── PCIe ASPM policy ──────────────────────────────────────────────────────────
 
-aspm_supported() { [[ -r $ASPM_FILE ]]; }
+aspm_supported() { [[ -r $ASPM_FILE ]] && ! aspm_locked && ! aspm_sysfs_disabled; }
+
+# Linux can leave the policy readable while hiding every PCI link control.
+# A kernel that exposes no link groups at all gives us no such signal.
+aspm_sysfs_disabled() {
+  local has_link=0 d f
+  for d in "$SYSFS_ROOT"/bus/pci/devices/*/link; do
+    [[ -d $d ]] || continue
+    has_link=1
+    for f in "$d"/*_aspm "$d"/*_pcipm "$d"/clkpm; do
+      [[ -e $f ]] && return 1
+    done
+  done
+  (( has_link ))
+}
+
+# If a write still fails, remember it for this kernel, command line and BIOS.
+aspm_firmware_id() {
+  printf '%s|%s|%s\n' "$(uname -r)" "$(cat /proc/cmdline 2>/dev/null || true)" \
+    "$(cat "$SYSFS_ROOT/class/dmi/id/bios_version" 2>/dev/null || true)"
+}
+aspm_locked() { [[ -f $ASPM_LOCK && "$(cat "$ASPM_LOCK" 2>/dev/null)" == "$(aspm_firmware_id)" ]]; }
+aspm_lock() {
+  mkdir -p "$(dirname "$ASPM_LOCK")" && aspm_firmware_id >"$ASPM_LOCK"
+}
+aspm_refused() {
+  # Only the caller owns the lock. Replaying settings at login can skip a
+  # firmware-held policy, but an interactive change must report the refusal.
+  if ! escalated; then
+    aspm_lock
+    [[ ${ORIG_ARGV[0]} == apply ]] && exit 0
+  fi
+  exit "$ASPM_REFUSED"
+}
 
 # the file lists every policy and wraps the active one in [brackets]:
 #   [default] performance powersave powersupersave
@@ -418,6 +490,7 @@ cfg_profile_set_str() { # profile key strval -- merge, preserving every sibling
   # The user's session owns power.json; a pkexec re-run must not rewrite it as
   # root. The parent already persisted before escalating.
   escalated && return 0
+  cfg_remember
   mkdir -p "$(dirname "$CONFIG")"
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
   if [[ -f $CONFIG ]]; then
@@ -430,6 +503,7 @@ cfg_profile_set_str() { # profile key strval -- merge, preserving every sibling
 cfg_profile_set_num() { # profile key number -- merge, preserving every sibling
   local p="$1" key="$2" val="$3" tmp
   escalated && return 0
+  cfg_remember
   mkdir -p "$(dirname "$CONFIG")"
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
   if [[ -f $CONFIG ]]; then

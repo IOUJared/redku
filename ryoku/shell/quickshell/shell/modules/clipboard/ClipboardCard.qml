@@ -89,9 +89,13 @@ Rectangle {
         anchors.margins: Theme.borderWidth
         visible: card.isImage
         source: card.isImage && card.entry && card.entry.thumb ? "file://" + card.entry.thumb : ""
+        // Bounded decode + cache: persisted thumbs were re-decoded at
+        // native size on every pane reopen.
+        sourceSize.width: Math.round(width * 2)
+        sourceSize.height: Math.round(height * 2)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        cache: false
+        cache: true
     }
 
     // Top scrim so the corner controls read over the picture.

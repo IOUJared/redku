@@ -592,6 +592,9 @@ pub fn build_frame_value(
             "high": today_high,
             "low": today_low,
             "temp": temp_int(celsius, unit),
+            // The reading in celsius to a tenth, so a surface showing
+            // the other scale converts the measurement, not a rounded number.
+            "tempC": (celsius * 10.0).round() / 10.0,
             "feels": temp_int(feels, unit),
             "windValue": wind_kmh_in_unit(wind_kmh, unit).round() as i64,
         })
@@ -741,7 +744,43 @@ pub struct WxState {
     endpoints: WxEndpoints,
     cfg: Mutex<WxConfig>,
     loc: Mutex<Option<WxLocation>>,
+    /// Recheck the automatic location on the next fetch (travel /
+    /// resume invalidated the cached place without waking an
+    /// unused service).
+    relocate: Mutex<bool>,
     wake: Arc<tokio::sync::Notify>,
+}
+
+/// The registered weather state, for the network/resume hooks.
+static WX_STATE: Mutex<Option<std::sync::Arc<WxState>>> = Mutex::new(None);
+
+/// A physical network change asks an automatic place to re-detect.
+pub fn weather_network_changed() {
+    let state = WX_STATE.lock().unwrap().clone();
+    if let Some(state) = state {
+        state.recheck_place(false);
+    }
+}
+
+/// Same-place grace for a recheck: within this many km (and the same
+/// city/country labels when both have them) is provider jitter, not a move.
+pub const WX_PLACE_GRACE_KM: f64 = 25.0;
+
+pub fn wx_distance_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    const EARTH_KM: f64 = 6371.0;
+    let rad = std::f64::consts::PI / 180.0;
+    let d_lat = (lat2 - lat1) * rad;
+    let d_lon = (lon2 - lon1) * rad;
+    let a = (d_lat / 2.0).sin().powi(2)
+        + (lat1 * rad).cos() * (lat2 * rad).cos() * (d_lon / 2.0).sin().powi(2);
+    2.0 * EARTH_KM * a.sqrt().min(1.0).asin()
+}
+
+pub fn same_place(a: &WxLocation, b: &WxLocation) -> bool {
+    if !a.city.is_empty() && !b.city.is_empty() && (a.city != b.city || a.country != b.country) {
+        return false;
+    }
+    wx_distance_km(a.lat, a.lon, b.lat, b.lon) <= WX_PLACE_GRACE_KM
 }
 
 impl WxState {
@@ -759,6 +798,7 @@ impl WxState {
             endpoints,
             cfg: Mutex::new(WxConfig::default()),
             loc: Mutex::new(None),
+            relocate: Mutex::new(false),
             wake: Arc::new(tokio::sync::Notify::new()),
         }
     }
@@ -779,10 +819,35 @@ impl WxState {
             *cfg = next;
             if loc_changed {
                 *self.loc.lock().unwrap() = None;
+                *self.relocate.lock().unwrap() = false;
             }
             changed
         };
         if changed {
+            self.signal_wake();
+        }
+    }
+
+    /// A manual refresh always wakes the poller and re-detects.
+    pub fn request_relocate(&self) {
+        self.recheck_place(true);
+    }
+
+    /// Travel only invalidates an automatic place and never wakes an
+    /// unused weather service.
+    pub fn recheck_place(&self, manual: bool) {
+        let auto = {
+            let cfg = self.cfg.lock().unwrap();
+            cfg.query.is_empty() && cfg.lat == 0.0 && cfg.lon == 0.0
+        };
+        if auto {
+            *self.relocate.lock().unwrap() = true;
+        }
+        let wake = manual
+            || (auto
+                && (self.topic.subscriber_count() > 0
+                    || (self.loc.lock().unwrap().is_some() && sun::day_sun().window_observed())));
+        if wake {
             self.signal_wake();
         }
     }
@@ -924,24 +989,60 @@ impl WxState {
     }
 
     pub async fn fetch_once(&self) -> bool {
-        let (cfg, cached_loc) = {
+        let (cfg, cached_loc, relocate) = {
             let cfg = self.cfg.lock().unwrap().clone();
             let loc = self.loc.lock().unwrap().clone();
-            (cfg, loc)
+            let relocate = {
+                let mut flag = self.relocate.lock().unwrap();
+                let was = *flag;
+                *flag = false;
+                was
+            };
+            (cfg, loc, relocate)
         };
         let unit = resolve_unit(&cfg.unit);
-        let loc = match cached_loc {
-            Some(l) => l,
-            None => match self.resolve_location(&cfg).await {
-                Ok(l) => {
-                    *self.loc.lock().unwrap() = Some(l.clone());
-                    l
+        let loc = if cached_loc.is_none() || relocate {
+            let prev = cached_loc.clone();
+            match self.resolve_location(&cfg).await {
+                Ok(resolved) => {
+                    // A configure landed while the lookup ran: its wake
+                    // resolves the new place; writing this one back
+                    // would make the next fetch skip that resolve.
+                    let current = self.cfg.lock().unwrap().clone();
+                    if current.query != cfg.query
+                        || current.lat != cfg.lat
+                        || current.lon != cfg.lon
+                    {
+                        return false;
+                    }
+                    let chosen = match &prev {
+                        Some(prev) if same_place(prev, &resolved) => prev.clone(),
+                        _ => resolved,
+                    };
+                    *self.loc.lock().unwrap() = Some(chosen.clone());
+                    chosen
                 }
                 Err((kind, _)) => {
-                    self.publish_error(&kind);
-                    return false;
+                    match prev {
+                        // A recheck that cannot reach the provider
+                        // keeps the place it already has and stays
+                        // pending for the next poll.
+                        Some(prev) => {
+                            *self.relocate.lock().unwrap() = true;
+                            prev
+                        }
+                        None => {
+                            self.publish_error(&kind);
+                            return false;
+                        }
+                    }
                 }
-            },
+            }
+        } else {
+            match cached_loc {
+                Some(l) => l,
+                None => unreachable!("needs_resolve false implies a cached location"),
+            }
         };
         let mut attempt: u32 = 1;
         loop {
@@ -1014,6 +1115,7 @@ impl WxState {
 pub fn register_weather(daemon: &Daemon) {
     let topic = daemon.register_topic("weather");
     let state = Arc::new(WxState::new(topic.clone()));
+    *WX_STATE.lock().unwrap() = Some(Arc::clone(&state));
     state.publish_frame(&empty_frame_value("loading"));
     {
         let s = Arc::clone(&state);
@@ -1047,7 +1149,7 @@ pub fn register_weather(daemon: &Daemon) {
     {
         let s = Arc::clone(&state);
         daemon.register_call("weather.retry", move |_args: Value| {
-            s.signal_wake();
+            s.request_relocate();
             Ok(json!({"ok": true}))
         });
     }
@@ -1059,6 +1161,45 @@ pub fn register_weather(daemon: &Daemon) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_place_grace_and_distance() {
+        let here = WxLocation {
+            city: "Springfield".to_string(),
+            country: "US".to_string(),
+            lat: 40.0,
+            lon: -89.0,
+            ..Default::default()
+        };
+        // Provider jitter inside the grace radius keeps the place.
+        let jitter = WxLocation {
+            lat: 40.1,
+            lon: -89.1,
+            ..here.clone()
+        };
+        assert!(same_place(&here, &jitter));
+        // A different city is a move however close.
+        let other_city = WxLocation {
+            city: "Shelbyville".to_string(),
+            ..here.clone()
+        };
+        assert!(!same_place(&here, &other_city));
+        // The same label far away is a different town: adopt it.
+        let far = WxLocation {
+            lat: 41.0,
+            lon: -89.0,
+            ..here.clone()
+        };
+        assert!(!same_place(&here, &far));
+        // Unlabeled fixes compare by distance alone.
+        let unlabeled = WxLocation {
+            lat: 40.05,
+            lon: -89.0,
+            ..WxLocation::default()
+        };
+        assert!(same_place(&here, &unlabeled));
+        assert!((wx_distance_km(0.0, 0.0, 0.0, 1.0) - 111.19).abs() < 0.5);
+    }
 
     #[test]
     fn wmo_condition_table() {

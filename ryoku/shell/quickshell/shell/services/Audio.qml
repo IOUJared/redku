@@ -100,6 +100,30 @@ Singleton {
     property var streams: []
     property var captureStreams: []
 
+    // True only while a playback stream's link to a sink is in the Active
+    // state. This is the ground truth Perf's idle-freeze needs: streams[]
+    // lists every linked node (tidal/discord/browser sit there paused all
+    // session), so streams.length > 0 was permanently "sounding" and the
+    // cava analysers never froze. PwLink.state carries Paused/Active;
+    // PwNode itself exposes no running flag in this Quickshell version.
+    property bool anyActiveStream: false
+
+    function computeAnyActiveStream() {
+        if (typeof PwLinkState === "undefined")
+            return false;
+        var links = root.liveLinks;
+        for (var i = 0; i < links.length; i++) {
+            var link = links[i];
+            if (!link || link.state !== PwLinkState.Active)
+                continue;
+            var from = link.source;
+            var to = link.target;
+            if (root.isPlayStream(from) && to && to.isSink && !to.isStream && root.alive(to))
+                return true;
+        }
+        return false;
+    }
+
     // A settled snapshot can still hold a wrapper whose node died between two
     // syncs (PipeWire destroys the monitor's DP audio sink on unplug; the bar
     // rebuilds for the new screen before the debounce fires). Reading a
@@ -140,6 +164,7 @@ Singleton {
         root.inputs = root.liveInputs.slice();
         root.streams = root.liveStreams.slice();
         root.captureStreams = root.liveCaptureStreams.slice();
+        root.anyActiveStream = root.computeAnyActiveStream();
         const playback = root.playbackSink();
         const currentDefault = root.sink && root.alive(root.sink) ? "" + root.sink.name : "";
         const known = root.nodes.some(n => n && n.isSink && !n.isStream && ("" + n.name) === root.musicSink);
@@ -183,6 +208,19 @@ Singleton {
     PwObjectTracker {
         objects: [root.sink, root.source].filter(Boolean)
             .concat(root.outputs).concat(root.inputs).concat(root.streams).concat(root.captureStreams)
+    }
+
+    // Link state flips (Paused<->Active) do not change the links list, so
+    // syncAudioLists alone would go stale; recompute on each link's own
+    // state change. Links are tracked objects (streams are tracked above),
+    // so their state is live.
+    Instantiator {
+        model: root.liveLinks
+        delegate: Connections {
+            required property var modelData
+            target: modelData
+            function onStateChanged() { root.anyActiveStream = root.computeAnyActiveStream(); }
+        }
     }
 
     // --- device presentation ------------------------------------------------

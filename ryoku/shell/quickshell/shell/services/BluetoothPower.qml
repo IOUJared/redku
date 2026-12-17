@@ -37,21 +37,36 @@ Singleton {
         setEnabled(!enabled);
     }
 
-    // every device a scan turns up fires an ObjectManager signal, and each probe
-    // below registers an advertisement monitor with bluetoothd, so while a scan
-    // runs the refresh is paced instead of restarted per device
+    // The bluetoothctl probe below is only a fallback for boxes where
+    // Quickshell's Bluetooth service has no adapter object: when an
+    // adapter exists, enabled/available read it directly (see above) and
+    // the CLI values are never consulted. The old dbus-monitor child
+    // existed solely to re-run this probe on BlueZ signals — a permanent
+    // process (which also leaked, orphaned to systemd-user, when a shell
+    // died) to feed a fallback nothing read. Gone: adapter changes come
+    // through the Connections below, and cli-only boxes get a slow
+    // 30 s fallback probe instead.
     function queueRefresh(): void {
+        if (root.adapter !== null)
+            return;
         if (!root.scanning)
             adapterRefresh.restart();
         else if (!adapterRefresh.running)
             adapterRefresh.start();
     }
 
-    Component.onCompleted: adapterState.running = true
+    Component.onCompleted: if (root.adapter === null) adapterState.running = true
 
     onAdapterChanged: {
         rfkillState.running = true;
-        adapterRefresh.restart();
+        root.queueRefresh();
+    }
+
+    Connections {
+        target: root.adapter
+        function onEnabledChanged() { root.queueRefresh(); }
+        function onDiscoveringChanged() { root.queueRefresh(); }
+        function onStateChanged() { root.queueRefresh(); }
     }
 
     Timer {
@@ -61,6 +76,13 @@ Singleton {
             adapterState.running = false;
             adapterState.running = true;
         }
+    }
+
+    Timer {
+        interval: 30000
+        running: root.adapter === null
+        repeat: true
+        onTriggered: if (!adapterState.running) adapterState.running = true
     }
 
     Process {
@@ -73,27 +95,6 @@ Singleton {
                 root.cliEnabled = /Powered:[^\\n]*yes/i.test(text);
             }
         }
-    }
-
-    Process {
-        id: adapterMonitor
-        command: [
-            "dbus-monitor", "--system",
-            "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager'",
-            "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Adapter1'",
-            "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'"
-        ]
-        running: true
-        stdout: SplitParser {
-            onRead: root.queueRefresh()
-        }
-        onExited: adapterMonitorRestart.restart()
-    }
-
-    Timer {
-        id: adapterMonitorRestart
-        interval: 1000
-        onTriggered: if (!adapterMonitor.running) adapterMonitor.running = true
     }
 
     Process {

@@ -30,7 +30,35 @@ PanelWindow {
     readonly property real usedGiB: memUsed / 1024
     readonly property real totalGiB: memTotal / 1024
 
-    property real reveal: root.memVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: memPanel
+
+        property: "reveal"
+
+        value: root.memVisible ? 1 : 0
+
+        when: memPanel.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: memPanel.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.memVisible ? 160 : 120
@@ -107,6 +135,7 @@ PanelWindow {
                     MouseArea {
                         id: closeMa
                         anchors.fill: parent
+                        anchors.margins: -6
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.memVisible = false

@@ -12,18 +12,25 @@ use std::path::PathBuf;
 /// The providers whose tree the packaged base carries, i.e. the ones
 /// whose variant package is installed. Reading the base rather than
 /// pacman keeps a checkout box honest: there the base is the
-/// repository and every provider counts as shipped.
-fn shipped_providers() -> Vec<String> {
+/// repository and every provider counts as shipped. An inactive
+/// variant can leave an empty placeholder dir; its entry point is
+/// what counts. The active provider is judged by its config dir, so
+/// a base that lost its entry point still counts (and fails).
+fn shipped_providers(active: &str) -> Vec<String> {
     let mut out = Vec::new();
     for name in redku_wm::detect::providers() {
-        let dir = redku_wm::detect::config_dir_of(name);
-        if !dir.is_empty()
-            && crate::sys::exists(
-                &PathBuf::from(crate::sys::base_config_dir())
-                    .join(&dir)
-                    .to_string_lossy(),
-            )
-        {
+        let mut entry = redku_wm::detect::config_entry(name);
+        if entry.is_empty() {
+            continue;
+        }
+        if name == active {
+            entry = redku_wm::detect::config_dir_of(name);
+        }
+        if crate::sys::exists(
+            &PathBuf::from(crate::sys::base_config_dir())
+                .join(&entry)
+                .to_string_lossy(),
+        ) {
             out.push(name.to_string());
         }
     }
@@ -38,11 +45,8 @@ pub(crate) fn missing_config_trees(hooks: &super::Hooks) -> (Vec<String>, Vec<St
     let active = (hooks.wm_detect)().0;
     let mut live = Vec::new();
     let mut other = Vec::new();
-    for name in shipped_providers() {
+    for name in shipped_providers(&active) {
         let entry = redku_wm::detect::config_entry(&name);
-        if entry.is_empty() {
-            continue;
-        }
         let laid = crate::sys::exists(
             &PathBuf::from(crate::sys::config_home())
                 .join(&entry)
@@ -113,12 +117,8 @@ pub(crate) fn reconcile_config_tree(check_only: bool, hooks: &super::Hooks) -> s
     // exit code: a base that no longer ships a tree leaves the
     // compositor bare either way.
     let (still_live, still_other) = missing_config_trees(hooks);
-    if !still_live.is_empty() {
-        return super::fail_res(config_gap_detail(&still_live, &still_other)).with_fix(
-            redku_i18n::t("install that desktop's package, then run `redku doctor` again"),
-        );
-    }
-    if !live.is_empty() && (hooks.wm_detect)().1 {
+    let restart = !live.is_empty() && still_live.is_empty() && (hooks.wm_detect)().1;
+    if restart {
         // The session came up before the tree existed. The lifecycle
         // helper holds sleep blocked until qylock, shell, lid, and
         // logout ownership are all proven.
@@ -131,6 +131,13 @@ pub(crate) fn reconcile_config_tree(check_only: bool, hooks: &super::Hooks) -> s
                 "run `redku doctor` again from the live desktop",
             ));
         }
+    }
+    if !still_live.is_empty() || !still_other.is_empty() {
+        return super::fail_res(config_gap_detail(&still_live, &still_other)).with_fix(
+            redku_i18n::t("install that desktop's package, then run `redku doctor` again"),
+        );
+    }
+    if restart {
         return super::fixed_res(redku_i18n::tf(
             "laid down the %s config and started the desktop; log out and back in if a surface is still missing",
             &[&live.join(", ")],
@@ -232,6 +239,79 @@ mod tests {
             );
         }
         let _ = shipped_tree;
+    }
+
+    fn lay_tree(root: &std::path::Path) {
+        let entry = redku_wm::detect::config_entry(redku_wm::detect::PROVIDER_HYPRLAND);
+        let entry_path = root.join(&entry);
+        std::fs::create_dir_all(entry_path.parent().unwrap()).unwrap();
+        std::fs::write(&entry_path, "-- entry\n").unwrap();
+        for rel in redku_wm::detect::generated_config(redku_wm::detect::PROVIDER_HYPRLAND) {
+            if rel.starts_with("redku/user_edits/") {
+                continue;
+            }
+            let path = root.join(&rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "-- generated\n").unwrap();
+        }
+    }
+
+    #[test]
+    fn shipped_providers_reads_the_entry_point_except_for_active() {
+        let (_lock, _guard, _config, base) = config_tree_home();
+        let _base_env = EnvGuard::set(&[("REDKU_CONFIG_BASE", &base.to_string_lossy())]);
+        // Only the placeholder config dir: shipped for the active
+        // provider (judged by its dir), not for an inactive one
+        // (judged by its missing entry point).
+        let dir = base.join(redku_wm::detect::config_dir_of("hyprland"));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(shipped_providers("hyprland"), vec!["hyprland".to_string()]);
+        assert!(shipped_providers("other").is_empty());
+        // With the entry point laid, it counts either way.
+        std::fs::write(dir.join("hyprland.lua"), "-- entry\n").unwrap();
+        assert_eq!(shipped_providers("other"), vec!["hyprland".to_string()]);
+    }
+
+    #[test]
+    fn incomplete_inactive_tree_fails_after_materialize() {
+        let (_lock, _guard, _config, base) = config_tree_home();
+        let _base_env = EnvGuard::set(&[("REDKU_CONFIG_BASE", &base.to_string_lossy())]);
+        lay_tree(&base);
+        let hooks = super::super::Hooks {
+            wm_detect: Rc::new(|| ("other".to_string(), false)),
+            materialize_now: Rc::new(|| Ok(())),
+            start_session: Rc::new(|| Ok(())),
+            ..super::super::Hooks::default()
+        };
+        let result = reconcile_config_tree(false, &hooks);
+        assert_eq!(result.status, super::super::RecStatus::Failed, "{result:?}");
+        assert!(result.detail.contains("hyprland"), "{result:?}");
+    }
+
+    #[test]
+    fn repaired_live_tree_starts_the_session() {
+        let (_lock, _guard, config, base) = config_tree_home();
+        let _base_env = EnvGuard::set(&[("REDKU_CONFIG_BASE", &base.to_string_lossy())]);
+        lay_tree(&base);
+        let started = Rc::new(Cell::new(false));
+        let started_clone = started.clone();
+        let config_clone = config.clone();
+        let hooks = super::super::Hooks {
+            wm_detect: Rc::new(|| ("hyprland".to_string(), true)),
+            materialize_now: Rc::new(move || {
+                lay_tree(&config_clone);
+                Ok(())
+            }),
+            start_session: Rc::new(move || {
+                started_clone.set(true);
+                Ok(())
+            }),
+            ..super::super::Hooks::default()
+        };
+        let result = reconcile_config_tree(false, &hooks);
+        assert_eq!(result.status, super::super::RecStatus::Fixed, "{result:?}");
+        assert!(started.get(), "session was not started: {result:?}");
+        assert!(result.detail.contains("started the desktop"), "{result:?}");
     }
 
     #[test]

@@ -45,7 +45,9 @@ mk_aspm() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" >"$1"; }  # <file> <c
 # run the helper with all four seams pinned, so nothing leaks to real hardware.
 rp() { # <ps> <aspm> <cfg> <laptop:1|0> [args...]
   local ps="$1" aspm="$2" cfg="$3" lap="$4"; shift 4
-  REDKU_POWER_SUPPLY_DIR="$ps" REDKU_ASPM_POLICY_FILE="$aspm" \
+  REDKU_SYSFS_ROOT="${sysfs_root:-$tmp/no-sys}" \
+    REDKU_ASPM_LOCK_FILE="${aspm_lock:-$tmp/aspm-lock-unused}" \
+    REDKU_POWER_SUPPLY_DIR="$ps" REDKU_ASPM_POLICY_FILE="$aspm" \
     REDKU_POWER_CONFIG="$cfg" REDKU_ASSUME_LAPTOP="$lap" \
     REDKU_CPU_DIR="$tmp/no-cpu" REDKU_PLATFORM_PROFILE_FILE="$tmp/no-pp/platform_profile" \
     REDKU_SHELL_BIN="$shell_stub" "$helper" "$@"
@@ -55,6 +57,8 @@ rp_root() { # <fake-sysfs-root> <cfg> [args...]
   local root="$1" cfg="$2"; shift 2
   mkdir -p "$root/class/power_supply"
   REDKU_SYSFS_ROOT="$root" REDKU_POWER_SUPPLY_DIR="$root/class/power_supply" \
+    REDKU_ASPM_POLICY_FILE="${aspm_policy:-$root/module/pcie_aspm/parameters/policy}" \
+    REDKU_ASPM_LOCK_FILE="${aspm_lock:-$tmp/aspm-lock-unused}" \
     REDKU_POWER_CONFIG="$cfg" REDKU_ASSUME_LAPTOP=1 \
     REDKU_SHELL_BIN="$shell_stub" "$helper" "$@"
 }
@@ -84,7 +88,9 @@ mk_cpu() {
 # run the helper with the CPU seams pinned and battery/aspm neutralised.
 rpc() { # <cpu-dir> <pp-file|absent> <cfg> [args...]
   local cpu="$1" pp="$2" cfg="$3"; shift 3
-  REDKU_CPU_DIR="$cpu" REDKU_PLATFORM_PROFILE_FILE="$pp" REDKU_POWER_CONFIG="$cfg" \
+  REDKU_SYSFS_ROOT="${sysfs_root:-$tmp/no-sys}" \
+    REDKU_ASPM_LOCK_FILE="${aspm_lock:-$tmp/aspm-lock-unused}" \
+    REDKU_CPU_DIR="$cpu" REDKU_PLATFORM_PROFILE_FILE="$pp" REDKU_POWER_CONFIG="$cfg" \
     REDKU_POWER_SUPPLY_DIR="$nops" REDKU_ASPM_POLICY_FILE="$noaspm" \
     REDKU_SHELL_BIN="$shell_stub" "$helper" "$@"
 }
@@ -412,6 +418,50 @@ PATH="$stubN:$PATH" REDKU_CPU_DIR="$cpuO" \
   "$helper" apply-profile balanced \
   || fail "converged apply-profile did not exit 0"
 [[ ! -e $markerO ]] || fail "converged apply-profile invoked pkexec"
+
+# --- ASPM firmware lock + sysfs-disabled detection + rollback -------------------
+psF2="$tmp/psF2"; mk_batt "$psF2" 80 2>/dev/null || mk_batt "$psF2"
+aspmF2="$tmp/aspmF2/policy"; mk_aspm "$aspmF2" '[default] performance powersave'
+cfgF2="$tmp/cfgF2/power.json"; mkdir -p "$(dirname "$cfgF2")"
+printf '{"aspm":"powersave"}\n' >"$cfgF2"
+
+# Empty PCIe link/ groups: the kernel exposes the policy file but hides every
+# link control, so ASPM is not offered at all (and apply stays quiet).
+sysfs_root="$tmp/sys-aspm-disabled"
+mkdir -p "$sysfs_root/bus/pci/devices/0000:00:01.0/link"
+json="$(rp "$psF2" "$aspmF2" "$cfgF2" 1 status --json)"
+[[ $(jq -r .aspm_supported <<<"$json") == false ]] || fail "empty PCIe link groups still offered ASPM"
+rp "$psF2" "$aspmF2" "$cfgF2" 1 capabilities | jq -e 'has("aspm") | not' >/dev/null \
+  || fail "capabilities offered ASPM despite empty PCIe link groups"
+if rp "$psF2" "$aspmF2" "$cfgF2" 1 aspm set powersave >/dev/null 2>&1; then
+  fail "aspm set succeeded despite empty PCIe link groups"
+fi
+rp "$psF2" "$aspmF2" "$cfgF2" 1 apply || fail "apply errored with disabled ASPM sysfs"
+
+# Once the kernel exposes a link attribute, ASPM is offered again.
+: >"$sysfs_root/bus/pci/devices/0000:00:01.0/link/l1_aspm"
+json="$(rp "$psF2" "$aspmF2" "$cfgF2" 1 status --json)"
+[[ $(jq -r .aspm_supported <<<"$json") == true ]] || fail "PCIe link with l1_aspm hid ASPM"
+unset sysfs_root
+
+# A firmware lock recorded for this kernel/cmdline/BIOS hides ASPM too.
+aspm_lock="$tmp/aspm-locked"
+printf '%s|%s|\n' "$(uname -r)" "$(cat /proc/cmdline 2>/dev/null)" >"$aspm_lock"
+json="$(rp "$psF2" "$aspmF2" "$cfgF2" 1 status --json)"
+[[ $(jq -r .aspm_supported <<<"$json") == false ]] || fail "firmware-locked ASPM still offered"
+rm -f "$aspm_lock"
+unset aspm_lock
+
+# A refused escalated write puts power.json back as it was.
+printf '{"aspm":"performance"}\n' >"$cfgF2"
+chmod 0444 "$aspmF2"
+stubX="$tmp/stubX"; mkdir -p "$stubX"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$stubX/pkexec"; chmod +x "$stubX/pkexec"
+rc=0
+PATH="$stubX:$PATH" rp "$psF2" "$aspmF2" "$cfgF2" 1 aspm set powersave >/dev/null 2>&1 || rc=$?
+[[ $rc != 0 ]] || fail "refused aspm write exited 0"
+[[ $(cat "$cfgF2") == '{"aspm":"performance"}' ]] || fail "refused aspm write kept the new value in power.json: $(cat "$cfgF2")"
+chmod 0644 "$aspmF2"
 
 # --- the real user config was never created or modified -----------------------
 now="absent"; [[ -e $realcfg ]] && now="$(cksum <"$realcfg")"

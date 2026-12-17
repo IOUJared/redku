@@ -143,7 +143,7 @@ pub fn apply_scheme(mode: &str) -> Result<(), String> {
             let mut state = load_theme_state();
             state.scheme = String::new();
             state.follow_wallpaper = true;
-            save_theme_state(&state);
+            save_theme_state(&state)?;
             let store = crate::desktop::desktop_store_path()
                 .to_string_lossy()
                 .into_owned();
@@ -156,7 +156,7 @@ pub fn apply_scheme(mode: &str) -> Result<(), String> {
             let mut state = load_theme_state();
             state.scheme = mode.to_string();
             state.follow_wallpaper = false;
-            save_theme_state(&state);
+            save_theme_state(&state)?;
             let store = crate::desktop::desktop_store_path()
                 .to_string_lossy()
                 .into_owned();
@@ -194,7 +194,7 @@ pub fn current_gnome_accent() -> bool {
 pub fn apply_theme_apps(on: bool) -> Result<(), String> {
     let mut state = load_theme_state();
     state.theme_apps = Some(on);
-    save_theme_state(&state);
+    save_theme_state(&state)?;
     if let Some(pal) = read_palette(&ryoku_cache_dir().join("colors.json")) {
         render_apps(&pal);
     } else if !on {
@@ -216,7 +216,7 @@ pub fn apply_gtk_theme(mode: &str) -> Result<(), String> {
     }
     let mut state = load_theme_state();
     state.gtk_theme = mode.to_string();
-    save_theme_state(&state);
+    save_theme_state(&state)?;
     repaint_palette();
     Ok(())
 }
@@ -226,7 +226,7 @@ pub fn apply_gtk_theme(mode: &str) -> Result<(), String> {
 pub fn apply_gnome_accent(on: bool) -> Result<(), String> {
     let mut state = load_theme_state();
     state.gnome_accent = Some(on);
-    save_theme_state(&state);
+    save_theme_state(&state)?;
     repaint_palette();
     Ok(())
 }
@@ -337,9 +337,9 @@ pub fn load_theme_state() -> ThemeState {
     state
 }
 
-pub fn save_theme_state(state: &ThemeState) {
-    let value = serde_json::to_value(state).unwrap_or_else(|_| Value::Object(Map::new()));
-    let _ = crate::desktop::atomic_write_json(&theme_state_path(), &value, 0o644);
+pub fn save_theme_state(state: &ThemeState) -> Result<(), String> {
+    let value = serde_json::to_value(state).map_err(|err| err.to_string())?;
+    crate::desktop::atomic_write_json(&theme_state_path(), &value, 0o644)
 }
 
 pub fn cache_home() -> PathBuf {
@@ -523,7 +523,8 @@ mod tests {
             follow_wallpaper: true,
             scheme: String::new(),
             ..ThemeState::default()
-        });
+        })
+        .unwrap();
         assert_eq!(current_scheme(), "follow");
         let loaded = load_theme_state();
         assert!(loaded.follow_wallpaper);

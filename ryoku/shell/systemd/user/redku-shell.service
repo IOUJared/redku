@@ -2,8 +2,10 @@
 # the daemon supervises every surface, so it must itself be supervised
 Description=Redku shell daemon
 ConditionUser=!@system
-PartOf=redku-session.target
-After=redku-session.target
+# No PartOf=redku-session.target and no After= on it: the session
+# cutover restarts that target twice at login, and PartOf propagated
+# both restarts to this daemon (bar bounced ~20s after boot).
+After=graphical-session-pre.target dbus.service wayland-session-waitenv.service
 ConditionEnvironment=WAYLAND_DISPLAY
 # a config that cannot load would otherwise restart forever; stop and let
 # doctor report it instead (start-rate keys belong in [Unit]).
@@ -47,4 +49,4 @@ ManagedOOMPreference=avoid
 Slice=session.slice
 
 [Install]
-WantedBy=redku-session.target
+WantedBy=graphical-session-pre.target

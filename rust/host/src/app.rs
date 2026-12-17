@@ -99,6 +99,13 @@ pub struct Config {
     /// UID 0 (root) without tripping the `geteuid` default.
     pub uid_set: bool,
     pub uid: u32,
+    /// Asks a prewarmed Nautilus GApplication service to open its window.
+    /// None uses the session-bus implementation; tests inject a stub so a
+    /// unit test never pops a window on the developer's desktop.
+    pub role_activate: Option<Box<dyn Fn() -> bool>>,
+    /// Claims the parked Nautilus warm window (moves/focuses it) before a
+    /// files-role launch; tests inject a stub.
+    pub role_claim_parked: Option<Box<dyn Fn() -> bool>>,
     pub phone_modules_load_path: String,
     pub phone_modprobe_path: String,
     pub phone_state_path: String,
@@ -153,6 +160,8 @@ impl Config {
             turnstile_env_dir: String::new(),
             uid_set: false,
             uid: 0,
+            role_activate: None,
+            role_claim_parked: None,
             phone_modules_load_path: String::new(),
             phone_modprobe_path: String::new(),
             phone_state_path: String::new(),
@@ -201,6 +210,8 @@ pub struct App {
     user_service_dir: String,
     turnstile_env_dir: String,
     uid: u32,
+    role_activate: Box<dyn Fn() -> bool>,
+    role_claim_parked: Box<dyn Fn() -> bool>,
     phone_modules_load_path: String,
     phone_modprobe_path: String,
     phone_state_path: String,
@@ -267,6 +278,12 @@ impl App {
             } else {
                 geteuid()
             },
+            role_activate: cfg
+                .role_activate
+                .unwrap_or_else(|| Box::new(crate::role::activate_nautilus_service)),
+            role_claim_parked: cfg
+                .role_claim_parked
+                .unwrap_or_else(|| Box::new(crate::prewarm::claim_parked_nautilus)),
             phone_modules_load_path: defaulted(
                 cfg.phone_modules_load_path,
                 "/etc/modules-load.d/phone-v4l2loopback.conf",
@@ -296,6 +313,26 @@ impl App {
     /// Reads an environment variable; "" when unset, mirroring `os.Getenv`.
     pub fn getenv(&self, key: &str) -> String {
         (self.getenv)(key)
+    }
+
+    /// Asks the prewarmed file-manager service to open a window.
+    pub fn role_activate(&self) -> bool {
+        (self.role_activate)()
+    }
+
+    #[cfg(test)]
+    pub fn set_role_activate(&mut self, activate: impl Fn() -> bool + 'static) {
+        self.role_activate = Box::new(activate);
+    }
+
+    /// Moves and focuses the parked file-manager warm window, if any.
+    pub fn role_claim_parked(&self) -> bool {
+        (self.role_claim_parked)()
+    }
+
+    #[cfg(test)]
+    pub fn set_role_claim_parked(&mut self, claim: impl Fn() -> bool + 'static) {
+        self.role_claim_parked = Box::new(claim);
     }
 
     /// Reads the systemd runtime dir path.
@@ -836,7 +873,7 @@ struct AppOptions {
 /// the `__QUICKSHELL_CRASH_*` handles are inherited by the app launcher but
 /// must never leak into the launched desktop program, mirroring Go's
 /// `quickshellCrashEnvironment`.
-const QUICKSHELL_CRASH_ENVIRONMENT: [&str; 5] = [
+pub(crate) const QUICKSHELL_CRASH_ENVIRONMENT: [&str; 5] = [
     "__QUICKSHELL_CRASH_INFO_FD",
     "__QUICKSHELL_CRASH_DUMP_PID",
     "__QUICKSHELL_CRASH_DUMP_FD",
@@ -1004,7 +1041,7 @@ fn systemd_app_args(opts: &AppOptions, suffix: &str) -> Vec<String> {
 /// Removes the `__QUICKSHELL_CRASH_*` environment entries, returning their
 /// prior values for [`restore_app_environment`], mirroring Go's
 /// `scrubAppEnvironment`.
-fn scrub_app_environment() -> [Option<String>; 5] {
+pub(crate) fn scrub_app_environment() -> [Option<String>; 5] {
     let mut saved = [None, None, None, None, None];
     for (i, name) in QUICKSHELL_CRASH_ENVIRONMENT.iter().enumerate() {
         saved[i] = std::env::var(name).ok();
@@ -1015,7 +1052,7 @@ fn scrub_app_environment() -> [Option<String>; 5] {
 
 /// Restores the `__QUICKSHELL_CRASH_*` environment entries, mirroring Go's
 /// `restoreAppEnvironment`.
-fn restore_app_environment(saved: [Option<String>; 5]) {
+pub(crate) fn restore_app_environment(saved: [Option<String>; 5]) {
     for (i, name) in QUICKSHELL_CRASH_ENVIRONMENT.iter().enumerate() {
         match &saved[i] {
             Some(value) => std::env::set_var(name, value),

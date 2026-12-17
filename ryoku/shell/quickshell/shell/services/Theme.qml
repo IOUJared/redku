@@ -47,8 +47,12 @@ Singleton {
             return Scheme.previewRoles[key];
         if (namedScheme && namedScheme[key] !== undefined)
             return namedScheme[key];
-        if (matchWallpaper)
-            return Scheme[key];
+        if (matchWallpaper) {
+            if (Scheme.roles[key] !== undefined)
+                return Scheme.roles[key];
+            if (Scheme[key] !== undefined)
+                return Scheme[key];
+        }
         return base;
     }
 

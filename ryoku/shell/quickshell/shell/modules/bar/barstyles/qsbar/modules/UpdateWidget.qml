@@ -49,9 +49,13 @@ Item {
 
     // The system packages are the only lane this box has, so the glyph hands the
     // run to a terminal: sudo asks for the password there, and the steps stay
-    // readable while they happen.
+    // readable while they happen. The shell wrapper keeps the window open
+    // after the updater exits (success or failure) so the result stays
+    // readable instead of the window vanishing like a crash.
     function startUpdate() {
-        Spawn.runApp(["kitty", "-e", "redku", "update", "--system"], { label: "Redku update" })
+        Spawn.runApp(["kitty", "-e", "sh", "-c",
+            "redku update --system; rc=$?; echo; echo \"redku update exited $rc - press Enter to close\"; read -r _"],
+            { label: "Redku update" })
     }
 
     IconText {

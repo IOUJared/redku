@@ -948,10 +948,11 @@ fn package_version(package: &str) -> String {
     }
 }
 
-/// Builds the full roster against the live compositor. An enabled,
-/// installed, not-stale plugin is loaded here so its row carries the
-/// compositor's own verdict.
-pub fn plugin_roster_now(c: &dyn Compositor) -> PluginRoster {
+/// Builds the full roster against the live compositor. With `load`, an
+/// enabled, installed, not-stale plugin is loaded here so its row
+/// carries the compositor's own verdict; without it, nothing is loaded
+/// or rewritten and staleness is told from the build commit alone.
+pub fn plugin_roster_now(c: &dyn Compositor, load: bool) -> PluginRoster {
     let overrides = load_store(&desktop_store_path());
     let mut comp = live_compositor(c);
     let (hdr, hdr_tag) = headers_abi();
@@ -985,6 +986,7 @@ pub fn plugin_roster_now(c: &dyn Compositor) -> PluginRoster {
             &target,
             &loaded,
             comp.is_live,
+            load,
         ));
     }
     for receipt in local_receipts() {
@@ -999,6 +1001,7 @@ pub fn plugin_roster_now(c: &dyn Compositor) -> PluginRoster {
             &target,
             &loaded,
             comp.is_live,
+            load,
         ));
     }
     for path in hyprpm_copies() {
@@ -1029,6 +1032,7 @@ pub fn plugin_roster_now(c: &dyn Compositor) -> PluginRoster {
             &target,
             &loaded,
             comp.is_live,
+            load,
         ));
     }
     roster
@@ -1041,6 +1045,7 @@ fn describe_plugin(
     target: &HyprAbi,
     loaded: &HashMap<String, LoadedPlugin>,
     compositor_live: bool,
+    load: bool,
 ) -> PluginInfo {
     let bundled = bundled_by_id(&def.id).is_some();
     let mut info = PluginInfo {
@@ -1140,7 +1145,7 @@ fn describe_plugin(
             .map(|receipt| receipt.settings.clone())
             .unwrap_or_default();
         info.settings = detect_settings(c, &copy.path, is_loaded, &prior_settings);
-        if let (Some(receipt), true) = (&receipt, is_loaded) {
+        if let (Some(receipt), true) = (&receipt, is_loaded && load) {
             if !settings_equal(&receipt.settings, &info.settings) {
                 let mut updated = receipt.clone();
                 updated.settings = info.settings.clone().unwrap_or_default();
@@ -1169,6 +1174,23 @@ fn describe_plugin(
                 "{}. Rebuild it for this Hyprland.",
                 abi_diff(&copy.abi, target)
             );
+        }
+        // Inspect-only: never load. A hyprpm copy has no ABI receipt, so
+        // pick_copy trusts it; the commit baked into the .so still tells
+        // a compositor update from a build that matches.
+        (_, _, _, true) if !load => {
+            let other = crate::config_plugins_build::foreign_hyprland(&copy.path, &target.commit);
+            if other.is_empty() {
+                info.status = "ready".to_string();
+                info.detail = "Enabled; loads when the compositor starts.".to_string();
+            } else {
+                info.status = "stale".to_string();
+                info.detail = format!(
+                    "Built for Hyprland {}, running {}. Rebuild it for this Hyprland.",
+                    short_commit(&other),
+                    short_commit(&target.commit)
+                );
+            }
         }
         (_, _, _, true) => match hyprctl_plugin_load(c, &copy.path) {
             Err(err) => {

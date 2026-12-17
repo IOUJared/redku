@@ -3,23 +3,46 @@
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 use crate::daemon::sock_path;
 
+/// How long a keybind client waits for the daemon socket to appear or start
+/// accepting after login. Hyprland can run a keybind before the user service
+/// has bound its socket; failing immediately there swallowed the press.
+const CONNECT_WAIT: Duration = Duration::from_millis(1500);
+const CONNECT_STEP: Duration = Duration::from_millis(20);
+
 pub fn send_command(line: &str) -> Result<(), String> {
-    let conn = UnixStream::connect(sock_path());
-    let mut conn = match conn {
-        Ok(conn) => conn,
-        Err(_) => {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            if fields.first() == Some(&"powerprofiles") {
-                return crate::nightlight::direct_powerprofiles_cli(&fields[1..]);
+    send_command_at(&sock_path(), line, CONNECT_WAIT)
+}
+
+pub(crate) fn send_command_at(path: &Path, line: &str, wait: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + wait;
+    let mut conn = loop {
+        match UnixStream::connect(path) {
+            Ok(conn) => break conn,
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotFound
+                        | std::io::ErrorKind::ConnectionRefused
+                        | std::io::ErrorKind::WouldBlock
+                ) && Instant::now() < deadline =>
+            {
+                std::thread::sleep(CONNECT_STEP);
             }
-            return Err(format!(
-                "daemon not reachable at {} (is `redku-shell daemon` running?)",
-                sock_path().display()
-            ));
+            Err(_) => {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                if fields.first() == Some(&"powerprofiles") {
+                    return crate::nightlight::direct_powerprofiles_cli(&fields[1..]);
+                }
+                return Err(format!(
+                    "daemon not reachable at {} (is `redku-shell daemon` running?)",
+                    path.display()
+                ));
+            }
         }
     };
     // Generous: a reload waits for the surface to come back and report.
@@ -44,4 +67,64 @@ pub fn send_command(line: &str) -> Result<(), String> {
         println!("{resp}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::net::UnixListener;
+
+    fn wait_for_line(stream: &mut UnixStream) -> String {
+        let mut line = String::new();
+        let mut byte = [0u8; 1];
+        while stream.read(&mut byte).unwrap() == 1 {
+            if byte[0] == b'\n' {
+                break;
+            }
+            line.push(byte[0] as char);
+        }
+        line
+    }
+
+    #[test]
+    fn connect_waits_for_a_starting_daemon() {
+        let dir = std::env::temp_dir().join(format!(
+            "redku-client-wait-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("redku-shell.sock");
+        let server_path = path.clone();
+        let server = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            let listener = UnixListener::bind(&server_path).unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
+            assert_eq!(wait_for_line(&mut stream), "launcher");
+            stream.write_all(b"ok\n").unwrap();
+        });
+        let started = Instant::now();
+        send_command_at(&path, "launcher", Duration::from_millis(800)).unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(100));
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_daemon_reports_error_within_the_wait_budget() {
+        let dir = std::env::temp_dir().join(format!(
+            "redku-client-none-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("redku-shell.sock");
+        let started = Instant::now();
+        let err = send_command_at(&path, "launcher", Duration::from_millis(60)).unwrap_err();
+        assert!(err.contains("daemon not reachable"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

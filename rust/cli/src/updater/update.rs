@@ -107,7 +107,9 @@ pub(crate) const REDKU_OVERWRITE_GLOB: &str = "/usr/bin/redku-*,\
 /usr/lib/udev/rules.d/*redku*.rules,\
 /usr/local/share/applications/mimeapps.list,\
 /usr/lib/environment.d/*redku*,\
-/usr/share/redku/xdg/dbus-1/services/*";
+/usr/share/redku/xdg/dbus-1/services/*,\
+/usr/share/redku/brand/*,\
+/usr/share/redku/npmrc";
 
 /// An update failure: plain (main prints it and exits 1) or already
 /// shown in full by the console (main exits 1 silently).
@@ -2905,6 +2907,18 @@ mod tests {
 
     use super::*;
     use crate::sys::testenv::{env_lock, temp_dir, EnvGuard};
+
+    #[test]
+    fn overwrite_glob_covers_seeded_share_payloads() {
+        // stage.sh seeds these unowned on a fresh box (brand art, npmrc);
+        // the first (re)install must be able to overwrite them.
+        for want in ["/usr/share/redku/brand/*", "/usr/share/redku/npmrc"] {
+            assert!(
+                REDKU_OVERWRITE_GLOB.split(',').any(|g| g.trim() == want),
+                "overwrite glob missing {want}: {REDKU_OVERWRITE_GLOB}"
+            );
+        }
+    }
 
     #[test]
     fn update_lock_excludes_a_second_holder() {

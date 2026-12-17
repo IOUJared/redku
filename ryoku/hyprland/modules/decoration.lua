@@ -68,8 +68,11 @@ hl.config({
     screen_shader    = screen_shader,
     shadow           = {
       enabled      = not no_shadow,
-      range        = 45,
-      render_power = 4,
+      -- range 45 -> 20, power 4 -> 3: a blurred quad per floating
+      -- window/layer every frame; 45 was a very large footprint at
+      -- 1440p/540Hz for a barely visible softer edge.
+      range        = 20,
+      render_power = 3,
       color        = 0xd10a0807,
     },
     blur             = {

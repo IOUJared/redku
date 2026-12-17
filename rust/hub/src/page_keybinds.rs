@@ -263,6 +263,12 @@ struct LegendBind {
     unhonored: String,
     #[serde(default)]
     disabled: bool,
+    /// The bind can move but never be switched off (Settings).
+    #[serde(rename = "noDisable", default)]
+    no_disable: bool,
+    /// The shipped chord as the active layout sends it (AZERTY minus).
+    #[serde(rename = "layoutChord", default)]
+    layout_chord: String,
 }
 
 impl LegendBind {
@@ -311,6 +317,57 @@ fn norm_keys(s: &str) -> String {
         .collect();
     out.sort();
     out.join("+")
+}
+
+fn effective_in(rebinds: &BTreeMap<String, String>, def_combo: &str) -> String {
+    match rebinds.get(def_combo) {
+        Some(chosen) if !chosen.is_empty() => chosen.clone(),
+        _ => def_combo.to_string(),
+    }
+}
+
+/// The listed shortcut that holds exactly `chord` and can move off it.
+fn swap_partner_in(
+    categories: &[LegendCategory],
+    rebinds: &BTreeMap<String, String>,
+    disabled: &[String],
+    def_combo: &str,
+    chord: &str,
+) -> Option<String> {
+    let norm = norm_keys(chord);
+    for cat in categories {
+        for bind in &cat.binds {
+            if bind.combo == def_combo || bind.is_custom() {
+                continue;
+            }
+            if !bind.rebindable || disabled.iter().any(|c| c == &bind.combo) {
+                continue;
+            }
+            if norm_keys(&effective_in(rebinds, &bind.combo)) == norm {
+                return Some(bind.combo.clone());
+            }
+        }
+    }
+    None
+}
+
+/// Trades two binds' chords in the rebind map: `def_combo` takes the
+/// other's effective chord, the other takes `mine` (def's chord from
+/// before the recording that landed on the other's chord).
+fn apply_swap(
+    rebinds: &mut BTreeMap<String, String>,
+    def_combo: &str,
+    other_combo: &str,
+    mine: &str,
+) {
+    let theirs = effective_in(rebinds, other_combo);
+    for (def, chord) in [(def_combo, theirs), (other_combo, mine.to_string())] {
+        if chord.is_empty() || chord == def {
+            rebinds.remove(def);
+        } else {
+            rebinds.insert(def.to_string(), chord);
+        }
+    }
 }
 
 fn is_family_chord(chord: &str) -> bool {
@@ -375,6 +432,7 @@ fn cap_token(tok: &str) -> String {
         "equal" => "=",
         "bracketleft" => "[",
         "bracketright" => "]",
+        "parenright" => ")",
         "mouse:272" => "LMB",
         "mouse:273" => "RMB",
         "mouse_up" => "Scroll Up",
@@ -567,6 +625,36 @@ const ACTION_OPTS: &[(&str, &str)] = &[
     ("togglefloating", "Toggle floating"),
 ];
 
+/// The saved legend row's label for a custom bind, word for word as
+/// the provider writes it (legend.rs `custom_label`): the row's
+/// action and command in one string, so it tells whether a stored
+/// reason still applies. Display translates it where it paints.
+fn custom_row_label(action: &str, value: &str) -> String {
+    let value = value.trim();
+    match action {
+        "exec" | "" => format!("Run: {value}"),
+        "close" => "Close window".to_string(),
+        "fullscreen" => "Fullscreen".to_string(),
+        "togglefloating" => "Float or tile".to_string(),
+        "workspace" => format!("Focus workspace {value}"),
+        "movetoworkspace" => format!("Send to workspace {value}"),
+        "movetoworkspacesilent" => format!("Send to workspace {value} quietly"),
+        other => {
+            let mut chars = other.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        }
+    }
+}
+
+/// A stored "not on" reason travels only while the row still is the
+/// bind the provider saw: same label (action + command) and chord.
+fn unhonored_still_applies(was: &LegendBind, label: &str, keys: &str) -> bool {
+    !was.unhonored.is_empty() && was.desc == label && norm_keys(&was.combo) == norm_keys(keys)
+}
+
 fn action_label(key: &str) -> String {
     ACTION_OPTS
         .iter()
@@ -659,6 +747,10 @@ pub struct KeybindsPage {
     recording: Option<RecordTarget>,
     record_need_number: bool,
     record_handle: FocusHandle,
+    /// (def, other-def, def's chord before the recording) offered for
+    /// a one-step swap after a recording landed on a chord another
+    /// shipped bind already holds.
+    pending_swap: Option<(String, String, String)>,
 }
 
 impl KeybindsPage {
@@ -711,6 +803,7 @@ impl KeybindsPage {
             recording: None,
             record_need_number: false,
             record_handle: cx.focus_handle(),
+            pending_swap: None,
         };
         page.reload(cx);
         page
@@ -1149,6 +1242,13 @@ impl KeybindsPage {
     fn reset_bind(&mut self, cx: &mut Context<Self>, def_combo: &str) {
         self.sync_custom(cx);
         self.set_rebind(def_combo, "");
+        if self
+            .pending_swap
+            .as_ref()
+            .is_some_and(|(pending_def, _, _)| pending_def == def_combo)
+        {
+            self.pending_swap = None;
+        }
         cx.notify();
     }
 
@@ -1172,7 +1272,33 @@ impl KeybindsPage {
 
     // -- chord recorder -----------------------------------------------------------------
 
+    /// The shipped bind holding `chord` right now, when it can trade
+    /// keys: rebindable, not switched off, and not this bind itself.
+    fn swap_partner_for(&self, def_combo: &str, chord: &str) -> Option<String> {
+        swap_partner_in(
+            &self.categories,
+            &self.rebinds,
+            &self.disabled,
+            def_combo,
+            chord,
+        )
+    }
+
+    /// Trades the two binds' chords in one store change, so the
+    /// page's single save (and its undo) covers both.
+    fn swap_binds(&mut self, def_combo: &str, other_combo: &str, mine: &str) {
+        apply_swap(&mut self.rebinds, def_combo, other_combo, mine);
+        if self
+            .pending_swap
+            .as_ref()
+            .is_some_and(|(d, _, _)| d == def_combo)
+        {
+            self.pending_swap = None;
+        }
+    }
+
     fn start_record(&mut self, target: RecordTarget, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_swap = None;
         self.recording = Some(target);
         self.record_need_number = false;
         let handle = self.record_handle.clone();
@@ -1230,7 +1356,10 @@ impl KeybindsPage {
                 }
             }
             RecordTarget::Shipped(def) => {
+                let mine_old = self.effective_combo(&def);
+                let partner = self.swap_partner_for(&def, chord);
                 self.set_rebind(&def, chord);
+                self.pending_swap = partner.map(|other| (def.clone(), other, mine_old));
             }
         }
         self.stop_record();
@@ -2052,7 +2181,7 @@ impl KeybindsPage {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let combo = bind.combo.clone();
-        let off = self.is_disabled(&combo);
+        let off = !bind.no_disable && self.is_disabled(&combo);
         let rebound = self.is_rebound(&combo);
         let unhonored = !bind.unhonored.is_empty();
         let custom = bind.is_custom();
@@ -2067,7 +2196,13 @@ impl KeybindsPage {
         } else {
             match &bind.keys {
                 Some(keys) => keys.clone(),
-                None => combo_to_caps(&self.effective_combo(&combo)),
+                None => {
+                    if bind.layout_chord.is_empty() {
+                        combo_to_caps(&self.effective_combo(&combo))
+                    } else {
+                        combo_to_caps(&bind.layout_chord)
+                    }
+                }
             }
         };
 
@@ -2119,9 +2254,24 @@ impl KeybindsPage {
                 ),
             );
         }
-        if bind.rebindable && !custom {
+        if bind.rebindable && !custom && !bind.no_disable {
             let def = combo.clone();
-            controls =
+            let swap_offer = self
+                .pending_swap
+                .as_ref()
+                .filter(|(pending_def, _, _)| *pending_def == combo)
+                .map(|(_, other, mine)| (other.clone(), mine.clone()));
+            controls = if let Some((other, mine)) = swap_offer {
+                let def_click = def.clone();
+                controls.child(
+                    ghost_button(Self::quality_id("kb-swap", index, 2), "Swap").on_click(
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.swap_binds(&def_click, &other, &mine);
+                            cx.notify();
+                        }),
+                    ),
+                )
+            } else {
                 controls.child(
                     ghost_button(
                         Self::quality_id("kb-toggle", index, 2),
@@ -2130,7 +2280,8 @@ impl KeybindsPage {
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         this.toggle_bind_disabled(cx, &def)
                     })),
-                );
+                )
+            };
         }
 
         let mut tags = div().flex().gap_1().items_center();
@@ -2276,7 +2427,27 @@ impl KeybindsPage {
             };
             card = card.child(div().text_size(px(12.)).text_color(rgba(TEXT)).child(note));
         }
+        if let Some(reason) = self.custom_unhonored_reason(index, row) {
+            card = card.child(div().text_size(px(12.)).text_color(rgba(DIM)).child(reason));
+        }
         card
+    }
+
+    /// The provider's saved reason for this custom row, while the row
+    /// still is the bind it saw (label and chord unchanged).
+    fn custom_unhonored_reason(&self, index: usize, row: &CustomRow) -> Option<String> {
+        let id = format!("custom.{index}");
+        let was = self
+            .categories
+            .iter()
+            .flat_map(|cat| cat.binds.iter())
+            .find(|bind| bind.id == id)?;
+        let label = custom_row_label(&row.action(), &str_field(&row.raw, "value"));
+        if unhonored_still_applies(was, &label, &row.keys()) {
+            Some(was.unhonored.clone())
+        } else {
+            None
+        }
     }
 
     fn shortcuts_body(&self, query: &str, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2862,6 +3033,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unhonored_reason_only_while_label_and_chord_match() {
+        let was = LegendBind {
+            id: "custom.0".to_string(),
+            desc: "Close window".to_string(),
+            combo: "SUPER + J".to_string(),
+            unhonored: "Hyprland has no bind action for \"close\".".to_string(),
+            ..LegendBind::default()
+        };
+        // Unchanged bind: the reason still applies.
+        assert!(unhonored_still_applies(&was, "Close window", "super+j"));
+        // Same keys, new command/action (saved close turned exec):
+        // the stale close reason must not travel.
+        assert!(!unhonored_still_applies(&was, "Run: kitty", "SUPER + J"));
+        // Same label, re-chorded this session: no reason.
+        assert!(!unhonored_still_applies(&was, "Close window", "SUPER + K"));
+        // No stored reason: nothing to carry.
+        let plain = LegendBind {
+            unhonored: String::new(),
+            ..was.clone()
+        };
+        assert!(!unhonored_still_applies(
+            &plain,
+            "Close window",
+            "SUPER + J"
+        ));
+
+        // Labels mirror the provider's legend wording exactly.
+        assert_eq!(custom_row_label("exec", " kitty "), "Run: kitty");
+        assert_eq!(custom_row_label("", "kitty"), "Run: kitty");
+        assert_eq!(custom_row_label("close", ""), "Close window");
+        assert_eq!(custom_row_label("togglefloating", ""), "Float or tile");
+        assert_eq!(custom_row_label("workspace", "3"), "Focus workspace 3");
+        assert_eq!(
+            custom_row_label("movetoworkspacesilent", "3"),
+            "Send to workspace 3 quietly"
+        );
+    }
+
+    #[test]
     fn exec_to_command_strips_field_codes() {
         assert_eq!(exec_to_command("kitty %f"), "kitty");
         assert_eq!(
@@ -2874,6 +3084,63 @@ mod tests {
             "env FOO=bar app --flag=%f"
         );
         assert_eq!(exec_to_command(""), "");
+    }
+
+    #[test]
+    fn swap_partner_and_apply_swap_cases() {
+        let bind = |combo: &str, rebindable: bool| LegendBind {
+            combo: combo.to_string(),
+            rebindable,
+            kind: "shell".to_string(),
+            ..LegendBind::default()
+        };
+        let categories = vec![LegendCategory {
+            name: "Shell".to_string(),
+            binds: vec![
+                bind("SUPER + A", true),
+                bind("SUPER + B", true),
+                bind("SUPER + C", false),
+            ],
+        }];
+        let mut rebinds = BTreeMap::new();
+        // B holds SUPER + B by default; recording it onto A can swap.
+        assert_eq!(
+            swap_partner_in(&categories, &rebinds, &[], "SUPER + A", "super+b"),
+            Some("SUPER + B".to_string())
+        );
+        // Not rebindable, disabled, self, and unheld chords never swap.
+        assert_eq!(
+            swap_partner_in(&categories, &rebinds, &[], "SUPER + A", "SUPER + C"),
+            None
+        );
+        assert_eq!(
+            swap_partner_in(
+                &categories,
+                &rebinds,
+                &["SUPER + B".to_string()],
+                "SUPER + A",
+                "SUPER + B"
+            ),
+            None
+        );
+        assert_eq!(
+            swap_partner_in(&categories, &rebinds, &[], "SUPER + A", "SUPER + A"),
+            None
+        );
+        assert_eq!(
+            swap_partner_in(&categories, &rebinds, &[], "SUPER + A", "SUPER + Z"),
+            None
+        );
+
+        // A records onto B's chord (mine_old = SUPER + A), then the
+        // trade gives B the old A chord.
+        rebinds.insert("SUPER + A".to_string(), "SUPER + B".to_string());
+        apply_swap(&mut rebinds, "SUPER + A", "SUPER + B", "SUPER + A");
+        assert_eq!(effective_in(&rebinds, "SUPER + A"), "SUPER + B");
+        assert_eq!(effective_in(&rebinds, "SUPER + B"), "SUPER + A");
+        // Swapping back restores the shipped chords (entries removed).
+        apply_swap(&mut rebinds, "SUPER + A", "SUPER + B", "SUPER + B");
+        assert!(rebinds.is_empty(), "{rebinds:?}");
     }
 
     #[test]

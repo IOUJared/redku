@@ -89,7 +89,36 @@ Singleton {
     readonly property int styleNotificationMs: 0
 
     function styleOwns(surface) {
+        switch (surface) {
+        case "launcher": return styleOwnsLauncher
+        case "power": return styleOwnsPower
+        case "clipboard": return styleOwnsClipboard
+        }
         return false
+    }
+
+    // Where a surface request for `surface` must go:
+    //   "forward"      the GPUI shell-ui owns it; run `redku-shell <surface>`
+    //   "quicksettings" the power-menu rollback (open the Hub) when shell-ui is off
+    //   "toggle"       run the in-process QML transition (Hub, keys, overview...)
+    //   ""             not a shell surface request
+    // Shared by the global-shortcut bus and the daemon IPC openSurface entry so
+    // both paths route a surface to exactly one owner.
+    function surfaceRoute(surface) {
+        switch (surface) {
+        case "power":
+            return styleOwnsPower ? "forward" : "quicksettings"
+        case "launcher":
+        case "clipboard":
+            return styleOwns(surface) ? "forward" : "toggle"
+        case "barToggle":
+        case "overview":
+        case "settings":
+        case "cheatsheet":
+        case "screenshot":
+            return "toggle"
+        }
+        return ""
     }
 
     // clipboard: geometry and corner treatment for the bottom-centred history

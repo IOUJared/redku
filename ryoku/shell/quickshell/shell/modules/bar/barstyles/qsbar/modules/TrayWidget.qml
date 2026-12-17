@@ -36,6 +36,7 @@ Item {
 
                 Image {
                     anchors.centerIn: parent
+                    asynchronous: true
                     source: modelData.iconPath ? "file://" + modelData.iconPath : (modelData.iconName ? Icons.path(modelData.iconName, true) : "")
                     sourceSize.width: 14
                     sourceSize.height: 14

@@ -17,8 +17,10 @@ Item {
     readonly property int percent: root.systemMemPercent
     readonly property real usedGiB: root.systemMemUsedGiB
     readonly property real totalGiB: root.systemMemTotalGiB
-    readonly property string usedLabel: String(Math.round(usedGiB)).padStart(2, '0') + "G"
-    readonly property string tooltipText: usedGiB.toFixed(1) + "/" + totalGiB.toFixed(0) + "G"
+    readonly property string usedLabel: usedGiB >= 1
+        ? Math.round(usedGiB) + " GB"
+        : Math.round(usedGiB * 1024) + " MB"
+    readonly property string tooltipText: "RAM " + usedGiB.toFixed(1) + " / " + totalGiB.toFixed(0) + " GB used"
     readonly property color contentColor: root.widgetContentColor("G20", root.widgetIconColor)
 
     Row {

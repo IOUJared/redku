@@ -863,7 +863,7 @@ fn users_set_limit(app: &mut App, args: &[String]) -> i32 {
     if !is_btrfs_subvolume(app, &target.home) {
         return users_fail(
             app,
-            redku_i18n::t("This account's home is not a Btrfs subvolume."),
+            redku_i18n::t("This account's home folder is not its own Btrfs subvolume, so it cannot have a storage limit."),
         );
     }
     if let Err(err) = ensure_user_quota(app) {
@@ -1304,7 +1304,10 @@ fn user_storage(app: &mut App, home: &str, caps: &UsersStorageCapability) -> Use
     if qgroup_id.is_empty() {
         return UsersStorage {
             supported: false,
-            reason: redku_i18n::t("This home is not a Btrfs subvolume.").to_string(),
+            reason: redku_i18n::t(
+                "Storage limits need this home folder to be its own Btrfs subvolume.",
+            )
+            .to_string(),
             used_bytes: 0,
             limit_bytes: 0,
         };

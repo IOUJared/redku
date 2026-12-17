@@ -268,104 +268,200 @@ fn phone_enable(app: &mut App) -> i32 {
         }
         install_packages.push(name.clone());
     }
+    let mut touched: Vec<String> = vec![
+        app.phone_state_path().to_string(),
+        app.phone_modules_load_path().to_string(),
+        app.phone_modprobe_path().to_string(),
+    ];
+    touched.extend(phone_legacy_config_paths(app));
+    if manager == PackageManager::DNF {
+        touched.extend(phone_copr_paths(app));
+    }
+    let before = match read_phone_files(&touched) {
+        Ok(files) => files,
+        Err(err) => return app.failf("read phone configuration: %v", &[&err]),
+    };
+    let mut installed = false;
+    // phone_fail puts back every file this run touched and removes the
+    // packages it installed, so a failed enable leaves the machine as
+    // it found it. A package that will not go stays in the record, so
+    // turning the phone off removes it.
+    macro_rules! fail {
+        ($cause:expr) => {
+            phone_fail(app, $cause, &before, &missing, installed)
+        };
+    }
     if manager == PackageManager::DNF {
         if let Err(err) = write_phone_copr_files(app) {
-            return app.failf("configure phone repositories: %v", &[&err]);
+            return fail!(format!("configure phone repositories: {err}"));
         }
     }
     if let Err(err) = write_phone_state(app, &missing) {
-        if manager == PackageManager::DNF {
-            for path in phone_copr_paths(app) {
-                let _ = fs::remove_file(path);
-            }
-        }
-        return app.failf("record phone packages: %v", &[&err]);
+        return fail!(format!("record phone packages: {err}"));
     }
     if !install_packages.is_empty() {
         let mut pkg_args: Vec<String> = vec!["pkg".to_string(), "install".to_string()];
         pkg_args.extend(install_packages.iter().cloned());
         let code = package_verb(app, &pkg_args);
-        // Note: Go's rollback is `phoneDisable` — invoked below on failure paths.
         if code != EXIT_OK {
-            let _ = phone_disable(app);
-            return code;
+            return fail!(format!("install phone packages: exit {code}"));
         }
+        installed = true;
     }
     let (compatible, version) = phone_scrcpy_compatible(app);
     if !compatible {
-        let _ = phone_disable(app);
         if version.is_empty() {
-            return app.failf("scrcpy 2.2 or newer is required", &[]);
+            return fail!("scrcpy 2.2 or newer is required".to_string());
         }
-        return app.failf("scrcpy 2.2 or newer is required; found %s", &[&version]);
+        return fail!(format!("scrcpy 2.2 or newer is required; found {version}"));
     }
     if let Err(err) = remove_phone_legacy_config(app) {
-        let _ = phone_disable(app);
-        return app.failf("remove legacy phone module config: %v", &[&err]);
+        return fail!(format!("remove legacy phone module config: {err}"));
     }
     if let Err(err) = write_phone_file(app.phone_modules_load_path(), PHONE_MODULES_LOAD) {
-        let _ = phone_disable(app);
-        return app.failf(
-            "write %s: %v",
-            &[&app.phone_modules_load_path().to_string(), &err],
-        );
+        return fail!(format!(
+            "write {}: {err}",
+            app.phone_modules_load_path().to_string()
+        ));
     }
     if let Err(err) = write_phone_file(app.phone_modprobe_path(), PHONE_MODPROBE) {
-        let _ = phone_disable(app);
-        return app.failf(
-            "write %s: %v",
-            &[&app.phone_modprobe_path().to_string(), &err],
-        );
+        return fail!(format!(
+            "write {}: {err}",
+            app.phone_modprobe_path().to_string()
+        ));
     }
     let result = app.run("modprobe", &["v4l2loopback"]);
     if result.code != 0 {
-        let _ = phone_disable(app);
-        return app.failf("load v4l2loopback: exit %d", &[&result.code]);
+        return fail!(format!("load v4l2loopback: exit {}", result.code));
     }
     EXIT_OK
 }
 
+/// Undoes a failed enable: removes the packages this run installed
+/// (a refusal keeps the state record that names them), then puts every
+/// touched file back as it was.
+fn phone_fail(
+    app: &mut App,
+    cause: String,
+    before: &[PhoneFile],
+    missing: &[String],
+    installed: bool,
+) -> i32 {
+    let mut left: Vec<String> = Vec::new();
+    let mut restore: &[PhoneFile] = before;
+    if installed && !missing.is_empty() {
+        let mut pkg_args: Vec<String> = vec!["pkg".to_string(), "remove".to_string()];
+        pkg_args.extend(missing.iter().cloned());
+        if package_verb(app, &pkg_args) != EXIT_OK {
+            left.push(format!(
+                "{} stay installed; turning the phone off removes them",
+                missing.join(", ")
+            ));
+            // Keep the record that names them (state file is first).
+            restore = &before[1..];
+        }
+    }
+    for file in restore {
+        if let Err(err) = file.restore() {
+            left.push(err);
+        }
+    }
+    if left.is_empty() {
+        app.failf("%s; nothing was changed", &[&cause])
+    } else {
+        app.failf("%s; left behind: %s", &[&cause, &left.join("; ")])
+    }
+}
+
+/// One file phone enable may write or remove, as it was before.
+struct PhoneFile {
+    path: String,
+    body: String,
+    exists: bool,
+}
+
+fn read_phone_files(paths: &[String]) -> Result<Vec<PhoneFile>, String> {
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        match fs::read_to_string(path) {
+            Ok(body) => files.push(PhoneFile {
+                path: path.clone(),
+                body,
+                exists: true,
+            }),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => files.push(PhoneFile {
+                path: path.clone(),
+                body: String::new(),
+                exists: false,
+            }),
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    Ok(files)
+}
+
+impl PhoneFile {
+    fn restore(&self) -> Result<(), String> {
+        let result = if self.exists {
+            write_phone_file(&self.path, &self.body)
+        } else {
+            match fs::remove_file(&self.path) {
+                Ok(()) => Ok(()),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(err) => Err(err.to_string()),
+            }
+        };
+        result.map_err(|err| format!("{} could not be put back: {err}", self.path))
+    }
+}
+
+/// Removes the recorded packages before any configuration, so a
+/// refused removal leaves the phone set up exactly as it was.
 fn phone_disable(app: &mut App) -> i32 {
     let manager = match detect_package_manager(app) {
         Ok(m) => m,
         Err(err) => return app.failf("%v", &[&err]),
     };
-    let mut config_paths = vec![
-        app.phone_modules_load_path().to_string(),
-        app.phone_modprobe_path().to_string(),
-    ];
-    config_paths.extend(phone_legacy_config_paths(app));
-    for path in &config_paths {
-        match fs::remove_file(path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return app.failf("remove %s: %v", &[path, &e.to_string()]),
-        }
-    }
-    let _ = app.run("modprobe", &["-r", "v4l2loopback"]);
     let packages = match read_phone_state(app) {
         Ok(p) => p,
         Err(err) => return app.failf("read phone package record: %v", &[&err]),
     };
+    let unloaded = app.run("modprobe", &["-r", "v4l2loopback"]).code == 0;
     if !packages.is_empty() {
         let mut pkg_args: Vec<String> = vec!["pkg".to_string(), "remove".to_string()];
         pkg_args.extend(packages.iter().cloned());
         let code = package_verb(app, &pkg_args);
         if code != EXIT_OK {
-            return code;
+            if unloaded && app.run("modprobe", &["v4l2loopback"]).code != 0 {
+                return app.failf(
+                    "remove phone packages: exit %d; the phone stays set up, but its virtual camera is unloaded until the next restart",
+                    &[&code],
+                );
+            }
+            return app.failf(
+                "remove phone packages: exit %d; the phone stays set up as before",
+                &[&code],
+            );
         }
     }
-    if let Err(e) = fs::remove_file(app.phone_state_path()) {
-        if e.kind() != io::ErrorKind::NotFound {
-            return app.failf("remove phone package record: %v", &[&e.to_string()]);
-        }
-    }
+    let mut paths: Vec<String> = vec![
+        app.phone_modules_load_path().to_string(),
+        app.phone_modprobe_path().to_string(),
+    ];
+    paths.extend(phone_legacy_config_paths(app));
+    paths.push(app.phone_state_path().to_string());
     if manager == PackageManager::DNF {
-        for path in phone_copr_paths(app) {
-            if let Err(e) = fs::remove_file(&path) {
-                if e.kind() != io::ErrorKind::NotFound {
-                    return app.failf("remove %s: %v", &[&path, &e.to_string()]);
-                }
+        paths.extend(phone_copr_paths(app));
+    }
+    for path in &paths {
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return app.failf(
+                    "the phone packages are removed, but %s could not be removed: %v",
+                    &[path, &e.to_string()],
+                );
             }
         }
     }
@@ -1041,6 +1137,100 @@ mod tests {
             fs::read_to_string(&state_path).unwrap(),
             "android-tools\nkdeconnect\nscrcpy\n"
         );
+    }
+
+    #[test]
+    fn failed_enable_restores_only_what_it_touched() {
+        let root = temp_dir("phone-enable-rollback");
+        let modules_dir = root.join("modules-load.d");
+        let modprobe_dir = root.join("modprobe.d");
+        fs::create_dir_all(&modules_dir).unwrap();
+        fs::create_dir_all(&modprobe_dir).unwrap();
+        let modules = modules_dir.join("phone-v4l2loopback.conf");
+        let modprobe = modprobe_dir.join("phone-v4l2loopback.conf");
+        fs::write(&modules, "OLD-MODULES\n").unwrap();
+        // An earlier setup's record: must survive someone else's failure.
+        let state_path = root.join("phone-packages");
+        fs::write(&state_path, "scrcpy\nkdeconnect\n").unwrap();
+
+        let runner = FakeRunner::new();
+        runner.set_answer(|command: &Command| match argv(command).as_str() {
+            "scrcpy --version" => Result {
+                code: 0,
+                output: "scrcpy 3.3\n".to_string(),
+                ..Result::default()
+            },
+            "modprobe v4l2loopback" => Result {
+                code: 1,
+                ..Result::default()
+            },
+            _ => Result::default(),
+        });
+        let (mut app, _, stderr) = test_app(runner, &[("REDKU_HOST_PKGMGR", "pacman")]);
+        app.set_phone_modules_load_path(modules.to_string_lossy().into_owned());
+        app.set_phone_modprobe_path(modprobe.to_string_lossy().into_owned());
+        app.set_phone_state_path(state_path.to_string_lossy().into_owned());
+        app.set_kernel_modules_dir(phone_kernel_modules(&[]).to_string_lossy().into_owned());
+
+        let code = phone_verb(&mut app, &["phone".to_string(), "enable".to_string()]);
+        assert_ne!(code, EXIT_OK, "{}", stderr.text());
+        assert!(
+            stderr.text().contains("nothing was changed"),
+            "{}",
+            stderr.text()
+        );
+        assert_eq!(fs::read_to_string(&modules).unwrap(), "OLD-MODULES\n");
+        assert!(!modprobe.exists(), "failed enable left its modprobe file");
+        assert_eq!(
+            fs::read_to_string(&state_path).unwrap(),
+            "scrcpy\nkdeconnect\n",
+            "failed enable rewrote an earlier setup's package record"
+        );
+    }
+
+    #[test]
+    fn disable_refused_package_removal_keeps_the_setup() {
+        let root = temp_dir("phone-disable-refused");
+        let modules_dir = root.join("modules-load.d");
+        let modprobe_dir = root.join("modprobe.d");
+        let modules = modules_dir.join("phone-v4l2loopback.conf");
+        let modprobe = modprobe_dir.join("phone-v4l2loopback.conf");
+        fs::create_dir_all(&modules_dir).unwrap();
+        fs::create_dir_all(&modprobe_dir).unwrap();
+        fs::write(&modules, "phone\n").unwrap();
+        fs::write(&modprobe, "phone\n").unwrap();
+        let state_path = root.join("phone-packages");
+        fs::write(&state_path, "scrcpy\n").unwrap();
+
+        let runner = FakeRunner::new();
+        runner.set_answer(|command: &Command| {
+            if argv(command).starts_with("pacman -R") {
+                Result {
+                    code: 1,
+                    ..Result::default()
+                }
+            } else {
+                Result::default()
+            }
+        });
+        let (mut app, _, stderr) = test_app(runner, &[("REDKU_HOST_PKGMGR", "pacman")]);
+        app.set_phone_modules_load_path(modules.to_string_lossy().into_owned());
+        app.set_phone_modprobe_path(modprobe.to_string_lossy().into_owned());
+        app.set_phone_state_path(state_path.to_string_lossy().into_owned());
+
+        let code = phone_verb(&mut app, &["phone".to_string(), "disable".to_string()]);
+        assert_ne!(code, EXIT_OK, "{}", stderr.text());
+        assert!(
+            stderr.text().contains("stays set up as before"),
+            "{}",
+            stderr.text()
+        );
+        assert!(modules.exists(), "refused removal took the modules config");
+        assert!(
+            modprobe.exists(),
+            "refused removal took the modprobe config"
+        );
+        assert!(state_path.exists(), "refused removal took the record");
     }
 
     #[test]

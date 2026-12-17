@@ -53,12 +53,9 @@ Item {
     readonly property real maskBodyW: first ? first.maskW : 0
     readonly property real maskBodyH: first ? first.maskH : 0
 
-    readonly property string _shellDir: Quickshell.env("REDKU_SHELL_DIR")
-    readonly property string _script: (_shellDir && _shellDir.length > 0)
-        ? _shellDir + "/quickshell/plugins/discover.sh"
-        : (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell/plugins/discover.sh"
-
-    function reload() { discoverProc.running = false; discoverProc.running = true; }
+    // Discovery is the shared PluginDiscovery singleton (one --all run
+    // per shell, debounced); reload() stays as the daemon entry point.
+    function reload() { PluginDiscovery.reload() }
     function syncPlugins(all) {
         const next = all.filter(plugin => plugin.placement && plugin.placement.host === "framePopout");
         root.plugins = next;
@@ -69,25 +66,12 @@ Item {
             root.pluginIds = ids;
     }
 
-    Process {
-        id: discoverProc
-        command: ["bash", root._script]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var all = [];
-                try { all = JSON.parse(text || "[]"); } catch (e) { all = []; }
-                root.syncPlugins(all);
-            }
-        }
+    Connections {
+        target: PluginDiscovery
+        function onAllChanged() { root.syncPlugins(PluginDiscovery.all) }
     }
 
-    FileView {
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/redku/plugins.json"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: root.reload()
-    }
+    Component.onCompleted: root.syncPlugins(PluginDiscovery.all)
 
     Repeater {
         id: popoutRepeater

@@ -35,7 +35,35 @@ PanelWindow {
         return mode.replace(/_/g, " ")
     }
 
-    property real reveal: root.cpuVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: cpuPanel
+
+        property: "reveal"
+
+        value: root.cpuVisible ? 1 : 0
+
+        when: cpuPanel.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: cpuPanel.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.cpuVisible ? 160 : 120
@@ -153,6 +181,7 @@ PanelWindow {
                     MouseArea {
                         id: closeMa
                         anchors.fill: parent
+                        anchors.margins: -6
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.cpuVisible = false

@@ -28,6 +28,11 @@ Item {
     readonly property bool recordOff: !!(root.openRecord && root.openRecord.off)
     property string anchor: "left"
     property bool menuOpen: false
+    // Surface hosts are built only while wanted: wanted from menuOpen,
+    // kept through an 800 ms close-hold (longer than the close melt),
+    // then the FrameSurface tree is destroyed instead of sitting
+    // resident for every record on every monitor.
+    property bool surfaceWanted: false
     property var manager: null
     property var clearances: null
     property real triggerAlong: -1
@@ -141,6 +146,12 @@ Item {
             root.sideMenu || root.fillsBand);
     }
     onMenuOpenChanged: {
+        if (root.menuOpen) {
+            surfaceWanted = true
+            surfaceHold.stop()
+        } else if (surfaceWanted) {
+            surfaceHold.restart()
+        }
         if (root.menuOpen && root.retainBody && !root.bodyReady && root.manager)
             root.manager.prepareChromeSource(root.record.id, root.anchor);
         else
@@ -230,10 +241,16 @@ Item {
     }
 
     // ---- Redku-own surface path: still a Popout blob this pass (FrameSurface).
+    Timer {
+        id: surfaceHold
+        interval: 800
+        onTriggered: root.surfaceWanted = false
+    }
+
     Loader {
         id: surfaceHost
         anchors.fill: parent
-        active: !root.isMenu
+        active: !root.isMenu && root.surfaceWanted
         sourceComponent: surfaceComponent
     }
     Component {

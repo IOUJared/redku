@@ -19,6 +19,17 @@ Singleton {
     property real expectedMicVolume: -1
     property double expectedMicVolumeAt: 0
 
+    // The lock-key readout (Caps, Num, Win, Fn, Scroll) is the one OSD with no
+    // daemon topic behind it: its state comes from the compositor or a
+    // keyboard LED, so LockKeys pushes the finished line here.
+    property string lockText: ""
+    property string lockIcon: ""
+    property int lockSeq: 0
+    // The lock OSD is built 1.5s after the shell starts. A press in that gap
+    // is still shown. A window created after this span does not replay it.
+    readonly property int lockReplayMs: 3000
+    property double lockAt: 0
+
     function expectMicVolume(value) {
         root.expectedMicVolume = value
         root.expectedMicVolumeAt = Date.now()
@@ -35,8 +46,19 @@ Singleton {
     signal brightnessRequested()
     signal micRequested()
     signal keyboardRequested()
+    signal lockRequested()
     signal mediaRequested(string action)
     signal hideRequested()
+
+    // The label and the glyph are fixed at request time, so a later lock change
+    // never rewrites the pop-up that is still showing.
+    function showLock(text, icon) {
+        root.lockText = text;
+        root.lockIcon = icon;
+        root.lockAt = Date.now();
+        root.lockSeq = root.lockSeq + 1;
+        root.lockRequested();
+    }
 
     IpcHandler {
         target: "osd"
@@ -45,6 +67,7 @@ Singleton {
         function brightness(): void { root.brightnessRequested(); }
         function mic(): void { root.micRequested(); }
         function keyboard(): void { root.keyboardRequested(); }
+        function lock(text: string, icon: string): void { root.showLock(text, icon); }
         function media(action: string): string {
             const normalized = action.length === 0 ? "play" : action
             if (!["play", "pause", "next", "previous"].includes(normalized))

@@ -49,7 +49,35 @@ PanelWindow {
         return "󰋊"
     }
 
-    property real reveal: root.storageVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: storagePanel
+
+        property: "reveal"
+
+        value: root.storageVisible ? 1 : 0
+
+        when: storagePanel.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: storagePanel.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.storageVisible ? 160 : 120
@@ -286,7 +314,7 @@ PanelWindow {
                 UiText {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    text: I18n.tr("STORAGE")
+                    text: I18n.tr("Storage")
                     color: root.ink
                     font.family: root.mono
                     font.pixelSize: 13
@@ -314,6 +342,7 @@ PanelWindow {
                     MouseArea {
                         id: closeMa
                         anchors.fill: parent
+                        anchors.margins: -6
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.storageVisible = false

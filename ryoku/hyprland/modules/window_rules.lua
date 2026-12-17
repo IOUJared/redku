@@ -212,9 +212,7 @@ hl.window_rule({
 -- Strip that chrome and force them opaque so they read like a native fullscreen
 -- app, and inhibit idle while fullscreen so controller-only play never dims or
 -- locks (hypridle has no fullscreen exception). steamwebhelper stays untouched.
-hl.window_rule({
-    name         = "steam-native",
-    match        = { class = "^(steam|steam_app_.*|gamescope)$" },
+local steam_native = {
     no_blur      = true,
     no_shadow    = true,
     opaque       = true,
@@ -222,9 +220,71 @@ hl.window_rule({
     -- low-latency presentation: let an unthrottled fullscreen game tear instead
     -- of vsyncing through the compositor, which cuts input lag and the frame-time
     -- hit when the Steam overlay composites on top. Pairs with
-    -- general.allow_tearing; Game Mode already forces this path at runtime.
+    -- general.allow_tearing, which the user can override even in Game Mode.
     immediate    = true,
-})
+}
+local function steam_native_rule(name, match)
+    local rule = { name = name, match = match }
+    for k, v in pairs(steam_native) do rule[k] = v end
+    hl.window_rule(rule)
+end
+steam_native_rule("steam-native", { class = "^(steam|steam_app_.*|gamescope)$" })
+
+-- Plenty of games never map as steam_app_<id>: a native Linux build keeps its
+-- engine's class. Every game Steam starts runs under its reaper
+-- (`reaper SteamLaunch AppId=<id> -- ...`), however many wrappers sit between
+-- it and the window (steam-launch-wrapper, sh, pressure-vessel, bwrap, proton,
+-- wine), so the ancestry names them all. The
+-- client and steamwebhelper never pass a reaper: the walk ends at steam. A
+-- terminal started from a game is not a game either.
+local not_a_game = {
+    steam = true, systemd = true,
+    kitty = true, foot = true, alacritty = true, ghostty = true, ["wezterm-gui"] = true,
+}
+local process_tag = require("modules.process_tag")
+steam_native_rule("steam-native-launched", { tag = "steam-game" })
+process_tag.add("steam-game", function(pid)
+    return process_tag.walk(pid, function(p, comm)
+        if comm == "reaper" and process_tag.cmdline(p):find("SteamLaunch", 1, true) then
+            return true
+        end
+        if not_a_game[comm] then return false end
+    end)
+end)
+
+-- Unreal Engine: the editor, its pop-ups (menus, toasts, asset pickers, most of
+-- them with an empty or per-build class) and the crash reporter. The inactive
+-- opacity made the editor see-through whenever a pop-up took focus, and it is
+-- a tool you watch while you work in another window. Every UE window (editor,
+-- pop-ups, Play In Editor, -game and Standalone, crash reporter) gets the
+-- steam-native look plus no animation and no dim, so none is ever
+-- see-through or dressed up. Tearing is the one split, and modules/tearing.lua
+-- owns it: Hyprland tears only a fullscreen window, and a fullscreened editor
+-- UI that tears looks broken, while its game windows tear like any game.
+local function steam_native_look_rule(name, match, extra)
+    local rule = { name = name, match = match }
+    for k, v in pairs(steam_native) do rule[k] = v end
+    for k, v in pairs(extra or {}) do rule[k] = v end
+    rule.immediate = nil
+    hl.window_rule(rule)
+end
+steam_native_look_rule("unreal-engine", { tag = "unreal-engine" }, { no_anim = true, no_dim = true })
+local unreal = process_tag.runs({ "^Unreal", "^UE[45]", "^CrashReportClie", "/Engine/Binaries/" })
+process_tag.add("unreal-engine", unreal)
+process_tag.add("unreal-game", function(pid)
+    return process_tag.cmdline(pid):find("\0-game\0", 1, true) ~= nil and unreal(pid)
+end)
+
+-- Parsec (class parsecd, under XWayland) shows another machine's screen: a
+-- see-through remote desktop is hard to read, and a stream that dims or
+-- locks mid-session is broken. It gets the steam-native look, tagged by
+-- process like the editor, and never tears.
+steam_native_look_rule("parsec", { tag = "parsec" })
+process_tag.add("parsec", process_tag.runs({ "^parsecd$" }))
+
+-- After every rule above that turns tearing on (steam-native-launched), so an
+-- editor or a Parsec that Steam launched stays untorn.
+require("modules.tearing").apply()
 
 -- Ryotunes, the music app ([redku] package, ryoku-dev/ryotunes). Float it like
 -- the other music players (Spotify above); the app sizes and centres its own

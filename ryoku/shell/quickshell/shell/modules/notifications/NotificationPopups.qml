@@ -76,7 +76,11 @@ PanelWindow {
     readonly property real paintedHeight: cards.count === 0 ? 0
         : position === "BottomRight" ? list.height - list.contentItem.y - list.contentItem.childrenRect.y
         : list.contentItem.y + list.contentItem.childrenRect.y + list.contentItem.childrenRect.height
-    implicitHeight: Math.max(1, list.contentHeight, paintedHeight, exitFloor)
+    // Never ask the compositor for a surface taller than the output: the
+    // stack scrolls inside this cap when many toasts arrive at once.
+    readonly property real maxHeight: Math.max(1,
+        (modelData ? modelData.height : 0) - (inset + margin) * 2)
+    implicitHeight: Math.min(win.maxHeight, Math.max(1, list.contentHeight, paintedHeight, exitFloor))
     // Height held for a leaving card, released once its exit has finished. This
     // must outlast the whole dismiss: the flicked card slides out over notifOut,
     // then the cards below wait that long and rise over durFastSpatial. Releasing
@@ -169,9 +173,10 @@ PanelWindow {
         anchors.top: win.position === "BottomRight" ? undefined : parent.top
         anchors.bottom: win.position === "BottomRight" ? parent.bottom : undefined
         // never the content's height: that fed every card back into the layout
-        height: win.modelData ? win.modelData.height : 0
+        height: Math.min(win.modelData ? win.modelData.height : 0, win.maxHeight)
         spacing: 14 * win.us
-        interactive: false
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
         model: cards
         verticalLayoutDirection: win.position === "BottomRight" ? ListView.BottomToTop : ListView.TopToBottom
 

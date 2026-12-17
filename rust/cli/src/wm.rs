@@ -17,7 +17,7 @@ use redku_wm::{detect, Client, WmError};
 
 /// The `redku wm` help text, byte-for-byte the Go `wmUsage()` string. English
 /// only, so the i18n wrapper is the identity and the text is a literal.
-pub const WM_USAGE: &str = "Usage: redku wm <command>\n\n  status            print the detected provider, its capabilities and workspace model\n  caps              print the active provider's capability manifest (JSON)\n  compat <dir>      check a plugin directory against the active provider (JSON)\n  state             print the active provider's current state (JSON)\n  config [name]     print a provider's config dir and the files it owns (JSON)\n  reset-paths       print the config files a factory reset clears (one path per line)\n  handles           print the session IPC handle variables (one per line)\n  use <name>        preview and switch to another compositor (installs its package)\n  act <id> [args]   dispatch a window-manager action through the provider\n  session           print the provider's wayland-session desktop entry\n  outputs <file>    apply and persist a neutral output layout (JSON)\n  watch <kind>...   stream state frames as JSON when outputs, workspaces, ... change\n";
+pub const WM_USAGE: &str = "Usage: redku wm <command>\n\n  status            print the detected provider, its capabilities and workspace model\n  caps              print the active provider's capability manifest (JSON)\n  compat <dir>      check a plugin directory against the active provider (JSON)\n  state             print the active provider's current state (JSON)\n  config [name]     print a provider's config dir and the files it owns (JSON)\n  reset-paths       print the config files a factory reset clears (one path per line)\n  handles           print the session IPC handle variables (one per line)\n  use <name>        preview and switch to another compositor (installs its package)\n  act <id> [args]   dispatch a window-manager action through the provider\n  session           print the provider's wayland-session desktop entry\n  outputs <file>    apply and persist a neutral output layout (JSON)\n  watch <kind>...   stream state frames as JSON when outputs, workspaces, ... change\n  locks             print each keyboard's Caps and Num Lock flags (JSON)\n";
 
 /// Dispatches `redku wm <args...>` and returns the process exit code.
 pub fn run(args: &[String]) -> i32 {
@@ -37,6 +37,7 @@ pub fn run(args: &[String]) -> i32 {
         "handles" => handles(),
         "config" => config(&args[1..]),
         "reset-paths" => reset_paths(),
+        "locks" => locks(),
         "use" => wm_use(&args[1..]),
         other => crate::die(&format!("unknown wm command: {other}")),
     }
@@ -80,6 +81,24 @@ fn caps() -> i32 {
         Err(err) => return crate::die(&err.to_string()),
     };
     print_pretty(&caps)
+}
+
+/// Prints each keyboard's Caps and Num Lock flags as one JSON line, as
+/// the provider reports them (no pretty-printing: the lock-key pop-up
+/// reads this on every press).
+fn locks() -> i32 {
+    use std::io::Write as _;
+    let mut out = match Client::open().locks() {
+        Ok(out) => out,
+        Err(err) => return crate::die(&err.to_string()),
+    };
+    if out.last() != Some(&b'\n') {
+        out.push(b'\n');
+    }
+    match std::io::stdout().write_all(&out) {
+        Ok(()) => 0,
+        Err(err) => crate::die(&err.to_string()),
+    }
 }
 
 /// Checks a plugin directory against the active provider, as compact JSON.
@@ -861,7 +880,9 @@ mod tests {
             "{WM_USAGE:?}"
         );
         assert!(
-            WM_USAGE.ends_with("  watch <kind>...   stream state frames as JSON when outputs, workspaces, ... change\n"),
+            WM_USAGE.ends_with(
+                "  locks             print each keyboard's Caps and Num Lock flags (JSON)\n"
+            ),
             "{WM_USAGE:?}"
         );
         assert!(WM_USAGE.contains(

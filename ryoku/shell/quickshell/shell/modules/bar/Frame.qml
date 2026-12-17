@@ -481,7 +481,12 @@ Scope {
     // host still map (topBar mode) so menus and surfaces stay style-agnostic.
     Loader {
         id: barStyleLoader
-        active: !root.sumiActive && (root.barEnabled || root.primaryHost)
+        // The shipped qsbar scene hosts its single VariantRoot on the
+        // primary only (Scene.qml), so secondary loaders were pure
+        // duplicate Scene items. Store styles keep the old per-screen
+        // load via barEnabled.
+        active: !root.sumiActive && (root.primaryHost
+            || (root.barEnabled && !BarProducts.isBuiltin(Config.barStyle)))
         source: BarProducts.sceneUrl(Config.barStyle)
         onLoaded: {
             root.barStyleRetries = 0
@@ -518,7 +523,8 @@ Scope {
         onTriggered: {
             barStyleLoader.active = false;
             barStyleLoader.active = Qt.binding(
-                () => !root.sumiActive && (root.barEnabled || root.primaryHost));
+                () => !root.sumiActive && (root.primaryHost
+                    || (root.barEnabled && !BarProducts.isBuiltin(Config.barStyle))));
         }
     }
     Connections {

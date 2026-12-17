@@ -193,6 +193,9 @@ pub fn test_app(runner: FakeRunner, env: &[(&str, &str)]) -> (crate::app::App, C
         turnstile_env_dir: String::new(),
         uid_set: false,
         uid: 0,
+        // Never touch the developer's live session bus from a unit test.
+        role_activate: Some(Box::new(|| false)),
+        role_claim_parked: Some(Box::new(|| false)),
         phone_modules_load_path: String::new(),
         phone_modprobe_path: String::new(),
         phone_state_path: String::new(),

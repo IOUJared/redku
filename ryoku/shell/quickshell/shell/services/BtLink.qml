@@ -127,12 +127,23 @@ Singleton {
         return BtName.label(d) || I18n.tr("Unknown");
     }
 
+    // What the link is doing right now, or "" while it rests. Any surface can have
+    // started it, so this reads BlueZ's own state rather than a local busy flag.
+    function progress(d) {
+        if (d && d.state === BluetoothDeviceState.Disconnecting)
+            return I18n.tr("Disconnecting…");
+        if (d && d.state === BluetoothDeviceState.Connecting)
+            return I18n.tr("Connecting…");
+        return "";
+    }
+
     // Pairing and connecting share one system helper across every shell surface
     // and the Hub. Clearing the shared ownership set matters as much as writing
     // Discovering=false: otherwise a menu that started the scan can silently
-    // turn it back on while BlueZ is negotiating the link.
-    function linkCommand(mac) {
-        BluetoothDiscovery.stopAll(Bluetooth.defaultAdapter);
+    // turn it back on while BlueZ is negotiating the link. The adapter is the
+    // one the caller is displaying, so the stop lands on the radio it read.
+    function linkCommand(mac, adapter) {
+        BluetoothDiscovery.stopAll(adapter || Bluetooth.defaultAdapter);
         return ["redku-bluetooth-link", String(mac || "")];
     }
 }

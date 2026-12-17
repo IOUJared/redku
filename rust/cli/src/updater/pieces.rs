@@ -62,7 +62,7 @@ fn piece_label(key: &str, carried: &str) -> String {
         "wm" => "compositor providers",
         "hub" => "redku-hub, the settings backend",
         "cli" => "the redku command",
-        "blobs" => "Ryoku.Blobs, the frame renderer",
+        "blobs" => "Redku.Blobs, the frame renderer",
         "picker" => "Redku.Ryogami, the wallpaper picker",
         "hypr-plugins" => "Hyprland compositor plugins",
         "modules" => "shell and Hub modules",

@@ -51,8 +51,18 @@ PanelWindow {
         }
     }
 
-    // The app quit or dropped its menu while the card was open.
-    onMenuChanged: if (root.trayMenuVisible && !menu) root.trayMenuVisible = false
+    // Born-open init for the LazyLoader host: created with the flag
+    // already true, no visible-change fires.
+    Component.onCompleted: {
+        if (root.trayMenuVisible) {
+            trayMenu.expanded = ({})
+            Tray.aboutToShow(root.trayMenuService)
+        }
+    }
+
+    // The app quit while the card was open. A missing tree alone is not
+    // fatal: the item may still be loading and aboutToShow will publish it.
+    onCurrentItemChanged: if (root.trayMenuVisible && !currentItem) root.trayMenuVisible = false
 
     function isExpanded(id) { return !!trayMenu.expanded[id] }
     function toggleExpand(id) {
@@ -85,7 +95,35 @@ PanelWindow {
     }
     readonly property var rows: (root.trayMenuVisible && menu) ? rowsFor(menu, 0, []) : []
 
-    property real reveal: root.trayMenuVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: trayMenu
+
+        property: "reveal"
+
+        value: root.trayMenuVisible ? 1 : 0
+
+        when: trayMenu.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: trayMenu.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation { duration: root.trayMenuVisible ? 140 : 100; easing.type: Easing.OutCubic }
     }
@@ -132,6 +170,7 @@ PanelWindow {
                     anchors.leftMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.trayMenuIcon !== ""
+                    asynchronous: true
                     source: root.trayMenuIcon
                     sourceSize.width: 16
                     sourceSize.height: 16
@@ -177,6 +216,57 @@ PanelWindow {
             }
 
             Rectangle { width: parent.width; height: 1; color: root.sep }
+
+            Item {
+                visible: root.trayMenuVisible && currentItem !== null && !menu
+                    && currentItem.hasMenu === true && currentItem.menuError !== true
+                width: parent.width
+                height: visible ? 26 : 0
+
+                UiText {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.tr("Loading")
+                    color: root.sumiHi
+                    font.family: root.mono
+                    font.pixelSize: 11
+                }
+            }
+
+            Item {
+                visible: root.trayMenuVisible && currentItem !== null && !menu
+                    && currentItem.hasMenu === true && currentItem.menuError === true
+                width: parent.width
+                height: visible ? 26 : 0
+
+                UiText {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.tr("Menu Unavailable")
+                    color: root.sumiHi
+                    font.family: root.mono
+                    font.pixelSize: 11
+                }
+            }
+
+            Item {
+                visible: root.trayMenuVisible && currentItem !== null && !menu
+                    && currentItem.hasMenu !== true
+                width: parent.width
+                height: visible ? 26 : 0
+
+                UiText {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.tr("No Menu")
+                    color: root.sumiHi
+                    font.family: root.mono
+                    font.pixelSize: 11
+                }
+            }
 
             Repeater {
                 model: trayMenu.rows
@@ -235,6 +325,7 @@ PanelWindow {
                             anchors.left: check.right; anchors.leftMargin: 2
                             anchors.verticalCenter: parent.verticalCenter
                             visible: entry.iconName.length > 0
+                            asynchronous: true
                             source: entry.iconName.length > 0 ? Icons.path(entry.iconName, "") : ""
                             sourceSize.width: 14; sourceSize.height: 14
                             width: visible ? 14 : 0; height: 14

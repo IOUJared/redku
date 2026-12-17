@@ -115,6 +115,9 @@ const APP_ROLE_DEFS: &[RoleDef] = &[
     },
 ];
 
+/// Must match the browser case in redku-app.
+const BROWSER_ORDER: &str = "firefox|chromium|zen|zen-browser";
+
 /// The binary a launch command actually depends on: the token after `-e`
 /// for a terminal-wrapped app (kitty -e nvim -> nvim), else the first word.
 fn bin_of(cmd: &str) -> &str {
@@ -159,14 +162,10 @@ fn app_roles() -> Vec<AppRole> {
     let mut out = Vec::with_capacity(APP_ROLE_DEFS.len());
     for def in APP_ROLE_DEFS {
         let mut fallback = def.fallback.to_string();
-        // Browser default follows redku-app: Zen when installed (under
-        // either the tarball name `zen` or the AUR `zen-browser`), else
-        // the shipped Chromium.
+        // The browser default follows redku-app's order: Firefox, then
+        // Chromium, then Zen (tarball `zen` or AUR `zen-browser`).
         if def.role == "browser" {
-            let (cmd, installed) = resolve_candidate("zen|zen-browser");
-            if installed {
-                fallback = cmd;
-            }
+            fallback = resolve_candidate(BROWSER_ORDER).0;
         }
         let mut candidates = Vec::with_capacity(def.cands.len());
         for (label, spec) in def.cands {
@@ -341,10 +340,53 @@ mod tests {
         let roles = roles.as_array().unwrap();
         assert_eq!(roles.len(), 5);
         assert_eq!(roles[0]["role"], "browser");
-        // A PATH-resident zen becomes the browser fallback, as redku-app picks.
+        // With no Firefox or Chromium on PATH, a PATH-resident zen is the
+        // browser fallback, as redku-app picks.
         assert_eq!(roles[0]["fallback"], "zen");
         assert!(roles[0]["candidates"][0]["installed"].as_bool().is_some());
         // Roles without a shipped bind omit combo entirely (Go omitempty).
         assert!(roles[0].get("combo").is_none(), "{text}");
+    }
+
+    #[test]
+    fn browser_fallback_prefers_firefox_over_zen() {
+        let _lock = crate::test_support::env_lock();
+        let bin_dir = crate::test_support::TempDir::new("apps-firefox");
+        executable(&bin_dir, "firefox");
+        executable(&bin_dir, "zen");
+        let config_dir = crate::test_support::TempDir::new("apps-firefox-config");
+        let _env = EnvGuard::set(&[
+            ("PATH", bin_dir.path().as_os_str().to_os_string()),
+            (
+                "XDG_CONFIG_HOME",
+                config_dir.path().as_os_str().to_os_string(),
+            ),
+        ]);
+
+        let mut out: Vec<u8> = Vec::new();
+        print_apps(&mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let roles: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+        assert_eq!(roles[0]["fallback"], "firefox");
+    }
+
+    #[test]
+    fn browser_fallback_without_any_browser_is_firefox() {
+        let _lock = crate::test_support::env_lock();
+        let bin_dir = crate::test_support::TempDir::new("apps-none");
+        let config_dir = crate::test_support::TempDir::new("apps-none-config");
+        let _env = EnvGuard::set(&[
+            ("PATH", bin_dir.path().as_os_str().to_os_string()),
+            (
+                "XDG_CONFIG_HOME",
+                config_dir.path().as_os_str().to_os_string(),
+            ),
+        ]);
+
+        let mut out: Vec<u8> = Vec::new();
+        print_apps(&mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let roles: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+        assert_eq!(roles[0]["fallback"], "firefox");
     }
 }

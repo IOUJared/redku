@@ -88,6 +88,8 @@ pub(crate) mod portal_session;
 pub(crate) mod ppd_amdgpu;
 pub(crate) mod provision;
 pub(crate) mod qmk;
+pub(crate) mod qmlcache;
+pub(crate) mod quick_settings_layout;
 pub(crate) mod quickshell;
 pub(crate) mod reconcile_snapshots;
 pub(crate) mod recordings;
@@ -248,7 +250,7 @@ pub(crate) type PortalMainPidFn = Rc<dyn Fn(&str) -> i32>;
 /// `sessionStartTicks`.
 pub(crate) type SessionStartTicksFn = Rc<dyn Fn() -> Option<u64>>;
 /// `portalInterfaceExposed`.
-pub(crate) type PortalInterfaceExposedFn = Rc<dyn Fn(&str) -> (bool, bool)>;
+pub(crate) type PortalInterfaceExposedFn = Rc<dyn Fn(&str) -> (bool, bool, bool)>;
 /// `accountPasswdPath`.
 pub(crate) type AccountPasswdPathFn = Rc<dyn Fn() -> String>;
 /// `zshrcTemplatePath`.
@@ -732,14 +734,12 @@ impl Hooks {
                     ],
                     2,
                 );
-                if err.is_some() {
+                if err.is_some() && out.trim().is_empty() {
                     // No bus to interrogate: not probeable.
-                    if out.trim().is_empty() {
-                        return (false, false);
-                    }
+                    return (false, false, false);
                 }
-                let exposed = out.split_whitespace().any(|field| field == iface);
-                (exposed, true)
+                let (exposed, empty) = portal_session::parse_screencast_probe(&out, iface);
+                (exposed, empty, true)
             }),
             account_passwd_path: Rc::new(|| "/etc/passwd".to_string()),
             zshrc_template_path: Rc::new(|| "/usr/share/redku/zsh/zshrc".to_string()),
@@ -1994,6 +1994,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
         &mut checks,
     );
     push(
+        "quick settings layout",
+        Rc::new(quick_settings_layout::reconcile_quick_settings_layout),
+        &mut checks,
+    );
+    push(
         "retired cursor keys",
         Rc::new(desktop_store::reconcile_retired_cursor_leaf),
         &mut checks,
@@ -2299,6 +2304,11 @@ pub(crate) fn reconcilers(hooks: &Hooks) -> Vec<Reconciler> {
     push(
         "quickshell runtime",
         Rc::new(quickshell::reconcile_quickshell),
+        &mut checks,
+    );
+    push(
+        "quickshell QML cache",
+        Rc::new(qmlcache::reconcile_qml_cache),
         &mut checks,
     );
     push(

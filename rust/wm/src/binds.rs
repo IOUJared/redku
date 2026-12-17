@@ -21,6 +21,9 @@ pub struct CatalogBind {
     pub chord: &'static str,
     pub kind: &'static str,
     pub locked: bool,
+    /// The bind can move to another chord but never be switched off:
+    /// Settings stays one shortcut away whatever else changed.
+    pub no_disable: bool,
     /// Chord carries `{n}` and stands for ten binds, n = 1..10 on n%10.
     pub family: bool,
     /// Numpad family: KP_1..KP_9 then KP_0.
@@ -36,6 +39,7 @@ impl CatalogBind {
         chord: "",
         kind: "",
         locked: false,
+        no_disable: false,
         family: false,
         numpad: false,
     };
@@ -146,6 +150,7 @@ fn display_name(token: &str) -> Option<&'static str> {
         "equal" => "=",
         "bracketleft" => "[",
         "bracketright" => "]",
+        "parenright" => ")",
         "mouse:272" => "LMB",
         "mouse:273" => "RMB",
         "mouse_up" => "Scroll Up",
@@ -223,13 +228,27 @@ pub fn norm_chord(chord: &str) -> String {
     all.join(" + ")
 }
 
-/// The switched-off chords as a lookup; the stored key is the shipped
-/// default a rebind is recorded over.
-pub fn disabled_set(list: &[String]) -> HashSet<String> {
+/// The switched-off chords a provider honours: trimmed, blanks
+/// dropped, and every entry for a NoDisable bind ignored, so a
+/// hand-edited store or an old Hub cannot take that bind's chord away.
+/// The stored key is always the shipped default, the stable id a
+/// rebind is recorded over, so a bind that is both moved and switched
+/// off is found by the same key either way.
+pub fn disabled_chords(list: &[String]) -> Vec<String> {
+    let fixed: HashSet<String> = CATALOGUE
+        .iter()
+        .filter(|bind| bind.no_disable)
+        .map(|bind| norm_chord(bind.chord))
+        .collect();
     list.iter()
         .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+        .filter(|value| !value.is_empty() && !fixed.contains(&norm_chord(value)))
         .collect()
+}
+
+/// The switched-off chords as a lookup.
+pub fn disabled_set(list: &[String]) -> HashSet<String> {
+    disabled_chords(list).into_iter().collect()
 }
 
 /// Decodes a provider's binds answer; blank input is an empty list.
@@ -355,6 +374,23 @@ mod tests {
         assert_eq!(display_keys("SUPER + mouse:272"), vec!["Super", "LMB"]);
         assert_eq!(display_keys("XF86AudioMute"), vec!["Mute"]);
         assert_eq!(display_keys("Print"), vec!["Print"]);
+    }
+
+    #[test]
+    fn disabled_chords_ignores_no_disable_binds() {
+        // Settings (SUPER + comma) can move but never be switched off,
+        // whatever spelling a hand-edited store uses.
+        let list = vec![
+            "SUPER + comma".to_string(),
+            "super+comma".to_string(),
+            "SUPER + Q".to_string(),
+            "  ".to_string(),
+        ];
+        assert_eq!(disabled_chords(&list), vec!["SUPER + Q".to_string()]);
+        let set = disabled_set(&list);
+        assert!(set.contains("SUPER + Q"));
+        assert!(!set.iter().any(|c| norm_chord(c) == "SUPER + comma"));
+        assert!(find("shell.settings").no_disable);
     }
 
     #[test]

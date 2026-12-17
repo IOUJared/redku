@@ -18,6 +18,9 @@ __pycache__/
 # Wrangler's local state from the R2 uploads.
 /.wrangler/
 
+# Gauntlet swarm runs: sandboxes hold whole checkout copies, never committed.
+/.gauntlet/
+
 # Isolated worktrees
 /.worktrees/
 

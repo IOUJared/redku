@@ -23,7 +23,7 @@ Item {
     implicitHeight: 28
 
 
-    readonly property string tooltipText: hint !== "" ? hint : (state === "recording" ? I18n.tr("Voxtype recording") : I18n.tr("Voxtype transcribing"))
+    readonly property string tooltipText: hint !== "" ? hint : (state === "recording" ? I18n.tr("Voxtype recording — click to stop") : I18n.tr("Voxtype transcribing"))
 
     IconText {
         id: ico
@@ -44,8 +44,7 @@ Item {
         onTextChanged: if (rootMod.state !== "recording") opacity = 1.0
     }
 
-    Process { id: modelProc;  command: ["bash", "-c", "true"] }
-    Process { id: configProc; command: ["bash", "-c", "true"] }
+    Process { id: modelProc;  command: ["voxtype", "record", "toggle"] }
 
     TooltipMixin { id: tip; root: rootMod.root; owner: rootMod; text: rootMod.tooltipText }
 
@@ -57,8 +56,7 @@ Item {
         onExited:  { tip.hide() }
         onClicked: (e) => {
             tip.hide()
-            if (e.button === Qt.RightButton) { configProc.running = false; configProc.running = true }
-            else                             { modelProc.running = false;  modelProc.running = true }
+            if (e.button !== Qt.RightButton) { modelProc.running = false; modelProc.running = true }
         }
     }
 }

@@ -158,12 +158,13 @@ Item {
         Image {
             anchors.fill: parent
             visible: !cell.isAdd && Config.wallpaper.length > 0
-            source: Config.wallpaper
+            source: cell.isAdd ? "" : Config.wallpaper
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: true
             smooth: true
             sourceSize.width: Math.round(parent.width * 1.2)
+            sourceSize.height: Math.round(parent.height * 1.2)
             opacity: cell.active ? 0.62 : 0.42
             Behavior on opacity { NumberAnimation { duration: Motion.highlight } }
             // a thin dim veil so bright wallpapers never wash out the previews.

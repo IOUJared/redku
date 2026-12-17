@@ -6,7 +6,7 @@
 //! ```text
 //! caps | act <id> [args] | watch [kinds...] | apply <store> [--preview]
 //! outputs <file> | state | defaults | session | schema | binds [store]
-//! environment <pid> | plugins <verb> | workspace <cmd> [args]
+//! environment <pid> | locks | plugins <verb> | workspace <cmd> [args]
 //! ```
 
 mod act;
@@ -21,6 +21,7 @@ mod config_store;
 #[cfg(test)]
 mod fake;
 mod legend;
+mod locks;
 mod outputs;
 mod query;
 mod schema;
@@ -37,7 +38,7 @@ use session::Compositor;
 
 fn usage() {
     eprint!(
-        "redku-wm-hyprland: the Hyprland window-manager provider\n\n  caps             capability manifest (JSON)\n  act <id> [args]  perform a neutral action\n  state            one state snapshot (JSON)\n  session          the wayland-session desktop entry\n  schema           exclusive settings rows the Hub renders (JSON)\n  binds [store]    compositor-exclusive keybinds the cheatsheet lists (JSON)\n  watch            stream state frames (newline-delimited JSON)\n  apply <store>    write the compositor config from the neutral store\n  outputs <file>   apply an output layout from the neutral display store\n  environment <pid> export this provider's session handle (NUL-delimited)\n  plugins <verb>   list | rebuild [--stale]\n  workspace <cmd>  desktop | focus <slot> | move <slot> | movesilent <slot> | hide | scratch\n\nConsumers should go through wm.Client rather than exec this directly.\n"
+        "redku-wm-hyprland: the Hyprland window-manager provider\n\n  caps             capability manifest (JSON)\n  act <id> [args]  perform a neutral action\n  state            one state snapshot (JSON)\n  session          the wayland-session desktop entry\n  schema           exclusive settings rows the Hub renders (JSON)\n  binds [store]    compositor-exclusive keybinds the cheatsheet lists (JSON)\n  watch            stream state frames (newline-delimited JSON)\n  apply <store>    write the compositor config from the neutral store\n  outputs <file>   apply an output layout from the neutral display store\n  environment <pid> export this provider's session handle (NUL-delimited)\n  locks            keyboard lock flags (JSON)\n  plugins <verb>   list | inspect | rebuild [--stale] | sync | add | remove\n  workspace <cmd>  desktop | focus <slot> | move <slot> | movesilent <slot> | hide | scratch\n\nConsumers should go through wm.Client rather than exec this directly.\n"
     );
 }
 
@@ -90,6 +91,7 @@ fn main() {
         "schema" => schema::run_schema(&mut out),
         "binds" => legend::run_binds(&rest, &mut out),
         "environment" => session::run_environment(&rest, Path::new("/proc"), &mut out),
+        "locks" => locks::run_locks(&*compositor, &mut out),
         "plugins" => config_plugins::run_plugins(&*compositor, &rest, &mut out),
         "workspace" => {
             let mut err = std::io::stderr();

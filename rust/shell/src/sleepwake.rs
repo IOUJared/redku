@@ -34,8 +34,56 @@ pub const WAKE_ACTION_WAIT: Duration = Duration::from_millis(750);
 pub const SLEEP_GUARD_RETRY: Duration = Duration::from_secs(2);
 pub const LOGIN1_CALL_WAIT: Duration = Duration::from_secs(2);
 pub const SLEEP_RECONNECT_STEP: Duration = Duration::from_millis(100);
-/// The released block fd is observed by logind asynchronously; Suspend
-/// must not overtake that observation or login1 denies our own request.
+/// How long after a restart the reconnect loop stays at the fast step
+/// before the exponential backoff takes over (Go `sleepReconnectFastWindow`).
+pub const SLEEP_RECONNECT_FAST_WINDOW: Duration = Duration::from_secs(2);
+/// The longest the exponential backoff waits between attempts.
+pub const SLEEP_RECONNECT_MAX: Duration = Duration::from_secs(30);
+/// A repeated failure is re-logged at most this often.
+pub const SLEEP_RECONNECT_LOG_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// Attempts spacing after a lost guard: the fast step for the first
+/// seconds (a restarting logind is back inside one), then doubling to
+/// the cap so a wedged login1 is not hammered. Mirrors Go
+/// `sleepReconnectBackoff`.
+pub struct SleepReconnectBackoff {
+    since: Instant,
+    wait: Duration,
+}
+
+impl SleepReconnectBackoff {
+    pub fn new(now: Instant) -> SleepReconnectBackoff {
+        SleepReconnectBackoff {
+            since: now,
+            wait: Duration::ZERO,
+        }
+    }
+
+    pub fn restart(&mut self, now: Instant) {
+        self.since = now;
+        self.wait = Duration::ZERO;
+    }
+
+    pub fn next(&mut self, now: Instant) -> Duration {
+        if now.duration_since(self.since) < SLEEP_RECONNECT_FAST_WINDOW {
+            return SLEEP_RECONNECT_STEP;
+        }
+        if self.wait < SLEEP_RECONNECT_STEP {
+            self.wait = SLEEP_RECONNECT_STEP;
+        }
+        self.wait = (self.wait * 2).min(SLEEP_RECONNECT_MAX);
+        self.wait
+    }
+}
+
+/// What woke a backoff wait: the timer, login1 coming back, or quit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReconnectWake {
+    Due,
+    Signalled,
+    Quit,
+}
+
 pub const BLOCK_RELEASE_WAIT: Duration = Duration::from_secs(2);
 pub const BLOCK_RELEASE_POLL: Duration = Duration::from_millis(25);
 
@@ -1056,14 +1104,121 @@ fn blocking_system_connection() -> Result<zbus::blocking::Connection, String> {
         .map_err(|err| format!("connect to the system bus: {err}"))
 }
 
-/// Connects one protected login1 guard: validates the graphical session,
-/// installs signal forwarding, and builds the cycle on a blocking
-/// connection for the inhibitor/check closures.
-pub async fn connect_sleep_guard(daemon: &Daemon) -> Result<ConnectedSleepGuard, String> {
-    let conn = zbus::Connection::system()
-        .await
-        .map_err(|err| format!("connect to the system bus: {err}"))?;
-    let blocking_conn = blocking_system_connection()?;
+/// One system-bus connection pair shared by every guard attempt: the
+/// login1 wake signals are subscribed once at dial time, so a backoff
+/// wait wakes the moment logind is back instead of at the next retry,
+/// and a failed attempt does not churn connections. Dropped (and
+/// redialed) when the guard reports the bus itself lost.
+pub struct SleepBus {
+    conn: zbus::Connection,
+    blocking_conn: zbus::blocking::Connection,
+    wake: std::sync::Arc<tokio::sync::Notify>,
+    _wake_task: tokio::task::AbortHandle,
+}
+
+impl SleepBus {
+    pub async fn dial() -> Result<SleepBus, String> {
+        let conn = zbus::Connection::system()
+            .await
+            .map_err(|err| format!("connect to the system bus: {err}"))?;
+        let blocking_conn = blocking_system_connection()?;
+        let wake = std::sync::Arc::new(tokio::sync::Notify::new());
+        let _wake_task = spawn_reconnect_wake_forwarder(&conn, wake.clone());
+        Ok(SleepBus {
+            conn,
+            blocking_conn,
+            wake,
+            _wake_task,
+        })
+    }
+
+    fn wake(&self) -> std::sync::Arc<tokio::sync::Notify> {
+        self.wake.clone()
+    }
+}
+
+/// Subscribes the login1-back signals on the shared connection and
+/// notifies on each. Runs until the bus is dropped.
+fn spawn_reconnect_wake_forwarder(
+    conn: &zbus::Connection,
+    wake: std::sync::Arc<tokio::sync::Notify>,
+) -> tokio::task::AbortHandle {
+    use zbus::export::futures_core::stream::Stream as _;
+    let conn = conn.clone();
+    tokio::spawn(async move {
+        let manager = zbus::Proxy::new(&conn, LOGIN1_BUS, LOGIN1_PATH, LOGIN1_INTERFACE).await;
+        let dbus_proxy =
+            zbus::Proxy::new(&conn, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")
+                .await;
+        let mut sleep_stream = match manager.as_ref() {
+            Ok(proxy) => proxy
+                .receive_signal("PrepareForSleep")
+                .await
+                .ok()
+                .map(Box::pin),
+            Err(_) => None,
+        };
+        let mut new_stream = match manager.as_ref() {
+            Ok(proxy) => proxy
+                .receive_signal("SessionNew")
+                .await
+                .ok()
+                .map(Box::pin),
+            Err(_) => None,
+        };
+        let mut removed_stream = match manager.as_ref() {
+            Ok(proxy) => proxy
+                .receive_signal("SessionRemoved")
+                .await
+                .ok()
+                .map(Box::pin),
+            Err(_) => None,
+        };
+        let mut owner_stream = match dbus_proxy.as_ref() {
+            Ok(proxy) => proxy
+                .receive_signal("NameOwnerChanged")
+                .await
+                .ok()
+                .map(Box::pin),
+            Err(_) => None,
+        };
+        loop {
+            tokio::select! {
+                msg = async { match sleep_stream.as_mut() { Some(s) => std::future::poll_fn(|cx| s.as_mut().poll_next(cx)).await, None => std::future::pending().await } } => {
+                    let Some(_) = msg else { sleep_stream = None; continue };
+                    wake.notify_waiters();
+                }
+                msg = async { match new_stream.as_mut() { Some(s) => std::future::poll_fn(|cx| s.as_mut().poll_next(cx)).await, None => std::future::pending().await } } => {
+                    let Some(_) = msg else { new_stream = None; continue };
+                    wake.notify_waiters();
+                }
+                msg = async { match removed_stream.as_mut() { Some(s) => std::future::poll_fn(|cx| s.as_mut().poll_next(cx)).await, None => std::future::pending().await } } => {
+                    let Some(_) = msg else { removed_stream = None; continue };
+                    wake.notify_waiters();
+                }
+                msg = async { match owner_stream.as_mut() { Some(s) => std::future::poll_fn(|cx| s.as_mut().poll_next(cx)).await, None => std::future::pending().await } } => {
+                    let Some(msg) = msg else { owner_stream = None; continue };
+                    if let Ok((name, old, new)) = msg.body().deserialize::<(String, String, String)>() {
+                        if login1_owner_changed(&name, &old, &new) {
+                            wake.notify_waiters();
+                        }
+                    }
+                }
+            }
+        }
+    })
+    .abort_handle()
+}
+
+/// Connects one protected login1 guard on the shared bus: validates
+/// the graphical session, installs signal forwarding, and builds the
+/// cycle on a blocking connection for the inhibitor/check closures.
+pub async fn connect_sleep_guard(
+    daemon: &Daemon,
+    bus: &SleepBus,
+) -> Result<ConnectedSleepGuard, String> {
+    let conn = bus.conn.clone();
+    let blocking_conn = bus.blocking_conn.clone();
 
     let (session_id, session_path, session_active) = own_graphical_login1_session(&conn)
         .await
@@ -1210,6 +1365,8 @@ pub async fn connect_sleep_guard(daemon: &Daemon) -> Result<ConnectedSleepGuard,
         if let Some(daemon) = weak_resume.as_ref().and_then(|w| w.upgrade()) {
             daemon.kick_sun_mode();
         }
+        // The automatic weather place may be stale after travel/sleep.
+        crate::media::weather::weather_network_changed();
     });
 
     let mut cycle = SleepCycle::new(block, delay);
@@ -1379,9 +1536,39 @@ fn spawn_signal_forwarders(
 /// Keeps one protected login1 connection published to IPC. A broken
 /// signal stream reconnects in-process so the shell's crash budget is
 /// never consumed and an old hard block overlaps its replacement.
+/// Waits out one backoff step, waking early when login1 signals it is
+/// back (a new session, a sleep boundary, its owner returning) or when
+/// the daemon quits.
+async fn wait_sleep_reconnect(
+    bus: Option<&SleepBus>,
+    wait: Duration,
+    daemon: &Daemon,
+) -> ReconnectWake {
+    let mut quit_rx = daemon.quit_receiver();
+    let wake = async {
+        match bus {
+            Some(bus) => bus.wake().notified().await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        _ = tokio::time::sleep(wait) => ReconnectWake::Due,
+        _ = wake => ReconnectWake::Signalled,
+        changed = quit_rx.changed() => {
+            if changed.is_err() || *quit_rx.borrow() {
+                ReconnectWake::Quit
+            } else {
+                ReconnectWake::Due
+            }
+        }
+    }
+}
+
 pub async fn supervise_sleep_wake(daemon: Arc<Daemon>) {
     let mut stale: Option<ConnectedSleepGuard> = None;
-    let mut last_failure_log: Option<Instant> = None;
+    let mut bus: Option<SleepBus> = None;
+    let mut backoff = SleepReconnectBackoff::new(Instant::now());
+    let mut last_failure: Option<(String, Instant)> = None;
     loop {
         if daemon.is_quit() {
             daemon.set_sleep_cycle(None);
@@ -1390,8 +1577,37 @@ pub async fn supervise_sleep_wake(daemon: Arc<Daemon>) {
             }
             return;
         }
+        if bus.is_none() {
+            match SleepBus::dial().await {
+                Ok(dialed) => bus = Some(dialed),
+                Err(err) => {
+                    let now = Instant::now();
+                    let changed = last_failure
+                        .as_ref()
+                        .map(|(text, at)| text != &err || at.elapsed() >= SLEEP_RECONNECT_LOG_EVERY)
+                        .unwrap_or(true);
+                    if changed {
+                        eprintln!("redku-shell: sleep guard reconnect pending: {err}");
+                        last_failure = Some((err, now));
+                    }
+                    match wait_sleep_reconnect(bus.as_ref(), backoff.next(now), &daemon).await {
+                        ReconnectWake::Quit => {
+                            daemon.set_sleep_cycle(None);
+                            if let Some(guard) = stale.take() {
+                                guard.release();
+                            }
+                            return;
+                        }
+                        ReconnectWake::Signalled => backoff.restart(Instant::now()),
+                        ReconnectWake::Due => {}
+                    }
+                    continue;
+                }
+            }
+        }
+        let bus_ref = bus.as_ref().expect("dialed above");
         let attempt: Result<ConnectedSleepGuard, String> = async {
-            let guard = connect_sleep_guard(&daemon).await?;
+            let guard = connect_sleep_guard(&daemon, bus_ref).await?;
             let cycle = guard.cycle.clone();
             // Refresh the session phase, then take protection before
             // publishing, replaying a missed wake when the replaced
@@ -1428,28 +1644,31 @@ pub async fn supervise_sleep_wake(daemon: Arc<Daemon>) {
         .await;
 
         let mut guard = match attempt {
-            Ok(guard) => guard,
+            Ok(guard) => {
+                backoff.restart(Instant::now());
+                last_failure = None;
+                guard
+            }
             Err(err) => {
-                let _ = &mut last_failure_log;
-                if last_failure_log
-                    .map(|at| at.elapsed() >= Duration::from_secs(2))
-                    .unwrap_or(true)
-                {
+                let now = Instant::now();
+                let changed = last_failure
+                    .as_ref()
+                    .map(|(text, at)| text != &err || at.elapsed() >= SLEEP_RECONNECT_LOG_EVERY)
+                    .unwrap_or(true);
+                if changed {
                     eprintln!("redku-shell: sleep guard reconnect pending: {err}");
-                    last_failure_log = Some(Instant::now());
+                    last_failure = Some((err, now));
                 }
-                let mut quit_rx = daemon.quit_receiver();
-                tokio::select! {
-                    _ = tokio::time::sleep(SLEEP_RECONNECT_STEP) => {}
-                    changed = quit_rx.changed() => {
-                        if changed.is_err() || *quit_rx.borrow() {
-                            daemon.set_sleep_cycle(None);
-                            if let Some(stale_guard) = stale.take() {
-                                stale_guard.release();
-                            }
-                            return;
+                match wait_sleep_reconnect(bus.as_ref(), backoff.next(now), &daemon).await {
+                    ReconnectWake::Quit => {
+                        daemon.set_sleep_cycle(None);
+                        if let Some(stale_guard) = stale.take() {
+                            stale_guard.release();
                         }
+                        return;
                     }
+                    ReconnectWake::Signalled => backoff.restart(Instant::now()),
+                    ReconnectWake::Due => {}
                 }
                 continue;
             }
@@ -1486,14 +1705,18 @@ pub async fn supervise_sleep_wake(daemon: Arc<Daemon>) {
                 eprintln!("redku-shell: sleep guard reconnecting: {outcome:?}");
                 // The old FDs died with logind; its phase and clock
                 // baseline still identify a missed resume on the
-                // replacement.
+                // replacement. The shared bus died with it: redial.
+                backoff.restart(Instant::now());
+                bus = None;
                 stale = Some(guard);
             }
             Err(SleepGuardError::SignalLost) => {
                 eprintln!("redku-shell: sleep guard reconnecting: {outcome:?}");
                 // A lost signal stream does not invalidate the inhibitor
                 // FDs: keep the old hard block until its replacement is
-                // fully protected.
+                // fully protected. The stream loss marks the bus too.
+                backoff.restart(Instant::now());
+                bus = None;
                 stale = Some(guard);
             }
         }
@@ -3383,5 +3606,40 @@ mod tests {
             "wake retrain issued output-on after a newer output-off edge"
         );
         let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[test]
+    fn reconnect_backoff_schedule() {
+        // Mirrors Go's sleepReconnectBackoff test: the fast step inside
+        // the window, then doubling from the floor to the cap.
+        let t0 = Instant::now();
+        let mut backoff = SleepReconnectBackoff::new(t0);
+        for i in 0..20 {
+            assert_eq!(
+                backoff.next(t0 + Duration::from_millis(i * 100)),
+                SLEEP_RECONNECT_STEP,
+                "fast attempt {i}"
+            );
+        }
+        let mut want_ms = 200u64;
+        loop {
+            let got = backoff.next(t0 + Duration::from_secs(3));
+            assert_eq!(
+                got,
+                Duration::from_millis(want_ms.min(30_000)),
+                "{want_ms}ms step"
+            );
+            if want_ms >= 30_000 {
+                break;
+            }
+            want_ms *= 2;
+            if want_ms > 30_000 {
+                want_ms = 30_000;
+            }
+        }
+        // Restart returns to the fast step.
+        let t1 = t0 + Duration::from_secs(3600);
+        backoff.restart(t1);
+        assert_eq!(backoff.next(t1), SLEEP_RECONNECT_STEP);
     }
 }

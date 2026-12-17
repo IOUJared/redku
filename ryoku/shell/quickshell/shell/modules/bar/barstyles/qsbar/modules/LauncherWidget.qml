@@ -99,7 +99,7 @@ Item {
         text: root.launcherLogoMode === "icon"
             ? root.launcherLogoIconGlyph(root.launcherLogoIcon)
             : root.launcherLogoTextLabel(root.launcherLogoText)
-        color: root.seal
+        color: rootMod.contentColor
         renderType: Text.NativeRendering
         font.family: root.launcherLogoMode === "icon"
             ? root.launcherLogoIconFont(root.launcherLogoIcon) : root.mono

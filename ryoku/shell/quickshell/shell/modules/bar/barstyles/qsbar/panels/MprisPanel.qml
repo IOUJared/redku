@@ -52,6 +52,10 @@ PanelWindow {
     property real curLen: 0
     property real _lastRead: -1
     Timer {
+        // 500 ms, the original 2 Hz resync cadence (no extra wakeups while a
+        // paused track is on screen). The 500 ms linear width Behavior below
+        // interpolates each step at vsync while playing, so the played bar
+        // advances continuously without polling faster.
         interval: 500; repeat: true
         running: mprisPanel.visible && mprisPanel.active
         triggeredOnStart: true
@@ -68,7 +72,11 @@ PanelWindow {
             }
         }
     }
-    onPlayingChanged: { _lastRead = -1 }   // force a resync on play/pause
+    onPlayingChanged: {
+        _lastRead = -1   // force a resync on play/pause
+        AudioBars.setActive(mprisPanel, mprisPanel.visible && mprisPanel.playing)
+        syncDiscSpin()
+    }
     function fmtTime(s) {
         if (!s || s < 0) return "0:00"
         var m = Math.floor(s / 60)
@@ -95,8 +103,61 @@ PanelWindow {
     // One analyser serves every music surface; claim it only while the card is up.
     readonly property var levels: AudioBars.levels
     readonly property int bands: AudioBars.bars
+    // The LazyLoader host builds this card only when the bar opens it, so the
+    // first open is born-open: mprisVisible is already true at
+    // Component.onCompleted and onMprisVisibleChanged never fires for it.
+    // Initialize from the logical open flag (not the animated visibility,
+    // which is still false at creation) so the first click maps the card and
+    // plays the intro exactly like every later open.
+    function restartIntro() {
+        mprisPanel.inCover = 0; mprisPanel.inText = 0; mprisPanel.inControls = 0
+        mprisPanel.inEq = 0; mprisPanel.inPresets = 0
+        intro.restart()
+    }
+    // The record spins at a vsync-paced 24 s/rev while the card is visible and
+    // playing. Stopping (not pausing) the explicit target/property animation
+    // keeps the animation clock idle while paused and preserves the held angle
+    // across close/reopen, instead of leaving a paused clock or snapping to 0.
+    function syncDiscSpin() {
+        if (!spin) return
+        var want = mprisPanel.visible && mprisPanel.playing
+        if (!want) {
+            spin.stop()
+            return
+        }
+        if (spin.running) return
+        var angle = ((disc.spinAngle % 360) + 360) % 360
+        disc.spinAngle = angle
+        if (angle <= 0.001) {
+            spin.from = 0
+            spin.duration = 24000
+            spin.loops = Animation.Infinite
+        } else {
+            spin.from = angle
+            spin.duration = Math.max(1, Math.round((360 - angle) * 24000 / 360))
+            spin.loops = 1
+        }
+        spin.start()
+    }
+    function panelShown() {
+        AudioBars.setActive(mprisPanel, mprisPanel.playing)
+        Equalizer.refresh()
+        restartIntro()
+        syncDiscSpin()
+    }
+    Component.onCompleted: {
+        if (root.mprisVisible) {
+            // Born-open: start the reveal at 0 and drive it to 1 here so the
+            // first open plays the same 160 ms fade/rise as a reopen while the
+            // panel is resident (a binding that initializes at 1 never
+            // animates its initial value).
+            reveal = 1
+            panelShown()
+        }
+    }
     onVisibleChanged: {
-        AudioBars.setActive(mprisPanel, mprisPanel.visible)
+        AudioBars.setActive(mprisPanel, mprisPanel.visible && mprisPanel.playing)
+        syncDiscSpin()
         // Ask the script what the graph actually looks like. The state file is
         // watched, but it is replaced by a rename, and a card that opens showing
         // last week's curve is worse than one that costs a process to be right.
@@ -105,7 +166,7 @@ PanelWindow {
     }
     Component.onDestruction: AudioBars.setActive(mprisPanel, false)
 
-    property real reveal: root.mprisVisible ? 1 : 0
+    property real reveal: 0
     Behavior on reveal {
         NumberAnimation {
             duration: root.mprisVisible ? 160 : 120
@@ -114,6 +175,13 @@ PanelWindow {
     }
     visible: reveal > 0.001
     WlrLayershell.keyboardFocus: root.mprisVisible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    // Logical open, not the fade animation: while the card fades out its
+    // full-screen surface is still mapped, but it must stop taking input so a
+    // fast reopen reaches the bar widget instead of this dismiss overlay.
+    mask: Region {
+        width: root.mprisVisible ? mprisPanel.width : 0
+        height: root.mprisVisible ? mprisPanel.height : 0
+    }
 
     // ── entry stagger ───────────────────────────────────────────────────────
     // The card assembles rather than appearing: the record swings in, then the
@@ -149,10 +217,9 @@ PanelWindow {
     Connections {
         target: mprisPanel.root
         function onMprisVisibleChanged() {
+            mprisPanel.reveal = mprisPanel.root.mprisVisible ? 1 : 0
             if (!mprisPanel.root.mprisVisible) return
-            mprisPanel.inCover = 0; mprisPanel.inText = 0; mprisPanel.inControls = 0
-            mprisPanel.inEq = 0; mprisPanel.inPresets = 0
-            intro.restart()
+            mprisPanel.restartIntro()
         }
     }
 
@@ -204,7 +271,7 @@ PanelWindow {
                 height: 20
                 UiText {
                     anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                    text: I18n.tr("NOW PLAYING")
+                    text: I18n.tr("Now Playing")
                     color: root.ink; font.family: root.mono; font.pixelSize: 13
                     font.letterSpacing: 2; font.weight: Font.Medium
                 }
@@ -222,7 +289,7 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "✕"; color: closeMa.containsMouse ? root.seal : root.sumi; font.pixelSize: 12
                         Behavior on color { ColorAnimation { duration: 120 } }
-                        MouseArea { id: closeMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.mprisVisible = false }
+                        MouseArea { id: closeMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.mprisVisible = false }
                     }
                 }
             }
@@ -292,16 +359,23 @@ PanelWindow {
                         Item {
                             id: disc
                             anchors.fill: parent
-                            rotation: 0
-                            NumberAnimation on rotation {
+                            property real spinAngle: 0
+                            rotation: spinAngle
+                            NumberAnimation {
                                 id: spin
+                                target: disc
+                                property: "spinAngle"
                                 from: 0; to: 360; duration: 24000
                                 loops: Animation.Infinite
-                                running: mprisPanel.visible
-                                // Pausing keeps the needle where it stopped, but
-                                // Qt refuses the call on a stopped animation, so
-                                // the state only exists while it runs.
-                                paused: spin.running && !mprisPanel.playing
+                                running: false
+                                onFinished: {
+                                    if (!mprisPanel.visible || !mprisPanel.playing)
+                                        return
+                                    spin.from = 0
+                                    spin.duration = 24000
+                                    spin.loops = Animation.Infinite
+                                    spin.start()
+                                }
                             }
 
                             Rectangle {
@@ -335,6 +409,10 @@ PanelWindow {
                                 Image {
                                     id: discArt
                                     anchors.fill: parent
+                                    // 168px host at 2x instead of the
+                                    // cover's native 500-1400px decode.
+                                    sourceSize.width: 336
+                                    sourceSize.height: 336
                                     source: artwork.source
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
@@ -403,7 +481,7 @@ PanelWindow {
 
                         UiText {
                             width: parent.width
-                            text: mprisPanel.active
+                            text: mprisPanel.player
                                 ? (mprisPanel.player.trackTitle || I18n.tr("Unknown"))
                                 : I18n.tr("No song playing")
                             color: root.ink
@@ -412,7 +490,7 @@ PanelWindow {
                         }
                         UiText {
                             width: parent.width
-                            text: mprisPanel.active
+                            text: mprisPanel.player
                                 ? (mprisPanel.player.trackArtist || I18n.tr("Unknown artist"))
                                 : I18n.tr("no active player")
                             color: root.sumiHi
@@ -509,7 +587,7 @@ PanelWindow {
                                 color: root.seal
                                 width: parent.width * (mprisPanel.curLen > 0
                                     ? Math.min(1, mprisPanel.curPos / mprisPanel.curLen) : 0)
-                                Behavior on width { NumberAnimation { duration: seekMa.pressed ? 0 : 450 } }
+                                Behavior on width { NumberAnimation { duration: seekMa.pressed ? 0 : 500; easing.type: Easing.Linear } }
                             }
                             Rectangle {
                                 x: played.width - width / 2

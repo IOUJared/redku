@@ -23,7 +23,35 @@ PanelWindow {
     readonly property int popupW: 328
     readonly property int maxListH: 320
 
-    property real reveal: root.trayVisible ? 1 : 0
+    property real reveal: 0
+
+    property bool revealBound: false
+
+    Binding {
+
+        target: trayPanel
+
+        property: "reveal"
+
+        value: root.trayVisible ? 1 : 0
+
+        when: trayPanel.revealBound
+
+        restoreMode: Binding.RestoreNone
+
+    }
+
+    Timer {
+
+        interval: 1
+
+        repeat: false
+
+        running: true
+
+        onTriggered: trayPanel.revealBound = true
+
+    }
     Behavior on reveal {
         NumberAnimation {
             duration: root.trayVisible ? 160 : 120
@@ -172,7 +200,12 @@ PanelWindow {
                                     : appDescription
                                 readonly property int cellWidth: 96
                                 readonly property string iconSource: modelData.iconPath ? "file://" + modelData.iconPath : (modelData.iconName ? Icons.path(modelData.iconName, true) : "")
-                                readonly property bool hasMenu: modelData.menu != null
+                                // The daemon reports a usable `Menu` object path before the
+                                // dbusmenu tree has finished loading (`menuLoading`). Keep
+                                // the menu action enabled in that window so clicking it opens
+                                // the surface and triggers aboutToShow instead of showing a
+                                // bogus "No Menu" for an item that does have a menu.
+                                readonly property bool hasMenu: modelData.menu != null || modelData.hasMenu === true
 
                                 width: trayRows.width
                                 height: visible ? 28 : 0
@@ -213,6 +246,7 @@ PanelWindow {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 8
                                         anchors.verticalCenter: parent.verticalCenter
+                                        asynchronous: true
                                         source: appRow.iconSource
                                         sourceSize.width: 16
                                         sourceSize.height: 16

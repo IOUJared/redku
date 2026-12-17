@@ -129,7 +129,7 @@ hl.bind(K(mod .. " + V"),         hl.dsp.exec_cmd("redku-shell clipboard")) -- c
 hl.bind(K(mod .. " + Tab"),       hl.dsp.exec_cmd("redku-shell overview")) -- workspace overview (expo: live previews, drag windows between workspaces, cycle)
 hl.bind(K(mod .. " + ALT + Tab"), hl.dsp.exec_cmd("redku-shell overview")) -- workspace overview, stepping desktops (Alt+Tab again inside cycles desktops)
 hl.bind(K(mod .. " + grave"),     hl.dsp.exec_cmd("redku-shell voice"))             -- voice typing: speech-to-text with a mic wave (tap again to stop)
-hl.bind(K(mod .. " + comma"),     hl.dsp.exec_cmd("redku-shell settings"))      -- settings
+hl.bind(K(mod .. " + comma"),     hl.dsp.exec_cmd("redku-shell hub open"))      -- settings: always the Hub, whatever the shell state
 hl.bind(K(mod .. " + SHIFT + S"), hl.dsp.exec_cmd("redku-cmd-ryoshot")) -- screenshot: capture, annotate and beautify
 hl.bind(K(mod .. " + SHIFT + C"), hl.dsp.exec_cmd("hyprpicker -a"))                 -- pick a color
 
@@ -192,6 +192,17 @@ hl.bind(K(mod .. " + SHIFT + A"), hl.dsp.exec_cmd("redku-restart-audio")) -- rec
 -- Brightness keys (laptop backlight + external DDC monitors)
 hl.bind(K("XF86MonBrightnessUp"),   hl.dsp.exec_cmd("redku-cmd-brightness +5"), { locked = true, repeating = true }) -- raise screen brightness
 hl.bind(K("XF86MonBrightnessDown"), hl.dsp.exec_cmd("redku-cmd-brightness -5"), { locked = true, repeating = true }) -- lower screen brightness
+
+-- Lock keys. The bind never consumes the key, so the xkb lock (and the
+-- keyboard's own LED) still changes exactly as before; the shell reads the
+-- state the key just set and shows its pop-up. It fires on the press: a
+-- release bind does not run for Caps Lock. Scroll Lock is read from its LED,
+-- and Fn/Win Lock have no key to bind at all: the shell watches their LEDs
+-- where the keyboard exposes one. The call is an IPC exec rather than a
+-- global shortcut, so it still works after the shell restarts.
+hl.bind("Caps_Lock",   hl.dsp.exec_cmd("qs -c shell ipc call lockkeys request caps"),   { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Caps Lock on/off
+hl.bind("Num_Lock",    hl.dsp.exec_cmd("qs -c shell ipc call lockkeys request num"),    { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Num Lock on/off
+hl.bind("Scroll_Lock", hl.dsp.exec_cmd("qs -c shell ipc call lockkeys request scroll"), { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Scroll Lock on/off
 
 -- Touchpad lock (the FN touchpad key), through the window-manager seam
 hl.bind(K("XF86TouchpadToggle"), hl.dsp.exec_cmd("redku wm act input.touchpad toggle"), { locked = true }) -- toggle the touchpad

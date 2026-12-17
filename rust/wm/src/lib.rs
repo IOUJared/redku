@@ -9,10 +9,12 @@ pub mod compat;
 pub mod cursor;
 pub mod detect;
 pub mod greeter;
+pub mod numberrow;
 pub mod reclaim;
 pub mod touchpad;
 
 use std::io::{BufRead, BufReader, Read};
+use std::os::unix::io::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -329,6 +331,16 @@ impl Client {
         self.run(&argv)
     }
 
+    /// The provider's keyboard lock flags as JSON. A provider with no
+    /// lock readout returns its ordinary unknown-verb error, and the
+    /// caller shows nothing rather than a guess.
+    pub fn locks(&self) -> Result<Vec<u8>> {
+        if self.bin.is_empty() {
+            return Err(WmError::NoProvider);
+        }
+        self.run(&["locks"])
+    }
+
     /// Scans a plugin tree against the active provider's declarations.
     pub fn compatibility(&self, dir: &str) -> Result<Compatibility> {
         let caps = self.caps()?;
@@ -456,6 +468,32 @@ pub struct Watcher {
     reader: BufReader<std::process::ChildStdout>,
 }
 
+/// Result of a bounded wait on the watch stream.
+pub enum FrameWait {
+    Frame(protocol::Frame),
+    Closed,
+    Timeout,
+}
+
+/// Parses one watch line: trims surrounding whitespace only. Stripping all
+/// ASCII whitespace corrupted every JSON string containing a space (window
+/// titles like "Redku File Warmup" arrived as "RedkuFileWarmup").
+fn parse_frame_line(line: &[u8]) -> Option<protocol::Frame> {
+    let mut start = 0;
+    let mut end = line.len();
+    while start < end && line[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    while end > start && line[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    let trimmed = &line[start..end];
+    if trimmed.is_empty() || trimmed.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    serde_json::from_slice::<protocol::Frame>(trimmed).ok()
+}
+
 impl Watcher {
     /// The next frame, skipping blank lines and undecodable frames (one
     /// bad frame goes stale for that update only; the next repairs it).
@@ -467,21 +505,58 @@ impl Watcher {
             match self.reader.read_until(b'\n', &mut line) {
                 Ok(0) | Err(_) => return None,
                 Ok(_) => {
-                    let trimmed: Vec<u8> = line
-                        .iter()
-                        .copied()
-                        .filter(|byte| !byte.is_ascii_whitespace())
-                        .collect();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    if trimmed.len() > 4 * 1024 * 1024 {
-                        continue;
-                    }
-                    if let Ok(frame) = serde_json::from_slice::<protocol::Frame>(&trimmed) {
+                    if let Some(frame) = parse_frame_line(&line) {
                         return Some(frame);
                     }
                 }
+            }
+        }
+    }
+
+    /// Waits up to `timeout` for the next frame. The watcher loop uses this
+    /// instead of blocking forever so a deadline or a termination signal can
+    /// still close a parked window and kill the provider group.
+    pub fn next_frame_timeout(&mut self, timeout: Duration) -> FrameWait {
+        // Consume only complete lines already buffered, polling for the
+        // remainder of the deadline between them. Blank/malformed lines
+        // are skipped without ever blocking in a read past the deadline:
+        // a blocking read_until after a malformed buffered line would
+        // hang a stalled provider past timeout and signal checks.
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            // A complete buffered line is consumed without polling, so a
+            // zero-length timeout can still drain already-buffered frames.
+            if let Some(pos) = self.reader.buffer().iter().position(|byte| *byte == b'\n') {
+                let line: Vec<u8> = self.reader.buffer()[..=pos].to_vec();
+                self.reader.consume(pos + 1);
+                if let Some(frame) = parse_frame_line(&line) {
+                    return FrameWait::Frame(frame);
+                }
+                continue;
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return FrameWait::Timeout;
+            }
+            let fd = self.reader.get_ref().as_raw_fd();
+            let mut pfd = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let millis = remaining.as_millis().min(i32::MAX as u128) as i32;
+            // SAFETY: one valid pollfd on the stack; poll is async-signal-safe.
+            let ready = unsafe { libc::poll(&mut pfd, 1, millis) };
+            if ready <= 0 {
+                // EINTR also reports Timeout so the caller re-checks signals.
+                return FrameWait::Timeout;
+            }
+            // Data (or HUP) is ready: one fill_buf read returns what is
+            // available now; an empty fill means the provider closed.
+            match self.reader.fill_buf() {
+                Ok([]) => return FrameWait::Closed,
+                Ok(_) => continue,
+                Err(_) => return FrameWait::Closed,
             }
         }
     }
@@ -515,6 +590,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn frame_parser_preserves_spaces_inside_strings() {
+        let line = br#"{"kind":"windows","windows":[{"id":"w1","appId":"org.gnome.Nautilus","title":"Redku File Warmup","workspace":"special:x","focusOrder":0}]}"#;
+        let frame = parse_frame_line(line).expect("valid frame");
+        assert_eq!(frame.windows[0].title, "Redku File Warmup");
+        assert_eq!(frame.windows[0].workspace, "special:x");
+        assert!(parse_frame_line(b"   \n").is_none());
+        let with_outer = b"  {\"kind\":\"windows\",\"windows\":[]}  \n";
+        assert!(parse_frame_line(with_outer).is_some());
+    }
+
+    #[test]
     fn look_path_rejects_empty_and_missing() {
         assert!(!look_path(""));
         assert!(!look_path("redku-wm-definitely-not-a-real-provider-xyz"));
@@ -529,6 +615,18 @@ mod tests {
         assert!(matches!(client.caps(), Err(WmError::Provider(_))));
         assert!(!client.can(protocol::CAP_WORKSPACES));
         assert!(client.act(protocol::ACTION_WINDOW_FOCUS, &["0x1"]).is_err());
+    }
+
+    #[test]
+    fn locks_without_provider_reports_no_provider() {
+        let client = Client {
+            detection: Detection::default(),
+            bin: String::new(),
+            caps_cache: Mutex::new(None),
+        };
+        assert_eq!(client.locks(), Err(WmError::NoProvider));
+        let missing = Client::open_named("definitely-not-a-provider-xyz");
+        assert!(matches!(missing.locks(), Err(WmError::Provider(_))));
     }
 
     #[test]

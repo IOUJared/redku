@@ -29,6 +29,9 @@ pub struct SchedState {
     pub start_min: i64,
     pub stop_min: i64,
     pub last_desire: bool,
+    /// Schedule changes that still owe one reconcile against the
+    /// backend's real state (a manual toggle may have moved it).
+    pub armed: u64,
 }
 
 impl SchedState {
@@ -39,6 +42,7 @@ impl SchedState {
             start_min: NL_DEFAULT_CLOCK_START,
             stop_min: NL_DEFAULT_CLOCK_STOP,
             last_desire: false,
+            armed: 0,
         }
     }
 }
@@ -94,6 +98,9 @@ pub fn load_schedule(n: &NightlightState) {
         st.stop_min = clamp_clock_min(v);
     }
     st.last_desire = false;
+    if st.mode != SCHED_OFF {
+        st.armed += 1;
+    }
 }
 
 pub fn set_schedule(
@@ -106,22 +113,34 @@ pub fn set_schedule(
     if mode != SCHED_OFF && mode != SCHED_SUN && mode != SCHED_CLOCK {
         return Err(ERR_NIGHTLIGHT_SCHEDULE.to_string());
     }
+    let _action = n.sched_action_lock();
     let out = {
         let mut st = n.sched_lock();
+        let new_margin = match margin_min {
+            Some(m) if m >= 0 => m,
+            _ => st.margin_min,
+        };
+        let new_start = match start_min {
+            Some(v) => clamp_clock_min(v),
+            None => st.start_min,
+        };
+        let new_stop = match stop_min {
+            Some(v) => clamp_clock_min(v),
+            None => st.stop_min,
+        };
+        let changed = mode != st.mode
+            || new_margin != st.margin_min
+            || new_start != st.start_min
+            || new_stop != st.stop_min;
         if mode != st.mode {
             st.last_desire = false;
         }
         st.mode = mode.to_string();
-        if let Some(m) = margin_min {
-            if m >= 0 {
-                st.margin_min = m;
-            }
-        }
-        if let Some(v) = start_min {
-            st.start_min = clamp_clock_min(v);
-        }
-        if let Some(v) = stop_min {
-            st.stop_min = clamp_clock_min(v);
+        st.margin_min = new_margin;
+        st.start_min = new_start;
+        st.stop_min = new_stop;
+        if changed && mode != SCHED_OFF {
+            st.armed += 1;
         }
         NightlightScheduleFile {
             mode: st.mode.clone(),
@@ -130,16 +149,17 @@ pub fn set_schedule(
             stop_min: Some(st.stop_min),
         }
     };
-    n.kick_schedule();
     let path = n.sched_file();
-    if path.as_os_str().is_empty() {
-        return Ok(());
+    if !path.as_os_str().is_empty() {
+        let body = serde_json::to_vec(&out).map_err(|e| e.to_string())?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(path, body).map_err(|e| e.to_string())?;
     }
-    let body = serde_json::to_vec(&out).map_err(|e| e.to_string())?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(path, body).map_err(|e| e.to_string())
+    drop(_action);
+    n.kick_schedule();
+    Ok(())
 }
 
 pub fn next_clock_schedule_edge(now: CivilTime, start: i64, stop: i64) -> Duration {
@@ -240,7 +260,8 @@ pub fn tick_schedule(n: &NightlightState) {
 /// edge loop through this with the `now` they captured, so a real clock
 /// crossing a minute boundary mid-test cannot flip the window.
 pub fn tick_schedule_at(n: &NightlightState, now: CivilTime) {
-    let (mode, margin, start, stop, last) = {
+    let _action = n.sched_action_lock();
+    let (mode, margin, start, stop, last, armed) = {
         let st = n.sched_lock();
         (
             st.mode.clone(),
@@ -248,6 +269,7 @@ pub fn tick_schedule_at(n: &NightlightState, now: CivilTime) {
             st.start_min,
             st.stop_min,
             st.last_desire,
+            st.armed,
         )
     };
     let want = match mode.as_str() {
@@ -260,6 +282,34 @@ pub fn tick_schedule_at(n: &NightlightState, now: CivilTime) {
         SCHED_CLOCK => in_clock_window(now, start, stop),
         _ => return,
     };
+    if armed != 0 {
+        // One reconcile against the backend's real state: a manual
+        // toggle (or a boot-restore marker) may have moved it since
+        // the schedule last spoke. A stale snapshot acts on nothing.
+        {
+            let st = n.sched_lock();
+            if st.mode != mode || st.armed != armed {
+                return;
+            }
+        }
+        if want != n.running() || (!want && n.marker_enabled()) {
+            let err = if want {
+                n.intent(&["on"])
+            } else {
+                n.intent(&["off"])
+            };
+            if err.is_err() {
+                // Retry next tick: the arm stays.
+                return;
+            }
+        }
+        let mut st = n.sched_lock();
+        if st.armed == armed {
+            st.armed = 0;
+            st.last_desire = want;
+        }
+        return;
+    }
     if want == last {
         return;
     }
@@ -379,6 +429,100 @@ mod tests {
         assert_eq!(v["startAt"], 21 * 60 + 15);
         assert_eq!(v["stopAt"], 6 * 60 + 30);
         let _ = topic;
+    }
+
+    fn logging_state(
+        dir: &std::path::Path,
+    ) -> (NightlightState, std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let log = dir.join("script.log");
+        let marker = dir.join("redku-nightlight-enabled");
+        let shim = dir.join("fake-nightlight");
+        std::fs::write(
+            &shim,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"{}\"\nif [ \"$1\" = off ]; then rm -f \"{}\"; fi\n",
+                log.display(),
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let n = NightlightState::with_paths(
+            Arc::new(StateTopic::new()),
+            dir.to_path_buf(),
+            dir.join("redku-nightlight"),
+            Arc::new(|| "hyprsunset".to_string()),
+            shim.to_string_lossy().into_owned(),
+        );
+        (n, log, marker)
+    }
+
+    fn script_calls(log: &std::path::Path) -> Vec<String> {
+        std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn schedule_load_arms_and_tick_reconciles() {
+        let dir = tempfile();
+        // A loaded schedule owes one reconcile against the real
+        // backend state (off here), even though no edge was crossed.
+        std::fs::write(
+            dir.join("redku-nightlight-schedule.json"),
+            "{\"mode\":\"clock\",\"marginMin\":60,\"startMin\":1320,\"stopMin\":420}",
+        )
+        .unwrap();
+        let (n, log, _marker) = logging_state(&dir);
+        assert_eq!(n.sched_lock().armed, 1);
+        tick_schedule_at(&n, CivilTime::new(2026, 1, 1, 23, 0, 0));
+        assert_eq!(script_calls(&log), ["on"]);
+        let st = n.sched_lock();
+        assert_eq!(st.armed, 0);
+        assert!(st.last_desire);
+    }
+
+    #[test]
+    fn armed_tick_drops_boot_marker_in_daylight() {
+        let dir = tempfile();
+        let (n, log, marker) = logging_state(&dir);
+        std::fs::write(&marker, "").unwrap();
+        n.set_schedule(SCHED_CLOCK, Some(60), Some(22 * 60), Some(7 * 60))
+            .unwrap();
+        assert_eq!(n.sched_lock().armed, 1);
+        tick_schedule_at(&n, CivilTime::new(2026, 1, 1, 12, 0, 0));
+        assert_eq!(script_calls(&log), ["off"]);
+        assert!(!marker.exists());
+        assert_eq!(n.sched_lock().armed, 0);
+    }
+
+    #[test]
+    fn bounds_only_edit_rearms_but_noop_save_does_not() {
+        let dir = tempfile();
+        let (n, log, _marker) = logging_state(&dir);
+        let night = CivilTime::new(2026, 1, 1, 23, 0, 0);
+        n.set_schedule(SCHED_CLOCK, Some(60), Some(22 * 60), Some(7 * 60))
+            .unwrap();
+        tick_schedule_at(&n, night);
+        assert_eq!(script_calls(&log), ["on"]);
+        // Steady state: no edge, no arm, no call.
+        tick_schedule_at(&n, night);
+        assert_eq!(script_calls(&log), ["on"]);
+        // A no-op save keeps a manual toggle: still no arm.
+        n.set_schedule(SCHED_CLOCK, Some(60), Some(22 * 60), Some(7 * 60))
+            .unwrap();
+        assert_eq!(n.sched_lock().armed, 0);
+        tick_schedule_at(&n, night);
+        assert_eq!(script_calls(&log), ["on"]);
+        // A bounds-only edit re-arms one reconcile.
+        n.set_schedule(SCHED_CLOCK, Some(30), None, None).unwrap();
+        assert_eq!(n.sched_lock().armed, 1);
+        tick_schedule_at(&n, night);
+        assert_eq!(script_calls(&log), ["on", "on"]);
+        assert_eq!(n.sched_lock().armed, 0);
     }
 
     fn tempfile() -> std::path::PathBuf {

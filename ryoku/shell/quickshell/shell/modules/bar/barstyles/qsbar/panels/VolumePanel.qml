@@ -58,7 +58,9 @@ PanelWindow {
 
     Loader {
         id: micPeakLoader
-        active: true
+        // Peak monitor (PwObjectTracker) only exists while the panel is
+        // open; it used to be constructed permanently at boot.
+        active: root.volVisible
         source: "MicrophonePeakMonitor.qml"
         onLoaded: {
             item.panelOpen = Qt.binding(function() { return root.volVisible })
@@ -158,6 +160,7 @@ PanelWindow {
                     MouseArea {
                         id: closeMa
                         anchors.fill: parent
+                        anchors.margins: -6
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.volVisible = false

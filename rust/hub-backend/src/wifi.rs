@@ -54,11 +54,15 @@ pub fn run_wifi(
     stdin: &mut dyn Read,
     _out: &mut dyn Write,
 ) -> Result<(), WifiError> {
-    if args.len() != 2 || args[0] != "connect" || args[1].is_empty() {
-        return Err(WifiError::Message("wifi needs connect <ssid>".to_string()));
+    if args.len() < 2 || args[0] != "connect" || args[1].is_empty() {
+        return Err(WifiError::Message(
+            "wifi needs connect <ssid> [--eap peap|ttls] [--phase2 <auth>] [--ca-cert <path>] [--domain <suffix>]"
+                .to_string(),
+        ));
     }
     let ssid = &args[1];
-    let pw = read_passphrase(stdin)?;
+    let (method, phase2, ca_cert, domain) = parse_eap_flags(&args[2..])?;
+    let (pw, identity) = read_secrets(stdin)?;
     // Dial first: profile deletes below must not run unless the daemon
     // answered the connection.
     let mut conn = dial_daemon().map_err(|err| match err {
@@ -66,7 +70,16 @@ pub fn run_wifi(
         DaemonError::Failed(message) => WifiError::Message(message),
     })?;
     replace_profiles(ssid);
-    let call_args = serde_json::json!({ "ssid": ssid, "password": pw });
+    let mut call_args = serde_json::json!({ "ssid": ssid, "password": pw });
+    if !identity.is_empty() {
+        call_args["enterprise"] = serde_json::json!({
+            "identity": identity,
+            "method": method,
+            "phase2": phase2,
+            "caCert": ca_cert,
+            "domain": domain,
+        });
+    }
     match call_on(
         &mut conn,
         "network.wifiConnect",
@@ -85,19 +98,60 @@ pub fn run_wifi(
     }
 }
 
-/// Takes the first line of stdin, where the page writes the passphrase
-/// before closing it. Only the trailing newline is stripped, as in Go.
-fn read_passphrase(stdin: &mut dyn Read) -> Result<String, WifiError> {
+/// The enterprise flags after the SSID: `--eap`, `--phase2`,
+/// `--ca-cert`, `--domain`, each `--flag value` or `--flag=value`.
+fn parse_eap_flags(args: &[String]) -> Result<(String, String, String, String), WifiError> {
+    let (mut method, mut phase2, mut ca_cert, mut domain) =
+        (String::new(), String::new(), String::new(), String::new());
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        let (flag, inline) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_string())),
+            _ => (arg.as_str(), None),
+        };
+        let slot = match flag {
+            "--eap" => &mut method,
+            "--phase2" => &mut phase2,
+            "--ca-cert" => &mut ca_cert,
+            "--domain" => &mut domain,
+            other => return Err(WifiError::Message(format!("unexpected argument {other:?}"))),
+        };
+        match inline {
+            Some(value) => *slot = value,
+            None => {
+                i += 1;
+                let Some(value) = args.get(i) else {
+                    return Err(WifiError::Message(format!(
+                        "flag needs an argument: {flag}"
+                    )));
+                };
+                *slot = value.clone();
+            }
+        }
+        i += 1;
+    }
+    Ok((method, phase2, ca_cert, domain))
+}
+
+/// Takes the passphrase from the first line of stdin and an enterprise
+/// username from the second, where the page writes them before
+/// closing it. Only the trailing newlines are stripped, as in Go.
+fn read_secrets(stdin: &mut dyn Read) -> Result<(String, String), WifiError> {
     let mut reader = BufReader::new(stdin);
-    let mut line = String::new();
-    reader
-        .read_line(&mut line)
-        .map_err(|err| WifiError::Message(err.to_string()))?;
-    let pw = line.strip_suffix('\n').unwrap_or(&line);
+    let read_line = |reader: &mut BufReader<&mut dyn Read>| -> Result<String, WifiError> {
+        let mut line = String::new();
+        reader
+            .read_line(&mut line)
+            .map_err(|err| WifiError::Message(err.to_string()))?;
+        Ok(line.strip_suffix('\n').unwrap_or(&line).to_string())
+    };
+    let pw = read_line(&mut reader)?;
     if pw.is_empty() {
         return Err(WifiError::Message("no passphrase on stdin".to_string()));
     }
-    Ok(pw.to_string())
+    let identity = read_line(&mut reader)?;
+    Ok((pw, identity))
 }
 
 /// Deletes every saved Wi-Fi profile that joins `ssid`, matched by the
@@ -313,6 +367,52 @@ mod tests {
             }
             other => panic!("a rejected passphrase must not be JoinNotRun: {other:?}"),
         }
+    }
+
+    #[test]
+    fn connect_enterprise_sends_username_and_eap_flags() {
+        let _lock = crate::test_support::env_lock();
+        let dir = crate::test_support::TempDir::new("wifi-eap");
+        let log = dir.path().join("nmcli.log");
+        let (_bin, _env) = nmcli_env(&dir, &log);
+        let got = fake_daemon(&dir, r#"{"ok":true,"result":null}"#, None);
+
+        run(
+            &[
+                "connect",
+                "eduroam",
+                "--eap",
+                "ttls",
+                "--phase2=pap",
+                "--ca-cert",
+                "/etc/ca.pem",
+                "--domain",
+                "uni.edu",
+            ],
+            b"pw\njared@uni.edu\n",
+        )
+        .unwrap();
+
+        let req = got.recv().unwrap();
+        let raw = req
+            .strip_prefix("call ")
+            .unwrap()
+            .split_once(' ')
+            .unwrap()
+            .1;
+        let args: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(args["ssid"], "eduroam");
+        assert_eq!(args["password"], "pw");
+        assert_eq!(args["enterprise"]["identity"], "jared@uni.edu");
+        assert_eq!(args["enterprise"]["method"], "ttls");
+        assert_eq!(args["enterprise"]["phase2"], "pap");
+        assert_eq!(args["enterprise"]["caCert"], "/etc/ca.pem");
+        assert_eq!(args["enterprise"]["domain"], "uni.edu");
+        // Unknown flags are refused before anything is sent.
+        assert!(matches!(
+            run(&["connect", "Cafe", "--bogus", "x"], b"pw\n"),
+            Err(WifiError::Message(_))
+        ));
     }
 
     #[test]

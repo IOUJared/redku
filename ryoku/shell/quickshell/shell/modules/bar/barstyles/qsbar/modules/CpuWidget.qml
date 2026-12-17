@@ -13,7 +13,7 @@ Item {
     Behavior on opacity      { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
     readonly property int percent: root.systemCpuPercent
-    readonly property string tooltipText: percent + "%"
+    readonly property string tooltipText: "CPU " + percent + "%"
     readonly property color contentColor: root.widgetContentColor("G20", root.widgetIconColor)
 
     Row {
@@ -23,7 +23,7 @@ Item {
 
         IconText {
             anchors.verticalCenter: parent.verticalCenter
-            text: "planner_review"
+            text: "speed"
             color: rootMod.contentColor
             font.pixelSize: 15
             font.weight: Font.DemiBold
@@ -33,7 +33,7 @@ Item {
         UiText {
             visible: !root.iconOnly("G20")
             anchors.verticalCenter: parent.verticalCenter
-            text: String(Math.min(100, rootMod.percent)).padStart(2, '0') + "%"
+            text: Math.min(100, rootMod.percent) + "%"
             color: rootMod.contentColor
             font.family: root.mono
             font.pixelSize: 12

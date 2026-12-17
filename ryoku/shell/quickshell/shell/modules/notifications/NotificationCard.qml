@@ -52,28 +52,22 @@ Rectangle {
     function toggleExpanded() {
         card.userHeightChange = true;
         card.expanded = !card.expanded;
-        heightAnimationStart.restart();
     }
-    function animateUserHeightChange() {
-        heightAnimation.stop();
-        const targetHeight = card.targetImplicitHeight;
-        heightAnimation.from = card.animatedImplicitHeight;
-        heightAnimation.to = targetHeight;
-        heightAnimation.start();
-        card.userHeightChange = false;
-    }
+    // The target height updates during layout; retarget the running tween
+    // from the current painted height so the motion is driven by the scene
+    // graph's vsync and never waits on a fixed timer. If the target shifts
+    // again mid-tween (actions appearing), retarget smoothly instead of
+    // snapping.
     onTargetImplicitHeightChanged: {
         if (card.userHeightChange) {
-            heightAnimationStart.restart();
+            heightAnimation.stop();
+            heightAnimation.from = card.animatedImplicitHeight;
+            heightAnimation.to = card.targetImplicitHeight;
+            heightAnimation.start();
             return;
         }
         heightAnimation.stop();
         card.animatedImplicitHeight = card.targetImplicitHeight;
-    }
-    Timer {
-        id: heightAnimationStart
-        interval: 16
-        onTriggered: card.animateUserHeightChange()
     }
     NumberAnimation {
         id: heightAnimation
@@ -81,6 +75,7 @@ Rectangle {
         property: "animatedImplicitHeight"
         duration: Motion.rowReveal
         easing.type: Motion.rowRevealCurve
+        onFinished: card.userHeightChange = false
     }
 
     // Only real actions get a button: the freedesktop "default" action (surfaced
@@ -227,7 +222,7 @@ Rectangle {
                 font.family: Theme.fontPrimary
                 font.pixelSize: Theme.fontSm * card.us
                 font.weight: Font.Medium
-                elide: Text.ElideRight
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             }
 
             Text {
@@ -298,7 +293,12 @@ Rectangle {
             Image {
                 id: notificationImage
                 anchors.fill: parent
-                source: card.notificationImageSource
+                // Decode bounded to the displayed thumb at 2x instead of
+                // the attached image's native size (a 1080p screenshot
+                // was ~8 MB RGBA for a 48px tile).
+                sourceSize.width: Math.round(width * 2)
+                sourceSize.height: Math.round(height * 2)
+                source: thumbnail.useImage ? card.notificationImageSource : ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 smooth: true
@@ -309,7 +309,10 @@ Rectangle {
                 id: appIconImage
                 anchors.fill: parent
                 anchors.margins: Theme.paddingSm * card.us
-                source: card.appIconSource
+                sourceSize.width: Math.round(width * 2)
+                sourceSize.height: Math.round(height * 2)
+                // Gated: was decoding even when a notification image won.
+                source: thumbnail.useIcon ? card.appIconSource : ""
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 smooth: true
@@ -388,7 +391,7 @@ Rectangle {
                         font.family: Theme.fontPrimary
                         font.pixelSize: Theme.fontSm * card.us
                         font.weight: Font.Bold
-                        elide: Text.ElideRight
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     }
 
                     MouseArea {

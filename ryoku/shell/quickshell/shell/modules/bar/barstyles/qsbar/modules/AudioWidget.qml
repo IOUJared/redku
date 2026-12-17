@@ -11,12 +11,13 @@ Item {
     AudioData { id: audio; poll: true }
     readonly property int    volume:   audio.volume
     readonly property bool   muted:    audio.muted
-    readonly property string volumeIcon: "graphic_eq"
+    readonly property string volumeIcon: muted ? "volume_off"
+        : volume > 66 ? "volume_up" : volume > 0 ? "volume_down" : "volume_mute"
     readonly property color contentColor: root.widgetContentColor("G6", root.widgetIconColor)
 
     readonly property string tooltipText: muted
-        ? I18n.tr("Muted · %1%").arg(volume)
-        : I18n.tr("Audio %1%").arg(volume)
+        ? I18n.tr("Volume muted · %1%").arg(volume)
+        : I18n.tr("Volume %1%").arg(volume)
 
     visible: implicitWidth > 0.5
     implicitWidth: root.modVolume ? row.implicitWidth + 18 : 0
@@ -44,7 +45,7 @@ Item {
         UiText {
             visible: !root.iconOnly("G6")
             anchors.verticalCenter: parent.verticalCenter
-            text: String(rootMod.volume).padStart(2, '0') + "%"
+            text: rootMod.volume + "%"
             color: rootMod.muted
                 ? Qt.rgba(rootMod.contentColor.r, rootMod.contentColor.g, rootMod.contentColor.b, 0.35)
                 : rootMod.contentColor

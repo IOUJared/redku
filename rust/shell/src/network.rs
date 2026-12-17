@@ -468,6 +468,19 @@ pub struct VpnLive {
 pub struct NetworkSnapshot {
     pub frame: Value,
     pub aps: HashMap<String, Value>,
+    /// The physical link last published (kind|link|gateway), "" when
+    /// no physical route is identifiable. A tunnel coming up or down
+    /// leaves it alone.
+    pub identity: String,
+}
+
+/// The comparable form of a physical link. An empty kind, or a link
+/// with neither a name nor a gateway, cannot identify a network.
+pub fn physical_identity_key(kind: &str, link: &str, gateway: &str) -> String {
+    if kind.is_empty() || (link.is_empty() && gateway.is_empty()) {
+        return String::new();
+    }
+    format!("{kind}|{link}|{gateway}")
 }
 
 pub fn connectivity_from_state(state: u32) -> &'static str {
@@ -809,13 +822,97 @@ pub fn drop_legacy_addresses(s: &mut NmSettings) {
     }
 }
 
+/// An 802.1X (WPA-Enterprise) join: the account username, the outer
+/// EAP method and inner (phase 2) one, and the optional CA certificate
+/// and server domain pinning the RADIUS server.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EapConfig {
+    pub identity: String,
+    pub method: String,
+    pub phase2: String,
+    pub ca_cert: String,
+    pub domain: String,
+}
+
+impl EapConfig {
+    pub fn from_value(value: &Value) -> EapConfig {
+        let get = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        EapConfig {
+            identity: get("identity"),
+            method: get("method"),
+            phase2: get("phase2"),
+            ca_cert: get("caCert"),
+            domain: get("domain"),
+        }
+    }
+}
+
+pub const ERR_NEEDS_IDENTITY: &str = "this network needs a username: join it from Settings";
+
+/// Builds the 802-1x block for an enterprise join. PEAP with MSCHAPv2
+/// is the default (eduroam and most campus networks); only methods a
+/// username and password can answer are accepted.
+pub fn eap_settings(e: &EapConfig, password: &str) -> Result<NmGroup, String> {
+    if e.identity.is_empty() {
+        return Err(ERR_NEEDS_IDENTITY.to_string());
+    }
+    let method = if e.method.is_empty() {
+        "peap"
+    } else {
+        e.method.as_str()
+    };
+    if method != "peap" && method != "ttls" {
+        return Err(format!(
+            "unsupported EAP method {method:?} (use peap or ttls)"
+        ));
+    }
+    let phase2 = if e.phase2.is_empty() {
+        "mschapv2"
+    } else {
+        e.phase2.as_str()
+    };
+    match phase2 {
+        "mschapv2" | "mschap" | "pap" | "chap" | "gtc" | "md5" => {}
+        other => return Err(format!("unsupported phase 2 method {other:?}")),
+    }
+    let mut block: NmGroup = HashMap::new();
+    block.insert("eap".to_string(), ov_str_list(vec![method.to_string()]));
+    block.insert("identity".to_string(), ov_str(&e.identity));
+    block.insert("password".to_string(), ov_str(password));
+    block.insert("phase2-auth".to_string(), ov_str(phase2));
+    if !e.ca_cert.is_empty() {
+        if !std::path::Path::new(&e.ca_cert).is_absolute() {
+            return Err("CA certificate path must be absolute".to_string());
+        }
+        // NetworkManager takes a certificate path as a NUL-terminated file:// URI.
+        let mut uri = format!("file://{}\0", e.ca_cert).into_bytes();
+        uri.pop();
+        uri.push(0);
+        block.insert(
+            "ca-cert".to_string(),
+            OwnedValue::try_from(zbus::zvariant::Value::new(uri)).map_err(|err| err.to_string())?,
+        );
+    }
+    if !e.domain.is_empty() {
+        block.insert("domain-suffix-match".to_string(), ov_str(&e.domain));
+    }
+    Ok(block)
+}
+
 pub fn wifi_connect_settings(
     ssid: &str,
     password: &str,
     bssid: &str,
     ap: Option<&ApInfo>,
     hidden: bool,
-) -> NmSettings {
+    eap: Option<&EapConfig>,
+) -> Result<NmSettings, String> {
     let mut wireless: NmGroup = HashMap::new();
     wireless.insert(
         "ssid".to_string(),
@@ -840,6 +937,17 @@ pub fn wifi_connect_settings(
     let mut settings: NmSettings = HashMap::new();
     settings.insert("connection".to_string(), connection);
     settings.insert("802-11-wireless".to_string(), wireless);
+    if eap.is_none() && ap.is_some_and(|ap| ap.security == "Enterprise") {
+        return Err(ERR_NEEDS_IDENTITY.to_string());
+    }
+    if let Some(eap) = eap {
+        let block = eap_settings(eap, password)?;
+        settings.insert("802-1x".to_string(), block);
+        let mut sec: NmGroup = HashMap::new();
+        sec.insert("key-mgmt".to_string(), ov_str("wpa-eap"));
+        settings.insert("802-11-wireless-security".to_string(), sec);
+        return Ok(settings);
+    }
     if !password.is_empty() {
         let key_mgmt = match ap {
             Some(ap) => key_mgmt_for_security(&ap.security),
@@ -850,7 +958,7 @@ pub fn wifi_connect_settings(
         sec.insert("psk".to_string(), ov_str(password));
         settings.insert("802-11-wireless-security".to_string(), sec);
     }
-    settings
+    Ok(settings)
 }
 
 /// AP strength patch (network.go applyAPSignalBurst). Signals carry the
@@ -924,6 +1032,7 @@ pub trait NmOps: Send + Sync {
         password: &str,
         bssid: &str,
         hidden: bool,
+        eap: Option<&EapConfig>,
     ) -> Result<(), String>;
     async fn wifi_disconnect(&self) -> Result<(), String>;
     async fn wifi_forget(&self, ssid: &str) -> Result<(), String>;
@@ -945,6 +1054,10 @@ pub trait NmOps: Send + Sync {
     async fn wg_edit(&self, args: &network_vpn::WgEditArgs) -> Result<Value, String>;
     async fn wg_export(&self, uuid: &str) -> Result<String, String>;
     async fn wg_replace(&self, uuid: &str, path: &str) -> Result<String, String>;
+    /// The address NetworkManager itself checks for a portal.
+    async fn connectivity_check_uri(&self) -> String {
+        String::new()
+    }
 }
 
 pub struct ZbusNm {
@@ -1093,8 +1206,34 @@ impl ZbusNm {
         conn_path: &str,
         password: &str,
         key_mgmt: &str,
+        eap: Option<&EapConfig>,
     ) -> Result<(), String> {
         let mut s = self.editable_settings(conn_path).await?;
+        if let Some(eap) = eap {
+            let block = eap_settings(eap, password)?;
+            s.insert("802-1x".to_string(), block);
+            let sec = s.entry("802-11-wireless-security".to_string()).or_default();
+            sec.insert("key-mgmt".to_string(), ov_str("wpa-eap"));
+            return self
+                .call_void(conn_path, NM_SETT_CONN_IFACE, "Update", &(s,))
+                .await;
+        }
+        // An 802.1X profile keeps its block; refreshing the account
+        // password must not downgrade it to a PSK profile.
+        let is_eap = s
+            .get("802-11-wireless-security")
+            .and_then(|sec| sec.get("key-mgmt"))
+            .and_then(variant_string)
+            .is_some_and(|km| km == "wpa-eap")
+            && s.contains_key("802-1x");
+        if is_eap {
+            if let Some(block) = s.get_mut("802-1x") {
+                block.insert("password".to_string(), ov_str(password));
+            }
+            return self
+                .call_void(conn_path, NM_SETT_CONN_IFACE, "Update", &(s,))
+                .await;
+        }
         let sec = s.entry("802-11-wireless-security".to_string()).or_default();
         sec.entry("key-mgmt".to_string())
             .or_insert_with(|| ov_str(key_mgmt));
@@ -1364,6 +1503,26 @@ impl ZbusNm {
         summarize_primary_connection(connectivity, &devices)
     }
 
+    /// The default gateway from the device's IPv4 or IPv6 config.
+    pub(crate) async fn gateway(&self, device: &str) -> String {
+        for (prop, iface) in [
+            ("Ip4Config", NM_IP4_IFACE),
+            ("Ip6Config", "org.freedesktop.NetworkManager.IP6Config"),
+        ] {
+            let config = self
+                .path_prop(device, &format!("{NM_DEVICE_IFACE}.{prop}"))
+                .await;
+            if config.is_empty() || config == "/" {
+                continue;
+            }
+            let gw = self.string_prop(&config, &format!("{iface}.Gateway")).await;
+            if !gw.is_empty() {
+                return gw;
+            }
+        }
+        String::new()
+    }
+
     pub(crate) async fn vpn_live_state(
         &self,
         saved: &[SavedConn],
@@ -1464,6 +1623,26 @@ impl ZbusNm {
         }
 
         let connection = self.primary_connection().await;
+        // The primary route can be a VPN. Identify the physical link
+        // from the same active devices that supply the wired and
+        // Wi-Fi indicators.
+        let identity = if connection.connectivity == "full" {
+            if !wired_dev.is_empty() && wired["connectivity"] == "Connected" {
+                let iface = self
+                    .string_prop(&wired_dev, &format!("{NM_DEVICE_IFACE}.Interface"))
+                    .await;
+                let gateway = self.gateway(&wired_dev).await;
+                physical_identity_key("ethernet", &iface, &gateway)
+            } else if !wifi_dev.is_empty() && wifi["connectivity"] == "Connected" {
+                let ssid = wifi["ssid"].as_str().unwrap_or_default().to_string();
+                let gateway = self.gateway(&wifi_dev).await;
+                physical_identity_key("wifi", &ssid, &gateway)
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
         let frame = json!({
             "wifi": Value::Object(wifi),
             "wired": Value::Object(wired),
@@ -1482,6 +1661,7 @@ impl ZbusNm {
         NetworkSnapshot {
             frame,
             aps: aps_by_path,
+            identity,
         }
     }
 }
@@ -1535,6 +1715,11 @@ impl NmOps for ZbusNm {
         Ok(self.snapshot_state().await)
     }
 
+    async fn connectivity_check_uri(&self) -> String {
+        self.string_prop(NM_PATH, &format!("{NM_IFACE}.ConnectivityCheckUri"))
+            .await
+    }
+
     async fn set_wireless_enabled(&self, enabled: bool) -> Result<(), String> {
         let conn = self.connection().await?;
         set_property(
@@ -1563,6 +1748,7 @@ impl NmOps for ZbusNm {
         password: &str,
         bssid: &str,
         hidden: bool,
+        eap: Option<&EapConfig>,
     ) -> Result<(), String> {
         if ssid.is_empty() {
             return Err("empty ssid".to_string());
@@ -1583,8 +1769,8 @@ impl NmOps for ZbusNm {
         let profiles = wifi_profiles(ssid, &saved_now);
         if !profiles.is_empty() {
             let c = profiles[0];
-            if !password.is_empty() {
-                self.update_password(&c.path, password, key_mgmt_for_security(&ap_sec))
+            if !password.is_empty() || eap.is_some() {
+                self.update_password(&c.path, password, key_mgmt_for_security(&ap_sec), eap)
                     .await?;
             }
             if !bssid.is_empty() && !nm_band.is_empty() {
@@ -1600,7 +1786,7 @@ impl NmOps for ZbusNm {
                 .await?;
             return self.wait_for_activation(&active).await;
         }
-        let settings = wifi_connect_settings(ssid, password, bssid, ap.as_ref(), hidden);
+        let settings = wifi_connect_settings(ssid, password, bssid, ap.as_ref(), hidden, eap)?;
         let conn = self.connection().await?;
         let reply: (OwnedObjectPath, OwnedObjectPath) = call_method(
             &conn,
@@ -1798,10 +1984,69 @@ impl NmOps for ZbusNm {
 // ---------------------------------------------------------------------------
 // watcher + register
 
+/// Opens the sign-in page once per portal session: the wait ends
+/// when the network lets the computer online or is left.
+#[derive(Debug, Default)]
+pub struct PortalWatch {
+    waiting: bool,
+}
+
+impl PortalWatch {
+    pub fn arrived(&mut self, connectivity: &str) -> bool {
+        match connectivity {
+            "portal" => {
+                let first = !self.waiting;
+                self.waiting = true;
+                first
+            }
+            "full" | "none" => {
+                self.waiting = false;
+                false
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The address NetworkManager checks, so the browser meets the same
+/// redirect. Plain http only: a portal cannot answer for an https site.
+pub fn portal_url(check_uri: &str) -> String {
+    if check_uri.starts_with("http://") {
+        check_uri.to_string()
+    } else {
+        "http://neverssl.com/".to_string()
+    }
+}
+
+/// Opens the portal page in the default browser, detached.
+pub fn spawn_open_portal(url: &str) {
+    use std::os::unix::process::CommandExt as _;
+    let mut cmd = std::process::Command::new("redku-host");
+    cmd.args(["app", "--label", "browser", "--", "xdg-open", url])
+        .process_group(0)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    match cmd.spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(err) => {
+            eprintln!("redku-shell: open portal page: {err}");
+        }
+    }
+}
+
 pub struct NetworkState {
     pub(crate) ops: Arc<dyn NmOps>,
     pub(crate) topic: Arc<StateTopic>,
     pub(crate) cache: std::sync::Mutex<Option<NetworkSnapshot>>,
+    /// (identity, seen) of the last publish.
+    identity: std::sync::Mutex<(String, bool)>,
+    portal_watch: std::sync::Mutex<PortalWatch>,
+    on_identity_change: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl NetworkState {
@@ -1810,15 +2055,54 @@ impl NetworkState {
             ops,
             topic,
             cache: std::sync::Mutex::new(None),
+            identity: std::sync::Mutex::new((String::new(), false)),
+            portal_watch: std::sync::Mutex::new(PortalWatch::default()),
+            on_identity_change: None,
         }
+    }
+
+    pub fn set_on_identity_change(&mut self, hook: Option<std::sync::Arc<dyn Fn() + Send + Sync>>) {
+        self.on_identity_change = hook;
     }
 
     pub async fn publish(&self) {
         if let Ok(snap) = self.ops.snapshot().await {
             let frame = snap.frame.clone();
+            let identity = snap.identity.clone();
             *self.cache.lock().unwrap() = Some(snap);
             self.topic.publish_json(&frame);
+            // The first publish only records the baseline, so a daemon
+            // that starts with the network already up does not fire a
+            // redundant re-detect on top of the weather poller's own
+            // first fetch. A later empty-to-key transition does fire.
+            let fire = {
+                let mut slot = self.identity.lock().unwrap();
+                let (prev, seen) = (slot.0.clone(), slot.1);
+                *slot = (identity.clone(), true);
+                seen && !identity.is_empty() && identity != prev
+            };
+            if fire {
+                if let Some(hook) = &self.on_identity_change {
+                    hook();
+                }
+            }
+            let connectivity = frame
+                .get("connection")
+                .and_then(|c| c.get("connectivity"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if self.portal_watch.lock().unwrap().arrived(&connectivity) {
+                let uri = self.ops.connectivity_check_uri().await;
+                spawn_open_portal(&portal_url(&uri));
+            }
         }
+    }
+
+    /// Opens the portal sign-in page on demand (`network.openPortal`).
+    pub async fn open_portal(&self) {
+        let uri = self.ops.connectivity_check_uri().await;
+        spawn_open_portal(&portal_url(&uri));
     }
 }
 
@@ -1826,7 +2110,11 @@ pub fn register(daemon: &Daemon) {
     let topic = daemon.register_topic("network");
     let ops: Arc<dyn NmOps> = Arc::new(ZbusNm::new());
     let handle = tokio::runtime::Handle::try_current().ok();
-    let state = Arc::new(NetworkState::new(Arc::clone(&ops), topic.clone()));
+    let mut state = NetworkState::new(Arc::clone(&ops), topic.clone());
+    state.set_on_identity_change(Some(std::sync::Arc::new(|| {
+        crate::media::weather::weather_network_changed();
+    })));
+    let state = Arc::new(state);
     register_network_calls(daemon, Arc::clone(&ops), &handle, Some(Arc::clone(&state)));
 
     if let Some(handle) = handle.clone() {
@@ -1879,14 +2167,30 @@ fn register_network_calls(
             .unwrap_or_default()
             .to_string();
         let hidden = args.get("hidden").and_then(Value::as_bool).unwrap_or(false);
+        let eap = args
+            .get("enterprise")
+            .filter(|v| !v.is_null())
+            .map(EapConfig::from_value);
         let oo = Arc::clone(&o);
         block_on_with(&h, async move {
-            oo.wifi_connect(&ssid, &password, &bssid, hidden).await
+            oo.wifi_connect(&ssid, &password, &bssid, hidden, eap.as_ref())
+                .await
         })?;
         Ok(Value::Null)
     });
     let h = handle.clone();
     let o = Arc::clone(&ops);
+    if let Some(state) = state_for_dns.clone() {
+        let h = handle.clone();
+        daemon.register_call("network.openPortal", move |_args: Value| {
+            let st = Arc::clone(&state);
+            block_on_with(&h, async move {
+                st.open_portal().await;
+                Ok::<(), String>(())
+            })?;
+            Ok(json!({"ok": true}))
+        });
+    }
     daemon.register_call("network.wifiDisconnect", move |_args: Value| {
         let oo = Arc::clone(&o);
         block_on_with(&h, async move { oo.wifi_disconnect().await })?;
@@ -2153,6 +2457,185 @@ mod tests {
     }
 
     #[test]
+    fn portal_opens_once_per_sign_in() {
+        let mut watch = PortalWatch::default();
+        for (connectivity, want) in [
+            ("none", false),
+            ("limited", false),
+            ("portal", true),
+            ("portal", false),
+            ("limited", false), // a failed check while signing in
+            ("portal", false),
+            ("full", false),
+            ("portal", true), // the session ran out
+            ("none", false),
+            ("portal", true), // another network
+        ] {
+            assert_eq!(watch.arrived(connectivity), want, "{connectivity}");
+        }
+        assert_eq!(
+            portal_url("http://ping.archlinux.org/nm-check.txt"),
+            "http://ping.archlinux.org/nm-check.txt"
+        );
+        assert_eq!(
+            portal_url("https://example.org/check"),
+            "http://neverssl.com/"
+        );
+        assert_eq!(portal_url(""), "http://neverssl.com/");
+    }
+
+    #[test]
+    fn physical_identity_key_cases() {
+        assert_eq!(
+            physical_identity_key("wifi", "Home", "192.168.1.1"),
+            "wifi|Home|192.168.1.1"
+        );
+        assert_eq!(
+            physical_identity_key("ethernet", "eth0", ""),
+            "ethernet|eth0|"
+        );
+        assert_eq!(
+            physical_identity_key("wifi", "", "10.0.0.1"),
+            "wifi||10.0.0.1"
+        );
+        assert_eq!(physical_identity_key("", "Home", "192.168.1.1"), "");
+        assert_eq!(physical_identity_key("wifi", "", ""), "");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn network_publish_fires_hook_only_on_identity_change() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct FlipOps {
+            identity: StdMutex<String>,
+        }
+        #[zbus::export::async_trait::async_trait]
+        impl NmOps for FlipOps {
+            async fn snapshot(&self) -> Result<NetworkSnapshot, String> {
+                Ok(NetworkSnapshot {
+                    frame: json!({}),
+                    aps: HashMap::new(),
+                    identity: self.identity.lock().unwrap().clone(),
+                })
+            }
+            async fn set_wireless_enabled(&self, _enabled: bool) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wifi_scan(&self) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wifi_connect(
+                &self,
+                _ssid: &str,
+                _password: &str,
+                _bssid: &str,
+                _hidden: bool,
+                _eap: Option<&EapConfig>,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wifi_disconnect(&self) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wifi_forget(&self, _ssid: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wifi_set_autoconnect(
+                &self,
+                _ssid: &str,
+                _enabled: bool,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+            async fn dns_set(&self, _provider: &str, _servers: &[String]) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wg_set_active(&self, _uuid: &str, _active: bool) -> Result<(), String> {
+                Ok(())
+            }
+            async fn vpn_set_active(&self, _uuid: &str, _active: bool) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wg_delete(&self, _uuid: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wg_import(&self, _path: &str) -> Result<String, String> {
+                Ok(String::new())
+            }
+            async fn ip_get(&self, _uuid: &str) -> Result<network_ip::IpConfig, String> {
+                Ok(network_ip::IpConfig::default())
+            }
+            async fn ip_set(
+                &self,
+                _uuid: &str,
+                _cfg: &network_ip::IpConfig,
+            ) -> Result<Value, String> {
+                Ok(json!({}))
+            }
+            async fn ip_confirm(&self, _uuid: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn ip_revert(&self, _uuid: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn ethernet_connect(&self, _device: &str, _uuid: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn ethernet_disconnect(&self, _device: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn ethernet_set_autoconnect(
+                &self,
+                _uuid: &str,
+                _autoconnect: bool,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+            async fn vpn_get(&self, _uuid: &str) -> Result<Value, String> {
+                Ok(json!({}))
+            }
+            async fn vpn_set_autoconnect(
+                &self,
+                _uuid: &str,
+                _autoconnect: bool,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+            async fn wg_edit(&self, _args: &network_vpn::WgEditArgs) -> Result<Value, String> {
+                Ok(json!({}))
+            }
+            async fn wg_export(&self, _uuid: &str) -> Result<String, String> {
+                Ok(String::new())
+            }
+            async fn wg_replace(&self, _uuid: &str, _path: &str) -> Result<String, String> {
+                Ok(String::new())
+            }
+        }
+        let ops = Arc::new(FlipOps {
+            identity: StdMutex::new("wifi|Home|192.168.1.1".to_string()),
+        });
+        let mut state = NetworkState::new(ops.clone(), Arc::new(StateTopic::new()));
+        let fires = Arc::new(AtomicUsize::new(0));
+        let counter = fires.clone();
+        state.set_on_identity_change(Some(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })));
+        // Baseline publish records without firing.
+        state.publish().await;
+        assert_eq!(fires.load(Ordering::SeqCst), 0);
+        // Same identity again: no fire.
+        state.publish().await;
+        assert_eq!(fires.load(Ordering::SeqCst), 0);
+        // Travel: new physical link fires once.
+        *ops.identity.lock().unwrap() = "wifi|Cafe|10.0.0.1".to_string();
+        state.publish().await;
+        assert_eq!(fires.load(Ordering::SeqCst), 1);
+        // Tunnel-only change (identity empty) never fires.
+        *ops.identity.lock().unwrap() = String::new();
+        state.publish().await;
+        assert_eq!(fires.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
     fn ap_security_cases() {
         const PRIVACY: u32 = 0x1;
         const PSK: u32 = 0x100;
@@ -2256,7 +2739,7 @@ mod tests {
                      want_sec: bool,
                      want_km: &str,
                      want_band: Option<&str>| {
-            let s = wifi_connect_settings(ssid, password, bssid, ap, hidden);
+            let s = wifi_connect_settings(ssid, password, bssid, ap, hidden, None).unwrap();
             let wireless = &s["802-11-wireless"];
             assert_eq!(variant_bytes(&wireless["ssid"]).unwrap(), ssid.as_bytes());
             assert_eq!(group_str(&s["connection"], "type"), "802-11-wireless");
@@ -2320,6 +2803,80 @@ mod tests {
         );
         check("secret", "", "", None, true, false, "", None);
         check("secret", "hunter2", "", None, true, true, "wpa-psk", None);
+    }
+
+    #[test]
+    fn wifi_connect_enterprise_cases() {
+        let enterprise_ap = ApInfo {
+            security: "Enterprise".into(),
+            frequency: 5240,
+            ..Default::default()
+        };
+        // An Enterprise AP joined without a username is refused, never
+        // saved as a broken passphrase profile.
+        let err = wifi_connect_settings("eduroam", "pw", "", Some(&enterprise_ap), false, None)
+            .unwrap_err();
+        assert_eq!(err, ERR_NEEDS_IDENTITY);
+
+        let eap = EapConfig {
+            identity: "jared@uni.edu".to_string(),
+            ..EapConfig::default()
+        };
+        let s = wifi_connect_settings("eduroam", "pw", "", Some(&enterprise_ap), false, Some(&eap))
+            .unwrap();
+        assert_eq!(
+            group_str(&s["802-11-wireless-security"], "key-mgmt"),
+            "wpa-eap"
+        );
+        let block = &s["802-1x"];
+        assert_eq!(group_str(block, "identity"), "jared@uni.edu");
+        assert_eq!(group_str(block, "password"), "pw");
+        assert_eq!(group_str(block, "phase2-auth"), "mschapv2");
+        assert!(!s["802-11-wireless-security"].contains_key("psk"));
+
+        // eapSettings validation: identity, methods, phase2, CA path.
+        assert_eq!(
+            eap_settings(&EapConfig::default(), "pw").unwrap_err(),
+            ERR_NEEDS_IDENTITY
+        );
+        let bad_method = EapConfig {
+            identity: "u".to_string(),
+            method: "tls".to_string(),
+            ..EapConfig::default()
+        };
+        assert!(eap_settings(&bad_method, "pw")
+            .unwrap_err()
+            .contains("unsupported EAP method"));
+        let bad_phase2 = EapConfig {
+            phase2: "gtc-nope".to_string(),
+            ..bad_method.clone()
+        };
+        let bad_phase2 = EapConfig {
+            method: "ttls".to_string(),
+            ..bad_phase2
+        };
+        assert!(eap_settings(&bad_phase2, "pw")
+            .unwrap_err()
+            .contains("unsupported phase 2"));
+        let rel_ca = EapConfig {
+            ca_cert: "ca.pem".to_string(),
+            ..eap.clone()
+        };
+        assert!(eap_settings(&rel_ca, "pw")
+            .unwrap_err()
+            .contains("absolute"));
+        let full = EapConfig {
+            method: "ttls".to_string(),
+            phase2: "pap".to_string(),
+            ca_cert: "/etc/ca.pem".to_string(),
+            domain: "uni.edu".to_string(),
+            ..eap.clone()
+        };
+        let block = eap_settings(&full, "pw").unwrap();
+        assert_eq!(group_str(&block, "phase2-auth"), "pap");
+        assert_eq!(group_str(&block, "domain-suffix-match"), "uni.edu");
+        let ca = variant_bytes(&block["ca-cert"]).unwrap();
+        assert_eq!(ca, b"file:///etc/ca.pem\0");
     }
 
     #[test]
@@ -2489,6 +3046,7 @@ mod tests {
         NetworkSnapshot {
             frame: json!({"wifi": {"ssid": "M", "strength": 50}, "accessPoints": [ap.clone()]}),
             aps: HashMap::from([(format!("{NM_PATH}/AccessPoint/7"), ap)]),
+            identity: String::new(),
         }
     }
 
@@ -2727,6 +3285,7 @@ mod tests {
             Ok(NetworkSnapshot {
                 frame: json!({"wifi": {}, "wired": {}, "connection": {}, "accessPoints": [], "wireguard": [], "vpn": [], "dns": {"provider": "dhcp", "servers": []}, "ethernet": [], "ethernetProfiles": []}),
                 aps: HashMap::new(),
+                identity: String::new(),
             })
         }
         async fn set_wireless_enabled(&self, enabled: bool) -> Result<(), String> {
@@ -2743,6 +3302,7 @@ mod tests {
             _p: &str,
             _b: &str,
             _h: bool,
+            _eap: Option<&EapConfig>,
         ) -> Result<(), String> {
             self.rec(format!("wifiConnect:{ssid}"));
             Ok(())

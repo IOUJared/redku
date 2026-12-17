@@ -422,7 +422,18 @@ QtObject {
   // set <name>` rewrites ~/.config/fontconfig/fonts.conf and restarts the
   // shell, but rerun on file change anyway so manual edits propagate too.
   function resolveFontFamily() {
-    fcMatchProc.running = true
+    // Immediate when idle (boot/onLoaded), coalesced trailing re-run
+    // when a probe is already in flight (fontconfig edit bursts).
+    if (!fcMatchProc.running)
+      fcMatchProc.running = true
+    else
+      fcDebounce.restart()
+  }
+
+  Timer {
+    id: fcDebounce
+    interval: 300
+    onTriggered: if (!fcMatchProc.running) fcMatchProc.running = true
   }
 
   property Process fcMatchProc: Process {
