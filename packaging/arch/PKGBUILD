@@ -32,7 +32,6 @@ depends=(
   'hyprpolkitagent'
   'xdg-desktop-portal-hyprland'
   'xdg-desktop-portal-gtk'
-  'hyprland-preview-share-picker'
   # the renderer and the QML runtime it links
   'quickshell'
   'qt6-base'
@@ -94,6 +93,7 @@ optdepends=(
   'pavucontrol: GUI mixer behind the bar audio button'
   'bibata-cursor-theme: the pointer theme the desktop is configured against'
   'sddm: the shipped SDDM login theme and greeter guard'
+  'hyprland-preview-share-picker: preview picker for screen-share prompts (AUR)'
 )
 install="$pkgname.install"
 source=()
