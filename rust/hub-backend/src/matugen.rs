@@ -66,6 +66,7 @@ pub fn default_matugen_config() -> MatugenConfig {
         "tmux",
         "sidra",
         "ryotunes",
+        "zapfast",
     ] {
         templates.insert(name.to_string(), true);
     }
@@ -658,8 +659,8 @@ mod tests {
         assert_eq!(cfg.scheme_type, "scheme-tonal-spot");
         assert_eq!(cfg.source_color_index, 0);
         assert!(cfg.theme_ryoku_apps);
-        // The 23 keys pinned in matugen.go.
-        assert_eq!(cfg.templates.len(), 23);
+        // The 24 keys pinned in matugen.go.
+        assert_eq!(cfg.templates.len(), 24);
         for name in [
             "btop",
             "qt",
@@ -684,6 +685,7 @@ mod tests {
             "tmux",
             "sidra",
             "ryotunes",
+            "zapfast",
         ] {
             assert_eq!(cfg.templates.get(name), Some(&true), "{name}");
         }

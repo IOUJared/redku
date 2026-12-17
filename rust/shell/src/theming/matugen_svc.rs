@@ -1096,6 +1096,7 @@ pub(crate) fn matugen_ensure_dirs() {
         cfg.join("alacritty"),
         cfg.join("tmux"),
         cfg.join("ryotunes").join("skins").join("matugen"),
+        cfg.join("zapfast").join("themes"),
         data.join("TelegramDesktop").join("tdata"),
     ];
     for d in &dirs {
