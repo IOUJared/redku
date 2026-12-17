@@ -407,6 +407,12 @@ fn is_shell_memory_helper(cmdline: &str) -> bool {
         }),
         "bash" => args.iter().any(|arg| arg.contains("kb_locks.sh")),
         "cava" => args.iter().any(|arg| arg.contains("redku-cava")),
+        // The daemon's wallpaper painter, run with our state config.
+        "hyprpaper" => args.iter().any(|arg| arg.contains("state/hyprpaper.conf")),
+        // The QML updater's pacman.log follower.
+        "tail" => args.iter().any(|arg| arg.contains("/var/log/pacman.log")),
+        // Transient DDC brightness probe, spawned by our own scripts.
+        "ddcutil" => true,
         _ => false,
     }
 }
@@ -661,6 +667,9 @@ oom_group_kill 0
                 "/home/u/.cache/redku/python/recording",
             ],
             vec!["cava", "-p", "/run/user/1000/redku-cava-101.conf"],
+            vec!["hyprpaper", "-c", "/home/u/.local/state/hyprpaper.conf"],
+            vec!["tail", "-n", "0", "-F", "/var/log/pacman.log"],
+            vec!["ddcutil", "detect", "--brief"],
         ];
         for argv in &helpers {
             assert!(
@@ -674,6 +683,8 @@ oom_group_kill 0
             vec!["bash", "-c", "sleep 1"],
             vec!["inotifywait", "-m", "/home/u/projects"],
             vec!["cava"],
+            vec!["hyprpaper", "-c", "/home/u/.config/hypr/hyprpaper.conf"],
+            vec!["tail", "-f", "/home/u/notes.log"],
         ];
         for argv in &not_helpers {
             assert!(
