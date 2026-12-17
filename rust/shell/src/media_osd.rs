@@ -155,6 +155,9 @@ pub struct OsdState {
     mic_request_seq: Mutex<i64>,
     mic: Mutex<(f64, bool)>,
     preview_seq: Mutex<i64>,
+    lock_seq: Mutex<i64>,
+    lock_key: Mutex<String>,
+    lock_on: Mutex<bool>,
 }
 
 /// `wpctl get-volume` output ("Volume: 0.45 [MUTED]") as (value, muted).
@@ -194,6 +197,9 @@ impl OsdState {
             mic_request_seq: Mutex::new(0),
             mic: Mutex::new((0.0, false)),
             preview_seq: Mutex::new(0),
+            lock_seq: Mutex::new(0),
+            lock_key: Mutex::new(String::new()),
+            lock_on: Mutex::new(false),
         }
     }
 
@@ -211,13 +217,27 @@ impl OsdState {
                 "muted": mic_muted,
                 "requestSeq": *self.mic_request_seq.lock().unwrap()
             },
-            "previewSeq": *self.preview_seq.lock().unwrap()
+            "previewSeq": *self.preview_seq.lock().unwrap(),
+            "lock": {
+                "seq": *self.lock_seq.lock().unwrap(),
+                "key": self.lock_key.lock().unwrap().clone(),
+                "on": *self.lock_on.lock().unwrap()
+            }
         })
     }
 
     pub fn publish_full(&self) {
         let frame = self.frame_full();
         self.topic.publish_json(&frame);
+    }
+
+    /// A lock-key announcement (caps/num/scroll/win/fn): bumps the
+    /// lock sequence the OSD surfaces key on.
+    pub fn publish_lock(&self, key: &str, on: bool) {
+        *self.lock_seq.lock().unwrap() += 1;
+        *self.lock_key.lock().unwrap() = key.to_string();
+        *self.lock_on.lock().unwrap() = on;
+        self.publish_full();
     }
 
     pub fn publish(&self, value: f64) {
@@ -364,6 +384,14 @@ pub fn register_osd(daemon: &Daemon) {
     });
     if let Ok(mut slot) = daemon.osd_state.lock() {
         *slot = Some(std::sync::Arc::clone(&state));
+    }
+    let lockkeys = std::sync::Arc::new(crate::lockkeys::LockKeys::new(
+        std::sync::Arc::clone(&state),
+        std::sync::Arc::clone(&daemon.wmc),
+    ));
+    lockkeys.start();
+    if let Ok(mut slot) = daemon.lockkeys_state.lock() {
+        *slot = Some(lockkeys);
     }
     state.publish(0.0);
     let dev = backlight_device();

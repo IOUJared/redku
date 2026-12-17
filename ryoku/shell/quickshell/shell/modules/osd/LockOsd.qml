@@ -9,7 +9,7 @@ Item {
     property string text: ""
     property string icon: ""
 
-    // The glyphs LockKeys names (OsdFeed.lockIcon), drawn as text like the
+    // The glyphs OsdFeed names (lockIcon), drawn as text like the
     // keyboard readout's mark; an unknown icon shows no glyph rather than one
     // that describes the wrong key.
     readonly property string glyph: {

@@ -10,6 +10,7 @@ mod dbus_services;
 mod dispatch;
 mod input;
 mod lifecycle;
+mod lockkeys;
 mod media;
 mod network;
 mod nightlight;

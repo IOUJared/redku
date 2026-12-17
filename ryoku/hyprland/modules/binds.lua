@@ -200,9 +200,9 @@ hl.bind(K("XF86MonBrightnessDown"), hl.dsp.exec_cmd("redku-cmd-brightness -5"), 
 -- and Fn/Win Lock have no key to bind at all: the shell watches their LEDs
 -- where the keyboard exposes one. The call is an IPC exec rather than a
 -- global shortcut, so it still works after the shell restarts.
-hl.bind("Caps_Lock",   hl.dsp.exec_cmd("qs -c shell ipc call lockkeys request caps"),   { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Caps Lock on/off
-hl.bind("Num_Lock",    hl.dsp.exec_cmd("qs -c shell ipc call lockkeys request num"),    { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Num Lock on/off
-hl.bind("Scroll_Lock", hl.dsp.exec_cmd("qs -c shell ipc call lockkeys request scroll"), { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Scroll Lock on/off
+hl.bind("Caps_Lock",   hl.dsp.exec_cmd("redku-shell osd lock caps"),   { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Caps Lock on/off
+hl.bind("Num_Lock",    hl.dsp.exec_cmd("redku-shell osd lock num"),    { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Num Lock on/off
+hl.bind("Scroll_Lock", hl.dsp.exec_cmd("redku-shell osd lock scroll"), { locked = true, non_consuming = true, ignore_mods = true }) -- pop-up: Scroll Lock on/off
 
 -- Touchpad lock (the FN touchpad key), through the window-manager seam
 hl.bind(K("XF86TouchpadToggle"), hl.dsp.exec_cmd("redku wm act input.touchpad toggle"), { locked = true }) -- toggle the touchpad

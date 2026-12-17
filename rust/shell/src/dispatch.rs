@@ -472,7 +472,17 @@ pub async fn dispatch_verb(daemon: &Daemon, line: &str) -> String {
                     osd.publish_mic_request();
                     "ok".to_string()
                 }
-                _ => "err osd: expected preview, volume, or mic".to_string(),
+                Some("lock") => match args.get(1).map(String::as_str) {
+                    Some(key @ ("caps" | "num" | "scroll")) => match daemon.lockkeys() {
+                        Some(lockkeys) => {
+                            lockkeys.request(key);
+                            "ok".to_string()
+                        }
+                        None => "err osd: unavailable".to_string(),
+                    },
+                    _ => "err osd: expected lock caps, num, or scroll".to_string(),
+                },
+                _ => "err osd: expected preview, volume, mic, or lock <key>".to_string(),
             }
         }
         "hub" => match args.len() {

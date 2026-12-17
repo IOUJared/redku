@@ -115,6 +115,7 @@ enum OsdKind {
     Mic,
     Brightness,
     Keyboard,
+    Lock,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -595,6 +596,9 @@ struct Shared {
     mic_request_seq: Option<i64>,
     brightness: f64,
     bright_seq: Option<i64>,
+    lock_seq: Option<i64>,
+    lock_key: String,
+    lock_on: bool,
     preview_seq: Option<i64>,
     layout: String,
     layout_seen: bool,
@@ -674,6 +678,7 @@ impl Shared {
             OsdKind::Mic => "mic",
             OsdKind::Brightness => "brightness",
             OsdKind::Keyboard => "keyboard",
+            OsdKind::Lock => "lock",
         }
     }
 
@@ -749,6 +754,21 @@ impl Shared {
                     self.flash(OsdKind::Mic, true, now);
                 }
                 self.mic_request_seq = Some(request);
+            }
+        }
+        if let Some(lock) = frame.get("lock") {
+            if let Some(key) = lock.get("key").and_then(Value::as_str) {
+                self.lock_key = key.to_string();
+            }
+            if let Some(on) = lock.get("on").and_then(Value::as_bool) {
+                self.lock_on = on;
+            }
+            self.note_source(OsdKind::Lock, now);
+            if let Some(seq) = lock.get("seq").and_then(Value::as_i64) {
+                if self.lock_seq.is_some_and(|old| seq != old) {
+                    self.flash(OsdKind::Lock, true, now);
+                }
+                self.lock_seq = Some(seq);
             }
         }
         if let Some(preview) = frame.get("previewSeq").and_then(Value::as_i64) {
@@ -1141,7 +1161,7 @@ impl Shared {
             OsdKind::Volume => self.volume,
             OsdKind::Mic => self.mic,
             OsdKind::Brightness => self.brightness,
-            OsdKind::Keyboard => 0.0,
+            OsdKind::Keyboard | OsdKind::Lock => 0.0,
         }
     }
 
@@ -1160,6 +1180,9 @@ fn osd_glyph(kind: OsdKind, value: f64, muted: bool) -> &'static str {
     let pct = (value * 100.0).round() as i64;
     match kind {
         OsdKind::Keyboard => "\u{2328}",
+        // Lock glyphs key on the lock name, not the kind; render_top
+        // picks them through lock_glyph.
+        OsdKind::Lock => "",
         OsdKind::Brightness => {
             if pct > 66 {
                 "\u{2600}"
@@ -2946,7 +2969,7 @@ impl OsdView {
         let Some(kind) = shared.flashing else {
             return div().size_full().into_any();
         };
-        if kind == OsdKind::Keyboard {
+        if kind == OsdKind::Keyboard || kind == OsdKind::Lock {
             return div().size_full().into_any();
         }
         let value = shared.value(kind);
@@ -3037,9 +3060,60 @@ impl OsdView {
             .into_any()
     }
 
+    fn render_lock_top(&self, shared: &Shared) -> gpui::AnyElement {
+        let prog = shared.prog;
+        let slide = (1.0 - prog) * 14.0;
+        let glyph = lock_glyph(&shared.lock_key);
+        let mut card = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .px_5()
+            .py_3()
+            .rounded_xl()
+            .border_1()
+            .border_color(rgba(with_alpha(SURFACE_LINE, 0.9 * prog)))
+            .bg(rgba(with_alpha(SURFACE_BG, 0.92 * prog)));
+        if !glyph.is_empty() {
+            card = card.child(
+                div()
+                    .text_size(px(16.))
+                    .font_family("monospace")
+                    .text_color(rgba(with_alpha(TEXT, prog)))
+                    .child(glyph),
+            );
+        }
+        card = card.child(
+            div()
+                .font_family("monospace")
+                .text_size(px(14.))
+                .text_color(rgba(with_alpha(TEXT, prog)))
+                .child(lock_text(&shared.lock_key, shared.lock_on)),
+        );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_start()
+            .pt(px(20.0 + slide))
+            .child(card)
+            .into_any()
+    }
+
     fn render_top(&self, shared: &Shared) -> gpui::AnyElement {
         let prog = shared.prog;
-        if prog <= 0.01 || shared.flashing != Some(OsdKind::Keyboard) {
+        if prog <= 0.01 {
+            return div().size_full().into_any();
+        }
+        let Some(kind) = shared.flashing else {
+            return div().size_full().into_any();
+        };
+        if kind == OsdKind::Lock {
+            return self.render_lock_top(shared);
+        }
+        if kind != OsdKind::Keyboard {
             return div().size_full().into_any();
         }
         let slide = (1.0 - prog) * 14.0;
@@ -3109,6 +3183,35 @@ struct PreviewSpec {
     value: f64,
 }
 
+/// The lock glyphs OsdFeed names, drawn as text; an unknown key
+/// shows no glyph rather than one that describes the wrong key.
+fn lock_glyph(key: &str) -> &'static str {
+    match key {
+        "caps" => "\u{21ea}",
+        "num" => "#",
+        "scroll" => "\u{2195}",
+        "win" => "\u{229e}",
+        "fn" => "\u{0192}",
+        _ => "",
+    }
+}
+
+fn lock_text(key: &str, on: bool) -> String {
+    match (key, on) {
+        ("caps", true) => t("Caps Lock On").to_string(),
+        ("caps", false) => t("Caps Lock Off").to_string(),
+        ("num", true) => t("Num Lock On").to_string(),
+        ("num", false) => t("Num Lock Off").to_string(),
+        ("scroll", true) => t("Scroll Lock On").to_string(),
+        ("scroll", false) => t("Scroll Lock Off").to_string(),
+        ("win", true) => t("Win Lock On").to_string(),
+        ("win", false) => t("Win Lock Off").to_string(),
+        ("fn", true) => t("Fn Lock On").to_string(),
+        ("fn", false) => t("Fn Lock Off").to_string(),
+        _ => String::new(),
+    }
+}
+
 fn parse_preview_args() -> Option<PreviewSpec> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 || args[0] != "--preview" {
@@ -3119,8 +3222,9 @@ fn parse_preview_args() -> Option<PreviewSpec> {
         "mic" => OsdKind::Mic,
         "brightness" => OsdKind::Brightness,
         "keyboard" => OsdKind::Keyboard,
+        "lock" => OsdKind::Lock,
         other => {
-            eprintln!("redku-shell-ui --preview volume|mic|brightness|keyboard [value]");
+            eprintln!("redku-shell-ui --preview volume|mic|brightness|keyboard|lock [value]");
             let _ = other;
             std::process::exit(2);
         }
@@ -3672,6 +3776,10 @@ fn main() {
                 OsdKind::Keyboard => {
                     state.layout = "us".to_string();
                     state.layout_seen = true;
+                }
+                OsdKind::Lock => {
+                    state.lock_key = "caps".to_string();
+                    state.lock_on = true;
                 }
             }
             state.flash(spec.kind, true, Instant::now());
@@ -6080,6 +6188,21 @@ mod tests {
         other.apply_osd_frame(&json!({"previewSeq": 1}), t0);
         other.apply_osd_frame(&json!({"previewSeq": 2}), t0);
         assert_eq!(other.flashing, Some(OsdKind::Volume));
+    }
+
+    #[test]
+    fn lock_frame_flashes_and_stores_state() {
+        let mut shared = Shared::default();
+        let t0 = Instant::now();
+        shared.apply_osd_frame(&json!({"lock": {"seq": 1, "key": "caps", "on": true}}), t0);
+        assert_eq!(shared.flashing, None);
+        shared.apply_osd_frame(&json!({"lock": {"seq": 2, "key": "num", "on": false}}), t0);
+        assert_eq!(shared.flashing, Some(OsdKind::Lock));
+        assert_eq!(shared.lock_key, "num");
+        assert!(!shared.lock_on);
+        assert_eq!(lock_glyph("caps"), "\u{21ea}");
+        assert_eq!(lock_glyph("bogus"), "");
+        assert_eq!(lock_text("scroll", true), t("Scroll Lock On").to_string());
     }
 
     #[test]

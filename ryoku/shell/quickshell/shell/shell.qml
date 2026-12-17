@@ -59,7 +59,7 @@ ShellRoot {
     // Construct the shared services (ShellState's per-monitor state now, heavier
     // providers as surfaces migrate) at load rather than on the first keybind.
     ServiceLoader {
-        services: [ShellState, Keypresses, KeyboardLayout, LockKeys, SurfaceFeed, NotifHistory]
+        services: [ShellState, Keypresses, KeyboardLayout, SurfaceFeed, NotifHistory]
     }
 
     readonly property string reloadStatePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-reload-cover.json"
