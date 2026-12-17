@@ -1,7 +1,9 @@
 //! The reference control surface over the socket transport (Go
 //! `control.go`): menu close-all, per-edge bar reveal, audio/brightness
-//! steps, lock status, and the Hub open/close verbs. Volume steps 5% of
-//! the [0,1] range and brightness 5 of [0,100], the reference literals.
+//! steps, lock status, and the Hub open/close verbs. The media keys
+//! and the bar's wheel land on the same grid: up/down go through
+//! `redku-volume`, which owns the step (audio.volumeStep), the snap,
+//! and the boost cap; brightness steps through its shared helper.
 
 use std::path::PathBuf;
 
@@ -24,28 +26,19 @@ pub fn parse_bar_edge(args: &[String]) -> Option<(String, String)> {
     Some((args[0].clone(), args[1].clone()))
 }
 
-/// wpctl argv for an audio subcommand: up/down step 5%, up clamps at 1.0,
-/// mute toggles. Matches the media-key binds.
-pub fn audio_argv(sub: &str) -> Option<Vec<String>> {
+/// The invocation carrying out an audio subcommand: up/down go
+/// through redku-volume, which owns the grid, the audio.volumeStep
+/// setting and the boost cap; mute toggles the sink itself.
+pub fn audio_cmd(sub: &str) -> Option<(&'static str, Vec<String>)> {
     match sub {
-        "up" => Some(
-            ["set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
-        ),
-        "down" => Some(
-            ["set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
-        ),
-        "mute" => Some(
+        "up" | "down" => Some(("redku-volume", vec![sub.to_string()])),
+        "mute" => Some((
+            "wpctl",
             ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
-        ),
+        )),
         _ => None,
     }
 }
@@ -84,12 +77,12 @@ pub fn audio_with<F>(daemon: &Daemon, sub: &str, run: &F) -> String
 where
     F: Fn(&str, &[String]) -> Result<(), String>,
 {
-    let argv = match audio_argv(sub) {
-        Some(argv) => argv,
+    let (program, argv) = match audio_cmd(sub) {
+        Some(cmd) => cmd,
         None => return "err audio: expected up, down, or mute".to_string(),
     };
     daemon.play_sound("volume-change");
-    match run("wpctl", &argv) {
+    match run(program, &argv) {
         Ok(()) => {
             if let Some(osd) = daemon.osd() {
                 osd.refresh_audio();
@@ -466,20 +459,22 @@ mod tests {
     }
 
     #[test]
-    fn audio_argv_literals() {
-        let cases: &[(&str, &[&str])] = &[
+    fn audio_cmd_literals() {
+        let cases: &[(&str, &str, &[&str])] = &[
+            ("up", "redku-volume", &["up"]),
+            ("down", "redku-volume", &["down"]),
             (
-                "up",
-                &["set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"],
+                "mute",
+                "wpctl",
+                &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
             ),
-            ("down", &["set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"]),
-            ("mute", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
         ];
-        for (sub, want) in cases {
-            let got = audio_argv(sub).expect("known sub");
-            assert_eq!(got.join(" "), want.join(" "), "{sub}");
+        for (sub, want_program, want_argv) in cases {
+            let (program, argv) = audio_cmd(sub).expect("known sub");
+            assert_eq!(program, *want_program, "{sub}");
+            assert_eq!(argv.join(" "), want_argv.join(" "), "{sub}");
         }
-        assert!(audio_argv("sideways").is_none());
+        assert!(audio_cmd("sideways").is_none());
     }
 
     #[test]
@@ -490,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn audio_plays_cue_even_when_wpctl_fails() {
+    fn audio_plays_cue_even_when_runner_fails() {
         let daemon = Daemon::new();
         let played = Arc::new(Mutex::new(Vec::new()));
         let recorded = played.clone();
@@ -506,16 +501,13 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((program.to_string(), argv.to_vec()));
-            Err("wpctl broke".to_string())
+            Err("redku-volume broke".to_string())
         });
-        assert_eq!(reply, "err audio: wpctl broke");
+        assert_eq!(reply, "err audio: redku-volume broke");
         assert_eq!(played.lock().unwrap().as_slice(), ["volume-change"]);
         let calls = seen.lock().unwrap();
-        assert_eq!(calls[0].0, "wpctl");
-        assert_eq!(
-            calls[0].1.join(" "),
-            "set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"
-        );
+        assert_eq!(calls[0].0, "redku-volume");
+        assert_eq!(calls[0].1.join(" "), "up");
     }
 
     #[test]
