@@ -256,11 +256,28 @@ impl OsdState {
             *self.volume.lock().unwrap() = (value, muted);
             *self.vol_seq.lock().unwrap() += 1;
         }
+        self.refresh_mic();
+        self.publish_full();
+    }
+
+    /// Publish after the daemon's own `wpctl set-volume` succeeded:
+    /// the press already read the sink live before setting it, and a
+    /// volume set does not toggle mute, so the sink half of the frame
+    /// is seeded from the set result instead of re-forking a read the
+    /// press just paid for. The source half is still read live, and
+    /// both sequences bump exactly as `refresh_audio` bumps them.
+    pub fn refresh_audio_after_sink_set(&self, value: f64, muted: bool) {
+        *self.volume.lock().unwrap() = (value, muted);
+        *self.vol_seq.lock().unwrap() += 1;
+        self.refresh_mic();
+        self.publish_full();
+    }
+
+    fn refresh_mic(&self) {
         if let Some((value, muted)) = read_wpctl_volume("@DEFAULT_AUDIO_SOURCE@") {
             *self.mic.lock().unwrap() = (value, muted);
             *self.mic_seq.lock().unwrap() += 1;
         }
-        self.publish_full();
     }
 
     pub fn set_confirm_topic(&self, topic: std::sync::Arc<StateTopic>) {

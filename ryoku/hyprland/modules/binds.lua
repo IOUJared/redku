@@ -176,10 +176,11 @@ for i = 1, 10 do
     hl.bind(K(mod .. " + SHIFT + " .. kp_off[i]), hl.dsp.exec_cmd(ws_helper .. " movesilent " .. i))  -- move window quietly to workspace 1-10, number pad NumLock off
 end
 
--- Media and volume keys. redku-volume honours the volume panel's BOOST toggle
--- (Config.qsbar.audioBoost in shell.json): off = safe 100% cap, on = 150%.
-hl.bind(K("XF86AudioRaiseVolume"), hl.dsp.exec_cmd("redku-volume up"),   { locked = true, repeating = true }) -- raise the volume
-hl.bind(K("XF86AudioLowerVolume"), hl.dsp.exec_cmd("redku-volume down"), { locked = true, repeating = true }) -- lower the volume
+-- Media and volume keys. The daemon owns the grid (audio.volumeStep,
+-- snap, BOOST cap from audio.boost/qsbar.audioBoost in shell.json):
+-- off = safe 100% cap, on = 150%. redku-volume stays for direct callers.
+hl.bind(K("XF86AudioRaiseVolume"), hl.dsp.exec_cmd("redku-shell audio up"),   { locked = true, repeating = true }) -- raise the volume
+hl.bind(K("XF86AudioLowerVolume"), hl.dsp.exec_cmd("redku-shell audio down"), { locked = true, repeating = true }) -- lower the volume
 hl.bind(K("XF86AudioMute"),        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),     { locked = true })
 hl.bind(K("XF86AudioMicMute"),     hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),   { locked = true })
 -- headphones send both keys for one tap (redku-media drops the echo) and pause when taken off
