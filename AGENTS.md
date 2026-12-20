@@ -462,8 +462,19 @@ nested Hyprland rig (two headless outputs at 540/240 Hz, the stack in a
 user+PID namespace with stubbed hardware, reduce-motion off, media
 playing): stack CPU 228.9% at `c0a74aca9` to 5.9% (qs 23.6% to 5.8%), and
 3.7% with the GPUI bar on; 20 distinct notification images grow shell-ui
-anon by 6 MB instead of 93 MB. Still open: tray, battery and panel
-slices and the qs cutover, and the nightlight 2 s backend re-read.
+anon by 6 MB instead of 93 MB. Then: tray and battery GPUI segments
+(`bar_tray.rs`, `bar_battery.rs`, daemon `battery` topic in `battery.rs`,
+pins owned by the daemon tray and relayed to QML, tray panel opened over
+the `shell-surface` relay), slot geometry ported from `BarSlot.qml`
+(`bar_geom.rs`), cava gated on playing with condvar parking, one 50 ms
+EQ/marquee tick on both the QML and GPUI media segments, and Hub
+subscriptions gated on visibility with every page still prebuilt.
+Steady-state rig numbers (75 s settle, 30 s window, playing): qs 24.1 to
+24.7% at `c0a74aca9`; qs 1.8 to 3.0% with the gate off; qs plus shell-ui
+2.3 to 2.5% with `REDKU_SHELL_UI_BAR=1` (about 10x). Paused: qs 0.07%,
+daemon and shell-ui 0.00%. Still open: the panel slices (WP10 d, panels
+stay QML-hosted), the default-on cutover that retires qs (needs a live
+visual check), and the nightlight 2 s backend re-read.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,
