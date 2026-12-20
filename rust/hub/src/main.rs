@@ -11,9 +11,10 @@
 //! a section-for-section cutover.
 //!
 //! `--preload` (spawned by the shell daemon at login as the supervised
-//! `hub` component): the window is built hidden to warm GPUI
-//! pipelines/glyphs, the process stays resident under
-//! `QuitMode::Explicit`, and a small Unix socket
+//! `hub` component): the window and the default page are built hidden
+//! to warm GPUI pipelines/glyphs (remaining pages build on first
+//! select, so the parked process stays small), the process stays
+//! resident under `QuitMode::Explicit`, and a small Unix socket
 //! (`$XDG_RUNTIME_DIR/redku-hub-ui.sock`, lines `show`/`hide`/`quit`)
 //! drives show/hide — the window rule parks it on `special:hub`,
 //! the daemon summons it on open and parks it back on close, so the
@@ -189,13 +190,16 @@ struct Hub {
     displays: Option<Entity<page_displays::DisplaysPage>>,
 }
 
+/// Sections built before the first frame, in both cold and preload
+/// starts. Only the default page: every built page stays resident
+/// for the life of the process, and preload mode sits parked all
+/// session, so prebuilding the rest only held their loaded state
+/// (and live subscription threads) in memory for pages the user may
+/// never open. Remaining pages build on first select.
+const STARTUP_SECTIONS: &[Section] = &[Section::Keybinds];
+
 impl Hub {
-    fn new(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        preload: bool,
-        window_visible: bool,
-    ) -> Hub {
+    fn new(window: &mut Window, cx: &mut Context<Self>, window_visible: bool) -> Hub {
         crate::live::set_window_visible(window_visible);
         let key_field = cx.new(|cx| TextField::new(cx, "config key (e.g. section)"));
         let value_field = cx.new(|cx| TextField::new(cx, "value"));
@@ -226,17 +230,12 @@ impl Hub {
             displays: None,
         };
         hub.refresh_status();
-        // The initial section's page is created up front; the rest are
-        // lazy on first select. In preload mode every page is built
-        // up front instead (constructors load synchronously — the GPU
-        // page alone measured ~1.2 s — so first visits stay instant;
-        // their live poll loops then run as they would after a visit).
-        hub.keybinds_page = Some(cx.new(page_keybinds::KeybindsPage::new));
-        if preload {
-            for section in Section::all() {
-                hub.select(*section, window, cx);
-            }
-            hub.select(Section::Keybinds, window, cx);
+        // Only the startup sections are built here (see
+        // STARTUP_SECTIONS); every other page builds on its first
+        // select, which is also what sets it active for the live
+        // visibility gate.
+        for section in STARTUP_SECTIONS {
+            hub.select(*section, window, cx);
         }
         window.focus(&hub.key_field.read(cx).focus_handle(), cx);
         hub
@@ -720,7 +719,7 @@ fn open_hub_window(cx: &mut App, show: bool, slot: &HubSlot, preload: bool) {
                     true
                 });
             }
-            let hub = cx.new(|cx| Hub::new(window, cx, preload, show));
+            let hub = cx.new(|cx| Hub::new(window, cx, show));
             *slot2.borrow_mut() = Some((handle, hub.downgrade()));
             hub
         },
@@ -795,4 +794,25 @@ fn main() {
             start_preload_loop(cx, slot);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Section, STARTUP_SECTIONS};
+
+    #[test]
+    fn startup_builds_only_the_default_page() {
+        // Preload must not build every page up front: each built page
+        // stays resident for the whole session, so startup builds the
+        // default section only and the rest build on first select.
+        assert_eq!(STARTUP_SECTIONS, &[Section::Keybinds]);
+        for section in Section::all() {
+            if *section != Section::Keybinds {
+                assert!(
+                    !STARTUP_SECTIONS.contains(section),
+                    "{section:?} must not be prebuilt"
+                );
+            }
+        }
+    }
 }

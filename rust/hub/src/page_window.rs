@@ -1350,13 +1350,13 @@ impl WindowManagerPage {
                 this.tick_preview(cx);
             },
         );
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "settings", "window_manager", |this, cx, frame| {
             let (caps, dead_keys) = caps_from_frame(&frame);
             this.caps = caps;
             this.dead_keys = dead_keys;
             cx.notify();
         });
-        crate::live::subscribe_topic(cx, "wm", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "wm", "window_manager", |this, cx, frame| {
             if let Some(outputs) = frame.get("outputs").and_then(|v| v.as_array()) {
                 let names: Vec<String> = outputs
                     .iter()
@@ -2931,7 +2931,7 @@ impl AnimationsPage {
                 this.tick_preview(cx);
             },
         );
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "settings", "animations", |this, cx, frame| {
             let (caps, dead_keys) = caps_from_frame(&frame);
             this.caps = caps;
             this.dead_keys = dead_keys;
