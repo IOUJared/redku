@@ -15,14 +15,15 @@ fi
 if grep -n "Behavior on height" "$f" >/dev/null; then
   echo "FAIL: Behavior on height still present (80ms vsync animation per feed frame)"; fail=1
 fi
-for pat in "id: scrollTimer" "id: vinylTimer" "interval: 50" "interval: 33"; do
+for pat in "id: uiTimer" "id: vinylTimer" "interval: 50" "interval: 33"; do
   if ! grep -q "$pat" "$f"; then echo "FAIL: missing Timer-paced replacement: $pat"; fail=1; fi
 done
 # Presence alone would pass with dead timers; require the live gating
-# expressions (marquee timer runs only while scrolling, vinyl timer is
-# started by syncVinylSpin). The existing tests/mpris-widget.sh suite
-# remains the behavioural regression gate for scroll/spin semantics.
-for pat in "running: marqueeClip.marqueeScrolling" "vinylTimer.start()"; do
+# expressions (the shared tick also drives the marquee, and steps it only
+# while scrolling; vinyl timer is started by syncVinylSpin). The existing
+# tests/mpris-widget.sh suite remains the behavioural regression gate for
+# scroll/spin semantics.
+for pat in "marqueeClip.marqueeScrolling" "marqueeClip.stepScroll()" "vinylTimer.start()"; do
   if ! grep -q "$pat" "$f"; then echo "FAIL: replacement timer not wired to its gate: $pat"; fail=1; fi
 done
 if [[ $fail -ne 0 ]]; then exit 1; fi

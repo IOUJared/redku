@@ -36,16 +36,26 @@ Item {
     readonly property int museBands: 24
     readonly property bool museWanted: rootMod.visible && rootMod.active
         && rootMod.fullMode && rootMod.playing && rootMod.motionAllowed
-    onMuseWantedChanged: AudioBars.setActive(rootMod, rootMod.museWanted || rootMod.eqWanted)
+    // Sampled on the shared widget tick (uiTimer below), never bound straight
+    // to the feed: a feed-bound slice committed a bar frame per cava frame.
+    // Cleared on the not-wanted edge, which restores the floor slivers
+    // through the rectangles' undefined fallback.
+    property var museLevels: []
+    onMuseWantedChanged: {
+        AudioBars.setActive(rootMod, rootMod.museWanted || rootMod.eqWanted)
+        if (!rootMod.museWanted)
+            rootMod.museLevels = []
+    }
     Component.onCompleted: {
         AudioBars.setActive(rootMod, rootMod.museWanted || rootMod.eqWanted)
         syncVinylSpin()
     }
     Component.onDestruction: AudioBars.setActive(rootMod, false)
 
-    readonly property var museLevels: {
-        if (!rootMod.museWanted)
-            return []
+    // 18 px of travel (see the muse rectangles): quantizing the sampled
+    // level to whole pixels means a tick landing in the same pixel assigns
+    // the same value and commits nothing.
+    function sampleMuseLevels() {
         var src = AudioBars.levels
         var n = AudioBars.bars
         var out = []
@@ -57,16 +67,17 @@ Item {
                 sum += (src && k < src.length) ? src[k] : 0
                 cnt++
             }
-            out.push(Math.min(1, Math.pow(cnt > 0 ? sum / cnt : 0, 0.7)))
+            out.push(Math.round(Math.min(1, Math.pow(cnt > 0 ? sum / cnt : 0, 0.7)) * 18) / 18)
         }
-        return out
+        rootMod.museLevels = out
     }
 
     // ── equalizer bar heights (0.0 - 1.0) ──
-    // Driven by the shared AudioBars feed (30 fps cava): real levels at a
-    // bounded commit rate. This replaced three infinite
-    // SequentialAnimations bouncing fake levels — those ticked every
-    // vsync (540/s on DP-1), forcing a bar commit per frame all playback.
+    // Driven by the shared AudioBars feed (30 fps cava), sampled on the
+    // widget tick below: real levels at a bounded commit rate. This replaced
+    // three infinite SequentialAnimations bouncing fake levels — those
+    // ticked every vsync (540/s on DP-1), forcing a bar commit per frame all
+    // playback.
     readonly property bool eqWanted: rootMod.visible && rootMod.playing && rootMod.motionAllowed
     readonly property bool eqActive: rootMod.eqWanted && !rootMod.fullMode
     onEqWantedChanged: AudioBars.setActive(rootMod, rootMod.eqWanted || rootMod.museWanted)
@@ -84,9 +95,43 @@ Item {
         return Math.max(0.08, Math.min(1, Math.pow(cnt > 0 ? sum / cnt : 0, 0.7)))
     }
 
-    readonly property real barH1: rootMod.eqActive ? rootMod.feedLevel(0, 10) : 0.08
-    readonly property real barH2: rootMod.eqActive ? rootMod.feedLevel(10, 26) : 0.08
-    readonly property real barH3: rootMod.eqActive ? rootMod.feedLevel(26, 40) : 0.08
+    // Sampled heights, updated only by sampleEqLevels() on the shared tick.
+    // Binding the rectangles to the feed instead committed a bar frame per
+    // cava frame on every output for the whole playback.
+    property real sampledH1: 0.08
+    property real sampledH2: 0.08
+    property real sampledH3: 0.08
+    readonly property real barH1: rootMod.eqActive ? rootMod.sampledH1 : 0.08
+    readonly property real barH2: rootMod.eqActive ? rootMod.sampledH2 : 0.08
+    readonly property real barH3: rootMod.eqActive ? rootMod.sampledH3 : 0.08
+
+    // 13 px of travel (the EQ item is 14 px tall, minus 1): quantizing to
+    // whole pixels keeps steady passages from committing on every tick.
+    function sampleEqLevels() {
+        rootMod.sampledH1 = Math.round(rootMod.feedLevel(0, 10) * 13) / 13
+        rootMod.sampledH2 = Math.round(rootMod.feedLevel(10, 26) * 13) / 13
+        rootMod.sampledH3 = Math.round(rootMod.feedLevel(26, 40) * 13) / 13
+    }
+
+    // One 50 ms tick drives the marquee and samples the EQ/waveform levels,
+    // so the whole widget commits at most once per tick instead of once per
+    // cava frame plus once per marquee step interleaved. The marquee keeps
+    // its exact 50 ms step cadence and holds; the sampled bars follow the
+    // same smoothed feed, read at the tick rather than per frame.
+    Timer {
+        id: uiTimer
+        interval: 50
+        repeat: true
+        running: marqueeClip.marqueeScrolling || rootMod.eqActive || rootMod.museWanted
+        onTriggered: {
+            if (marqueeClip.marqueeScrolling)
+                marqueeClip.stepScroll()
+            if (rootMod.eqActive)
+                rootMod.sampleEqLevels()
+            if (rootMod.museWanted)
+                rootMod.sampleMuseLevels()
+        }
+    }
 
     // Vinyl rotation steps on a 33 ms Timer, not a vsync-paced
     // NumberAnimation: a running animation commits a frame every vsync
@@ -248,38 +293,32 @@ Item {
             onOverflowChanged: resetMarquee()
             onMarqueeScrollingChanged: resetMarquee()
 
-            // Timer-stepped scroll (50 px/s in 50 ms steps) with a 2 s hold at
-            // start and 0.9 s at the end. A vsync-paced NumberAnimation here
-            // committed a bar frame every vsync (540/s on DP-1) for the whole
-            // scroll; 20 fps steps are visually identical at 50 px/s.
+            // Scroll stepped by the shared widget tick (uiTimer, 50 ms): 50 px/s
+            // in 2.5 px steps with a 2 s hold at start and 0.9 s at the end. A
+            // vsync-paced NumberAnimation here committed a bar frame every
+            // vsync (540/s on DP-1) for the whole scroll; 20 fps steps are
+            // visually identical at 50 px/s.
             property int marqueePhase: 0 // 0 = start hold, 1 = scrolling, 2 = tail hold
             property int marqueeTicks: 0
-            Timer {
-                id: scrollTimer
-                interval: 50
-                repeat: true
-                running: marqueeClip.marqueeScrolling
-                onTriggered: {
-                    marqueeClip.marqueeTicks++
-                    if (marqueeClip.marqueePhase === 0) {
-                        if (marqueeClip.marqueeTicks >= 40) {
-                            marqueeClip.marqueePhase = 1
-                            marqueeClip.marqueeTicks = 0
-                        }
-                    } else if (marqueeClip.marqueePhase === 1) {
-                        marqueeText.x = Math.max(-marqueeClip.overflow,
-                                                 marqueeText.x - 2.5)
-                        if (marqueeText.x <= -marqueeClip.overflow) {
-                            marqueeClip.marqueePhase = 2
-                            marqueeClip.marqueeTicks = 0
-                        }
-                    } else if (marqueeClip.marqueeTicks >= 18) {
-                        // Loop boundary: return to the start before the leading
-                        // 2 s hold, otherwise every repeat parks at the tail.
-                        marqueeText.x = 0
-                        marqueeClip.marqueePhase = 0
-                        marqueeClip.marqueeTicks = 0
+            function stepScroll() {
+                marqueeTicks++
+                if (marqueePhase === 0) {
+                    if (marqueeTicks >= 40) {
+                        marqueePhase = 1
+                        marqueeTicks = 0
                     }
+                } else if (marqueePhase === 1) {
+                    marqueeText.x = Math.max(-overflow, marqueeText.x - 2.5)
+                    if (marqueeText.x <= -overflow) {
+                        marqueePhase = 2
+                        marqueeTicks = 0
+                    }
+                } else if (marqueeTicks >= 18) {
+                    // Loop boundary: return to the start before the leading
+                    // 2 s hold, otherwise every repeat parks at the tail.
+                    marqueeText.x = 0
+                    marqueePhase = 0
+                    marqueeTicks = 0
                 }
             }
 
@@ -298,8 +337,8 @@ Item {
         }
 
         // ── equalizer bars ──
-        // Three scene-graph rectangles bound directly to the shared 30 fps
-        // AudioBars feed. No height Behavior: a Behavior restarts an 80 ms
+        // Three scene-graph rectangles showing the tick-sampled AudioBars
+        // levels. No height Behavior: a Behavior restarts an 80 ms
         // vsync-paced animation on every feed frame, so the animation clock
         // (and a bar commit per vsync) never idled during playback.
         Item {
