@@ -902,8 +902,18 @@ mod tests {
     fn fake_helper_with_body(tag: &str, body: &str) -> (PathBuf, HelperConfig) {
         let dir = temp_dir(tag);
         let path = dir.join("polkit-agent-helper-1");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}")).expect("write fake helper");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let src = dir.join("helper.src");
+        std::fs::write(&src, format!("#!/bin/sh\n{body}")).expect("write fake helper");
+        // install(1) writes the executable in its own process, so no thread of
+        // this test binary holds a write fd to it that a concurrent fork could
+        // inherit (the cause of intermittent ETXTBSY "Text file busy").
+        let status = std::process::Command::new("install")
+            .arg("-m755")
+            .arg(&src)
+            .arg(&path)
+            .status()
+            .expect("install fake helper");
+        assert!(status.success(), "install fake helper");
         let cfg = HelperConfig {
             path: path.clone(),
             socket: dir.join("absent.socket"),
