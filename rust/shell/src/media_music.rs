@@ -45,6 +45,11 @@ pub struct MusicTrack {
     pub length: f64,
     #[serde(default)]
     pub player: String,
+    /// Playback state from QML `Media.playing`. Additive daemon-call
+    /// field only: the `music` topic frame shape is unchanged and
+    /// does not carry it; `bar_media` consumes it for `bar-media`.
+    #[serde(default)]
+    pub playing: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1449,14 +1454,19 @@ pub fn urlenc(s: &str) -> String {
     out
 }
 
-pub fn register_music(daemon: &Daemon) {
+pub fn register_music(daemon: &Daemon, bar: Arc<crate::media::bar_media::BarPublisher>) {
     let topic = daemon.register_topic("music");
     let state = Arc::new(MusicState::new(topic));
     state.publish();
     let s = Arc::clone(&state);
     daemon.register_call("music.track", move |args: Value| {
         let t: MusicTrack = serde_json::from_value(args).unwrap_or_default();
+        let (title, artist, playing) = (t.title.clone(), t.artist.clone(), t.playing);
         s.set_track_arc(t);
+        // Forwarded even when the track key is unchanged: a
+        // playing flip alone must republish `bar-media` (the
+        // `music` frame publish above dedupes by track key).
+        bar.note_track(&title, &artist, playing);
         Ok(json!({"ok": true}))
     });
 }
@@ -1513,6 +1523,44 @@ mod tests {
             std::env::temp_dir(),
             MusicEndpoints::default(),
         )
+    }
+
+    #[test]
+    fn music_frame_shape_unchanged_by_bar_slice() {
+        // The `music` topic frame must keep its HEAD keys exactly:
+        // `playing`/`levels` live only on `bar-media`, so the QML
+        // subscriber never parses a 30 fps frame. A `playing` field
+        // in the incoming call payload is accepted and not echoed.
+        let t: MusicTrack = serde_json::from_value(json!({
+            "title": "T", "artist": "A", "playing": true
+        }))
+        .unwrap();
+        assert!(t.playing);
+        let v = MusicFrame {
+            title: t.title.clone(),
+            artist: t.artist.clone(),
+            ..Default::default()
+        }
+        .to_value();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "album",
+                "art",
+                "artStatus",
+                "artist",
+                "canvas",
+                "key",
+                "lyrics",
+                "lyricsStatus",
+                "plain",
+                "source",
+                "title"
+            ]
+        );
+        assert!(v.get("playing").is_none() && v.get("levels").is_none());
     }
 
     #[test]

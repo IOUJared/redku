@@ -8,6 +8,8 @@
 
 use crate::daemon::Daemon;
 
+#[path = "bar_media.rs"]
+pub(crate) mod bar_media;
 #[path = "media_calendar.rs"]
 pub(crate) mod calendar;
 #[path = "media_music.rs"]
@@ -22,7 +24,10 @@ pub(crate) mod sounds;
 pub(crate) mod weather;
 
 pub fn register(daemon: &Daemon) {
-    music::register_music(daemon);
+    // The bar-media publisher must exist before the music call
+    // handler can forward track pushes to it.
+    let bar = bar_media::register_bar_media(daemon);
+    music::register_music(daemon, bar);
     calendar::register_calendar(daemon);
     weather::register_weather(daemon);
     osd::register_osd(daemon);
@@ -45,4 +50,20 @@ pub fn sound_verb(event: &str) -> String {
 #[allow(dead_code)]
 pub fn record_verb(args: &[String]) -> String {
     record::record_verb(args)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bar_media_topic_registered_separate_from_music() {
+        // Transplanted onto pristine HEAD this compiles (string
+        // topic name only) and fails behaviourally: no such topic.
+        let daemon = crate::daemon::Daemon::new_shared();
+        super::register(&daemon);
+        assert!(
+            daemon.topic("bar-media").is_some(),
+            "bar-media topic must exist alongside music"
+        );
+        assert!(daemon.topic("music").is_some());
+    }
 }
