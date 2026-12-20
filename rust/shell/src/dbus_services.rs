@@ -13,6 +13,8 @@ pub mod prompter;
 pub mod secretexchange;
 #[path = "tray.rs"]
 pub mod tray;
+#[path = "tray_icon_cache.rs"]
+pub mod tray_icon_cache;
 
 use std::sync::{Arc, OnceLock};
 
