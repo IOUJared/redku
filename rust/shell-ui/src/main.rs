@@ -42,10 +42,22 @@ use redku_text_field::{Submitted, TextField};
 const SHOW_MS: u128 = 1000;
 const ARM_MS: u128 = 700;
 const ANIM_MS: f32 = 180.0;
-/// Popup enter and exit motion durations; elapsed-time easing rendered on
-/// vsync frames, not timer steps.
+/// Popup enter and exit motion durations; elapsed-time easing paced by
+/// 16 ms timer steps (see ANIM_PACE_MS), not by vsync frames.
 const POPUP_ENTER_MS: u64 = 420;
 const POPUP_LEAVE_MS: u64 = 340;
+/// Animation pace for every shell-ui motion: one step per 16 ms (~60 Hz)
+/// regardless of output refresh. At 540 Hz a vsync-paced slide rendered
+/// 227 frames for a 420 ms popup enter; pacing steps it 27 times — the
+/// easing is elapsed-time based, so the motion duration is unchanged.
+/// The drivers are timers that already exist: the OsdView ingress loop
+/// (next_deadline) for OSD + popups, and bounded pacer spawns in the
+/// launcher/clipboard constructors for their slide-ins. Future GPUI
+/// surfaces in this crate (the bar) reuse this pace and the pacer.
+pub(crate) const ANIM_PACE_MS: u64 = 16;
+/// Launcher/clipboard slide-in durations (their renders ease over these).
+const LAUNCHER_SLIDE_MS: u64 = 180;
+const CLIP_SLIDE_MS: u64 = 220;
 /// How long a transparent popup layer surface lingers after the last card
 /// leaves (NotificationPopups unmap hold), matching the QML fallback.
 const POPUP_UNMAP_HOLD_MS: u64 = 420;
@@ -1015,9 +1027,9 @@ impl Shared {
         resolved
     }
 
-    /// True while an OSD fade is in flight. Renders request the
-    /// next vsync frame for as long as this holds, so animations
-    /// pace to the output refresh instead of the poll tick.
+    /// True while an OSD fade is in flight. next_deadline paces the
+    /// ingress loop at ANIM_PACE_MS for as long as this holds, so
+    /// animations step at ~60 Hz on any output refresh.
     /// Popup countdowns/leaving transitions are deliberately NOT
     /// included: they are paced by the popup views' own timers,
     /// and including them made every OSD window redraw at vsync
@@ -1069,8 +1081,8 @@ impl Shared {
         if let Some(hide_at) = self.hide_at {
             merge(hide_at.saturating_duration_since(now));
         }
-        if self.animation_active() {
-            merge(Duration::from_millis(16));
+        if self.animation_active() || popup_animation_active(&self.popups, now) {
+            merge(Duration::from_millis(ANIM_PACE_MS));
         }
         next
     }
@@ -2363,6 +2375,8 @@ impl OsdView {
         let (
             quit,
             dirty,
+            popup_animating,
+            popup_settled,
             toggle,
             clip_close,
             launcher_toggle,
@@ -2454,6 +2468,8 @@ impl OsdView {
                     drained = true;
                 }
             }
+            let osd_was_animating = shared.animation_active();
+            let popup_was_animating = popup_animation_active(&shared.popups, now);
             shared.tick(now);
             let toggle = Shared::take_toggle(&mut shared.clip_toggle_count);
             let clip_close = std::mem::take(&mut shared.clip_close_pending);
@@ -2465,6 +2481,10 @@ impl OsdView {
             let confirm = shared.confirm_pending.take();
             let chime = shared.pending_chime.take();
             let expire_close = std::mem::take(&mut shared.pending_expire_close);
+            let popup_animating = popup_animation_active(&shared.popups, now);
+            let osd_animating = shared.animation_active();
+            let popup_settled = anim_settled(popup_was_animating, popup_animating);
+            let osd_settled = anim_settled(osd_was_animating, osd_animating);
             let dirty = drained
                 || toggle
                 || clip_close
@@ -2476,10 +2496,14 @@ impl OsdView {
                 || confirm.is_some()
                 || chime.is_some()
                 || !expire_close.is_empty()
-                || shared.animation_active();
+                || osd_animating
+                || osd_settled
+                || popup_animating;
             (
                 shared.quit_requested,
                 dirty,
+                popup_animating,
+                popup_settled,
                 toggle,
                 clip_close,
                 launcher_toggle,
@@ -2530,7 +2554,10 @@ impl OsdView {
         }
         self.sync_popup_windows(cx);
         let popup_rev = self.shared.borrow().popup_rev;
-        if popup_rev != self.last_popup_rev {
+        // Popup enter/leave motion is paced by this loop's 16 ms deadline
+        // (next_deadline), so popup views repaint on the same cadence
+        // instead of requesting a frame per vsync.
+        if popup_rev != self.last_popup_rev || popup_animating || popup_settled {
             self.last_popup_rev = popup_rev;
             self.notify_popup_views(cx);
         }
@@ -3160,15 +3187,13 @@ impl OsdView {
 }
 
 impl Render for OsdView {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        // Advance time-based state at frame pace, and keep asking
-        // for the next vsync frame while an animation is in flight
-        // (the compositor paces callbacks per output refresh).
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        // Advance time-based state at frame pace. While a fade is in
+        // flight the ingress loop wakes every ANIM_PACE_MS (see
+        // next_deadline) and notifies, so the fade steps at ~60 Hz on
+        // any output instead of once per vsync (540 Hz here).
         self.shared.borrow_mut().tick(Instant::now());
         let shared = self.shared.borrow();
-        if shared.animation_active() {
-            window.request_animation_frame();
-        }
         if self.top {
             self.render_top(&shared)
         } else {
@@ -3847,6 +3872,42 @@ fn main() {
     });
 }
 
+/// Settle edge of the ingress pacer: animating at the previous poll,
+/// settled now. The settling wake owes exactly one final frame (and,
+/// for popups, the render that starts the countdown loop); after it
+/// the pacer parks until the next real deadline.
+fn anim_settled(was_animating: bool, animating: bool) -> bool {
+    was_animating && !animating
+}
+
+/// True while a bounded pacer still owes steps. At or past the bound
+/// the pacer task ends, so a settled surface gets no further wakeups.
+fn anim_step_due(elapsed: Duration, dur_ms: u64) -> bool {
+    elapsed < Duration::from_millis(dur_ms)
+}
+
+/// Bounded slide-in pacer for one-shot surfaces (launcher, clipboard):
+/// notifies every ANIM_PACE_MS for `dur_ms`, then stops. Replaces the
+/// per-vsync `request_animation_frame` those renders used to request
+/// while their slide was in flight (97–119 frames at 540 Hz for an
+/// 11–14 step slide).
+pub(crate) fn spawn_slide_pacer<V>(cx: &mut Context<V>, dur_ms: u64)
+where
+    V: Render + 'static,
+{
+    let executor = cx.background_executor().clone();
+    cx.spawn(async move |this: gpui::WeakEntity<V>, cx| {
+        let start = Instant::now();
+        while anim_step_due(start.elapsed(), dur_ms) {
+            executor.timer(Duration::from_millis(ANIM_PACE_MS)).await;
+            if this.update(cx, |_view, cx| cx.notify()).is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
 // ── clipboard surface ───────────────────────────────────────────────────────
 
 /// History pane contents for `query`: non-starred entries, fuzzy
@@ -3937,6 +3998,7 @@ impl ClipboardView {
             let _ = &view_shared;
         })
         .detach();
+        spawn_slide_pacer(cx, CLIP_SLIDE_MS);
         let handle = search.read(cx).focus_handle();
         window.focus(&handle, cx);
         ClipboardView {
@@ -4464,7 +4526,7 @@ fn clamp_selection(current: Option<usize>, previous_ids: &[u64], new_ids: &[u64]
 }
 
 impl Render for ClipboardView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.refresh_filtered();
         let history = &self.hist_items;
         let starred = &self.star_items;
@@ -4473,10 +4535,8 @@ impl Render for ClipboardView {
         let body_w = (1100.0f32).min(display_w * self.layout.width_pct / 100.0);
         let body_h = (display_h * self.layout.height_pct / 100.0).min(body_w * 0.52);
         let elapsed = self.opened_at.elapsed().as_secs_f32() * 1000.0;
-        let t = (elapsed / 220.0).clamp(0.0, 1.0);
-        if t < 1.0 {
-            window.request_animation_frame();
-        }
+        let t = (elapsed / CLIP_SLIDE_MS as f32).clamp(0.0, 1.0);
+        // Slide steps are paced by spawn_slide_pacer (16 ms), not vsync.
         let prog = 1.0 - (1.0 - t).powi(3);
         let slide = (1.0 - prog) * body_h;
         let bottom_pad = display_h * self.layout.bottom_pct / 100.0 + slide;
@@ -4631,6 +4691,7 @@ impl LauncherView {
             let _ = &view_shared;
         })
         .detach();
+        spawn_slide_pacer(cx, LAUNCHER_SLIDE_MS);
         let handle = search.read(cx).focus_handle();
         window.focus(&handle, cx);
         let mut view = LauncherView {
@@ -5007,15 +5068,13 @@ impl LauncherView {
 }
 
 impl Render for LauncherView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let display_w = f32::from(self.display_size.width);
         let display_h = f32::from(self.display_size.height);
         let panel_w = (680.0f32).min(display_w * 0.92);
         let elapsed = self.opened_at.elapsed().as_secs_f32() * 1000.0;
-        let phase = (elapsed / 180.0).clamp(0.0, 1.0);
-        if phase < 1.0 {
-            window.request_animation_frame();
-        }
+        let phase = (elapsed / LAUNCHER_SLIDE_MS as f32).clamp(0.0, 1.0);
+        // Slide steps are paced by spawn_slide_pacer (16 ms), not vsync.
         let prog = 1.0 - (1.0 - phase).powi(3);
         let slide = (1.0 - prog) * 36.0;
 
@@ -6071,16 +6130,17 @@ impl Render for NotifPopupView {
             }
             return div().size_full().into_any();
         }
-        // Vsync frames only while enter/leave motion is in flight. A
-        // draining countdown bar repaints on a 50 ms loop instead (the
-        // bar is 3 px; at 540 Hz the old code rendered ~2,880 frames
-        // per toast). A settled persistent card requests no frames.
+        // Enter/leave motion is paced at ANIM_PACE_MS by the OsdView
+        // ingress loop (next_deadline + poll notify), not by vsync
+        // frames: at 540 Hz the old code rendered ~410 frames per
+        // toast enter+leave; 16 ms pacing renders ~48. A draining
+        // countdown bar repaints on a 50 ms loop instead (the bar is
+        // 3 px). A settled persistent card requests no frames.
         let now = Instant::now();
-        if popup_animation_active(&popups, now) {
-            window.request_animation_frame();
-        } else if popups
-            .iter()
-            .any(|p| p.deadline.is_some() && p.leaving_since.is_none())
+        if !popup_animation_active(&popups, now)
+            && popups
+                .iter()
+                .any(|p| p.deadline.is_some() && p.leaving_since.is_none())
             && !self.countdown_loop_active
         {
             self.countdown_loop_active = true;
@@ -7520,6 +7580,116 @@ mod tests {
             popup_animation_active(std::slice::from_ref(&popup), now),
             "leaving card animates out"
         );
+    }
+
+    #[test]
+    fn next_deadline_paces_popup_motion_at_anim_pace() {
+        // Popup enter/leave motion must be driven by the 16 ms ingress
+        // deadline (the renders no longer request vsync frames), and a
+        // settled persistent card must park with no deadline at all.
+        let t0 = Instant::now();
+        let mut shared = Shared::default();
+        assert_eq!(
+            shared.next_deadline(t0),
+            None,
+            "idle surface parks with no deadline"
+        );
+        shared.popups.push(PopupEntry {
+            record: NotifRecordData::default(),
+            arrived_at: t0,
+            deadline: None,
+            ttl_ms: 0,
+            leaving_since: None,
+        });
+        assert_eq!(
+            shared.next_deadline(t0),
+            Some(Duration::from_millis(16)),
+            "entering popup paces at 16ms"
+        );
+        let settled_at = t0 + Duration::from_millis(POPUP_ENTER_MS + 50);
+        assert_eq!(
+            shared.next_deadline(settled_at),
+            None,
+            "settled persistent card parks (no deadline, no arm/hide set)"
+        );
+        shared.popups[0].leaving_since = Some(settled_at);
+        assert_eq!(
+            shared.next_deadline(settled_at),
+            Some(Duration::from_millis(16)),
+            "leaving popup paces at 16ms"
+        );
+        // The win this pacer buys on a 540 Hz output, in frames per
+        // popup enter+leave: ceil(duration/pace) vs duration*540/1000.
+        let paced = (POPUP_ENTER_MS + POPUP_LEAVE_MS).div_ceil(16);
+        let vsync_540 = (POPUP_ENTER_MS + POPUP_LEAVE_MS) * 540 / 1000;
+        assert!(
+            vsync_540 >= paced * 8,
+            "540 Hz vsync frames ({vsync_540}) must be >=8x paced steps ({paced})"
+        );
+    }
+
+    #[test]
+    fn bounded_slide_pacer_stops_at_its_duration() {
+        // The one-shot pacer owes a step only while elapsed < duration:
+        // at the bound it stops, so settled launcher/clipboard surfaces
+        // receive no timer wakeups (and a zero duration never wakes).
+        assert!(anim_step_due(Duration::ZERO, LAUNCHER_SLIDE_MS));
+        assert!(anim_step_due(
+            Duration::from_millis(LAUNCHER_SLIDE_MS - 1),
+            LAUNCHER_SLIDE_MS
+        ));
+        assert!(!anim_step_due(
+            Duration::from_millis(LAUNCHER_SLIDE_MS),
+            LAUNCHER_SLIDE_MS
+        ));
+        assert!(!anim_step_due(
+            Duration::from_millis(CLIP_SLIDE_MS + ANIM_PACE_MS),
+            CLIP_SLIDE_MS
+        ));
+        assert!(
+            !anim_step_due(Duration::ZERO, 0),
+            "zero duration never steps"
+        );
+        // Steps owed at the ANIM_PACE_MS cadence per slide, vsync frames
+        // at 540 Hz: the steps pin the unchanged slide durations too.
+        for (dur_ms, expected_steps) in [(LAUNCHER_SLIDE_MS, 12_u64), (CLIP_SLIDE_MS, 14)] {
+            let steps = (0..)
+                .take_while(|i| anim_step_due(Duration::from_millis(i * ANIM_PACE_MS), dur_ms))
+                .count() as u64;
+            assert_eq!(steps, expected_steps, "paced steps for {dur_ms}ms slide");
+            assert!(
+                dur_ms * 540 / 1000 >= steps * 8,
+                "540 Hz frames for {dur_ms}ms slide must be >=8x paced steps"
+            );
+        }
+    }
+
+    #[test]
+    fn anim_settled_fires_once_at_the_end_of_motion() {
+        // Poll computes "animating" after tick, so the wake that reaches
+        // the target would paint no final frame (and a settled popup
+        // would never start its countdown loop) without the settle
+        // edge. The edge must fire exactly once, then park.
+        assert!(!anim_settled(false, false), "idle stays parked");
+        assert!(!anim_settled(false, true), "starting is not settling");
+        assert!(!anim_settled(true, true), "still moving");
+        assert!(anim_settled(true, false), "the settling wake");
+        let cadence = [false, true, true, true, false, false];
+        let edges = cadence
+            .windows(2)
+            .filter(|pair| anim_settled(pair[0], pair[1]))
+            .count();
+        assert_eq!(edges, 1, "one final frame, then no wakeups");
+    }
+
+    #[test]
+    fn no_render_requests_a_vsync_frame() {
+        // Regression guard (attacker minor 8): re-adding a per-vsync
+        // frame request in any render must fail here even if every
+        // behavioural test still passes.
+        let needle = concat!(".request_animation_", "frame()");
+        let hits = include_str!("main.rs").matches(needle).count();
+        assert_eq!(hits, 0, "render sites requesting vsync frames: {hits}");
     }
 
     #[test]
