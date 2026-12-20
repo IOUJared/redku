@@ -3253,7 +3253,17 @@ mod tests {
             PresenceFrame::default()
         );
         std::fs::write(&marker, b"token\n").unwrap();
-        let frame = read_presence_frame(&mut reader).await;
+        // The watch thread's startup refresh can land after the subscriber's
+        // first frame, so an unlocked frame may precede the locked one.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let frame = loop {
+            let frame = tokio::time::timeout_at(deadline.into(), read_presence_frame(&mut reader))
+                .await
+                .expect("no locked presence frame within 1s of the touch");
+            if frame.locked {
+                break frame;
+            }
+        };
         assert!(frame.locked && !frame.displays_off, "{frame:?}");
         let before = thread_ctxt("redku-presence").expect("presence thread missing");
         let mut line = String::new();
@@ -3309,7 +3319,17 @@ mod tests {
         );
         std::fs::create_dir_all(&marker_dir).unwrap();
         std::fs::write(&marker, b"token\n").unwrap();
-        let frame = read_presence_frame(&mut reader).await;
+        // The watch thread's startup refresh can land after the subscriber's
+        // first frame, so an unlocked frame may precede the locked one.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let frame = loop {
+            let frame = tokio::time::timeout_at(deadline.into(), read_presence_frame(&mut reader))
+                .await
+                .expect("no locked presence frame within 1s of the touch");
+            if frame.locked {
+                break frame;
+            }
+        };
         assert!(frame.locked && !frame.displays_off, "{frame:?}");
         std::fs::write(&generation, b"1\n").unwrap();
         let frame = read_presence_frame(&mut reader).await;
