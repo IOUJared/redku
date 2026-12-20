@@ -357,11 +357,8 @@ impl BarMediaView {
         // renews the pacer while the marquee scrolls.
         cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
             use futures::StreamExt;
-            loop {
-                match wake.next().await {
-                    Some(_) => while wake.try_recv().is_ok() {},
-                    None => break,
-                }
+            while wake.next().await.is_some() {
+                while wake.try_recv().is_ok() {}
                 if this.update(cx, |view, cx| view.poll(cx)).is_err() {
                     break;
                 }
@@ -414,7 +411,7 @@ impl BarMediaView {
         // silent feed lets the marquee rest until the next frame.
         if scrolling {
             let now = Instant::now();
-            if self.pacer_until.map_or(true, |until| now >= until) {
+            if self.pacer_until.is_none_or(|until| now >= until) {
                 crate::spawn_slide_pacer(cx, MARQUEE_PACER_WINDOW_MS);
                 self.pacer_until = Some(now + Duration::from_millis(MARQUEE_PACER_WINDOW_MS));
             }
@@ -439,9 +436,9 @@ impl Render for BarMediaView {
         // same offset, bounded by the pacer, scroll phase only).
         if state.marquee_deadline().is_some() {
             let now = Instant::now();
-            let due = self.last_step.map_or(true, |t| {
-                now.duration_since(t) >= Duration::from_millis(MARQUEE_STEP_MS)
-            });
+            let due = self
+                .last_step
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(MARQUEE_STEP_MS));
             if due {
                 state.marquee_step();
                 self.last_step = Some(now);
@@ -639,7 +636,6 @@ mod tests {
         // (landed with frame pacing): ANIM_PACE_MS is the pacer's
         // tick, and the marquee step gate sits on top of it.
         assert_eq!(crate::ANIM_PACE_MS, 16);
-        assert!(MARQUEE_STEP_MS >= crate::ANIM_PACE_MS);
         assert_eq!(MARQUEE_STEP_MS, 50);
     }
 

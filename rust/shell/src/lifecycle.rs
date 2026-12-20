@@ -322,10 +322,12 @@ pub const GC_TIME_LIMIT_ENV: &str = "QV4_GC_TIMELIMIT";
 /// plus the jemalloc tuning (unless pinned), Qt's frame-callback timeout
 /// off (unless set), and the QML GC run-to-completion (unless set).
 pub fn qs_env() -> Vec<String> {
-    qs_env_inner(shell_ui_enabled(), bar_enabled())
+    qs_env_with(shell_ui_enabled())
 }
 
 fn qs_env_with(enabled: bool) -> Vec<String> {
+    // `enabled` is shell_ui_enabled() at the qs_env call site, so
+    // this is exactly bar_enabled() without resolving twice.
     qs_env_inner(
         enabled,
         bar_gate(enabled, component_disabled("bar"), bar_env_opt_in()),

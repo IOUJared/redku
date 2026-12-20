@@ -99,10 +99,6 @@ impl Backoff {
     pub fn reset(&mut self) {
         self.delay = Duration::from_secs(1);
     }
-
-    pub fn current(&self) -> Duration {
-        self.delay
-    }
 }
 
 /// Peak-follow state ported from `cavafeed.cpp` `processFrame`.
@@ -502,7 +498,7 @@ mod tests {
         assert_eq!(seq, vec![1, 2, 4, 8, 16, 32, 60, 60]);
         b.reset();
         assert_eq!(b.next_delay(), Duration::from_secs(1));
-        assert_eq!(b.current(), Duration::from_secs(2));
+        assert_eq!(b.next_delay(), Duration::from_secs(2));
     }
 
     #[test]
