@@ -1444,9 +1444,10 @@ Item {
     }
 
     Timer {
-        interval: ((theme.modVitals || theme.cpuVisible || theme.memVisible) ? 2000 : 10000) * Perf.pollFactor
+        // Bar vitals refresh at 5 s; any open panel that shows them at 2 s.
         // Stop entirely when no vitals consumer exists (was: 10 s reloads forever).
-        running: theme.modVitals || theme.cpuVisible || theme.memVisible
+        interval: ((theme.cpuVisible || theme.memVisible || theme.controlVisible) ? 2000 : 5000) * Perf.pollFactor
+        running: theme.modVitals || theme.cpuVisible || theme.memVisible || theme.controlVisible
         repeat: true; triggeredOnStart: true
         onTriggered: {
             systemCpuFile.reload()

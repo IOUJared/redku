@@ -1707,7 +1707,11 @@ Item {
                         canvas.recruited = 0
                         paintAmbientField7(0, 0.72 * canvas.fieldFade)
                         root.animating7 = true
-                        canvas.paintTick = root.ambientIdleTick7
+                        // Nothing alive: the ambient field keeps drifting
+                        // (animating7 stays true) but at the 500 ms dormant
+                        // pace, not the 250 ms ambient idle tick. pushPulse
+                        // re-arms the fast tick on onset.
+                        canvas.paintTick = root.reactorDormantTick7
                         ctx.globalAlpha = 1.0
                         return
                     }
@@ -1914,8 +1918,11 @@ Item {
                 }
                 if (livePs7.length !== ps7.length) root.pulses = livePs7
                 root.animating7 = root.ambientField7 ? true : alive7
+                // Dormant pace whenever nothing is alive, ambient field or
+                // not (see the no-pulse idle site above); active and hold
+                // phases keep their ticks.
                 canvas.paintTick = alive7 ? (fastPulse7 ? fastTick7 : root.reactorHoldTick7)
-                                      : (root.ambientField7 ? root.ambientIdleTick7 : root.reactorDormantTick7)
+                                      : root.reactorDormantTick7
                 ctx.globalAlpha = 1.0
                 return
             }
