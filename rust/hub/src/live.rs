@@ -21,6 +21,9 @@ static ACTIVE_PAGE: Mutex<Option<&'static str>> = Mutex::new(None);
 
 struct ShownHub {
     senders: Mutex<Vec<futures::channel::mpsc::UnboundedSender<()>>>,
+    // std-channel twin for the subscription reader threads, which
+    // block in recv instead of polling the gate.
+    std_senders: Mutex<Vec<std::sync::mpsc::Sender<()>>>,
 }
 
 static SHOWN: OnceLock<ShownHub> = OnceLock::new();
@@ -28,6 +31,7 @@ static SHOWN: OnceLock<ShownHub> = OnceLock::new();
 fn shown_hub() -> &'static ShownHub {
     SHOWN.get_or_init(|| ShownHub {
         senders: Mutex::new(Vec::new()),
+        std_senders: Mutex::new(Vec::new()),
     })
 }
 
@@ -46,11 +50,22 @@ pub fn set_active_page(page_id: &'static str) {
 }
 
 fn notify_shown() {
-    let mut senders = shown_hub()
-        .senders
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let hub = shown_hub();
+    let mut senders = hub.senders.lock().unwrap_or_else(|e| e.into_inner());
     senders.retain(|tx| tx.unbounded_send(()).is_ok());
+    drop(senders);
+    let mut std_senders = hub.std_senders.lock().unwrap_or_else(|e| e.into_inner());
+    std_senders.retain(|tx| tx.send(()).is_ok());
+}
+
+fn subscribe_shown_std() -> std::sync::mpsc::Receiver<()> {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    shown_hub()
+        .std_senders
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(tx);
+    rx
 }
 
 fn gate_is_open(visible: bool, active: Option<&str>, page_id: &str) -> bool {
@@ -221,17 +236,29 @@ pub fn subscribe_topic<E>(
     let topic_owned = topic.to_string();
     std::thread::spawn(move || {
         use std::io::{Read, Write};
+        // Registered before the first gate check so a show/select
+        // racing this thread's start is buffered, never lost.
+        let shown_rx = subscribe_shown_std();
         loop {
             // Liveness sentinel per connect cycle: futures mpsc has
             // no `.send`; unbounded_send doubles as the liveness probe.
             if tx.unbounded_send(serde_json::Value::Null).is_err() {
                 return;
             }
-            // Park while the gate is closed. Polling the atomic gate
-            // here is the thread's only wakeup while hidden; the
-            // foreground task stays asleep on the channel.
+            // Park while the gate is closed: block on the shown
+            // broadcast (zero wakeups while hidden) with a 5 s
+            // liveness recheck so a dropped entity is noticed even
+            // if no gate transition ever comes.
             while !gate_open(page_id) {
-                std::thread::sleep(Duration::from_millis(250));
+                match shown_rx.recv_timeout(Duration::from_secs(5)) {
+                    Ok(()) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        if tx.unbounded_send(serde_json::Value::Null).is_err() {
+                            return;
+                        }
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
             }
             if tx.unbounded_send(serde_json::Value::Null).is_err() {
                 return;
@@ -317,7 +344,10 @@ pub fn subscribe_topic<E>(
 
 #[cfg(test)]
 mod tests {
-    use super::{gate_is_open, PathPromptOptions};
+    use super::{
+        gate_is_open, gate_open, set_active_page, set_window_visible, subscribe_shown_std,
+        PathPromptOptions,
+    };
 
     #[test]
     fn prompt_options_construct() {
@@ -341,5 +371,38 @@ mod tests {
         assert!(!gate_is_open(true, Some("input"), "gpu"));
         assert!(!gate_is_open(true, None, "gpu"));
         assert!(!gate_is_open(false, None, "gpu"));
+    }
+
+    #[test]
+    fn prebuilt_pages_hold_no_socket_until_current_and_visible() {
+        // The preload lifecycle against the real gate globals: pages
+        // are all built up front, but a subscription thread only
+        // connects while its page is current on a visible window, so
+        // parked prebuilt pages hold no daemon socket and send
+        // nothing; showing the window (or selecting the page) opens
+        // exactly that page's gate for its reconnect.
+        set_window_visible(false);
+        set_active_page("gpu");
+        assert!(!gate_open("gpu"), "hidden window: no page connects");
+
+        set_window_visible(true);
+        assert!(gate_open("gpu"), "shown + current: gpu reconnects");
+        assert!(!gate_open("input"), "prebuilt but not current: parked");
+
+        set_active_page("input");
+        assert!(!gate_open("gpu"), "deselected: gpu drops its socket");
+        assert!(gate_open("input"), "selected: input reconnects");
+
+        set_window_visible(false);
+        assert!(!gate_open("input"), "hidden again: parked");
+
+        // The reader threads park on this broadcast, not a poll:
+        // a gate transition must wake a registered receiver.
+        let shown_rx = subscribe_shown_std();
+        set_window_visible(true);
+        assert_eq!(
+            shown_rx.recv_timeout(std::time::Duration::from_secs(1)),
+            Ok(())
+        );
     }
 }
