@@ -956,8 +956,18 @@ PanelWindow {
             readonly property real trayCaretX: statusRow.x + statusTrayRow.x + trayWidget.x + trayWidget.width / 2
             readonly property real notifCaretX: statusRow.x + statusTrayRow.x + notifWidget.x + notifWidget.width / 2
             visible: implicitWidth > 0.5
+            // Under the gate the slot width is frozen to the GPUI
+            // geometry model (tray cell + cluster spacing + notif
+            // cell + group pads = bar_geom STATUS_*): the hidden
+            // TrayWidget's implicit width must not shrink the slot
+            // and slide the bell under the GPUI tray window.
             implicitWidth: barSlot.root.modStatus
-                ? Math.round(statusRow.implicitWidth) + 2 * barSlot.root.v2IconGroupPadding
+                ? (Svc.Config.styleOwnsBar
+                    ? barSlot.root.v2ActionIconCellWidth
+                        + barSlot.root.v2IconClusterSpacing
+                        + notifWidget.implicitWidth
+                        + 2 * barSlot.root.v2IconGroupPadding
+                    : Math.round(statusRow.implicitWidth) + 2 * barSlot.root.v2IconGroupPadding)
                 : 0
             implicitHeight: 28
             opacity: barSlot.root.modStatus ? 1 : 0
@@ -975,7 +985,14 @@ PanelWindow {
                     Item {                                   // tray (GPUI-owned under styleOwnsBar; slot width kept so G3 geometry holds)
                         id: traySlot
                         visible: width > 0.5
-                        width: trayWidget.implicitWidth
+                        // Under the gate reserve exactly the GPUI
+                        // tray cell (v2ActionIconCellWidth): the
+                        // hidden widget's implicit width can collapse
+                        // to 0 and pull the bell cell under the GPUI
+                        // tray window.
+                        width: Svc.Config.styleOwnsBar
+                            ? barSlot.root.v2ActionIconCellWidth
+                            : trayWidget.implicitWidth
                         height: 28
                         TrayWidget {
                             id: trayWidget
@@ -995,7 +1012,15 @@ PanelWindow {
             readonly property real barContentLeftInset: 8
             readonly property real barContentRightInset: 10
             visible: implicitWidth > 0.5
-            implicitWidth: barSlot.root.modVitals ? vitalsRow.implicitWidth : 0
+            // Under the gate the slot width is frozen to the GPUI
+            // geometry model (bar_geom default_widths vitals:
+            // mem/cpu at the two-digit representative labels):
+            // materialised label widths would otherwise shift the
+            // whole right lane — and the GPUI tray/battery fixed
+            // windows with it — by a digit count.
+            implicitWidth: barSlot.root.modVitals
+                ? (Svc.Config.styleOwnsBar ? 137 : vitalsRow.implicitWidth)
+                : 0
             implicitHeight: 28
             opacity: barSlot.root.modVitals ? 1 : 0
             Behavior on implicitWidth { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }

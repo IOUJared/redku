@@ -19,9 +19,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
 
-use gpui::{div, prelude::*, px, rgba, Context, Render, Window};
+use gpui::{div, prelude::*, px, rgba, Context, FontWeight, Render, Window};
 use serde_json::Value;
 
+use crate::bar_style::{mono_font, BarPalette, ERROR_BASE};
 use crate::{spawn_subscribe, WakeHub};
 
 /// Bar battery segment state, mirroring the rendered `Battery.qml`
@@ -36,6 +37,8 @@ pub struct BarBatteryState {
     pub discharging: bool,
     pub low: bool,
     pub on_ac: bool,
+    /// Palette tokens (named-theme override via settings frames).
+    pub palette: BarPalette,
     pub rev: u64,
     /// Render invocations (bench counter; the view increments it).
     pub renders: u64,
@@ -44,6 +47,17 @@ pub struct BarBatteryState {
 impl BarBatteryState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Apply a daemon `settings` frame for palette tokens
+    /// (`themePalette`, named themes). Returns true on change.
+    pub fn apply_settings_frame(&mut self, frame: &Value) -> bool {
+        if self.palette.apply_settings_frame(frame) {
+            self.rev += 1;
+            true
+        } else {
+            false
+        }
     }
 
     /// Apply one daemon `battery` topic frame (fields mirror
@@ -102,22 +116,29 @@ impl BarBatteryState {
 pub type BarBatteryShared = Rc<RefCell<BarBatteryState>>;
 type ValueRx = Rc<std::sync::Mutex<mpsc::Receiver<Value>>>;
 
-/// Battery subscription. With the bar gate off this spawns
-/// nothing (dummy channel): QML owns the bar unchanged, and the
-/// daemon publishes no battery frames either.
-pub fn spawn_battery_subscription(wake: &WakeHub) -> mpsc::Receiver<Value> {
+/// Battery subscription (plus the settings subscription carrying
+/// palette tokens). With the bar gate off this spawns nothing
+/// (dummy channels): QML owns the bar unchanged, and the daemon
+/// publishes no battery frames either.
+pub fn spawn_battery_subscription(
+    wake: &WakeHub,
+) -> (mpsc::Receiver<Value>, mpsc::Receiver<Value>) {
     if !crate::bar::bar_enabled() {
         let (_tx, rx) = mpsc::channel();
-        return rx;
+        let (_tx2, rx2) = mpsc::channel();
+        return (rx, rx2);
     }
     let (tx, rx) = mpsc::channel();
     spawn_subscribe("battery", tx, Some(wake.clone()));
-    rx
+    let (settings_tx, settings_rx) = mpsc::channel();
+    spawn_subscribe("settings", settings_tx, Some(wake.clone()));
+    (rx, settings_rx)
 }
 
 pub struct BarBatteryView {
     state: BarBatteryShared,
     battery_rx: ValueRx,
+    settings_rx: ValueRx,
     last_rev: u64,
 }
 
@@ -126,6 +147,7 @@ impl BarBatteryView {
         cx: &mut Context<Self>,
         state: BarBatteryShared,
         battery_rx: ValueRx,
+        settings_rx: ValueRx,
         wake_hub: WakeHub,
     ) -> Self {
         let mut wake = wake_hub.subscribe();
@@ -142,6 +164,7 @@ impl BarBatteryView {
         Self {
             state,
             battery_rx,
+            settings_rx,
             last_rev: 0,
         }
     }
@@ -155,6 +178,13 @@ impl BarBatteryView {
                 }
             }
         }
+        if let Ok(rx) = self.settings_rx.lock() {
+            while let Ok(frame) = rx.try_recv() {
+                if frame != Value::Null {
+                    changed |= self.state.borrow_mut().apply_settings_frame(&frame);
+                }
+            }
+        }
         let rev = self.state.borrow().rev;
         if changed && rev != self.last_rev {
             self.last_rev = rev;
@@ -163,10 +193,6 @@ impl BarBatteryView {
     }
 }
 
-const TEXT_COL: u32 = 0xe6e9f0ff;
-/// `BatteryPopout` low-battery text colour (`Theme.error`).
-const LOW_COL: u32 = 0xe5534bff;
-
 impl Render for BarBatteryView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let mut state = self.state.borrow_mut();
@@ -174,7 +200,13 @@ impl Render for BarBatteryView {
         let Some(label) = state.label() else {
             return div().size_full().into_any();
         };
-        let colour = if state.low { LOW_COL } else { TEXT_COL };
+        // Low battery takes the services-Theme error base (#de6145);
+        // otherwise the bar ink, at the bar mono 12px.
+        let colour = if state.low {
+            ERROR_BASE
+        } else {
+            state.palette.ink
+        };
         div()
             .size_full()
             .flex()
@@ -182,7 +214,7 @@ impl Render for BarBatteryView {
             .justify_center()
             .child(
                 div()
-                    .font_family("monospace")
+                    .font(mono_font(FontWeight::NORMAL))
                     .text_size(px(12.0))
                     .text_color(rgba(colour))
                     .child(label),

@@ -32,10 +32,12 @@ use std::rc::Rc;
 use std::sync::mpsc;
 
 use gpui::{
-    div, img, point, prelude::*, px, rgba, Bounds, Context, ObjectFit, Render, Size, Window,
+    div, img, point, prelude::*, px, rgba, Bounds, Context, FontWeight, ObjectFit, Render, Size,
+    Window,
 };
 use serde_json::Value;
 
+use crate::bar_style::{icon_font, mono_font, BarPalette};
 use crate::{spawn_daemon_call, spawn_subscribe, WakeHub};
 
 /// Tray cell width (`Theme.v2ActionIconCellWidth`): a 22px action
@@ -47,6 +49,26 @@ pub const TRAY_CLUSTER_SPACING: f32 = 2.0;
 pub const TRAY_ICON_BOX: f32 = 14.0;
 /// Thumbnail decode size: the 14px box at 2x.
 pub const TRAY_ICON_PX: u32 = 28;
+/// Overflow `more_horiz` glyph (`TrayWidget.qml` toggleBtn IconText).
+pub const OVERFLOW_GLYPH: &str = "\u{e5d3}";
+/// Overflow icon pixel size (toggleBtn moreIcon font.pixelSize 16).
+pub const OVERFLOW_PX: f32 = 16.0;
+/// Count badge text size (toggleBadgeTxt font.pixelSize 7, bold mono).
+pub const BADGE_PX: f32 = 7.0;
+/// Badge minimum/maximum box: height 12, width at least 12
+/// (`Math.max(12, text.implicitWidth + 6)`, radius 6).
+pub const BADGE_H: f32 = 12.0;
+pub const BADGE_MIN_W: f32 = 12.0;
+/// Badge centre offset from the icon centre (+7, -6 in QML anchors).
+pub const BADGE_OFFSET_X: f32 = 7.0;
+pub const BADGE_OFFSET_Y: f32 = -6.0;
+
+/// Badge box width for a hidden count: mono 7px advance (0.6em)
+/// plus 6px of badge padding, minimum 12 (`TrayWidget.qml`).
+pub fn badge_width(hidden: usize) -> f32 {
+    let text_w = hidden.to_string().chars().count() as f32 * BADGE_PX * 0.6;
+    (text_w + 6.0).max(BADGE_MIN_W)
+}
 
 /// One row of the daemon `tray` topic frame, reduced to what the
 /// segment renders and acts on.
@@ -73,6 +95,8 @@ pub struct TrayItemView {
 pub struct BarTrayState {
     pub items: Vec<TrayItemView>,
     pub pinned: Vec<String>,
+    /// Palette tokens (named-theme override via settings frames).
+    pub palette: BarPalette,
     pub rev: u64,
     /// Render invocations (bench counter; the view increments it).
     pub renders: u64,
@@ -95,6 +119,17 @@ impl BarTrayState {
     /// it onto the shell-surface topic, where VariantRoot flips
     /// `theme.trayVisible` exactly like the QML widget click.
     pub const PANEL_METHOD: &'static str = "tray.panel";
+
+    /// Apply a daemon `settings` frame for palette tokens
+    /// (`themePalette`, named themes). Returns true on change.
+    pub fn apply_settings_frame(&mut self, frame: &Value) -> bool {
+        if self.palette.apply_settings_frame(frame) {
+            self.rev += 1;
+            true
+        } else {
+            false
+        }
+    }
 
     /// Apply one daemon `tray` topic frame (`{items:[...],
     /// pinned:[...]}`). Returns true only when items or pins
@@ -223,21 +258,26 @@ fn parse_item(row: &Value) -> TrayItemView {
 pub type BarTrayShared = Rc<RefCell<BarTrayState>>;
 type ValueRx = Rc<std::sync::Mutex<mpsc::Receiver<Value>>>;
 
-/// Tray subscription. With the bar gate off this spawns nothing
-/// (dummy channel): the QML widget owns the slot.
-pub fn spawn_tray_subscription(wake: &WakeHub) -> mpsc::Receiver<Value> {
+/// Tray subscription (plus the settings subscription carrying
+/// palette tokens). With the bar gate off this spawns nothing
+/// (dummy channels): the QML widget owns the slot.
+pub fn spawn_tray_subscription(wake: &WakeHub) -> (mpsc::Receiver<Value>, mpsc::Receiver<Value>) {
     if !crate::bar::bar_enabled() {
         let (_tx, rx) = mpsc::channel();
-        return rx;
+        let (_tx2, rx2) = mpsc::channel();
+        return (rx, rx2);
     }
     let (tx, rx) = mpsc::channel();
     spawn_subscribe("tray", tx, Some(wake.clone()));
-    rx
+    let (settings_tx, settings_rx) = mpsc::channel();
+    spawn_subscribe("settings", settings_tx, Some(wake.clone()));
+    (rx, settings_rx)
 }
 
 pub struct BarTrayView {
     state: BarTrayShared,
     tray_rx: ValueRx,
+    settings_rx: ValueRx,
     thumbs: crate::thumb::ThumbCache,
     last_rev: u64,
     last_region_w: f32,
@@ -248,6 +288,7 @@ impl BarTrayView {
         cx: &mut Context<Self>,
         state: BarTrayShared,
         tray_rx: ValueRx,
+        settings_rx: ValueRx,
         wake_hub: WakeHub,
     ) -> Self {
         let mut wake = wake_hub.subscribe();
@@ -264,6 +305,7 @@ impl BarTrayView {
         Self {
             state,
             tray_rx,
+            settings_rx,
             thumbs: crate::thumb::ThumbCache::default(),
             last_rev: 0,
             last_region_w: -1.0,
@@ -276,6 +318,13 @@ impl BarTrayView {
             while let Ok(frame) = rx.try_recv() {
                 if frame != Value::Null {
                     changed |= self.state.borrow_mut().apply_tray_frame(&frame);
+                }
+            }
+        }
+        if let Ok(rx) = self.settings_rx.lock() {
+            while let Ok(frame) = rx.try_recv() {
+                if frame != Value::Null {
+                    changed |= self.state.borrow_mut().apply_settings_frame(&frame);
                 }
             }
         }
@@ -314,9 +363,6 @@ impl BarTrayView {
         }
     }
 }
-
-const TEXT_COL: u32 = 0xe6e9f0ff;
-const TEXT_DIM_COL: u32 = 0xe6e9f0b3;
 
 /// Rendered row width: one cell per visible (pinned) item plus the
 /// overflow toggle when hidden items exist, cluster spacing
@@ -387,6 +433,7 @@ impl Render for BarTrayView {
                 .flex()
                 .items_center()
                 .justify_center()
+                .cursor_pointer()
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |_this, event: &gpui::MouseDownEvent, _window, cx| {
@@ -422,30 +469,52 @@ impl Render for BarTrayView {
             row = row.child(cell.into_any());
         }
         if hidden > 0 {
-            // Overflow toggle: glyph + hidden count, mirroring
-            // `TrayWidget.qml` toggleBtn. Either button relays to
+            // Overflow toggle, mirroring `TrayWidget.qml` toggleBtn:
+            // the Material more_horiz glyph at 16px in ink @0.7
+            // (full ink on hover), with the hidden count as a seal
+            // badge (paper text, 7px bold mono) whose centre sits
+            // +7/−6 from the icon centre. Either button relays to
             // the QML-hosted TrayPanel through the daemon
             // `tray.panel` call, exactly like the QML toggle's
             // `trayVisible = !trayVisible` flip (VariantRoot).
+            let palette = self.state.borrow().palette;
+            let win_h = f32::from(window.viewport_size().height);
+            let bw = badge_width(hidden);
             let toggle = div()
+                .relative()
                 .w(px(TRAY_CELL_W))
                 .h_full()
                 .flex()
-                .flex_row()
                 .items_center()
                 .justify_center()
-                .gap(px(1.0))
+                .cursor_pointer()
                 .child(
                     div()
-                        .text_size(px(13.0))
-                        .text_color(rgba(TEXT_DIM_COL))
-                        .child("\u{2022}\u{2022}\u{2022}"),
+                        .font(icon_font())
+                        .text_size(px(OVERFLOW_PX))
+                        .text_color(rgba(BarPalette::at(palette.ink, 0.7)))
+                        .hover(|style| style.text_color(rgba(palette.ink)))
+                        .child(OVERFLOW_GLYPH),
                 )
                 .child(
                     div()
-                        .text_size(px(9.0))
-                        .text_color(rgba(TEXT_COL))
-                        .child(hidden.to_string()),
+                        .absolute()
+                        .left(px(TRAY_CELL_W / 2.0 + BADGE_OFFSET_X - bw / 2.0))
+                        .top(px(win_h / 2.0 + BADGE_OFFSET_Y - BADGE_H / 2.0))
+                        .w(px(bw))
+                        .h(px(BADGE_H))
+                        .rounded(px(BADGE_H / 2.0))
+                        .bg(rgba(palette.accent))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .font(mono_font(FontWeight::BOLD))
+                                .text_size(px(BADGE_PX))
+                                .text_color(rgba(palette.paper))
+                                .child(hidden.to_string()),
+                        ),
                 )
                 .on_mouse_down(
                     gpui::MouseButton::Left,
@@ -582,6 +651,19 @@ mod tests {
             BarTrayState::activate_args("svc", 12.4, 7.6),
             json!({"service": "svc", "x": 12, "y": 8})
         );
+    }
+
+    #[test]
+    fn overflow_badge_geometry_matches_tray_widget() {
+        // TrayWidget.qml toggleBadge: width max(12, text + 6) at
+        // 7px bold mono (0.6em advance), height 12, radius 6.
+        assert_eq!(OVERFLOW_GLYPH, "\u{e5d3}"); // more_horiz
+        assert_eq!(OVERFLOW_PX, 16.0);
+        assert_eq!(badge_width(5), 12.0); // 4.2 + 6 < 12 minimum
+        assert!((badge_width(42) - 14.4).abs() < 0.01); // 8.4 + 6
+        assert!((badge_width(123) - 18.6).abs() < 0.01); // 12.6 + 6
+        assert_eq!(BADGE_H, 12.0);
+        assert_eq!((BADGE_OFFSET_X, BADGE_OFFSET_Y), (7.0, -6.0));
     }
 
     #[test]

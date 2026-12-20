@@ -149,6 +149,32 @@ pub fn register_ui_topics(daemon: &Daemon) {
     daemon.ensure_event_topic(POWER_UI_TOPIC);
     daemon.ensure_event_topic(CLIPBOARD_UI_TOPIC);
     daemon.ensure_event_topic(SHELL_SURFACE_TOPIC);
+    register_panel_relays(daemon);
+}
+
+/// GPUI bar panel relays (the `tray.panel` pattern): bar-segment
+/// clicks that open QML-hosted qsbar panels land here and ride the
+/// shell-surface topic, where VariantRoot flips the matching
+/// Theme visibility (`dashboard` via `openDashboard()`, `workspace`
+/// via toggle). The daemon stamps the active monitor, so panels
+/// anchor on the output being clicked. Idempotent: the calls
+/// registry replaces the handler on re-registration, like the
+/// topics above.
+fn register_panel_relays(daemon: &Daemon) {
+    let daemon_arc = daemon.arc();
+    daemon.register_concurrent_call("clock.dashboard", move |_raw| {
+        if let Some(d) = &daemon_arc {
+            publish_shell_surface(d, "dashboard");
+        }
+        Ok(Value::Null)
+    });
+    let daemon_arc = daemon.arc();
+    daemon.register_concurrent_call("workspace.panel", move |_raw| {
+        if let Some(d) = &daemon_arc {
+            publish_shell_surface(d, "workspace");
+        }
+        Ok(Value::Null)
+    });
 }
 
 /// Publishes one toggle+idle pair for a shell-ui surface. The seq keeps
@@ -1118,6 +1144,25 @@ mod tests {
         let idle = next_topic_frame(&mut reader).await;
         assert_eq!(idle["action"], json!("idle"));
         assert_eq!(idle["seq"], frame["seq"]);
+    }
+
+    #[test]
+    fn bar_panel_relays_register_and_relay() {
+        // GPUI bar clock/workspace clicks reach the QML panels
+        // through these relays (VariantRoot dashboard/workspace
+        // cases), same shell-surface topic as tray.panel.
+        let daemon = Daemon::new_shared();
+        register_ui_topics(&daemon);
+        for method in ["clock.dashboard", "workspace.panel"] {
+            assert_eq!(
+                daemon.calls.order(method),
+                crate::topics::CallOrder::Concurrent,
+                "{method} must opt into concurrent execution"
+            );
+            let handler = daemon.calls.get(method).expect("relay handler");
+            handler(json!({})).unwrap();
+        }
+        assert!(daemon.topic(SHELL_SURFACE_TOPIC).is_some());
     }
 
     #[allow(clippy::await_holding_lock)]

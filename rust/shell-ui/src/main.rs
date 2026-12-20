@@ -655,6 +655,9 @@ struct Shared {
     notif_position: String,
     notif_margin: f32,
     notif_show_images: bool,
+    /// Notification card face (`Config.fontFamily` from the settings
+    /// frame; empty resolves to the QML default "Space Grotesk").
+    notif_font_family: String,
     popup_open: bool,
     popup_handles: Vec<Option<gpui::AnyWindowHandle>>,
     tz_offset_secs: i32,
@@ -899,9 +902,22 @@ impl Shared {
         self.notif_empty_since = None;
     }
 
+    /// The resolved notification-card font family (QML
+    /// `Theme.fontPrimary`: user `fontFamily`, else "Space Grotesk").
+    fn notif_font(&self) -> String {
+        if self.notif_font_family.is_empty() {
+            "Space Grotesk".to_string()
+        } else {
+            self.notif_font_family.clone()
+        }
+    }
+
     fn apply_settings_frame(&mut self, frame: &Value) {
         if let Some(dnd) = frame.get("dnd").and_then(Value::as_bool) {
             self.dnd = dnd;
+        }
+        if let Some(font) = frame.get("fontFamily").and_then(Value::as_str) {
+            self.notif_font_family = font.to_string();
         }
         if let Some(notif) = frame.get("notifications") {
             if let Some(position) = notif.get("notification_position").and_then(Value::as_str) {
@@ -3147,7 +3163,7 @@ impl OsdView {
                         div()
                             .w(px(46.))
                             .text_right()
-                            .font_family("monospace")
+                            .font(bar_style::mono_font(FontWeight::NORMAL))
                             .text_size(px(13.))
                             .text_color(rgba(with_alpha(if over { ERR } else { TEXT }, prog)))
                             .child(format!("{}%", (value * 100.0).round() as i64)),
@@ -3182,7 +3198,7 @@ impl OsdView {
         }
         card = card.child(
             div()
-                .font_family("monospace")
+                .font(bar_style::mono_font(FontWeight::NORMAL))
                 .text_size(px(14.))
                 .text_color(rgba(with_alpha(TEXT, prog)))
                 .child(lock_text(&shared.lock_key, shared.lock_on)),
@@ -3241,7 +3257,7 @@ impl OsdView {
                     )
                     .child(
                         div()
-                            .font_family("monospace")
+                            .font(bar_style::mono_font(FontWeight::NORMAL))
                             .text_size(px(14.))
                             .text_color(rgba(with_alpha(TEXT, prog)))
                             .child(if shared.layout.is_empty() {
@@ -3417,19 +3433,33 @@ fn popup_window_options(
     }
 }
 
-/// Exact body overflow check using the same GPUI text shaper as the card.
-/// A character-count estimate misses proportional fonts, wide glyphs, and
-/// unbreakable URLs, so the expand chevron could be hidden on clamped text.
-fn body_overflows_with(text: &str, text_system: &WindowTextSystem, base_style: &TextStyle) -> bool {
+/// Notification card type sizes from `NotificationCard.qml` +
+/// services `Theme.qml`: header/body/actions at fontSm (14),
+/// summary at fontMd (16) bold — all in `Theme.fontPrimary`.
+pub const NOTIF_HEADER_PX: f32 = 14.0;
+pub const NOTIF_SUMMARY_PX: f32 = 16.0;
+pub const NOTIF_BODY_PX: f32 = 14.0;
+
+/// Exact body overflow check using the same GPUI text shaper, size
+/// and family as the card body. A character-count estimate misses
+/// proportional fonts, wide glyphs, and unbreakable URLs, so the
+/// expand chevron could be hidden on clamped text.
+fn body_overflows_with(
+    text: &str,
+    text_system: &WindowTextSystem,
+    base_style: &TextStyle,
+    font_family: &str,
+) -> bool {
     if text.is_empty() {
         return false;
     }
     let mut style = base_style.clone();
-    style.font_size = px(12.).into();
+    style.font_family = font_family.into();
+    style.font_size = px(NOTIF_BODY_PX).into();
     let run = style.to_run(text.len());
     let Ok(lines) = text_system.shape_text(
         text.to_string().into(),
-        px(12.),
+        px(NOTIF_BODY_PX),
         &[run],
         Some(px(CARD_TEXT_WIDTH)),
         None,
@@ -3443,8 +3473,13 @@ fn body_overflows_with(text: &str, text_system: &WindowTextSystem, base_style: &
     total > 2
 }
 
-fn body_overflows(text: &str, window: &Window) -> bool {
-    body_overflows_with(text, window.text_system(), &window.text_style())
+fn body_overflows(text: &str, window: &Window, font_family: &str) -> bool {
+    body_overflows_with(
+        text,
+        window.text_system(),
+        &window.text_style(),
+        font_family,
+    )
 }
 
 /// What the card shows for a given expansion state. Pulled out of `card_view`
@@ -3566,6 +3601,7 @@ mod bar;
 mod bar_battery;
 mod bar_clock;
 mod bar_geom;
+mod bar_style;
 mod bar_tray;
 mod bar_workspaces;
 
@@ -3659,15 +3695,17 @@ fn main() {
     // Bar media segment (slice 1): subscriptions only under
     // REDKU_SHELL_UI_BAR=1 (daemon-set iff its bar_enabled gate
     // holds); gate off => no threads, no bar-media subscriber.
-    let (bar_music_rx, bar_media_rx) = bar::spawn_bar_subscriptions(&wake_hub);
+    let (bar_music_rx, bar_media_rx, bar_media_settings_rx) =
+        bar::spawn_bar_subscriptions(&wake_hub);
     // Bar slice (a): workspaces + clock subscriptions, same gate.
     let (bar_ws_wm_rx, bar_ws_settings_rx) =
         bar_workspaces::spawn_workspaces_subscriptions(&wake_hub);
     let bar_clock_settings_rx = bar_clock::spawn_clock_settings_subscription(&wake_hub);
     // Bar slices (a-tray)/(c-battery): tray + battery subscriptions,
     // same gate.
-    let bar_tray_rx = bar_tray::spawn_tray_subscription(&wake_hub);
-    let bar_battery_rx = bar_battery::spawn_battery_subscription(&wake_hub);
+    let (bar_tray_rx, bar_tray_settings_rx) = bar_tray::spawn_tray_subscription(&wake_hub);
+    let (bar_battery_rx, bar_battery_settings_rx) =
+        bar_battery::spawn_battery_subscription(&wake_hub);
     // One settings snapshot reused below (was two socket roundtrips,
     // each with a 600 ms blocking read before the event loop starts).
     let settings_snapshot = snapshot_first_frame("settings");
@@ -3744,6 +3782,7 @@ fn main() {
     let launcher_rx = Rc::new(std::sync::Mutex::new(launcher_rx));
     let power_rx = Rc::new(std::sync::Mutex::new(power_rx));
     let bar_music_rx = Rc::new(std::sync::Mutex::new(bar_music_rx));
+    let bar_media_settings_rx = Rc::new(std::sync::Mutex::new(bar_media_settings_rx));
     let bar_media_rx: Option<Rc<std::sync::Mutex<mpsc::Receiver<Value>>>> =
         bar_media_rx.map(|rx| Rc::new(std::sync::Mutex::new(rx)));
     let bar_state: bar::BarState = Rc::new(RefCell::new(bar::BarMediaState::new()));
@@ -3756,7 +3795,9 @@ fn main() {
         bar_clock::BarClockState::new(shared.borrow().tz_offset_secs),
     ));
     let bar_tray_rx = Rc::new(std::sync::Mutex::new(bar_tray_rx));
+    let bar_tray_settings_rx = Rc::new(std::sync::Mutex::new(bar_tray_settings_rx));
     let bar_battery_rx = Rc::new(std::sync::Mutex::new(bar_battery_rx));
+    let bar_battery_settings_rx = Rc::new(std::sync::Mutex::new(bar_battery_settings_rx));
     let bar_tray_state: bar_tray::BarTrayShared =
         Rc::new(RefCell::new(bar_tray::BarTrayState::new()));
     let bar_battery_state: bar_battery::BarBatteryShared =
@@ -3895,6 +3936,7 @@ fn main() {
                 let state = bar_state.clone();
                 let music_rx = bar_music_rx.clone();
                 let media_rx = bar_media_rx.clone();
+                let media_settings_rx = bar_media_settings_rx.clone();
                 let wake_hub = wake_hub.clone();
                 cx.open_window(
                     WindowOptions {
@@ -3920,8 +3962,19 @@ fn main() {
                         ..Default::default()
                     },
                     move |window, cx| {
+                        // Start click-through; the view installs its
+                        // widget rect as the input region on first render.
                         window.set_input_region(Some(&[]));
-                        cx.new(|cx| bar::BarMediaView::new(cx, state, music_rx, media_rx, wake_hub))
+                        cx.new(|cx| {
+                            bar::BarMediaView::new(
+                                cx,
+                                state,
+                                music_rx,
+                                media_rx,
+                                media_settings_rx,
+                                wake_hub,
+                            )
+                        })
                     },
                 )
                 .detach_and_log_err(cx);
@@ -4062,7 +4115,7 @@ fn main() {
         // it, one set per output under the same single gate at the
         // computed slot rects (bar_geom). The tray window takes
         // clicks (its view sets the input region to the rendered
-        // row); the battery window is display-only like media.
+        // row); the battery window stays display-only.
         if bar::bar_enabled() {
             for display in &displays {
                 let display_id = display.id();
@@ -4075,6 +4128,7 @@ fn main() {
                 let top_edge = bar_geom_settings.as_ref().map(|g| g.top).unwrap_or(true);
                 let tray_state = bar_tray_state.clone();
                 let tray_rx = bar_tray_rx.clone();
+                let tray_settings_rx = bar_tray_settings_rx.clone();
                 let tray_wake = wake_hub.clone();
                 let (tray_w, tray_h, tray_layer, tray_anchor, tray_zone, tray_margin) =
                     bar_segment_placement(
@@ -4109,12 +4163,21 @@ fn main() {
                         ..Default::default()
                     },
                     move |_window, cx| {
-                        cx.new(|cx| bar_tray::BarTrayView::new(cx, tray_state, tray_rx, tray_wake))
+                        cx.new(|cx| {
+                            bar_tray::BarTrayView::new(
+                                cx,
+                                tray_state,
+                                tray_rx,
+                                tray_settings_rx,
+                                tray_wake,
+                            )
+                        })
                     },
                 )
                 .detach_and_log_err(cx);
                 let battery_state = bar_battery_state.clone();
                 let battery_rx = bar_battery_rx.clone();
+                let battery_settings_rx = bar_battery_settings_rx.clone();
                 let battery_wake = wake_hub.clone();
                 let (bat_w, bat_h, bat_layer, bat_anchor, bat_zone, bat_margin) =
                     bar_segment_placement(
@@ -4157,6 +4220,7 @@ fn main() {
                                 cx,
                                 battery_state,
                                 battery_rx,
+                                battery_settings_rx,
                                 battery_wake,
                             )
                         })
@@ -6307,10 +6371,11 @@ impl NotifPopupView {
             .filter(|a| a.0 != "default" && !a.1.is_empty())
             .collect();
         let show_images = self.shared.borrow().notif_show_images;
+        let card_font = self.shared.borrow().notif_font();
         let overflow = *self
             .overflow_cache
             .entry((record.id, record.arrival_ms))
-            .or_insert_with(|| body_overflows(&record.body, window));
+            .or_insert_with(|| body_overflows(&record.body, window, &card_font));
         let plan = notification_card_plan(
             !record.body.is_empty(),
             overflow,
@@ -6329,15 +6394,16 @@ impl NotifPopupView {
                     .flex_1()
                     .min_w_0()
                     .whitespace_normal()
-                    .text_size(px(12.))
+                    .font_family(card_font.clone())
+                    .text_size(px(NOTIF_HEADER_PX))
                     .text_color(rgba(with_alpha(DIM, alpha)))
                     .child(record.app_name.clone()),
             )
             .child(
                 div()
                     .flex_shrink_0()
-                    .font_family("monospace")
-                    .text_size(px(11.))
+                    .font_family(card_font.clone())
+                    .text_size(px(NOTIF_HEADER_PX))
                     .text_color(rgba(with_alpha(DIM, alpha)))
                     .child({
                         let (tz, h24) = {
@@ -6488,7 +6554,8 @@ impl NotifPopupView {
         col = col.child(
             div()
                 .w_full()
-                .text_size(px(15.))
+                .font_family(card_font.clone())
+                .text_size(px(NOTIF_SUMMARY_PX))
                 .font_weight(FontWeight::BOLD)
                 .text_color(rgba(with_alpha(TEXT, alpha)))
                 .whitespace_normal()
@@ -6497,7 +6564,8 @@ impl NotifPopupView {
         if !record.body.is_empty() {
             let body_div = div()
                 .w_full()
-                .text_size(px(12.))
+                .font_family(card_font.clone())
+                .text_size(px(NOTIF_BODY_PX))
                 .text_color(rgba(with_alpha(DIM, alpha)))
                 .whitespace_normal()
                 .child(record.body.clone());
@@ -6526,7 +6594,8 @@ impl NotifPopupView {
                         .items_center()
                         .justify_center()
                         .bg(rgba(with_alpha(TEXT, alpha)))
-                        .text_size(px(12.))
+                        .font_family(card_font.clone())
+                        .text_size(px(NOTIF_HEADER_PX))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(with_alpha(0x10131aff, alpha)))
                         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -7683,18 +7752,18 @@ mod tests {
                         // Exercise the exact GPUI shaper behind overflow detection
                         // with real font shaping, including a long unbreakable URL.
                         wcx.update(|window, _app_cx| -> Result<(), String> {
-                            if body_overflows("", window) {
+                            if body_overflows("", window, "Space Grotesk") {
                                 return Err("empty body must not overflow".into());
                             }
-                            if body_overflows("Short single line body.", window) {
+                            if body_overflows("Short single line body.", window, "Space Grotesk") {
                                 return Err("short body must not overflow".into());
                             }
                             let wrapped = "wrapping notification body text ".repeat(12);
-                            if !body_overflows(&wrapped, window) {
+                            if !body_overflows(&wrapped, window, "Space Grotesk") {
                                 return Err("multi-line body must overflow".into());
                             }
                             let url = format!("https://example.invalid/{}", "x".repeat(400));
-                            if !body_overflows(&url, window) {
+                            if !body_overflows(&url, window, "Space Grotesk") {
                                 return Err("long unbreakable URL must overflow".into());
                             }
                             Ok(())
@@ -7873,6 +7942,14 @@ mod tests {
             WindowKind::LayerShell(layer) => {
                 assert_eq!(layer.keyboard_interactivity, KeyboardInteractivity::None);
                 assert_eq!(layer.anchor, Anchor::TOP | Anchor::RIGHT);
+                // User config (notification_position Right,
+                // popup_window_margins 0): QML NotificationPopups
+                // floats the 400px column 16px off the corner
+                // (inset + margin); the compositor shifts it below
+                // the bar's exclusive zone, so it never overlaps
+                // the bar or tray.
+                assert_eq!(layer.margin, Some((px(16.), px(16.), px(0.), px(0.))));
+                assert_eq!(layer.exclusive_zone, Some(px(0.)));
             }
             _ => panic!("notification popup must stay layer-shell"),
         }
@@ -7909,21 +7986,38 @@ mod tests {
     fn body_overflows_shapes_text_including_long_words_and_wide_glyphs() {
         let text_system = test_text_system();
         let style = TextStyle::default();
-        assert!(!body_overflows_with("", &text_system, &style));
-        assert!(!body_overflows_with("short body", &text_system, &style));
-        // 100 ASCII glyphs fit in two shaped lines at 374 px, matching the
-        // old estimate; 105 spill to a third shaped line.
-        assert!(!body_overflows_with(&"a".repeat(100), &text_system, &style));
-        assert!(body_overflows_with(&"a".repeat(105), &text_system, &style));
+        let fam = "Space Grotesk";
+        assert!(!body_overflows_with("", &text_system, &style, fam));
+        assert!(!body_overflows_with(
+            "short body",
+            &text_system,
+            &style,
+            fam
+        ));
+        // At the 14px card body size the Noop shaper fits 85 ASCII
+        // glyphs in two 374px lines; 90 spill to a third line.
+        assert!(!body_overflows_with(
+            &"a".repeat(85),
+            &text_system,
+            &style,
+            fam
+        ));
+        assert!(body_overflows_with(
+            &"a".repeat(90),
+            &text_system,
+            &style,
+            fam
+        ));
         // A long unbreakable URL wraps at glyph boundaries and is detected.
         let url = format!("https://example.com/{}", "x".repeat(240));
-        assert!(body_overflows_with(&url, &text_system, &style));
+        assert!(body_overflows_with(&url, &text_system, &style, fam));
         // 60 wide glyphs count as 60 chars (the old estimator said 2 lines)
         // but occupy 3 shaped lines in a double-width font.
         assert!(body_overflows_with(
             &"\u{1f600}".repeat(60),
             &text_system,
-            &style
+            &style,
+            fam
         ));
     }
 

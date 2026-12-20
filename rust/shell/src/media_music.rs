@@ -50,6 +50,14 @@ pub struct MusicTrack {
     /// does not carry it; `bar_media` consumes it for `bar-media`.
     #[serde(default)]
     pub playing: bool,
+    /// Transport availability from QML `Media.player.canGoPrevious`
+    /// / `canGoNext`. Additive daemon-call fields only (never in the
+    /// `music` topic frame); `bar_media` forwards them to the
+    /// GPUI bar segment for the QML glyph dimming.
+    #[serde(default, rename = "canGoPrevious")]
+    pub can_go_previous: bool,
+    #[serde(default, rename = "canGoNext")]
+    pub can_go_next: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1454,6 +1462,22 @@ pub fn urlenc(s: &str) -> String {
     out
 }
 
+/// Shell-surface id for a GPUI bar transport click
+/// (`music.transport`): `mpris:<verb>` where the verb is one of
+/// the MprisWidget actions. Unknown verbs are rejected (None) so
+/// a malformed call never publishes a junk surface id.
+pub fn transport_surface_id(action: &str) -> Option<String> {
+    match action {
+        "previous" | "toggle-playing" | "next" => Some(format!("mpris:{action}")),
+        _ => None,
+    }
+}
+
+/// Shell-surface id for a GPUI bar media-panel click
+/// (`music.panel`): the `mpris` toggle VariantRoot answers by
+/// flipping `Theme.mprisVisible`.
+pub const PANEL_SURFACE_ID: &str = "mpris";
+
 pub fn register_music(daemon: &Daemon, bar: Arc<crate::media::bar_media::BarPublisher>) {
     let topic = daemon.register_topic("music");
     let state = Arc::new(MusicState::new(topic));
@@ -1462,12 +1486,37 @@ pub fn register_music(daemon: &Daemon, bar: Arc<crate::media::bar_media::BarPubl
     daemon.register_call("music.track", move |args: Value| {
         let t: MusicTrack = serde_json::from_value(args).unwrap_or_default();
         let (title, artist, playing) = (t.title.clone(), t.artist.clone(), t.playing);
+        let (can_prev, can_next) = (t.can_go_previous, t.can_go_next);
         s.set_track_arc(t);
         // Forwarded even when the track key is unchanged: a
         // playing flip alone must republish `bar-media` (the
         // `music` frame publish above dedupes by track key).
-        bar.note_track(&title, &artist, playing);
+        bar.note_track(&title, &artist, playing, can_prev, can_next);
         Ok(json!({"ok": true}))
+    });
+    // GPUI bar media relays (the tray.panel pattern): the GPUI
+    // segment cannot flip QML state or drive the MPRIS player
+    // directly, so its clicks land here and ride the established
+    // shell-surface topic (SurfaceFeed -> VariantRoot `mpris` /
+    // `mpris:<verb>` cases), where the panel toggle and the
+    // MprisSelect player verbs live. The daemon stamps the active
+    // monitor, so both land on the output being clicked.
+    let daemon_arc = daemon.arc();
+    daemon.register_concurrent_call("music.panel", move |_raw| {
+        if let Some(d) = &daemon_arc {
+            crate::dispatch::publish_shell_surface(d, PANEL_SURFACE_ID);
+        }
+        Ok(Value::Null)
+    });
+    let daemon_arc = daemon.arc();
+    daemon.register_concurrent_call("music.transport", move |raw| {
+        let action = raw.get("action").and_then(Value::as_str).unwrap_or("");
+        if let Some(id) = transport_surface_id(action) {
+            if let Some(d) = &daemon_arc {
+                crate::dispatch::publish_shell_surface(d, &id);
+            }
+        }
+        Ok(Value::Null)
     });
 }
 
@@ -1476,6 +1525,57 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn transport_surface_id_accepts_only_widget_verbs() {
+        assert_eq!(
+            transport_surface_id("previous").as_deref(),
+            Some("mpris:previous")
+        );
+        assert_eq!(
+            transport_surface_id("toggle-playing").as_deref(),
+            Some("mpris:toggle-playing")
+        );
+        assert_eq!(transport_surface_id("next").as_deref(), Some("mpris:next"));
+        assert_eq!(transport_surface_id(""), None);
+        assert_eq!(transport_surface_id("seek"), None);
+        assert_eq!(transport_surface_id("../escape"), None);
+        assert_eq!(PANEL_SURFACE_ID, "mpris");
+    }
+
+    #[test]
+    fn music_panel_and_transport_calls_relay_to_shell_surface() {
+        // The GPUI bar media relays (tray.panel pattern): both
+        // calls are concurrent and publish a keyed toggle onto the
+        // shell-surface topic; an unknown transport verb publishes
+        // nothing.
+        let daemon = Daemon::new_shared();
+        let bar = crate::media::bar_media::BarPublisher::new(Arc::new(StateTopic::new()));
+        register_music(&daemon, bar);
+        for method in ["music.panel", "music.transport"] {
+            assert_eq!(
+                daemon.calls.order(method),
+                crate::topics::CallOrder::Concurrent,
+                "{method} must opt into concurrent execution"
+            );
+        }
+        let panel = daemon
+            .calls
+            .get("music.panel")
+            .expect("music.panel handler");
+        panel(json!({})).unwrap();
+        assert!(
+            daemon.topic("shell-surface").is_some(),
+            "music.panel must relay onto the shell-surface topic"
+        );
+        let transport = daemon
+            .calls
+            .get("music.transport")
+            .expect("music.transport handler");
+        transport(json!({"action": "next"})).unwrap();
+        transport(json!({"action": "bogus"})).unwrap();
+        transport(json!({})).unwrap();
+    }
 
     // Simpler: each test builds its server with a closure over Arc.
     fn start_server<F>(f: F) -> (String, Arc<std::sync::atomic::AtomicU64>)

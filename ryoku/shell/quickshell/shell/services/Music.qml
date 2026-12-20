@@ -176,6 +176,11 @@ Singleton {
             url: (p.metadata && p.metadata["xesam:url"]) ? String(p.metadata["xesam:url"]) : "",
             length: p.length > 0 ? p.length : 0,
             playing: root.playing,
+            // Transport availability for the GPUI bar glyph dimming
+            // (additive music.track fields; bar.rs mirrors the
+            // MprisWidget canGo* colours).
+            canGoPrevious: !!p.canGoPrevious,
+            canGoNext: !!p.canGoNext,
             player: p.dbusName || ""
         });
     }

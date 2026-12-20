@@ -12,6 +12,7 @@ import QtQuick
 import Ryoku.Ui.Singletons
 import shell.services as Services
 import "panels"
+import "modules"
 import "controlcenter"
 import "../../../../services/lib/screens.js" as Screens
 
@@ -26,6 +27,11 @@ Item {
     Theme {
         id: theme
     }
+
+    // Player pick for GPUI-bar transport relays (music.transport ->
+    // shell-surface `mpris:<verb>`): the same MprisSelect the widget
+    // and panel use, so the GPUI glyphs drive the identical player.
+    MprisSelect { id: mprisSel }
 
     function closePopups() { theme.closePopups() }
     function layoutLock() { theme.barUnlocked = false }
@@ -440,6 +446,39 @@ Item {
                 // after the BarSlot hover activated that screen.
                 theme.activatePopupScreenByName(mon)
                 theme.trayVisible = !theme.trayVisible
+            }
+            else if (id === "mpris") {
+                // GPUI media segment title/EQ/idle click, via the
+                // daemon music.panel relay: flip the music panel
+                // exactly like the QML MprisWidget click.
+                theme.activatePopupScreenByName(mon)
+                theme.mprisVisible = !theme.mprisVisible
+            }
+            else if (id.startsWith("mpris:")) {
+                // GPUI media transport glyphs, via the daemon
+                // music.transport relay: drive the MprisSelect
+                // player with the MprisWidget MouseArea verbs.
+                var player = mprisSel.player
+                if (player) {
+                    var verb = id.slice(6)
+                    if (verb === "previous") player.previous()
+                    else if (verb === "toggle-playing") player.togglePlaying()
+                    else if (verb === "next") player.next()
+                }
+            }
+            else if (id === "dashboard") {
+                // GPUI clock left-click, via the daemon
+                // clock.dashboard relay: the QML clock's
+                // activated -> openDash path.
+                theme.activatePopupScreenByName(mon)
+                theme.openDashboard()
+            }
+            else if (id === "workspace") {
+                // GPUI workspaces right-click, via the daemon
+                // workspace.panel relay: the QML widget's
+                // right-click workspaceVisible flip.
+                theme.activatePopupScreenByName(mon)
+                theme.workspaceVisible = !theme.workspaceVisible
             }
             else if (id.startsWith("picker:"))
                 root.openPicker(id.slice(7))

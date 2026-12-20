@@ -128,18 +128,27 @@ pub struct BarSlots {
     pub clock: Option<SlotRect>,
     /// Tray cell row inside the G3 status slot (see `slot_rects`).
     pub tray: Option<SlotRect>,
+    /// QML notification bell cell inside the G3 status slot, right
+    /// of the tray cell. Exposed so geometry tests can pin the
+    /// no-shared-pixels contract between the GPUI tray window and
+    /// the QML bell (the live overlap bug).
+    pub notif: Option<SlotRect>,
     /// Battery cell immediately left of the G3 status slot.
     pub battery: Option<SlotRect>,
     pub strip_h: f32,
     pub gap_lead: f32,
 }
 
-/// G3 status-group pieces (`BarSlot.qml` compStatus): the tray row,
-/// 4px row spacing, the notification bell cell, and 2*5px group
-/// padding inside the slot's implicit width.
+/// G3 status-group pieces (`BarSlot.qml` compStatus): the tray row
+/// (`statusTrayRow.spacing = v2IconClusterSpacing`, BarSlot.qml:974,
+/// Theme.qml:843), the notification bell cell, and 2*5px group
+/// padding inside the slot's implicit width. The 4px
+/// `v2InlineSpacing` belongs to the outer `statusRow`, which holds
+/// only the tray row — using it here widened the modelled slot by
+/// 2px and shifted the GPUI tray window into the QML bell cell.
 pub const STATUS_TRAY_W: f32 = crate::bar_tray::TRAY_CELL_W;
 pub const STATUS_NOTIF_W: f32 = 26.0;
-pub const STATUS_ROW_SPACING: f32 = 4.0;
+pub const STATUS_ROW_SPACING: f32 = 2.0;
 pub const STATUS_GROUP_PAD: f32 = 5.0;
 /// Battery cell width: one RailStatus button cell (`RailButton.qml`
 /// minimum 36px); the GPUI segment renders the percentage text.
@@ -341,12 +350,18 @@ pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<Ba
         .iter()
         .flat_map(|lane| lane.iter())
         .find(|sl| sl.id == "status");
-    let (tray, battery) = match status_slot {
+    let (tray, notif, battery) = match status_slot {
         Some(sl) => {
             let tray = SlotRect {
                 x: sl.x + s.pad_of("G3") as f32 + STATUS_GROUP_PAD,
                 y: island_y,
                 width: STATUS_TRAY_W,
+                height: strip_h,
+            };
+            let notif = SlotRect {
+                x: tray.x + STATUS_TRAY_W + STATUS_ROW_SPACING,
+                y: island_y,
+                width: STATUS_NOTIF_W,
                 height: strip_h,
             };
             let battery = SlotRect {
@@ -355,9 +370,9 @@ pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<Ba
                 width: STATUS_BATTERY_W,
                 height: strip_h,
             };
-            (Some(tray), Some(battery))
+            (Some(tray), Some(notif), Some(battery))
         }
-        None => (None, None),
+        None => (None, None, None),
     };
 
     Some(BarSlots {
@@ -365,6 +380,7 @@ pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<Ba
         media: find_rect(&right_slots, "media", island_y, strip_h),
         clock,
         tray,
+        notif,
         battery,
         strip_h,
         gap_lead: lead,
@@ -460,15 +476,19 @@ pub fn default_widths(s: &GeomSettings) -> HashMap<String, f32> {
         },
     );
     // Vitals: mem (16 ring + 4 + label + 18) + 4 + cpu (15 + 4 +
-    // label + 18); icon-only drops the labels.
+    // label + 18); icon-only drops the labels. Labels use the
+    // two-digit representatives (`99 GB` / `99%`): under the gate
+    // BarSlot.qml freezes the G20 slot to this same width, so the
+    // fixed GPUI tray/battery windows right of the drift cannot
+    // walk into the QML bell when a digit count flips.
     let vitals = if !s.is_visible("vitals") {
         0.0
     } else if icon_only("G20") {
         (16.0 + 18.0) + 4.0 + (15.0 + 18.0)
     } else {
-        (16.0 + 4.0 + mono_width("9 GB", 12.0, 0.0) + 18.0)
+        (16.0 + 4.0 + mono_width("99 GB", 12.0, 0.0) + 18.0)
             + 4.0
-            + (15.0 + 4.0 + mono_width("9%", 12.0, 0.0) + 18.0)
+            + (15.0 + 4.0 + mono_width("99%", 12.0, 0.0) + 18.0)
     };
     w.insert("vitals".to_string(), vitals);
     // Quick group: three 22px cells + 2px cluster spacing + 2*5 pad.
@@ -687,8 +707,8 @@ mod tests {
             ("storage", 59.0),
             ("bluetooth", 32.0),
             ("network", 33.0),
-            ("status", 62.0),
-            ("vitals", 122.0),
+            ("status", 60.0),
+            ("vitals", 137.0),
             ("quick", 0.0),
             ("power", 0.0),
             ("layout", 0.0),
@@ -762,12 +782,15 @@ mod tests {
         // +9 (inset) +41 (weather) +8 (section spacing) = 1225
         // (rig clock ink starts 1228, divider at 1387).
         // Right: slots media205, storage59+15, bluetooth32,
-        // network33+15, status62 (tray cell 22 + 4 + notif 26 +
-        // 2*5 group pads), vitals122 = 543 + 5*6 spacing = 573;
-        // row x = 2560-5-573 = 1982, media first at 1982. Inside
-        // the status slot (x 2365): tray cell at +5 group pad,
-        // width 22; the battery cell (36) sits one spacing left
-        // of the status slot at 2323.
+        // network33+15, status60 (tray cell 22 + 2 cluster spacing
+        // + notif 26 + 2*5 group pads), vitals137 (frozen under the
+        // gate in QML to the default_widths representative labels)
+        // = 556 + 5*6 spacing = 586; row x = 2560-5-586 = 1969,
+        // media first at 1969. Inside the status slot (x 2352):
+        // tray cell at +5 group pad (2357, width 22), notif cell
+        // after the 2px cluster spacing (2381, width 26); the
+        // battery cell (36) sits one spacing left of the status
+        // slot at 2310. Tray and notif cells share no pixels.
         let s = slot_rects(2560.0, 1440.0, &user_settings()).expect("stretch shell");
         assert_eq!(s.strip_h, 33.0);
         assert_eq!(s.gap_lead, 0.0);
@@ -792,7 +815,7 @@ mod tests {
         assert_eq!(
             s.media,
             Some(SlotRect {
-                x: 1982.0,
+                x: 1969.0,
                 y: 0.0,
                 width: 205.0,
                 height: 33.0
@@ -801,7 +824,7 @@ mod tests {
         assert_eq!(
             s.tray,
             Some(SlotRect {
-                x: 2370.0,
+                x: 2357.0,
                 y: 0.0,
                 width: 22.0,
                 height: 33.0
@@ -810,12 +833,31 @@ mod tests {
         assert_eq!(
             s.battery,
             Some(SlotRect {
-                x: 2323.0,
+                x: 2310.0,
                 y: 0.0,
                 width: 36.0,
                 height: 33.0
             })
         );
+        // The QML notification bell cell must not share pixels with
+        // the GPUI tray cell (the live overlap bug): bell starts
+        // after tray + the 2px cluster spacing.
+        assert_eq!(
+            s.notif,
+            Some(SlotRect {
+                x: 2381.0,
+                y: 0.0,
+                width: 26.0,
+                height: 33.0
+            })
+        );
+        let tray = s.tray.expect("tray");
+        let notif = s.notif.expect("notif");
+        assert!(
+            tray.x + tray.width <= notif.x,
+            "tray cell {tray:?} overlaps notif cell {notif:?}"
+        );
+        assert_eq!(notif.x - (tray.x + tray.width), 2.0);
     }
 
     #[test]
@@ -827,13 +869,15 @@ mod tests {
         let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
         assert_eq!(s.tray, None);
         assert_eq!(s.battery, None);
+        assert_eq!(s.notif, None);
         // Bottom edge: same x geometry, strip at the bottom.
         let mut cfg = user_settings();
         cfg.top = false;
         let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
         assert_eq!(s.tray.expect("tray").y, 1407.0);
         assert_eq!(s.battery.expect("battery").y, 1407.0);
-        assert_eq!(s.tray.expect("tray").x, 2370.0);
+        assert_eq!(s.tray.expect("tray").x, 2357.0);
+        assert_eq!(s.notif.expect("notif").x, 2381.0);
     }
 
     #[test]
@@ -850,7 +894,11 @@ mod tests {
         assert_eq!(s.workspaces.expect("ws").y, 1403.0);
         assert_eq!(s.clock.expect("clock").y, 1403.0);
         assert_eq!(s.media.expect("media").y, 1403.0);
-        assert_eq!(s.media.expect("media").x, 1982.0);
+        assert_eq!(s.media.expect("media").x, 1969.0);
+        // Second-config non-overlap: bottom bar, scale 1.5 below.
+        let tray = s.tray.expect("tray");
+        let notif = s.notif.expect("notif");
+        assert!(tray.x + tray.width <= notif.x, "tray overlaps notif");
         cfg.scale = 1.5;
         let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
         assert_eq!(s.strip_h, 50.0);
@@ -933,5 +981,15 @@ mod tests {
         assert_eq!(widths["launcher"], 56.0);
         assert_eq!(widths["media"], 205.0);
         assert_eq!(widths["workspaces"], 265.0);
+        // Frozen status/vitals widths (BarSlot.qml freezes the same
+        // numbers under the gate so fixed GPUI windows cannot drift
+        // into the QML bell): status 22+2+26+2*5, vitals from the
+        // representative two-digit labels.
+        assert_eq!(widths["status"], 60.0);
+        assert!(
+            (widths["vitals"] - 136.6).abs() < 0.01,
+            "{}",
+            widths["vitals"]
+        );
     }
 }

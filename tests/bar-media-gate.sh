@@ -48,8 +48,10 @@ grep -q 'visible: !Svc.Config.styleOwnsBar' "$barslot" \
 # (the clockSlot pattern), so the QML notification bell beside it and
 # every slot after G3 keep their geometry. At least two widgets carry
 # the visible gate: the clock and the tray.
-grep -q 'width: trayWidget.implicitWidth' "$barslot" \
-    || fail "BarSlot.qml tray slot must keep its width under styleOwnsBar (GPUI tray owns the icons, QML notif bell stays)"
+grep -q 'width: Svc.Config.styleOwnsBar' "$barslot" \
+    || fail "BarSlot.qml tray slot must reserve the GPUI tray cell width under styleOwnsBar (QML notif bell stays clear)"
+grep -q ': trayWidget.implicitWidth' "$barslot" \
+    || fail "BarSlot.qml tray slot must keep the gate-off implicit width"
 [ "$(grep -c 'visible: !Svc.Config.styleOwnsBar' "$barslot")" -ge 2 ] \
     || fail "BarSlot.qml tray widget must stand down under styleOwnsBar"
 grep -q 'register_bar_battery' "$here/rust/shell/src/daemon.rs" \
@@ -96,5 +98,53 @@ grep -q 'onPlayingChanged' "$music" \
 grep -q 'if (Config.styleOwnsBar)' "$shell_root" \
     && grep -q 'Music.push()' "$shell_root" \
     || fail "shell.qml must instantiate Music under styleOwnsBar so bar-media gets track pushes"
+# GPUI media interactivity (visual-parity round): transport glyphs
+# and the title/EQ/idle clicks ride the daemon records registered
+# in media_music.rs onto the shell-surface topic; VariantRoot
+# answers the mpris toggle and the mpris:<verb> player actions, and
+# Music.qml pushes transport availability for the glyph dimming.
+grep -q '"music.transport"' "$here/rust/shell/src/media_music.rs" \
+    || fail "daemon must register music.transport (GPUI media glyph relay)"
+grep -q '"music.panel"' "$here/rust/shell/src/media_music.rs" \
+    || fail "daemon must register music.panel (GPUI media panel relay)"
+grep -q 'canGoPrevious' "$music" \
+    || fail "Music.qml push() must send canGoPrevious for the GPUI glyph dimming"
+grep -q 'canGoNext' "$music" \
+    || fail "Music.qml push() must send canGoNext for the GPUI glyph dimming"
+grep -q '"canPrev"' "$here/rust/shell/src/bar_media.rs" \
+    || fail "bar-media frames must carry canPrev/canNext (additive)"
+grep -q 'id === "mpris"' "$variant_root" \
+    || fail "VariantRoot must toggle mprisVisible on an mpris surface request"
+grep -q 'id.startsWith("mpris:")' "$variant_root" \
+    || fail "VariantRoot must drive the player on mpris:<verb> transport relays"
+grep -q 'togglePlaying()' "$variant_root" \
+    || fail "VariantRoot transport relay must call togglePlaying()"
+grep -q 'MprisSelect { id: mprisSel }' "$variant_root" \
+    || fail "VariantRoot must own the MprisSelect pick for GPUI transport relays"
+grep -q 'TRANSPORT_METHOD' "$here/rust/shell-ui/src/bar.rs" \
+    || fail "GPUI media glyphs must call music.transport"
+grep -q 'PANEL_METHOD' "$here/rust/shell-ui/src/bar.rs" \
+    || fail "GPUI media title/EQ clicks must call music.panel"
+# Clock dashboard + workspace panel relays (GPUI bar clicks opening
+# QML-hosted panels through the same shell-surface topic).
+grep -q '"clock.dashboard"' "$here/rust/shell/src/dispatch.rs" \
+    || fail "daemon must register clock.dashboard (GPUI clock left-click relay)"
+grep -q '"workspace.panel"' "$here/rust/shell/src/dispatch.rs" \
+    || fail "daemon must register workspace.panel (GPUI workspaces right-click relay)"
+grep -q 'id === "dashboard"' "$variant_root" \
+    || fail "VariantRoot must openDashboard on a dashboard surface request"
+grep -q 'id === "workspace"' "$variant_root" \
+    || fail "VariantRoot must toggle workspaceVisible on a workspace surface request"
+grep -q 'DASHBOARD_METHOD' "$here/rust/shell-ui/src/bar_clock.rs" \
+    || fail "GPUI clock left-click must call clock.dashboard"
+grep -q 'PANEL_METHOD' "$here/rust/shell-ui/src/bar_workspaces.rs" \
+    || fail "GPUI workspaces right-click must call workspace.panel"
+# Tray/bell overlap: the G3 slot and the vitals slot widths freeze
+# under the gate to the bar_geom model so fixed GPUI windows and
+# the QML bell never share pixels.
+grep -q 'Svc.Config.styleOwnsBar ? 137 : vitalsRow.implicitWidth' "$barslot" \
+    || fail "BarSlot.qml vitals slot width must freeze under styleOwnsBar (bar_geom model)"
+grep -q 'STATUS_ROW_SPACING: f32 = 2.0' "$here/rust/shell-ui/src/bar_geom.rs" \
+    || fail "bar_geom status spacing must be v2IconClusterSpacing (2px)"
 
 echo "bar-media-gate: PASS"

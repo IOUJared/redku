@@ -2,10 +2,12 @@
 //!
 //! Ports `ClockWidget.qml` in the qsbar: `SystemClock` at
 //! `SystemClock.Minutes` precision, `HH:mm` in 24-hour mode or
-//! `h:mm AM/PM` otherwise (the `TimeFormat.pattern` strings), and a
+//! `h:mm AM/PM` otherwise (the `TimeFormat.pattern` strings), a
 //! right-click that flips the 24-hour preference through the daemon
-//! `settings.patch` call. Left-click opens the QML dashboard, which
-//! has no GPUI port yet, so it is a no-op in this slice.
+//! `settings.patch` call, and a left-click that opens the QML
+//! dashboard through the daemon `clock.dashboard` relay onto the
+//! shell-surface topic (VariantRoot `openDashboard`), exactly the
+//! QML `activated` -> `openDash` path.
 //!
 //! The view recomputes its text only on a timer armed for the next
 //! minute boundary (per second only when the pattern shows seconds,
@@ -18,9 +20,10 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui::{div, prelude::*, px, rgba, Context, Render, Window};
+use gpui::{div, prelude::*, px, rgba, Context, FontWeight, Render, Window};
 use serde_json::Value;
 
+use crate::bar_style::{mono_font, BarPalette};
 use crate::{spawn_daemon_call, spawn_subscribe, WakeHub};
 
 /// The QML `TimeFormat.pattern` strings, verbatim: the parity test
@@ -82,6 +85,8 @@ pub struct BarClockState {
     pub is24h: bool,
     pub tz_offset_secs: i32,
     pub text: String,
+    /// Palette tokens (named-theme override via settings frames).
+    pub palette: BarPalette,
     pub rev: u64,
     /// Render invocations (bench counter; the view increments it).
     pub renders: u64,
@@ -93,6 +98,7 @@ impl BarClockState {
             is24h: false,
             tz_offset_secs,
             text: String::new(),
+            palette: BarPalette::default(),
             rev: 0,
             renders: 0,
         }
@@ -106,18 +112,38 @@ impl BarClockState {
         pattern_has_seconds(clock_pattern(self.is24h, false))
     }
 
+    /// Daemon method for a left click: relayed onto the
+    /// shell-surface topic as the `dashboard` surface, where
+    /// VariantRoot runs `openDashboard()` on the clicked monitor —
+    /// the QML `activated` -> `openDash` path.
+    pub const DASHBOARD_METHOD: &'static str = "clock.dashboard";
+
+    /// Exact dashboard call args: no args; the daemon stamps the
+    /// active monitor when it relays the request.
+    pub fn dashboard_call_args() -> Value {
+        serde_json::json!({})
+    }
+
     /// Apply a daemon `settings` frame (`general.clock_format_24_h`,
-    /// the key `TimeFormat.set24h` writes). Returns true on change.
+    /// the key `TimeFormat.set24h` writes, plus named-theme palette
+    /// tokens). Returns true on change.
     pub fn apply_settings_frame(&mut self, frame: &Value) -> bool {
+        let changed = self.palette.apply_settings_frame(frame);
         let Some(is24h) = frame
             .get("general")
             .and_then(|g| g.get("clock_format_24_h"))
             .and_then(Value::as_bool)
         else {
-            return false;
+            if changed {
+                self.rev += 1;
+            }
+            return changed;
         };
         if is24h == self.is24h && !self.text.is_empty() {
-            return false;
+            if changed {
+                self.rev += 1;
+            }
+            return changed;
         }
         self.is24h = is24h;
         self.rev += 1;
@@ -156,6 +182,7 @@ pub struct BarClockView {
     state: BarClockShared,
     settings_rx: ValueRx,
     last_text: String,
+    last_palette: BarPalette,
 }
 
 impl BarClockView {
@@ -194,6 +221,7 @@ impl BarClockView {
             state,
             settings_rx,
             last_text: String::new(),
+            last_palette: BarPalette::default(),
         }
     }
 
@@ -208,7 +236,9 @@ impl BarClockView {
         }
         if changed {
             // The preference flipped: re-render at the current minute.
-            changed = self.state.borrow_mut().tick(now_epoch_secs());
+            // (Keep `changed` itself: a palette-only change must
+            // notify even when the minute text does not move.)
+            self.state.borrow_mut().tick(now_epoch_secs());
         }
         self.notify_if_changed(cx, changed);
     }
@@ -219,26 +249,44 @@ impl BarClockView {
     }
 
     fn notify_if_changed(&mut self, cx: &mut Context<Self>, changed: bool) {
-        let text = self.state.borrow().text.clone();
-        if changed && text != self.last_text {
+        let (text, palette) = {
+            let state = self.state.borrow();
+            (state.text.clone(), state.palette)
+        };
+        // A palette-only change (same minute text) still re-renders.
+        if changed && (text != self.last_text || palette != self.last_palette) {
             self.last_text = text;
+            self.last_palette = palette;
             cx.notify();
         }
     }
 }
-
-const TEXT_COL: u32 = 0xe6e9f0ff;
 
 impl Render for BarClockView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut state = self.state.borrow_mut();
         state.renders += 1;
         let text = state.text.clone();
+        let palette = state.palette;
         div()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
+            .cursor_pointer()
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |_this, _event, _window, cx| {
+                    // Left-click opens the QML dashboard (the QML
+                    // `activated` -> `openDash` path), relayed
+                    // through the daemon shell-surface topic.
+                    spawn_daemon_call(
+                        cx,
+                        BarClockState::DASHBOARD_METHOD,
+                        BarClockState::dashboard_call_args(),
+                    );
+                }),
+            )
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |this, _event, _window, cx| {
@@ -257,9 +305,9 @@ impl Render for BarClockView {
             )
             .child(
                 div()
-                    .font_family("monospace")
+                    .font(mono_font(FontWeight::NORMAL))
                     .text_size(px(12.0))
-                    .text_color(rgba(TEXT_COL))
+                    .text_color(rgba(palette.ink))
                     .child(text),
             )
             .into_any()
@@ -302,6 +350,31 @@ mod tests {
         assert!(s.apply_settings_frame(&frame));
         assert!(s.tick(13 * 3600));
         assert_eq!(s.text, "1:00 PM");
+    }
+
+    #[test]
+    fn dashboard_call_args_match_the_relay_contract() {
+        assert_eq!(BarClockState::DASHBOARD_METHOD, "clock.dashboard");
+        assert_eq!(BarClockState::dashboard_call_args(), json!({}));
+    }
+
+    #[test]
+    fn settings_palette_applies_without_clock_flip() {
+        // A named-theme palette frame changes the ink even when the
+        // 12h/24h preference and minute text are unchanged.
+        let mut s = BarClockState::new(0);
+        s.apply_settings_frame(&json!({"general": {"clock_format_24_h": true}}));
+        assert!(s.tick(3600));
+        let frame = json!({
+            "general": {"clock_format_24_h": true},
+            "themePalette": {"onSurface": "#dde3ee", "primary": "#7aa2f7"}
+        });
+        assert!(s.apply_settings_frame(&frame), "palette change renders");
+        assert_eq!(s.palette.ink, 0xdde3eeff);
+        assert!(
+            !s.apply_settings_frame(&frame),
+            "identical resend: no render"
+        );
     }
 
     #[test]

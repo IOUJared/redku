@@ -25,6 +25,7 @@ use std::sync::mpsc;
 use gpui::{div, point, prelude::*, px, rgba, Bounds, Context, FontWeight, Render, Size, Window};
 use serde_json::{Map, Value};
 
+use crate::bar_style::{mono_font, BarPalette};
 use crate::{spawn_daemon_call, spawn_subscribe, WakeHub};
 
 /// One workspace row from the daemon residue (`wm` topic).
@@ -83,6 +84,8 @@ pub struct BarWorkspacesState {
     workspaces: Vec<WsRow>,
     outputs: Vec<OutputRow>,
     versions: Map<String, Value>,
+    /// Palette tokens (named-theme override via settings frames).
+    pub palette: BarPalette,
     pub rev: u64,
     /// Render invocations (bench counter; views increment it).
     pub renders: u64,
@@ -99,6 +102,7 @@ impl Default for BarWorkspacesState {
             workspaces: Vec::new(),
             outputs: Vec::new(),
             versions: Map::new(),
+            palette: BarPalette::default(),
             rev: 0,
             renders: 0,
         }
@@ -254,13 +258,29 @@ impl BarWorkspacesState {
         true
     }
 
+    /// Daemon method for a right-click anywhere on the widget:
+    /// relayed as the `workspace` surface toggle, flipping
+    /// `Theme.workspaceVisible` (the QML WorkspacePanel) exactly
+    /// like the QML widget's right-click MouseArea.
+    pub const PANEL_METHOD: &'static str = "workspace.panel";
+
+    /// Exact panel call args: no args; the daemon stamps the
+    /// active monitor when it relays the toggle.
+    pub fn panel_call_args() -> Value {
+        serde_json::json!({})
+    }
+
     /// Apply a daemon `settings` frame (`qsbar.workspaceMode`,
-    /// `qsbar.isolateMonitors`). Returns true on change.
+    /// `qsbar.isolateMonitors`, plus named-theme palette tokens).
+    /// Returns true on change.
     pub fn apply_settings_frame(&mut self, frame: &Value) -> bool {
+        let mut changed = self.palette.apply_settings_frame(frame);
         let Some(qsbar) = frame.get("qsbar").and_then(Value::as_object) else {
-            return false;
+            if changed {
+                self.rev += 1;
+            }
+            return changed;
         };
-        let mut changed = false;
         if let Some(m) = qsbar.get("workspaceMode").and_then(Value::as_str) {
             // Theme.qml ingestion: only "5"/"active" survive, else "10".
             let mode = if m == "5" || m == "active" { m } else { "10" };
@@ -517,6 +537,7 @@ pub struct BarWorkspacesView {
     /// This window's display bounds, for output matching.
     bounds: (i64, i64, i64, i64),
     last_pills: Vec<Pill>,
+    last_palette: BarPalette,
     last_region_w: f32,
 }
 
@@ -546,6 +567,7 @@ impl BarWorkspacesView {
             settings_rx,
             bounds,
             last_pills: Vec::new(),
+            last_palette: BarPalette::default(),
             last_region_w: -1.0,
         }
     }
@@ -575,26 +597,42 @@ impl BarWorkspacesView {
         }
         // Notify only when this output's pills actually changed:
         // identical frames and other-output changes render nothing.
-        let pills = self.state.borrow().pills_for(&self.screen_name());
-        if pills != self.last_pills {
+        // A palette change re-renders the same pills in new colours.
+        let (pills, palette) = {
+            let state = self.state.borrow();
+            (state.pills_for(&self.screen_name()), state.palette)
+        };
+        if pills != self.last_pills || palette != self.last_palette {
             self.last_pills = pills;
+            self.last_palette = palette;
             cx.notify();
         }
     }
 }
 
-fn pill_colors(pill: &Pill) -> (u32, u32, bool, f32) {
-    // Numbers style: alpha steps of the content colour per state.
-    // Urgent (never focused by construction) takes the accent so it
-    // reads apart from merely occupied.
+/// Numbers-style pill colours (`WorkspaceWidget.qml:264-285`): the
+/// content colour is `widgetContentColor(G2, seal)` — accent-based
+/// alpha steps, not ink. Background @0.30/0.12/0.04, foreground
+/// @1.0 bold 13px / @0.5 / @0.28 at 12px. The QML numbers style has
+/// no urgent treatment: an urgent workspace renders occupied.
+fn pill_colors(palette: &BarPalette, pill: &Pill) -> (u32, u32, bool, f32) {
+    let content = palette.accent;
     if pill.focused {
-        (0xe6e9f04d, 0xe6e9f0ff, true, 13.0)
-    } else if pill.urgent {
-        (0x7aa2f74d, 0x7aa2f7ff, true, 12.0)
-    } else if pill.occupied {
-        (0xe6e9f01f, 0xe6e9f080, false, 12.0)
+        (BarPalette::at(content, 0.30), content, true, 13.0)
+    } else if pill.occupied || pill.urgent {
+        (
+            BarPalette::at(content, 0.12),
+            BarPalette::at(content, 0.5),
+            false,
+            12.0,
+        )
     } else {
-        (0xe6e9f00a, 0xe6e9f047, false, 12.0)
+        (
+            BarPalette::at(content, 0.04),
+            BarPalette::at(content, 0.28),
+            false,
+            12.0,
+        )
     }
 }
 
@@ -610,14 +648,28 @@ impl Render for BarWorkspacesView {
                 Size::new(px(width), px(BAR_ROW_H)),
             )]));
         }
+        let palette = self.state.borrow().palette;
         let mut row = div()
             .size_full()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(PILL_SPACING));
+            .gap(px(PILL_SPACING))
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(move |_this, _event, _window, cx| {
+                    // Right-click anywhere toggles the QML workspace
+                    // panel, exactly the QML widget's right-click
+                    // MouseArea (`workspaceVisible` flip).
+                    spawn_daemon_call(
+                        cx,
+                        BarWorkspacesState::PANEL_METHOD,
+                        BarWorkspacesState::panel_call_args(),
+                    );
+                }),
+            );
         for pill in pills {
-            let (bg, fg, bold, size) = pill_colors(&pill);
+            let (bg, fg, bold, size) = pill_colors(&palette, &pill);
             let click_pill = pill.clone();
             row = row.child(
                 div()
@@ -626,6 +678,7 @@ impl Render for BarWorkspacesView {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .cursor_pointer()
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |this, _event, _window, cx| {
@@ -646,13 +699,12 @@ impl Render for BarWorkspacesView {
                             .justify_center()
                             .child(
                                 div()
-                                    .font_family("monospace")
-                                    .text_size(px(size))
-                                    .font_weight(if bold {
+                                    .font(mono_font(if bold {
                                         FontWeight::BOLD
                                     } else {
                                         FontWeight::NORMAL
-                                    })
+                                    }))
+                                    .text_size(px(size))
                                     .text_color(rgba(fg))
                                     .child(pill.name.clone()),
                             ),
@@ -833,6 +885,49 @@ mod tests {
         let pills = s.pills_for("DP-1");
         assert!(pills[1].urgent && pills[1].occupied);
         assert!(!pills[0].urgent);
+    }
+
+    #[test]
+    fn pill_colors_match_numbers_style_tokens() {
+        // WorkspaceWidget.qml numbers: content = seal (accent here),
+        // bg @0.30/0.12/0.04, fg @1.0 bold 13 / @0.5 / @0.28 at 12.
+        let pal = BarPalette {
+            accent: 0x112233ff,
+            ..BarPalette::default()
+        };
+        let focused = Pill {
+            id: "1".into(),
+            name: "1".into(),
+            focused: true,
+            occupied: false,
+            urgent: false,
+        };
+        let occupied = Pill {
+            focused: false,
+            occupied: true,
+            urgent: true, // urgent renders occupied (no QML urgent style)
+            ..focused.clone()
+        };
+        let empty = Pill {
+            focused: false,
+            occupied: false,
+            urgent: false,
+            ..focused.clone()
+        };
+        assert_eq!(
+            pill_colors(&pal, &focused),
+            (0x1122334d, 0x112233ff, true, 13.0)
+        );
+        assert_eq!(
+            pill_colors(&pal, &occupied),
+            (0x1122331f, 0x11223380, false, 12.0)
+        );
+        assert_eq!(
+            pill_colors(&pal, &empty),
+            (0x1122330a, 0x11223347, false, 12.0)
+        );
+        assert_eq!(BarWorkspacesState::PANEL_METHOD, "workspace.panel");
+        assert_eq!(BarWorkspacesState::panel_call_args(), json!({}));
     }
 
     #[test]
