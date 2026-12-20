@@ -3240,7 +3240,8 @@ mod tests {
         let (read_half, write_half) = server.into_split();
         let (client_read, _client_write) = client.into_split();
         let (_serve_quit_tx, serve_quit_rx) = watch::channel(false);
-        tokio::spawn(crate::topics::serve_subscription(
+        tokio::spawn(crate::topics::serve_subscription_named(
+            "presence".to_string(),
             topic,
             write_half,
             read_half,
@@ -3294,7 +3295,8 @@ mod tests {
         let (read_half, write_half) = server.into_split();
         let (client_read, _client_write) = client.into_split();
         let (_serve_quit_tx, serve_quit_rx) = watch::channel(false);
-        tokio::spawn(crate::topics::serve_subscription(
+        tokio::spawn(crate::topics::serve_subscription_named(
+            "presence".to_string(),
             topic,
             write_half,
             read_half,
