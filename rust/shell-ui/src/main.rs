@@ -39,6 +39,8 @@ use serde_json::Value;
 use redku_i18n::t;
 use redku_text_field::{Submitted, TextField};
 
+mod thumb;
+
 const SHOW_MS: u128 = 1000;
 const ARM_MS: u128 = 700;
 const ANIM_MS: f32 = 180.0;
@@ -315,6 +317,20 @@ where
             .await;
     })
     .detach();
+}
+
+/// Flush thumb-cache evictions into GPUI: a dropped pass-through
+/// image (SVG/undecodable) must be removed from the asset cache,
+/// and a dropped in-memory image from every window's sprite atlas,
+/// or those copies live on for the process lifetime. Renders call
+/// this right after resolving a thumbnail.
+fn drain_thumb_removals(shared: &mut Shared, cx: &mut gpui::App) {
+    for path in shared.thumbs.take_removals() {
+        gpui::ImageSource::from(path.as_path()).remove_asset(cx);
+    }
+    for image in shared.thumbs.take_dropped_images() {
+        cx.drop_image(image, None);
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -681,6 +697,10 @@ struct Shared {
     // cost ~200 ms on a 40-row launcher open, so memoize for the
     // process lifetime.
     icon_cache: HashMap<String, Option<std::path::PathBuf>>,
+    // Downscaled surface images (notification/clipboard/launcher).
+    // GPUI's path-keyed asset cache never evicts, so images resolve
+    // through this bounded cache instead; see thumb.rs.
+    thumbs: thumb::ThumbCache,
 }
 
 impl Shared {
@@ -844,6 +864,7 @@ impl Shared {
             }
         }
         self.notif_records = records;
+        self.prune_thumbs();
         self.popup_rev = self.popup_rev.wrapping_add(1);
         if self.popups.is_empty() {
             if self.notif_empty_since.is_none() {
@@ -897,6 +918,7 @@ impl Shared {
 
     fn apply_clipboard_frame(&mut self, frame: &Value) {
         self.entries = parse_clip_entries(frame);
+        self.prune_thumbs();
         self.clip_rev += 1;
     }
 
@@ -1027,6 +1049,52 @@ impl Shared {
         resolved
     }
 
+    /// Drop cached thumbnails no live popup or clipboard entry
+    /// references, so a popup's image is released when its card
+    /// leaves instead of living for the process lifetime.
+    fn prune_thumbs(&mut self) {
+        if self.thumbs.is_empty() {
+            return;
+        }
+        let mut keep: std::collections::HashSet<thumb::ThumbKey> = std::collections::HashSet::new();
+        let mut icon_names: Vec<String> = Vec::new();
+        for popup in &self.popups {
+            let record = &popup.record;
+            if record.image_path.starts_with('/') {
+                keep.insert(thumb::ThumbKey {
+                    path: std::path::PathBuf::from(&record.image_path),
+                    max_px: thumb::NOTIF_IMAGE_PX,
+                });
+            } else {
+                let name = if record.image_path.is_empty() {
+                    &record.app_icon
+                } else {
+                    &record.image_path
+                };
+                if !name.is_empty() {
+                    icon_names.push(name.to_string());
+                }
+            }
+        }
+        for entry in &self.entries {
+            if !entry.thumb.is_empty() {
+                keep.insert(thumb::ThumbKey {
+                    path: std::path::PathBuf::from(&entry.thumb),
+                    max_px: thumb::CLIP_IMAGE_PX,
+                });
+            }
+        }
+        for name in icon_names {
+            if let Some(path) = self.icon_for(&name) {
+                keep.insert(thumb::ThumbKey {
+                    path,
+                    max_px: thumb::NOTIF_ICON_PX,
+                });
+            }
+        }
+        self.thumbs.prune_unreferenced(&keep);
+    }
+
     /// True while an OSD fade is in flight. next_deadline paces the
     /// ingress loop at ANIM_PACE_MS for as long as this holds, so
     /// animations step at ~60 Hz on any output refresh.
@@ -1129,6 +1197,7 @@ impl Shared {
             popups_changed = true;
         }
         if popups_changed {
+            self.prune_thumbs();
             self.popup_rev = self.popup_rev.wrapping_add(1);
         }
         if self.popups.is_empty() {
@@ -4296,22 +4365,37 @@ impl ClipboardView {
                 this.copy_entry(cx, copy_id);
             }));
         if is_image {
-            card = card.h(px(150.)).child(if entry.thumb.is_empty() {
-                div()
+            let thumb_ref = if entry.thumb.is_empty() {
+                None
+            } else {
+                let mut shared = self.shared.borrow_mut();
+                let resolved = shared
+                    .thumbs
+                    .resolve(std::path::Path::new(&entry.thumb), thumb::CLIP_IMAGE_PX);
+                drain_thumb_removals(&mut shared, cx);
+                resolved
+            };
+            card = card.h(px(150.)).child(match thumb_ref {
+                Some(thumb::ThumbRef::Image(image)) => img(image)
+                    .id(("clip-img", entry.id))
+                    .w_full()
+                    .h_full()
+                    .object_fit(ObjectFit::Cover)
+                    .into_any(),
+                Some(thumb::ThumbRef::Passthrough(path)) => img(path)
+                    .id(("clip-img", entry.id))
+                    .w_full()
+                    .h_full()
+                    .object_fit(ObjectFit::Cover)
+                    .into_any(),
+                None => div()
                     .size_full()
                     .flex()
                     .items_center()
                     .justify_center()
                     .text_color(rgba(DIM))
                     .child(entry.mime.clone())
-                    .into_any()
-            } else {
-                img(std::path::PathBuf::from(&entry.thumb))
-                    .id(("clip-img", entry.id))
-                    .w_full()
-                    .h_full()
-                    .object_fit(ObjectFit::Cover)
-                    .into_any()
+                    .into_any(),
             });
         } else {
             let meta = if is_text {
@@ -4985,28 +5069,47 @@ impl LauncherView {
             .justify_center()
             .text_size(px(13.))
             .text_color(rgba(ACCENT));
-        let icon_path = self.shared.borrow_mut().icon_for(&row.icon_name);
-        if let Some(path) = icon_path {
-            icon_box = icon_box.child(
-                img(path)
-                    .id(("launcher-icon", index as u64))
-                    .w(px(26.))
-                    .h(px(26.))
-                    .object_fit(ObjectFit::Contain),
-            );
-        } else {
-            let glyph: String = match &row.kind {
-                LaunchKind::Calc(_) => "=".to_string(),
-                LaunchKind::Window(_) => "\u{25a3}".to_string(),
-                LaunchKind::Action(_) => "\u{203a}".to_string(),
-                LaunchKind::App(_) => row
-                    .title
-                    .chars()
-                    .next()
-                    .map(|ch| ch.to_uppercase().collect::<String>())
-                    .unwrap_or_else(|| "?".to_string()),
-            };
-            icon_box = icon_box.child(glyph);
+        let thumb_ref = {
+            let mut shared = self.shared.borrow_mut();
+            let resolved = shared
+                .icon_for(&row.icon_name)
+                .and_then(|path| shared.thumbs.resolve(&path, thumb::LAUNCHER_ICON_PX));
+            drain_thumb_removals(&mut shared, cx);
+            resolved
+        };
+        match thumb_ref.as_ref() {
+            Some(thumb::ThumbRef::Image(image)) => {
+                icon_box = icon_box.child(
+                    img(image.clone())
+                        .id(("launcher-icon", index as u64))
+                        .w(px(26.))
+                        .h(px(26.))
+                        .object_fit(ObjectFit::Contain),
+                );
+            }
+            Some(thumb::ThumbRef::Passthrough(path)) => {
+                icon_box = icon_box.child(
+                    img(path.clone())
+                        .id(("launcher-icon", index as u64))
+                        .w(px(26.))
+                        .h(px(26.))
+                        .object_fit(ObjectFit::Contain),
+                );
+            }
+            None => {
+                let glyph: String = match &row.kind {
+                    LaunchKind::Calc(_) => "=".to_string(),
+                    LaunchKind::Window(_) => "\u{25a3}".to_string(),
+                    LaunchKind::Action(_) => "\u{203a}".to_string(),
+                    LaunchKind::App(_) => row
+                        .title
+                        .chars()
+                        .next()
+                        .map(|ch| ch.to_uppercase().collect::<String>())
+                        .unwrap_or_else(|| "?".to_string()),
+                };
+                icon_box = icon_box.child(glyph);
+            }
         }
         let mut col = div().flex().flex_col().gap(px(1.)).min_w(px(0.)).flex_1();
         col = col
@@ -5940,22 +6043,37 @@ impl NotifPopupView {
         };
         if show_images {
             if let Some(file) = &thumb_file {
-                col = col.child(
-                    div()
-                        .w(px(56.))
-                        .h(px(56.))
-                        .rounded_md()
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(rgba(with_alpha(SURFACE_LINE, alpha)))
-                        .child(
-                            img(file.clone())
-                                .id(("notif-img", record.id as u64))
-                                .w_full()
-                                .h_full()
-                                .object_fit(ObjectFit::Cover),
-                        ),
-                );
+                let thumb_ref = {
+                    let mut shared = self.shared.borrow_mut();
+                    let resolved = shared.thumbs.resolve(file, thumb::NOTIF_IMAGE_PX);
+                    drain_thumb_removals(&mut shared, cx);
+                    resolved
+                };
+                if let Some(thumb_ref) = thumb_ref {
+                    col = col.child(
+                        div()
+                            .w(px(56.))
+                            .h(px(56.))
+                            .rounded_md()
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(rgba(with_alpha(SURFACE_LINE, alpha)))
+                            .child(match thumb_ref {
+                                thumb::ThumbRef::Image(image) => img(image)
+                                    .id(("notif-img", record.id as u64))
+                                    .w_full()
+                                    .h_full()
+                                    .object_fit(ObjectFit::Cover)
+                                    .into_any_element(),
+                                thumb::ThumbRef::Passthrough(path) => img(path)
+                                    .id(("notif-img", record.id as u64))
+                                    .w_full()
+                                    .h_full()
+                                    .object_fit(ObjectFit::Cover)
+                                    .into_any_element(),
+                            }),
+                    );
+                }
             }
         }
         if show_images && thumb_file.is_none() {
@@ -5986,23 +6104,38 @@ impl NotifPopupView {
                 );
             }
             if let Some(icon) = resolved_icon {
-                col = col.child(
-                    div()
-                        .w(px(56.))
-                        .h(px(56.))
-                        .rounded_md()
-                        .overflow_hidden()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            img(icon)
-                                .id(("notif-icon", record.id as u64))
-                                .w(px(40.))
-                                .h(px(40.))
-                                .object_fit(ObjectFit::Contain),
-                        ),
-                );
+                let thumb_ref = {
+                    let mut shared = self.shared.borrow_mut();
+                    let resolved = shared.thumbs.resolve(&icon, thumb::NOTIF_ICON_PX);
+                    drain_thumb_removals(&mut shared, cx);
+                    resolved
+                };
+                if let Some(thumb_ref) = thumb_ref {
+                    col = col.child(
+                        div()
+                            .w(px(56.))
+                            .h(px(56.))
+                            .rounded_md()
+                            .overflow_hidden()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(match thumb_ref {
+                                thumb::ThumbRef::Image(image) => img(image)
+                                    .id(("notif-icon", record.id as u64))
+                                    .w(px(40.))
+                                    .h(px(40.))
+                                    .object_fit(ObjectFit::Contain)
+                                    .into_any_element(),
+                                thumb::ThumbRef::Passthrough(path) => img(path)
+                                    .id(("notif-icon", record.id as u64))
+                                    .w(px(40.))
+                                    .h(px(40.))
+                                    .object_fit(ObjectFit::Contain)
+                                    .into_any_element(),
+                            }),
+                    );
+                }
             }
         }
         col = col.child(
@@ -6834,6 +6967,72 @@ mod tests {
             );
         }
         assert_eq!(ACTION_CATALOG.len(), 22);
+    }
+
+    #[test]
+    fn thumbs_follow_live_popups_and_clipboard_entries() {
+        let mut shared = Shared::default();
+        let notif_key = thumb::ThumbKey {
+            path: std::path::PathBuf::from("/tmp/redku-test-notif.png"),
+            max_px: thumb::NOTIF_IMAGE_PX,
+        };
+        let clip_key = thumb::ThumbKey {
+            path: std::path::PathBuf::from("/tmp/redku-test-clip.png"),
+            max_px: thumb::CLIP_IMAGE_PX,
+        };
+        shared.thumbs.insert(
+            notif_key.clone(),
+            thumb::ThumbRef::Passthrough(notif_key.path.clone()),
+        );
+        shared.thumbs.insert(
+            clip_key.clone(),
+            thumb::ThumbRef::Passthrough(clip_key.path.clone()),
+        );
+        shared.entries = vec![ClipEntryData {
+            id: 1,
+            kind: "image".to_string(),
+            mime: "image/png".to_string(),
+            size: 1,
+            preview: String::new(),
+            thumb: "/tmp/redku-test-clip.png".to_string(),
+            starred: false,
+        }];
+
+        let t0 = Instant::now();
+        shared.apply_notifications_frame(
+            &json!({"notifications": [{
+                "id": 7,
+                "appName": "rig",
+                "summary": "hi",
+                "imagePath": "/tmp/redku-test-notif.png"
+            }]}),
+            t0,
+        );
+        assert!(
+            shared.thumbs.contains(&notif_key),
+            "live popup keeps its image cached"
+        );
+        assert!(
+            shared.thumbs.contains(&clip_key),
+            "live clipboard entry keeps its thumbnail cached"
+        );
+
+        // The record vanishes and the leaving card drops out: its
+        // image must be released, the clipboard thumbnail stays.
+        shared.apply_notifications_frame(&json!({"notifications": []}), t0);
+        shared.tick(t0 + Duration::from_secs(6));
+        shared.tick(t0 + Duration::from_secs(7));
+        assert!(shared.popups.is_empty(), "popup fully left");
+        assert!(
+            !shared.thumbs.contains(&notif_key),
+            "image released when its popup leaves"
+        );
+        assert!(shared.thumbs.contains(&clip_key));
+        assert_eq!(
+            shared.thumbs.take_removals(),
+            vec![std::path::PathBuf::from("/tmp/redku-test-notif.png")],
+            "released pass-through queues GPUI asset removal"
+        );
     }
 
     #[test]
