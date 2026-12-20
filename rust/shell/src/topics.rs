@@ -385,7 +385,123 @@ impl TopicRegistry {
 
 // --- serving ---------------------------------------------------------------
 
-pub async fn serve_subscription(
+/// Why a subscription serving loop ended, for the rate-limited exit
+/// log below. A reconnect loop names its topic and reason here
+/// instead of presenting as an anonymous socket close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubExit {
+    /// Client closed its write half (read EOF): normal teardown or a
+    /// client-side reconnect retry.
+    ClientEof,
+    /// Writing a frame to the client failed (client gone mid-frame).
+    WriterError,
+    /// The frame channel closed (topic/watch sender dropped).
+    ChannelClosed,
+    /// Daemon quit signal.
+    Quit,
+}
+
+impl SubExit {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SubExit::ClientEof => "client-eof",
+            SubExit::WriterError => "writer-error",
+            SubExit::ChannelClosed => "channel-closed",
+            SubExit::Quit => "quit",
+        }
+    }
+}
+
+/// Global budget for exit-log lines per window. The per-key milestone
+/// alone still floods when a storm hits many (topic, reason) keys at
+/// once (one first-sighting line per key), so total emission is capped
+/// too; suppressed milestones are counted and reported in one summary
+/// line when the next window opens.
+const SUB_EXIT_LOG_WINDOW: Duration = Duration::from_secs(60);
+const SUB_EXIT_LOG_MAX_PER_WINDOW: u32 = 20;
+
+struct SubExitLogState {
+    counts: HashMap<(String, &'static str), u64>,
+    window_start: Instant,
+    emitted_in_window: u32,
+    suppressed_in_window: u64,
+}
+
+impl SubExitLogState {
+    fn new(now: Instant) -> Self {
+        Self {
+            counts: HashMap::new(),
+            window_start: now,
+            emitted_in_window: 0,
+            suppressed_in_window: 0,
+        }
+    }
+}
+
+static SUB_EXIT_LOG: Mutex<Option<SubExitLogState>> = Mutex::new(None);
+
+/// Count one exit in `state` and return the lines it emits: the 1st
+/// and every 100th sighting per (topic, reason), subject to the global
+/// per-window budget above.
+fn sub_exit_log_at(
+    state: &mut SubExitLogState,
+    name: &str,
+    reason: SubExit,
+    now: Instant,
+) -> (u64, Vec<String>) {
+    let mut lines = Vec::new();
+    if now.duration_since(state.window_start) >= SUB_EXIT_LOG_WINDOW {
+        if state.suppressed_in_window > 0 {
+            lines.push(format!(
+                "redku-shell: suppressed {} subscription exit logs in the last {}s",
+                state.suppressed_in_window,
+                SUB_EXIT_LOG_WINDOW.as_secs()
+            ));
+        }
+        state.window_start = now;
+        state.emitted_in_window = 0;
+        state.suppressed_in_window = 0;
+    }
+    let (count, milestone) = {
+        let entry = state
+            .counts
+            .entry((name.to_string(), reason.as_str()))
+            .or_insert(0);
+        *entry += 1;
+        (*entry, *entry == 1 || (*entry).is_multiple_of(100))
+    };
+    if milestone {
+        if state.emitted_in_window < SUB_EXIT_LOG_MAX_PER_WINDOW {
+            state.emitted_in_window += 1;
+            lines.push(format!(
+                "redku-shell: subscription {name} closed ({}) #{count}",
+                reason.as_str()
+            ));
+        } else {
+            state.suppressed_in_window += 1;
+        }
+    }
+    (count, lines)
+}
+
+/// Count one subscription exit for (topic, reason) and log the 1st
+/// and every 100th sighting, so a 0.5/s reconnect loop leaves one
+/// line per 200 s instead of recreating a log flood. Returns the
+/// running count for (topic, reason).
+pub fn sub_exit_log(name: &str, reason: SubExit) -> u64 {
+    let (count, lines) = {
+        let mut guard = SUB_EXIT_LOG.lock().unwrap();
+        let state = guard.get_or_insert_with(|| SubExitLogState::new(Instant::now()));
+        sub_exit_log_at(state, name, reason, Instant::now())
+    };
+    for line in &lines {
+        eprintln!("{line}");
+    }
+    count
+}
+
+pub async fn serve_subscription_named(
+    name: String,
     topic: Arc<StateTopic>,
     mut writer: tokio::net::unix::OwnedWriteHalf,
     mut reader_half: tokio::net::unix::OwnedReadHalf,
@@ -427,6 +543,7 @@ pub async fn serve_subscription(
         }
     }
     let mut quit = quit;
+    let mut reason = SubExit::ChannelClosed;
     loop {
         tokio::select! {
             frame = rx.recv() => {
@@ -435,21 +552,27 @@ pub async fn serve_subscription(
                         if writer.write_all(&frame).await.is_err()
                             || writer.write_all(b"\n").await.is_err()
                         {
+                            reason = SubExit::WriterError;
                             break;
                         }
                     }
                     None => break,
                 }
             }
-            _ = read_eof(&mut reader_half) => break,
+            _ = read_eof(&mut reader_half) => {
+                reason = SubExit::ClientEof;
+                break;
+            }
             changed = quit.changed() => {
                 if changed.is_ok() && *quit.borrow() {
+                    reason = SubExit::Quit;
                     break;
                 }
             }
         }
     }
     topic.unsubscribe_id(subscription_id);
+    sub_exit_log(&name, reason);
 }
 
 async fn read_eof(reader: &mut tokio::net::unix::OwnedReadHalf) {
@@ -1077,5 +1200,87 @@ mod tests {
 
         drop(client_write);
         let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
+    }
+
+    #[test]
+    fn sub_exit_log_bounds_total_lines_across_many_keys() {
+        // A churn storm across many (topic, reason) keys emits one
+        // first-sighting milestone per key; the global budget must cap
+        // total lines per window and carry the suppressed count into
+        // one summary line when the next window opens.
+        let t0 = Instant::now();
+        let mut state = SubExitLogState::new(t0);
+        let mut total = 0usize;
+        for i in 0..30 {
+            let (_, lines) = sub_exit_log_at(
+                &mut state,
+                &format!("test-storm-{i}"),
+                SubExit::ClientEof,
+                t0,
+            );
+            total += lines.len();
+        }
+        assert_eq!(total, SUB_EXIT_LOG_MAX_PER_WINDOW as usize);
+        let (_, lines) = sub_exit_log_at(
+            &mut state,
+            "test-storm-final",
+            SubExit::ClientEof,
+            t0 + SUB_EXIT_LOG_WINDOW + Duration::from_secs(1),
+        );
+        assert_eq!(lines.len(), 2, "summary plus the new milestone: {lines:?}");
+        assert!(
+            lines[0].contains("suppressed 10 subscription exit logs"),
+            "summary carries the suppressed count: {lines:?}"
+        );
+        assert!(lines[1].contains("test-storm-final"), "{lines:?}");
+    }
+
+    #[test]
+    fn sub_exit_log_counts_per_topic_and_reason() {
+        let name = "test-exit-log-topic";
+        let a = sub_exit_log(name, SubExit::ClientEof);
+        let b = sub_exit_log(name, SubExit::ClientEof);
+        let c = sub_exit_log(name, SubExit::WriterError);
+        assert_eq!(b, a + 1);
+        assert!(c >= 1);
+    }
+
+    #[tokio::test]
+    async fn serve_subscription_logs_client_eof_by_name() {
+        // A deliberate client close must end the serving loop, drop
+        // the subscription, and record exactly one client-eof exit
+        // under the topic name (the next manual count is therefore 2).
+        let name = "test-serve-eof-topic";
+        let topic = Arc::new(StateTopic::new());
+        topic.publish_json(&json!({"v": 1}));
+        let (client, server) = tokio::net::UnixStream::pair().unwrap();
+        let (read_half, write_half) = server.into_split();
+        let (client_read, client_write) = client.into_split();
+        let (_quit_tx, quit_rx) = tokio::sync::watch::channel(false);
+        let task = tokio::spawn(serve_subscription_named(
+            name.to_string(),
+            Arc::clone(&topic),
+            write_half,
+            read_half,
+            quit_rx,
+        ));
+        // First frame arrives, then the client goes away.
+        let mut lines = BufReader::new(client_read).lines();
+        let first = tokio::time::timeout(Duration::from_secs(2), lines.next_line())
+            .await
+            .expect("first frame in time")
+            .expect("read reply")
+            .expect("first frame present");
+        assert_eq!(
+            serde_json::from_str::<Value>(&first).unwrap(),
+            json!({"v": 1})
+        );
+        drop(client_write);
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("serve loop ends on client EOF")
+            .expect("serve task");
+        assert_eq!(topic.subscriber_count(), 0);
+        assert_eq!(sub_exit_log(name, SubExit::ClientEof), 2);
     }
 }

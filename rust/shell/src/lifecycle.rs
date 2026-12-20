@@ -2652,8 +2652,12 @@ mod tests {
         let (read_half, write_half) = server.into_split();
         let (client_read, _client_write) = client.into_split();
         let (_quit_tx, quit_rx) = watch::channel(false);
-        tokio::spawn(crate::topics::serve_subscription(
-            topic, write_half, read_half, quit_rx,
+        tokio::spawn(crate::topics::serve_subscription_named(
+            "presence".to_string(),
+            topic,
+            write_half,
+            read_half,
+            quit_rx,
         ));
         let mut reader = tokio::io::BufReader::new(client_read);
 
