@@ -682,7 +682,7 @@ impl ControlsPage {
         // Live settings subscription (QML Settings.revision): frames
         // adopt adoptExternal-style — clean drafts track the daemon,
         // a dirty draft is kept while confirmed tracks the frame.
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "settings", "controls", |this, cx, frame| {
             this.adopt_settings_frame(cx, &frame);
         });
         page

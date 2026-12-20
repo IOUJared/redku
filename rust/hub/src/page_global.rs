@@ -1204,7 +1204,7 @@ impl GlobalPage {
         // Live settings subscription (QML Settings.revision): frames
         // replace the tree; the timezone/location fields keep their
         // typed text (they apply on Apply, like QML's local drafts).
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "settings", "global", |this, cx, frame| {
             this.settings = frame;
             this.snapshot_error = None;
             cx.notify();
@@ -1787,7 +1787,7 @@ impl DesktopPage {
             clip_busy: false,
         };
         page.load_clip_stats();
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "settings", "desktop", |this, cx, frame| {
             this.settings = frame;
             this.snapshot_error = None;
             cx.notify();
@@ -2157,7 +2157,8 @@ impl SoundsPage {
         };
         // Live settings subscription: clean rows track the frame;
         // a row whose field holds typed-unapplied text is kept.
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        // Gated on "global": Sounds is a tab inside the General page.
+        crate::live::subscribe_topic(cx, "settings", "global", |this, cx, frame| {
             this.adopt_settings_frame(cx, &frame);
         });
         page

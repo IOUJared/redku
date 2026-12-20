@@ -410,7 +410,7 @@ impl ConnectionsPage {
         let _ = page.refresh(cx);
         // Live network topic (QML NetworkTopic): frames stream in
         // and refresh the snapshot; IP editors keep their drafts.
-        crate::live::subscribe_topic(cx, "network", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "network", "connections", |this, cx, frame| {
             this.apply_snapshot_frame(cx, frame);
             cx.notify();
         });

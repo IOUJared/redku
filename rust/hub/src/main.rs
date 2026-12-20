@@ -11,9 +11,11 @@
 //! a section-for-section cutover.
 //!
 //! `--preload` (spawned by the shell daemon at login as the supervised
-//! `hub` component): the window is built hidden to warm GPUI
-//! pipelines/glyphs, the process stays resident under
-//! `QuitMode::Explicit`, and a small Unix socket
+//! `hub` component): the window and every page are built hidden to
+//! warm GPUI pipelines/glyphs and load page state, so first visits
+//! stay instant; the process stays resident under
+//! `QuitMode::Explicit`, its live subscriptions hold no daemon
+//! socket until their page is shown and selected, and a small Unix socket
 //! (`$XDG_RUNTIME_DIR/redku-hub-ui.sock`, lines `show`/`hide`/`quit`)
 //! drives show/hide — the window rule parks it on `special:hub`,
 //! the daemon summons it on open and parks it back on close, so the
@@ -189,6 +191,23 @@ struct Hub {
     displays: Option<Entity<page_displays::DisplaysPage>>,
 }
 
+/// Sections built before the first frame. Preload builds every
+/// section: constructors load synchronously through the backend
+/// (Graphics & Power and Window Manager measured 1.18 s / 348 ms to
+/// build on the live box), so building them lazily would reintroduce
+/// those first-open stalls. The resident cost is page state only
+/// (measured ~1-2 MB anon over a default-page-only start); live
+/// subscriptions are gate-parked while hidden, so prebuilt pages
+/// hold no daemon sockets until shown and selected. A cold start
+/// builds only the default page.
+fn preload_sections(preload: bool) -> &'static [Section] {
+    if preload {
+        Section::all()
+    } else {
+        &[Section::Keybinds]
+    }
+}
+
 impl Hub {
     fn new(
         window: &mut Window,
@@ -226,18 +245,14 @@ impl Hub {
             displays: None,
         };
         hub.refresh_status();
-        // The initial section's page is created up front; the rest are
-        // lazy on first select. In preload mode every page is built
-        // up front instead (constructors load synchronously — the GPU
-        // page alone measured ~1.2 s — so first visits stay instant;
-        // their live poll loops then run as they would after a visit).
-        hub.keybinds_page = Some(cx.new(page_keybinds::KeybindsPage::new));
-        if preload {
-            for section in Section::all() {
-                hub.select(*section, window, cx);
-            }
-            hub.select(Section::Keybinds, window, cx);
+        // Build the preload sections up front (see
+        // preload_sections); pages not built here still build on
+        // first select. The final select restores the default
+        // section as current after a full preload loop.
+        for section in preload_sections(preload) {
+            hub.select(*section, window, cx);
         }
+        hub.select(Section::Keybinds, window, cx);
         window.focus(&hub.key_field.read(cx).focus_handle(), cx);
         hub
     }
@@ -795,4 +810,21 @@ fn main() {
             start_preload_loop(cx, slot);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{preload_sections, Section};
+
+    #[test]
+    fn preload_builds_every_section() {
+        // Preload builds all pages up front so first visits stay
+        // instant (constructors load synchronously; Graphics & Power
+        // and Window Manager measured 1.18 s / 348 ms to build on the
+        // live box). The resident cost is page state only: live
+        // subscriptions are gate-parked while hidden (see live tests).
+        assert_eq!(preload_sections(true), Section::all());
+        // A cold (non-preload) start builds only the default page.
+        assert_eq!(preload_sections(false), &[Section::Keybinds]);
+    }
 }

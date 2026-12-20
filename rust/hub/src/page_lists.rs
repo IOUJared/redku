@@ -509,7 +509,7 @@ impl SessionPage {
         page.reload(cx);
         // modelsKey gating (QML SessionPage): dead keys hide a card's
         // rows and mark it NOT AVAILABLE.
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "settings", "session", |this, cx, frame| {
             let dead: Vec<String> = frame
                 .get("deadKeys")
                 .and_then(|v| v.as_array())
@@ -1092,7 +1092,7 @@ impl WindowRulesPage {
         page.reload(cx);
         // The action catalogue follows the live settings frame (QML's
         // Settings.windowRuleActions); the snapshot above only seeds it.
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "settings", "window_rules", |this, cx, frame| {
             if let Some(keys) = frame
                 .get("windowRuleActions")
                 .and_then(|v| v.as_array())
@@ -1678,7 +1678,7 @@ impl AppOverridesPage {
         page.reload(cx);
         // Open windows stream on the `wm` topic (QML Settings.windows);
         // the snapshot above only seeds the FROM WINDOW button.
-        crate::live::subscribe_topic(cx, "wm", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "wm", "app_overrides", |this, cx, frame| {
             let classes = dedup_open_classes(&frame);
             if classes != this.open_classes {
                 this.open_classes = classes;
@@ -2431,7 +2431,7 @@ impl LayerRulesPage {
         page.last_previewed = Some(page.store.to_string());
         // Live gate: the bespoke editor stands down the moment the
         // active provider stops modelling wm.hyprland.layerRules.
-        crate::live::subscribe_topic(cx, "settings", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "settings", "layer_rules", |this, cx, frame| {
             let (caps, dead_keys) = caps_from_frame(&frame);
             this.bespoke = !dead_keys.iter().any(|key| key == "wm.hyprland.layerRules");
             this.caps = caps;

@@ -948,7 +948,7 @@ impl InputPage {
             cat_scroll: ScrollHandle::new(),
             store,
         };
-        crate::live::subscribe_topic(cx, "mouse", |this, cx, frame| {
+        crate::live::subscribe_topic(cx, "mouse", "input", |this, cx, frame| {
             this.apply_mouse_frame(cx, &frame);
         });
         crate::live::poll_ticks_gated(cx, Duration::from_millis(500), "input", |this, cx| {
