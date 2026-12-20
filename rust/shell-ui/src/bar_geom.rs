@@ -126,9 +126,24 @@ pub struct BarSlots {
     pub workspaces: Option<SlotRect>,
     pub media: Option<SlotRect>,
     pub clock: Option<SlotRect>,
+    /// Tray cell row inside the G3 status slot (see `slot_rects`).
+    pub tray: Option<SlotRect>,
+    /// Battery cell immediately left of the G3 status slot.
+    pub battery: Option<SlotRect>,
     pub strip_h: f32,
     pub gap_lead: f32,
 }
+
+/// G3 status-group pieces (`BarSlot.qml` compStatus): the tray row,
+/// 4px row spacing, the notification bell cell, and 2*5px group
+/// padding inside the slot's implicit width.
+pub const STATUS_TRAY_W: f32 = crate::bar_tray::TRAY_CELL_W;
+pub const STATUS_NOTIF_W: f32 = 26.0;
+pub const STATUS_ROW_SPACING: f32 = 4.0;
+pub const STATUS_GROUP_PAD: f32 = 5.0;
+/// Battery cell width: one RailStatus button cell (`RailButton.qml`
+/// minimum 36px); the GPUI segment renders the percentage text.
+pub const STATUS_BATTERY_W: f32 = 36.0;
 
 /// `Theme.v2BarHeight`: `Math.round(33 * barScale)`.
 pub fn strip_height(scale: f32) -> f32 {
@@ -312,10 +327,45 @@ pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<Ba
         }
     });
 
+    // Tray + battery hang off the G3 status slot wherever the
+    // layout puts it. The tray row is the slot's first content
+    // (past the geom pad and the 5px group pad); its width is the
+    // representative one-cell allocation behind `default_widths`
+    // (GPUI windows do not resize, so extra pinned items clip
+    // instead of reflowing the row). The battery cell sits one
+    // widget spacing left of the status slot: qsbar has no
+    // battery catalogue slot today (the glyph lives in the rail
+    // styles), so this interim cell only ever shows a percentage
+    // on battery machines and renders nothing on desktops.
+    let status_slot = [&left_slots, &center_slots, &right_slots]
+        .iter()
+        .flat_map(|lane| lane.iter())
+        .find(|sl| sl.id == "status");
+    let (tray, battery) = match status_slot {
+        Some(sl) => {
+            let tray = SlotRect {
+                x: sl.x + s.pad_of("G3") as f32 + STATUS_GROUP_PAD,
+                y: island_y,
+                width: STATUS_TRAY_W,
+                height: strip_h,
+            };
+            let battery = SlotRect {
+                x: sl.x - WIDGET_SPACING - STATUS_BATTERY_W,
+                y: island_y,
+                width: STATUS_BATTERY_W,
+                height: strip_h,
+            };
+            (Some(tray), Some(battery))
+        }
+        None => (None, None),
+    };
+
     Some(BarSlots {
         workspaces: find_rect(&left_slots, "workspaces", island_y, strip_h),
         media: find_rect(&right_slots, "media", island_y, strip_h),
         clock,
+        tray,
+        battery,
         strip_h,
         gap_lead: lead,
     })
@@ -397,12 +447,14 @@ pub fn default_widths(s: &GeomSettings) -> HashMap<String, f32> {
         15.0 + 4.0 + 88.0 + 4.0 + 16.0 + 18.0
     };
     w.insert("network".to_string(), network);
-    // Status group: no tray items assumed (tray row 0), notif 26,
-    // 4 spacing, 2*5 group padding.
+    // Status group: tray row allocated at one 22px cell (a single
+    // pinned icon or the overflow toggle; GPUI windows do not
+    // resize, so further pinned items clip at the window edge),
+    // notif 26, 4 spacing, 2*5 group padding.
     w.insert(
         "status".to_string(),
         if s.is_visible("status") {
-            26.0 + 4.0 + 10.0
+            STATUS_TRAY_W + STATUS_ROW_SPACING + STATUS_NOTIF_W + 2.0 * STATUS_GROUP_PAD
         } else {
             0.0
         },
@@ -635,7 +687,7 @@ mod tests {
             ("storage", 59.0),
             ("bluetooth", 32.0),
             ("network", 33.0),
-            ("status", 40.0),
+            ("status", 62.0),
             ("vitals", 122.0),
             ("quick", 0.0),
             ("power", 0.0),
@@ -710,8 +762,12 @@ mod tests {
         // +9 (inset) +41 (weather) +8 (section spacing) = 1225
         // (rig clock ink starts 1228, divider at 1387).
         // Right: slots media205, storage59+15, bluetooth32,
-        // network33+15, status40, vitals122 = 521 + 5*6 spacing
-        // = 551; row x = 2560-5-551 = 2004, media first at 2004.
+        // network33+15, status62 (tray cell 22 + 4 + notif 26 +
+        // 2*5 group pads), vitals122 = 543 + 5*6 spacing = 573;
+        // row x = 2560-5-573 = 1982, media first at 1982. Inside
+        // the status slot (x 2365): tray cell at +5 group pad,
+        // width 22; the battery cell (36) sits one spacing left
+        // of the status slot at 2323.
         let s = slot_rects(2560.0, 1440.0, &user_settings()).expect("stretch shell");
         assert_eq!(s.strip_h, 33.0);
         assert_eq!(s.gap_lead, 0.0);
@@ -736,12 +792,48 @@ mod tests {
         assert_eq!(
             s.media,
             Some(SlotRect {
-                x: 2004.0,
+                x: 1982.0,
                 y: 0.0,
                 width: 205.0,
                 height: 33.0
             })
         );
+        assert_eq!(
+            s.tray,
+            Some(SlotRect {
+                x: 2370.0,
+                y: 0.0,
+                width: 22.0,
+                height: 33.0
+            })
+        );
+        assert_eq!(
+            s.battery,
+            Some(SlotRect {
+                x: 2323.0,
+                y: 0.0,
+                width: 36.0,
+                height: 33.0
+            })
+        );
+    }
+
+    #[test]
+    fn tray_and_battery_follow_status_slot() {
+        // Status hidden: no tray or battery rect at all.
+        let mut cfg = user_settings();
+        cfg.visible.insert("status".to_string(), false);
+        cfg.widths.insert("status".to_string(), 0.0);
+        let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
+        assert_eq!(s.tray, None);
+        assert_eq!(s.battery, None);
+        // Bottom edge: same x geometry, strip at the bottom.
+        let mut cfg = user_settings();
+        cfg.top = false;
+        let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
+        assert_eq!(s.tray.expect("tray").y, 1407.0);
+        assert_eq!(s.battery.expect("battery").y, 1407.0);
+        assert_eq!(s.tray.expect("tray").x, 2370.0);
     }
 
     #[test]
@@ -758,7 +850,7 @@ mod tests {
         assert_eq!(s.workspaces.expect("ws").y, 1403.0);
         assert_eq!(s.clock.expect("clock").y, 1403.0);
         assert_eq!(s.media.expect("media").y, 1403.0);
-        assert_eq!(s.media.expect("media").x, 2004.0);
+        assert_eq!(s.media.expect("media").x, 1982.0);
         cfg.scale = 1.5;
         let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
         assert_eq!(s.strip_h, 50.0);

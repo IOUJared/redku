@@ -972,7 +972,18 @@ PanelWindow {
                     id: statusTrayRow
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: barSlot.root.v2IconClusterSpacing
-                    TrayWidget         { id: trayWidget; root: barSlot.root; anchors.verticalCenter: parent.verticalCenter }
+                    Item {                                   // tray (GPUI-owned under styleOwnsBar; slot width kept so G3 geometry holds)
+                        id: traySlot
+                        visible: width > 0.5
+                        width: trayWidget.implicitWidth
+                        height: 28
+                        TrayWidget {
+                            id: trayWidget
+                            root: barSlot.root
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: !Svc.Config.styleOwnsBar
+                        }
+                    }
                     NotificationWidget { id: notifWidget; root: barSlot.root; anchors.verticalCenter: parent.verticalCenter }
                 }
             }

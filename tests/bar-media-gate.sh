@@ -42,6 +42,23 @@ grep -q 'case "G2": return !Svc.Config.styleOwnsBar' "$barslot" \
     || fail "BarSlot.qml G2 group must stand down under styleOwnsBar"
 grep -q 'visible: !Svc.Config.styleOwnsBar' "$barslot" \
     || fail "BarSlot.qml clock must stand down under styleOwnsBar (slot width kept)"
+# Tray (WP10 slice a-tray): the QML TrayWidget stands down under the
+# same env while its slot width is kept by an explicit wrapper width
+# (the clockSlot pattern), so the QML notification bell beside it and
+# every slot after G3 keep their geometry. At least two widgets carry
+# the visible gate: the clock and the tray.
+grep -q 'width: trayWidget.implicitWidth' "$barslot" \
+    || fail "BarSlot.qml tray slot must keep its width under styleOwnsBar (GPUI tray owns the icons, QML notif bell stays)"
+[ "$(grep -c 'visible: !Svc.Config.styleOwnsBar' "$barslot")" -ge 2 ] \
+    || fail "BarSlot.qml tray widget must stand down under styleOwnsBar"
+grep -q 'register_bar_battery' "$here/rust/shell/src/daemon.rs" \
+    || fail "daemon must register the additive battery topic for the GPUI bar"
+grep -q '"battery"' "$here/rust/shell/src/battery.rs" \
+    || fail "battery.rs must publish the battery topic"
+grep -q 'mod bar_tray;' "$here/rust/shell-ui/src/main.rs" \
+    || fail "shell-ui must carry the GPUI tray segment"
+grep -q 'mod bar_battery;' "$here/rust/shell-ui/src/main.rs" \
+    || fail "shell-ui must carry the GPUI battery segment"
 grep -q 'playing: root.playing' "$music" \
     || fail "Music.qml push() must send playing for the bar-media publisher"
 grep -q 'onPlayingChanged' "$music" \

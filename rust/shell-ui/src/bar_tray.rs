@@ -1,0 +1,536 @@
+//! Bar tray segment (GPUI slice a-tray): StatusNotifier icons in
+//! the G3 status slot.
+//!
+//! Ports the interaction model of `TrayWidget.qml` in the qsbar:
+//! only pinned items render in the bar (the pin list starts empty,
+//! exactly like `Theme.trayPinned`), left-click activates the item
+//! through the daemon `tray.activate` call, right-click toggles the
+//! pin (`Theme.trayToggleHide`), and unpinned items count behind
+//! the overflow toggle. The hidden-items panel and the dbusmenu
+//! panel stay QML-hosted in this slice (WP10 slice d): GPUI has no
+//! path to `Theme.trayVisible`/`openTrayMenu`, so the overflow
+//! toggle renders its count but opens nothing yet, and pin state is
+//! segment-local until the panels unify it.
+//!
+//! Data comes only from the daemon `tray` topic (full
+//! `{items:[...]}` frames on every change; icon paths already
+//! cached at tray size by the daemon). Icons resolve through
+//! `thumb.rs` like every other surface image, never raw
+//! `img(path)`, so a stream of distinct tray icons stays inside
+//! the bounded cache. Rendering is on change only: an identical
+//! frame applies nothing and renders nothing.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::mpsc;
+
+use gpui::{
+    div, img, point, prelude::*, px, rgba, Bounds, Context, ObjectFit, Render, Size, Window,
+};
+use serde_json::Value;
+
+use crate::{spawn_daemon_call, spawn_subscribe, WakeHub};
+
+/// Tray cell width (`Theme.v2ActionIconCellWidth`): a 22px action
+/// cell on a 24px centre pitch with the 2px cluster spacing.
+pub const TRAY_CELL_W: f32 = 22.0;
+/// Cluster spacing between tray cells (`Theme.v2IconClusterSpacing`).
+pub const TRAY_CLUSTER_SPACING: f32 = 2.0;
+/// Icon box inside the cell (`TrayWidget.qml` Image 14x14).
+pub const TRAY_ICON_BOX: f32 = 14.0;
+/// Thumbnail decode size: the 14px box at 2x.
+pub const TRAY_ICON_PX: u32 = 28;
+
+/// One row of the daemon `tray` topic frame, reduced to what the
+/// segment renders and acts on.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TrayItemView {
+    /// Daemon item key (`Tray.qml` `modelData.service`).
+    pub service: String,
+    pub title: String,
+    pub status: String,
+    /// Resolved icon file (frame `iconPath`, else the theme lookup
+    /// of `iconName`); empty when neither resolves, like the QML
+    /// delegate's empty source.
+    pub icon_path: String,
+    pub has_menu: bool,
+    pub item_is_menu: bool,
+}
+
+/// Tray segment state. `pinned` mirrors `Theme.trayPinned`
+/// semantics: frame order is kept, the list starts empty, and a
+/// departed item's entry lingers harmlessly (the QML hidden count
+/// iterates live items, so stale pins never inflate it).
+#[derive(Debug, Clone, Default)]
+pub struct BarTrayState {
+    pub items: Vec<TrayItemView>,
+    pub pinned: Vec<String>,
+    pub rev: u64,
+    /// Render invocations (bench counter; the view increments it).
+    pub renders: u64,
+}
+
+impl BarTrayState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Daemon method for a left click (`TrayWidget.qml`
+    /// `Tray.activate`, which sends `tray.activate`).
+    pub const ACTIVATE_METHOD: &'static str = "tray.activate";
+
+    /// Apply one daemon `tray` topic frame (`{items:[...]}`).
+    /// Returns true only when the item list moved; an identical
+    /// resend renders nothing.
+    pub fn apply_tray_frame(&mut self, frame: &Value) -> bool {
+        let Some(rows) = frame.get("items").and_then(Value::as_array) else {
+            return false;
+        };
+        let mut next = Vec::with_capacity(rows.len());
+        for row in rows {
+            next.push(parse_item(row));
+        }
+        if next == self.items {
+            return false;
+        }
+        self.items = next;
+        self.rev += 1;
+        true
+    }
+
+    /// Items the bar renders: pinned ones, in frame order
+    /// (`TrayWidget.qml` delegate `visible` gate).
+    pub fn visible_items(&self) -> Vec<TrayItemView> {
+        self.items
+            .iter()
+            .filter(|item| self.pinned.contains(&item.service))
+            .cloned()
+            .collect()
+    }
+
+    /// Live items behind the overflow toggle (`TrayWidget.qml`
+    /// `hiddenCount`, iterated over `Tray.items`).
+    pub fn hidden_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|item| !self.pinned.contains(&item.service))
+            .count()
+    }
+
+    /// `Theme.trayToggleHide`: pinned items unpin, others pin.
+    /// Returns true when the pin list changed. (The QML original
+    /// also closes the hidden panel on unpin; that panel is
+    /// QML-hosted in this slice and GPUI cannot reach it.)
+    pub fn toggle_pin(&mut self, service: &str) -> bool {
+        if service.is_empty() {
+            return false;
+        }
+        match self.pinned.iter().position(|p| p == service) {
+            Some(index) => {
+                self.pinned.remove(index);
+            }
+            None => self.pinned.push(service.to_string()),
+        }
+        self.rev += 1;
+        true
+    }
+
+    /// The exact daemon call a left click makes. `x`/`y` are the
+    /// click point the daemon forwards to SNI `Activate` as a
+    /// fallback; its primary path focuses the item's window by
+    /// pid, so window-local coordinates are sufficient here.
+    pub fn activate_args(service: &str, x: f32, y: f32) -> Value {
+        serde_json::json!({
+            "service": service,
+            "x": x.round() as i64,
+            "y": y.round() as i64,
+        })
+    }
+}
+
+fn parse_item(row: &Value) -> TrayItemView {
+    let icon_path = row
+        .get("iconPath")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let icon_name = row
+        .get("iconName")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    // The daemon resolves the precedence chain server-side (QML
+    // reads a ready `iconPath`); only the theme-name fallback needs
+    // the same lookup the launcher uses.
+    let icon_path = if !icon_path.is_empty() || icon_name.is_empty() {
+        icon_path
+    } else {
+        crate::icon_path_for(icon_name, &crate::default_icon_dirs())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    TrayItemView {
+        service: row
+            .get("service")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        title: row
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        status: row
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        icon_path,
+        has_menu: row.get("hasMenu").and_then(Value::as_bool).unwrap_or(false),
+        item_is_menu: row
+            .get("itemIsMenu")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    }
+}
+
+pub type BarTrayShared = Rc<RefCell<BarTrayState>>;
+type ValueRx = Rc<std::sync::Mutex<mpsc::Receiver<Value>>>;
+
+/// Tray subscription. With the bar gate off this spawns nothing
+/// (dummy channel): the QML widget owns the slot.
+pub fn spawn_tray_subscription(wake: &WakeHub) -> mpsc::Receiver<Value> {
+    if !crate::bar::bar_enabled() {
+        let (_tx, rx) = mpsc::channel();
+        return rx;
+    }
+    let (tx, rx) = mpsc::channel();
+    spawn_subscribe("tray", tx, Some(wake.clone()));
+    rx
+}
+
+pub struct BarTrayView {
+    state: BarTrayShared,
+    tray_rx: ValueRx,
+    thumbs: crate::thumb::ThumbCache,
+    last_rev: u64,
+    last_region_w: f32,
+}
+
+impl BarTrayView {
+    pub fn new(
+        cx: &mut Context<Self>,
+        state: BarTrayShared,
+        tray_rx: ValueRx,
+        wake_hub: WakeHub,
+    ) -> Self {
+        let mut wake = wake_hub.subscribe();
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
+            use futures::StreamExt;
+            while wake.next().await.is_some() {
+                while wake.try_recv().is_ok() {}
+                if this.update(cx, |view, cx| view.poll(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Self {
+            state,
+            tray_rx,
+            thumbs: crate::thumb::ThumbCache::default(),
+            last_rev: 0,
+            last_region_w: -1.0,
+        }
+    }
+
+    fn poll(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        if let Ok(rx) = self.tray_rx.lock() {
+            while let Ok(frame) = rx.try_recv() {
+                if frame != Value::Null {
+                    changed |= self.state.borrow_mut().apply_tray_frame(&frame);
+                }
+            }
+        }
+        if changed {
+            // Evict icons no live item references, like the
+            // notification surfaces prune their thumbnails.
+            let keep: HashSet<crate::thumb::ThumbKey> = self
+                .state
+                .borrow()
+                .items
+                .iter()
+                .filter(|item| !item.icon_path.is_empty())
+                .map(|item| crate::thumb::ThumbKey {
+                    path: PathBuf::from(&item.icon_path),
+                    max_px: TRAY_ICON_PX,
+                })
+                .collect();
+            self.thumbs.prune_unreferenced(&keep);
+            self.drain_thumb_removals(cx);
+        }
+        let rev = self.state.borrow().rev;
+        if rev != self.last_rev {
+            self.last_rev = rev;
+            cx.notify();
+        }
+    }
+
+    /// Flush thumb-cache evictions into GPUI's asset/sprite caches
+    /// (the tray-local twin of main.rs `drain_thumb_removals`).
+    fn drain_thumb_removals(&mut self, cx: &mut gpui::App) {
+        for path in self.thumbs.take_removals() {
+            gpui::ImageSource::from(path.as_path()).remove_asset(cx);
+        }
+        for image in self.thumbs.take_dropped_images() {
+            cx.drop_image(image, None);
+        }
+    }
+}
+
+const TEXT_COL: u32 = 0xe6e9f0ff;
+const TEXT_DIM_COL: u32 = 0xe6e9f0b3;
+
+/// Rendered row width: one cell per visible (pinned) item plus the
+/// overflow toggle when hidden items exist, cluster spacing
+/// between cells. The window input region follows it, so the
+/// transparent remainder stays click-through to the QML bell.
+pub fn row_width(visible: usize, hidden: usize) -> f32 {
+    let cells = visible + usize::from(hidden > 0);
+    if cells == 0 {
+        0.0
+    } else {
+        cells as f32 * TRAY_CELL_W + (cells - 1) as f32 * TRAY_CLUSTER_SPACING
+    }
+}
+
+impl Render for BarTrayView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.state.borrow_mut().renders += 1;
+        let (visible, hidden) = {
+            let state = self.state.borrow();
+            (state.visible_items(), state.hidden_count())
+        };
+        let width = row_width(visible.len(), hidden);
+        if (width - self.last_region_w).abs() > 0.5 {
+            self.last_region_w = width;
+            let height = f32::from(window.viewport_size().height);
+            window.set_input_region(Some(&[Bounds::new(
+                point(px(0.0), px(0.0)),
+                Size::new(px(width), px(height)),
+            )]));
+        }
+
+        let mut row = div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(TRAY_CLUSTER_SPACING));
+        for (index, item) in visible.iter().enumerate() {
+            let thumb_ref = if item.icon_path.is_empty() {
+                None
+            } else {
+                self.thumbs
+                    .resolve(Path::new(&item.icon_path), TRAY_ICON_PX)
+            };
+            self.drain_thumb_removals(cx);
+            let icon = match thumb_ref.as_ref() {
+                Some(crate::thumb::ThumbRef::Image(image)) => Some(
+                    img(image.clone())
+                        .id(("bar-tray-icon", index as u64))
+                        .w(px(TRAY_ICON_BOX))
+                        .h(px(TRAY_ICON_BOX))
+                        .object_fit(ObjectFit::Contain),
+                ),
+                Some(crate::thumb::ThumbRef::Passthrough(path)) => Some(
+                    img(path.clone())
+                        .id(("bar-tray-icon", index as u64))
+                        .w(px(TRAY_ICON_BOX))
+                        .h(px(TRAY_ICON_BOX))
+                        .object_fit(ObjectFit::Contain),
+                ),
+                None => None,
+            };
+            let service = item.service.clone();
+            let activate_service = service.clone();
+            let mut cell = div()
+                .w(px(TRAY_CELL_W))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |_this, event: &gpui::MouseDownEvent, _window, cx| {
+                        spawn_daemon_call(
+                            cx,
+                            BarTrayState::ACTIVATE_METHOD,
+                            BarTrayState::activate_args(
+                                &activate_service,
+                                f32::from(event.position.x),
+                                f32::from(event.position.y),
+                            ),
+                        );
+                    }),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    cx.listener(move |this, _event, _window, cx| {
+                        this.state.borrow_mut().toggle_pin(&service);
+                        cx.notify();
+                    }),
+                );
+            if let Some(icon) = icon {
+                cell = cell.child(icon);
+            }
+            row = row.child(cell.into_any());
+        }
+        if hidden > 0 {
+            // Overflow toggle: glyph + hidden count, mirroring
+            // `TrayWidget.qml` toggleBtn. Its panel (TrayPanel) is
+            // QML-hosted in this slice, so the click is a no-op
+            // here until a daemon signal opens it (slice d).
+            let toggle = div()
+                .w(px(TRAY_CELL_W))
+                .h_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .gap(px(1.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(rgba(TEXT_DIM_COL))
+                        .child("\u{2022}\u{2022}\u{2022}"),
+                )
+                .child(
+                    div()
+                        .text_size(px(9.0))
+                        .text_color(rgba(TEXT_COL))
+                        .child(hidden.to_string()),
+                );
+            row = row.child(toggle);
+        }
+        row.into_any()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn frame() -> Value {
+        json!({
+            "items": [
+                {
+                    "service": ":1.42/StatusNotifierItem",
+                    "id": "alpha",
+                    "title": "Alpha",
+                    "status": "Active",
+                    "iconPath": "/tmp/opencode/bar-tray-alpha.png",
+                    "itemIsMenu": false,
+                    "hasMenu": true,
+                    "tooltip": {"title": "Alpha", "description": ""}
+                },
+                {
+                    "service": ":1.43/StatusNotifierItem",
+                    "id": "beta",
+                    "title": "Beta",
+                    "status": "NeedsAttention",
+                    "iconName": "no-such-icon-xyz-bar-status",
+                    "itemIsMenu": true,
+                    "hasMenu": false,
+                    "tooltip": {"title": "Beta", "description": ""}
+                }
+            ]
+        })
+    }
+
+    #[test]
+    fn frame_parses_items_and_dedupes_identical() {
+        let mut s = BarTrayState::new();
+        assert!(s.apply_tray_frame(&frame()));
+        assert_eq!(s.items.len(), 2);
+        assert_eq!(s.items[0].service, ":1.42/StatusNotifierItem");
+        assert_eq!(
+            s.items[0].icon_path, "/tmp/opencode/bar-tray-alpha.png",
+            "daemon iconPath passes through verbatim"
+        );
+        assert!(s.items[0].has_menu);
+        assert!(!s.items[0].item_is_menu);
+        assert_eq!(s.items[1].status, "NeedsAttention");
+        assert_eq!(
+            s.items[1].icon_path, "",
+            "unresolvable iconName leaves an empty path like QML's empty source"
+        );
+        // Nothing pinned yet (Theme.trayPinned starts empty): the
+        // bar shows no icons, both items sit behind the toggle.
+        assert!(s.visible_items().is_empty());
+        assert_eq!(s.hidden_count(), 2);
+        // Identical resend: no change, no render.
+        assert!(!s.apply_tray_frame(&frame()));
+        assert!(!s.apply_tray_frame(&json!({"nope": true})));
+    }
+
+    #[test]
+    fn toggle_pin_mirrors_tray_toggle_hide() {
+        let mut s = BarTrayState::new();
+        s.apply_tray_frame(&frame());
+        let alpha = ":1.42/StatusNotifierItem";
+        assert!(s.toggle_pin(alpha));
+        assert_eq!(s.visible_items().len(), 1);
+        assert_eq!(s.visible_items()[0].service, alpha);
+        assert_eq!(s.hidden_count(), 1);
+        // Second toggle unpins (back behind the overflow toggle).
+        assert!(s.toggle_pin(alpha));
+        assert!(s.visible_items().is_empty());
+        assert_eq!(s.hidden_count(), 2);
+        // Frame order is kept when several are pinned.
+        assert!(s.toggle_pin(":1.43/StatusNotifierItem"));
+        assert!(s.toggle_pin(alpha));
+        let services: Vec<String> = s
+            .visible_items()
+            .iter()
+            .map(|i| i.service.clone())
+            .collect();
+        assert_eq!(
+            services,
+            vec![
+                ":1.42/StatusNotifierItem".to_string(),
+                ":1.43/StatusNotifierItem".to_string()
+            ]
+        );
+        assert!(!s.toggle_pin(""));
+    }
+
+    #[test]
+    fn activate_args_match_tray_activate_call() {
+        assert_eq!(
+            BarTrayState::activate_args("svc", 12.4, 7.6),
+            json!({"service": "svc", "x": 12, "y": 8})
+        );
+    }
+
+    #[test]
+    fn render_count_identical_frames_cost_nothing() {
+        let mut s = BarTrayState::new();
+        let mut renders = 0u64;
+        for _ in 0..100 {
+            if s.apply_tray_frame(&frame()) {
+                renders += 1;
+            }
+        }
+        assert_eq!(renders, 1, "100 identical frames render once");
+        // A pin toggle is the only other change that renders.
+        assert!(s.toggle_pin(":1.42/StatusNotifierItem"));
+        assert!(!s.apply_tray_frame(&frame()));
+        assert_eq!(row_width(1, 1), 22.0 * 2.0 + 2.0);
+        assert_eq!(row_width(0, 0), 0.0);
+        assert_eq!(row_width(0, 3), 22.0);
+    }
+}

@@ -3563,8 +3563,10 @@ fn warm_window<V>(
 }
 
 mod bar;
+mod bar_battery;
 mod bar_clock;
 mod bar_geom;
+mod bar_tray;
 mod bar_workspaces;
 
 /// Placement for one GPUI bar segment window. With a computed slot
@@ -3662,6 +3664,10 @@ fn main() {
     let (bar_ws_wm_rx, bar_ws_settings_rx) =
         bar_workspaces::spawn_workspaces_subscriptions(&wake_hub);
     let bar_clock_settings_rx = bar_clock::spawn_clock_settings_subscription(&wake_hub);
+    // Bar slices (a-tray)/(c-battery): tray + battery subscriptions,
+    // same gate.
+    let bar_tray_rx = bar_tray::spawn_tray_subscription(&wake_hub);
+    let bar_battery_rx = bar_battery::spawn_battery_subscription(&wake_hub);
     // One settings snapshot reused below (was two socket roundtrips,
     // each with a 600 ms blocking read before the event loop starts).
     let settings_snapshot = snapshot_first_frame("settings");
@@ -3749,6 +3755,12 @@ fn main() {
     let bar_clock_state: bar_clock::BarClockShared = Rc::new(RefCell::new(
         bar_clock::BarClockState::new(shared.borrow().tz_offset_secs),
     ));
+    let bar_tray_rx = Rc::new(std::sync::Mutex::new(bar_tray_rx));
+    let bar_battery_rx = Rc::new(std::sync::Mutex::new(bar_battery_rx));
+    let bar_tray_state: bar_tray::BarTrayShared =
+        Rc::new(RefCell::new(bar_tray::BarTrayState::new()));
+    let bar_battery_state: bar_battery::BarBatteryShared =
+        Rc::new(RefCell::new(bar_battery::BarBatteryState::new()));
     let icon_warm_rx = Rc::new(std::sync::Mutex::new(warm_rx));
     if let Some(settings) = &settings_snapshot {
         if let Some(clip) = settings.get("clipboard") {
@@ -4038,6 +4050,114 @@ fn main() {
                                 clock_state,
                                 clock_settings_rx,
                                 clock_wake,
+                            )
+                        })
+                    },
+                )
+                .detach_and_log_err(cx);
+            }
+        }
+        // Bar slices (a-tray)/(c-battery): tray cell row inside the
+        // G3 status slot and the battery percentage cell left of
+        // it, one set per output under the same single gate at the
+        // computed slot rects (bar_geom). The tray window takes
+        // clicks (its view sets the input region to the rendered
+        // row); the battery window is display-only like media.
+        if bar::bar_enabled() {
+            for display in &displays {
+                let display_id = display.id();
+                let bounds = display.bounds();
+                let display_w = f32::from(bounds.size.width);
+                let display_h = f32::from(bounds.size.height);
+                let slots = bar_geom_settings
+                    .as_ref()
+                    .and_then(|g| bar_geom::slot_rects(display_w, display_h, g));
+                let top_edge = bar_geom_settings.as_ref().map(|g| g.top).unwrap_or(true);
+                let tray_state = bar_tray_state.clone();
+                let tray_rx = bar_tray_rx.clone();
+                let tray_wake = wake_hub.clone();
+                let (tray_w, tray_h, tray_layer, tray_anchor, tray_zone, tray_margin) =
+                    bar_segment_placement(
+                        slots.as_ref().and_then(|s| s.tray),
+                        display_w,
+                        display_h,
+                        top_edge,
+                        (88.0f32.min(display_w), 28.0),
+                        (display_w - 120.0).max(0.0),
+                    );
+                cx.open_window(
+                    WindowOptions {
+                        titlebar: None,
+                        focus: false,
+                        show: true,
+                        display_id: Some(display_id),
+                        window_bounds: Some(WindowBounds::Windowed(Bounds {
+                            origin: bounds.origin,
+                            size: Size::new(px(tray_w), px(tray_h)),
+                        })),
+                        window_background: WindowBackgroundAppearance::Transparent,
+                        kind: WindowKind::LayerShell(LayerShellOptions {
+                            namespace: "redku-bar-tray".to_string(),
+                            layer: tray_layer,
+                            anchor: tray_anchor,
+                            exclusive_zone: Some(tray_zone),
+                            exclusive_edge: None,
+                            margin: Some(tray_margin),
+                            keyboard_interactivity: KeyboardInteractivity::None,
+                        }),
+                        app_id: Some("redku-shell-ui".to_string()),
+                        ..Default::default()
+                    },
+                    move |_window, cx| {
+                        cx.new(|cx| bar_tray::BarTrayView::new(cx, tray_state, tray_rx, tray_wake))
+                    },
+                )
+                .detach_and_log_err(cx);
+                let battery_state = bar_battery_state.clone();
+                let battery_rx = bar_battery_rx.clone();
+                let battery_wake = wake_hub.clone();
+                let (bat_w, bat_h, bat_layer, bat_anchor, bat_zone, bat_margin) =
+                    bar_segment_placement(
+                        slots.as_ref().and_then(|s| s.battery),
+                        display_w,
+                        display_h,
+                        top_edge,
+                        (36.0f32.min(display_w), 28.0),
+                        (display_w - 200.0).max(0.0),
+                    );
+                cx.open_window(
+                    WindowOptions {
+                        titlebar: None,
+                        focus: false,
+                        show: true,
+                        display_id: Some(display_id),
+                        window_bounds: Some(WindowBounds::Windowed(Bounds {
+                            origin: bounds.origin,
+                            size: Size::new(px(bat_w), px(bat_h)),
+                        })),
+                        window_background: WindowBackgroundAppearance::Transparent,
+                        kind: WindowKind::LayerShell(LayerShellOptions {
+                            namespace: "redku-bar-battery".to_string(),
+                            layer: bat_layer,
+                            anchor: bat_anchor,
+                            exclusive_zone: Some(bat_zone),
+                            exclusive_edge: None,
+                            margin: Some(bat_margin),
+                            keyboard_interactivity: KeyboardInteractivity::None,
+                        }),
+                        app_id: Some("redku-shell-ui".to_string()),
+                        ..Default::default()
+                    },
+                    move |window, cx| {
+                        // Display-only surface: never claim its rect
+                        // as an input region (media segment rule).
+                        window.set_input_region(Some(&[]));
+                        cx.new(|cx| {
+                            bar_battery::BarBatteryView::new(
+                                cx,
+                                battery_state,
+                                battery_rx,
+                                battery_wake,
                             )
                         })
                     },
