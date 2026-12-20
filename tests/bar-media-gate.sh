@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Gate test for the GPUI bar slice stand-down (WP10 slice b3).
 #
-# The QML bar must stand its MPRIS slot and cava feed down ONLY under
-# REDKU_SHELL_UI_BAR=1, which the daemon sets in the qs (and shell-ui)
+# The QML bar must stand its MPRIS slot, workspace slot and clock
+# down ONLY under REDKU_SHELL_UI_BAR=1, which the daemon sets in the
+# qs (and shell-ui)
 # environment iff its single bar_enabled() predicate holds: shell-ui
 # resolves, the `bar` component is not disabled, and the daemon env
 # opted in. With the env unset (the default), nothing in QML changes
@@ -36,6 +37,10 @@ grep -q '!Config.styleOwnsBar' "$audiobars" \
     || fail "AudioBars.qml analysing gate must include !Config.styleOwnsBar (single cava owner)"
 grep -q 'root.modMpris && !Svc.Config.styleOwnsBar' "$barslot" \
     || fail "BarSlot.qml G9 group must stand down under styleOwnsBar"
+grep -q 'case "G2": return !Svc.Config.styleOwnsBar' "$barslot" \
+    || fail "BarSlot.qml G2 group must stand down under styleOwnsBar"
+grep -q 'visible: !Svc.Config.styleOwnsBar' "$barslot" \
+    || fail "BarSlot.qml clock must stand down under styleOwnsBar (slot width kept)"
 grep -q 'playing: root.playing' "$music" \
     || fail "Music.qml push() must send playing for the bar-media publisher"
 grep -q 'onPlayingChanged' "$music" \
