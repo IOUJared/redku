@@ -89,11 +89,55 @@ export XDG_STATE_HOME="$tmp/state" REDKU_DRM_PATH="$tmp/drm"
 export DDC_RAN="$tmp/ddc_ran" XDG_RUNTIME_DIR="$tmp/rt4" PATH="$tmp/bin:$PATH"
 cat >"$tmp/bin/ddcutil" <<'STUB'
 #!/usr/bin/env bash
+# Fake ddcutil with a true level per bus, kept in $stub_dir/level-<bus>:
+# relative setvcp adjusts it, absolute setvcp replaces it, getvcp reads
+# it (after an optional per-test delay from $stub_dir/getvcp-delay, to
+# stand in for a slow bus). Level updates serialize on a stub flock so
+# concurrent presses cannot tear the truth either.
 echo "$*" >>"$DDC_RAN"
-case "$1" in
+stub_dir=${DDC_RAN%/*}
+bus= mode=
+vals=()
+seen10=0
+prev=
+for arg in "$@"; do
+  [[ $arg == detect ]] && mode=detect
+  [[ $arg == getvcp ]] && mode=getvcp
+  [[ $prev == --bus ]] && bus=$arg
+  if (( seen10 )); then
+    [[ $arg != --* ]] && vals+=("$arg")
+  elif [[ $arg == 10 ]]; then
+    seen10=1
+  fi
+  prev=$arg
+done
+level_file="$stub_dir/level-${bus:-none}"
+read_level() {
+  local v=42
+  [[ -r $level_file ]] && v=$(<"$level_file")
+  printf '%s\n' "$v"
+}
+case "$mode" in
   detect) echo 'I2C bus: /dev/i2c-8' ;;
-  getvcp) echo 'VCP 10 C 42 100' ;;
-  *) [[ ! -e $XDG_STATE_HOME/fail ]] ;;
+  getvcp)
+    if [[ -r $stub_dir/getvcp-delay ]]; then sleep "$(<"$stub_dir/getvcp-delay")"; fi
+    printf 'VCP 10 C %s 100\n' "$(read_level)"
+    ;;
+  *)
+    [[ ! -e ${XDG_STATE_HOME:-}/fail ]] || exit 1
+    (
+      flock 9
+      cur=$(read_level)
+      case "${vals[0]:-}" in
+        +) new=$((cur + vals[1])) ;;
+        -) new=$((cur - vals[1])) ;;
+        *) new=${vals[0]} ;;
+      esac
+      (( new < 0 )) && new=0
+      (( new > 100 )) && new=100
+      printf '%s\n' "$new" >"$level_file"
+    ) 9>"$stub_dir/level.lock"
+    ;;
 esac
 STUB
 connectors external
@@ -113,11 +157,102 @@ touch "$XDG_STATE_HOME/fail"
 if "$script" set-ddc 8 29; then exit 1; fi
 rm "$XDG_STATE_HOME/fail"
 restore "setvcp 10 35 --bus 8 --noverify"
-"$script" +7
+REDKU_BRIGHTNESS_REFRESH_DEBOUNCE=2 "$script" +7
+# Let the detached recorder finish its read-back so its getvcp cannot
+# land inside a later restore assertion's log.
+deadline=$((SECONDS + 10))
+while ! grep -q getvcp "$DDC_RAN" && (( SECONDS < deadline )); do sleep 0.2; done
+grep -q getvcp "$DDC_RAN" || { echo "FAIL: level was never read back after the press" >&2; exit 1; }
+sleep 0.5
 restore "setvcp 10 42 --bus 8 --noverify"
 echo monitor-B >"$monitor/edid"
 restore ""
 echo monitor-A >"$monitor/edid"
 echo disconnected >"$monitor/status"
 restore ""
+echo connected >"$monitor/status"
+
+# Detached recorder: a relative press must return without any getvcp
+# on its path (on slow buses a read-back held the press flock for the
+# full timeout, dropping repeat presses), yet the record must end up
+# true: cold buses get seeded by the background read, and a record
+# drifted by out-of-band changes is reconciled by it. The arithmetic
+# advance alone can do neither.
+export XDG_STATE_HOME="$tmp/state2" XDG_RUNTIME_DIR="$tmp/rt5"
+record_id=$(sha256sum <"$monitor/edid")
+record_id=${record_id%% *}
+record="$XDG_STATE_HOME/redku/ddc/HDMI-A-1-$record_id"
+ln -sfn "$tmp/i2c-8" "$monitor/ddc"
+echo 60 >"$tmp/level-8"
+echo 3 >"$tmp/getvcp-delay"
+[[ ! -e $record ]] || { echo "FAIL: cold record pre-exists" >&2; exit 1; }
+
+wait_record() {
+  local want=$1 timeout_s=${2:-15} have=
+  local deadline=$((SECONDS + timeout_s))
+  while (( SECONDS < deadline )); do
+    if [[ -r $record ]]; then
+      have=$(<"$record")
+      [[ $have == "$want" ]] && return 0
+    fi
+    sleep 0.2
+  done
+  echo "FAIL: record did not converge to $want (have '$have')" >&2
+  return 1
+}
+
+assert_press_path_clean() {
+  grep -q -- '--bus 8 --noverify setvcp 10 + 7' "$DDC_RAN" ||
+    { echo "FAIL: press never ran its relative setvcp: $(cat "$DDC_RAN")" >&2; exit 1; }
+  if grep -q getvcp "$DDC_RAN"; then
+    echo "FAIL: press path ran getvcp before returning: $(cat "$DDC_RAN")" >&2
+    exit 1
+  fi
+}
+
+# Cold bus, slow read-back: the press returns fast with no getvcp
+# logged, then the detached recorder seeds the record (60 + 7 = 67),
+# reading only after the setvcp it records.
+: >"$DDC_RAN"
+start_ms=$(date +%s%N)
+REDKU_BRIGHTNESS_REFRESH_DEBOUNCE=2 "$script" +7
+elapsed_ms=$(( ($(date +%s%N) - start_ms) / 1000000 ))
+(( elapsed_ms < 1500 )) ||
+  { echo "FAIL: press blocked ${elapsed_ms}ms on a slow getvcp" >&2; exit 1; }
+assert_press_path_clean
+wait_record 67 15
+setvcp_line=$(awk '/setvcp/{print NR; exit}' "$DDC_RAN")
+getvcp_line=$(awk '/getvcp/{print NR; exit}' "$DDC_RAN")
+(( setvcp_line < getvcp_line )) ||
+  { echo "FAIL: getvcp preceded the setvcp it records: $(cat "$DDC_RAN")" >&2; exit 1; }
+echo 0 >"$tmp/getvcp-delay"
+
+# Out-of-band drift: the true level jumps to 80 behind the record's
+# back (record still 67). Arithmetic alone would record 74 after
+# +7; the recorder must reconcile the record to the true 87.
+echo 80 >"$tmp/level-8"
+: >"$DDC_RAN"
+REDKU_BRIGHTNESS_REFRESH_DEBOUNCE=2 "$script" +7
+assert_press_path_clean
+wait_record 87 15
+
+# Concurrent presses: whatever the press flock admits, the record
+# must stay a whole valid level at every observable instant and end
+# at the monitor's true level.
+: >"$DDC_RAN"
+for _ in 1 2 3; do REDKU_BRIGHTNESS_REFRESH_DEBOUNCE=2 "$script" +5 & done
+wait
+deadline=$((SECONDS + 15))
+while true; do
+  if [[ -r $record ]]; then
+    have=$(<"$record")
+    [[ $have =~ ^([0-9]{1,2}|100)$ ]] || { echo "FAIL: torn record '$have'" >&2; exit 1; }
+    [[ $have == "$(<"$tmp/level-8")" ]] && break
+  fi
+  (( SECONDS < deadline )) ||
+    { echo "FAIL: record '$(cat "$record" 2>/dev/null)' != true level '$(<"$tmp/level-8")'" >&2; exit 1; }
+  sleep 0.2
+done
+
+echo "PASS: brightness record seeds cold buses, reconciles drift in the background, and survives concurrent presses"
 echo "PASS: brightness follows the same monitor across bus changes, for both the slider and keys"

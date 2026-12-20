@@ -7,7 +7,7 @@
 //! a readout for a state nobody changed.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -240,10 +240,19 @@ fn choose(hits: &[Hit]) -> Hit {
     chosen
 }
 
+/// LEDS_DIR honouring the test seam env override (the brightness
+/// script's REDKU_DRM_PATH pattern); production reads /sys/class/leds.
+fn leds_dir() -> std::path::PathBuf {
+    std::env::var_os("REDKU_LOCKKEYS_LEDS_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(LEDS_DIR))
+}
+
 /// `/sys/class/leds/*::<suffix>` brightness entries as (device, on).
 fn scan_class(suffix: &str) -> Vec<(String, bool)> {
     let marker = format!("::{suffix}");
-    let Ok(entries) = std::fs::read_dir(LEDS_DIR) else {
+    let base = leds_dir();
+    let Ok(entries) = std::fs::read_dir(&base) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -252,7 +261,7 @@ fn scan_class(suffix: &str) -> Vec<(String, bool)> {
         let Some(dev) = name.strip_suffix(&marker) else {
             continue;
         };
-        let path = Path::new(LEDS_DIR).join(&name).join("brightness");
+        let path = base.join(&name).join("brightness");
         let Ok(raw) = std::fs::read_to_string(path) else {
             continue;
         };
@@ -301,6 +310,13 @@ impl LockKeys {
                     state.scroll = now;
                 }
                 state.scroll_primed = true;
+                // Seed Caps/Num LED baselines silently (apply_led's
+                // first sighting), so a press-time flip is detectable.
+                for (suffix, key) in [("capslock", "caps"), ("numlock", "num")] {
+                    for (dev, on) in scan_class(suffix) {
+                        state.apply_led(&dev, key, on);
+                    }
+                }
             }
             loop {
                 let found = keys.poll_fn_win();
@@ -353,7 +369,73 @@ impl LockKeys {
         });
     }
 
+    /// Caps/Num press probe. A Caps/Num toggle emits no compositor
+    /// event a watch stream could refresh a cache from (the provider
+    /// refreshes keyboard state only on `activelayout`), so any
+    /// cache-first read here returns pre-press flags and the OSD
+    /// never fires. A fresh press-time read is therefore required:
+    /// sysfs LED brightness where the board exposes it (seeded at
+    /// start, re-read on every attempt — no fork), with the provider
+    /// fork below as the fallback for boards without LED nodes and
+    /// for presses no LED flip explains.
     fn probe_boards(&self, key: &str) {
+        if self.probe_boards_led(key) {
+            return;
+        }
+        self.probe_boards_fork(key)
+    }
+
+    /// True only when an LED flip was published. Seeds unseen devices
+    /// and reports false so the fork fallback re-primes from a fresh
+    /// provider read instead of trusting a post-press first sighting.
+    fn probe_boards_led(&self, key: &str) -> bool {
+        let suffix = match key {
+            "caps" => "capslock",
+            "num" => "numlock",
+            _ => return false,
+        };
+        if scan_class(suffix).is_empty() {
+            return false;
+        }
+        {
+            let mut state = self.state.lock().unwrap();
+            let known = state.leds.keys().any(|(_, k)| k == key);
+            if !known {
+                for (dev, on) in scan_class(suffix) {
+                    state.apply_led(&dev, key, on);
+                }
+                return false;
+            }
+        }
+        let mut attempts: u32 = 0;
+        loop {
+            let mut flipped: Option<bool> = None;
+            {
+                let mut state = self.state.lock().unwrap();
+                for (dev, on) in scan_class(suffix) {
+                    if let Some(on) = state.apply_led(&dev, key, on) {
+                        flipped = Some(on);
+                    }
+                }
+                if flipped.is_some() {
+                    // The fork-path board baseline no longer matches
+                    // reality; force a fresh prime on its next use.
+                    state.boards_primed = false;
+                }
+            }
+            if let Some(on) = flipped {
+                self.osd.publish_lock(key, on);
+                return true;
+            }
+            if attempts >= MAX_ATTEMPTS {
+                return false;
+            }
+            attempts += 1;
+            std::thread::sleep(PROBE_DELAY);
+        }
+    }
+
+    fn probe_boards_fork(&self, key: &str) {
         {
             let mut state = self.state.lock().unwrap();
             if !state.boards_primed {
@@ -533,5 +615,77 @@ mod tests {
         assert_eq!(state.apply_led("kbd", "fn", true), None);
         assert_eq!(state.apply_led("kbd", "fn", false), Some(false));
         assert_eq!(state.apply_led("kbd", "win", true), None);
+    }
+
+    #[test]
+    fn caps_press_publishes_from_led_without_provider_fork() {
+        // Behavioural fail-before (transplants onto HEAD): a fake
+        // sysfs LED flips 0->1 while a stub provider reports caps
+        // still off. Patched probe publishes from the press-time LED
+        // read and never forks the provider; HEAD forks it (count>=1),
+        // sees no flip, and publishes nothing.
+        let _guard = crate::settings::test_support::env_lock();
+        let base = std::env::temp_dir().join(format!("redku-lockled-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let led = base.join("input99::capslock");
+        std::fs::create_dir_all(&led).unwrap();
+        std::fs::write(led.join("brightness"), "0\n").unwrap();
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let count = base.join("provider-count");
+        let stub = bin.join("redku-wm-stubtest");
+        std::fs::write(
+            &stub,
+            format!(
+                "#!/bin/bash\necho x >>\"{}\"\necho '{{\"keyboards\":[{{\"name\":\"fake-kbd\",\"capsLock\":false,\"numLock\":false,\"main\":true}}]}}'\n",
+                count.display()
+            ),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let saved_path = std::env::var_os("PATH").unwrap_or_default();
+        let saved_leds = std::env::var_os("REDKU_LOCKKEYS_LEDS_DIR");
+        let mut paths = vec![bin];
+        paths.extend(std::env::split_paths(&saved_path));
+        std::env::set_var("PATH", std::env::join_paths(&paths).unwrap());
+        // scan joins <base>/<dev>::capslock/brightness, so the fake
+        // leds root is the temp base itself.
+        std::env::set_var("REDKU_LOCKKEYS_LEDS_DIR", &base);
+
+        let osd = Arc::new(OsdState::new(Arc::new(crate::topics::StateTopic::new())));
+        let keys = LockKeys::new(
+            Arc::clone(&osd),
+            Arc::new(redku_wm::Client::open_named("stubtest")),
+        );
+        {
+            let mut state = keys.state.lock().unwrap();
+            for (dev, on) in scan_class("capslock") {
+                state.apply_led(&dev, "caps", on);
+            }
+            state.remember(
+                &[board("fake-kbd", Some(false), Some(false), true)],
+                None,
+                true,
+            );
+            state.boards_primed = true;
+        }
+        std::fs::write(led.join("brightness"), "1\n").unwrap();
+        keys.probe_boards("caps");
+
+        let frame = osd.frame_full();
+        let forks = std::fs::read_to_string(&count).unwrap_or_default();
+        std::env::set_var("PATH", &saved_path);
+        match saved_leds {
+            Some(v) => std::env::set_var("REDKU_LOCKKEYS_LEDS_DIR", v),
+            None => std::env::remove_var("REDKU_LOCKKEYS_LEDS_DIR"),
+        }
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert_eq!(frame["lock"]["key"], json!("caps"), "frame: {frame}");
+        assert_eq!(frame["lock"]["on"], json!(true), "frame: {frame}");
+        assert!(forks.is_empty(), "provider forked {forks:?}");
     }
 }

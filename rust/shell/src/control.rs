@@ -1,9 +1,10 @@
 //! The reference control surface over the socket transport (Go
 //! `control.go`): menu close-all, per-edge bar reveal, audio/brightness
 //! steps, lock status, and the Hub open/close verbs. The media keys
-//! and the bar's wheel land on the same grid: up/down go through
-//! `redku-volume`, which owns the step (audio.volumeStep), the snap,
-//! and the boost cap; brightness steps through its shared helper.
+//! and the bar's wheel land on the same grid: up/down compute the
+//! grid in-process from a live wpctl read (never the OSD cache, which
+//! external changes bypass), then fork one `wpctl set-volume`;
+//! brightness steps through its shared helper.
 
 use std::path::PathBuf;
 
@@ -26,12 +27,11 @@ pub fn parse_bar_edge(args: &[String]) -> Option<(String, String)> {
     Some((args[0].clone(), args[1].clone()))
 }
 
-/// The invocation carrying out an audio subcommand: up/down go
-/// through redku-volume, which owns the grid, the audio.volumeStep
-/// setting and the boost cap; mute toggles the sink itself.
+/// The invocation carrying out an audio subcommand that needs no grid:
+/// mute toggles the sink itself. Up/down are computed by
+/// [`audio_with`] from a live level read (see [`volume_grid_next`]).
 pub fn audio_cmd(sub: &str) -> Option<(&'static str, Vec<String>)> {
     match sub {
-        "up" | "down" => Some(("redku-volume", vec![sub.to_string()])),
         "mute" => Some((
             "wpctl",
             ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]
@@ -73,19 +73,104 @@ pub fn audio(daemon: &Daemon, sub: &str) -> String {
     audio_with(daemon, sub, &run_command)
 }
 
+/// Next grid level in whole percent, ported line-for-line from
+/// `system/hardware/audio/redku-volume`: snap a reading within one
+/// point of a grid level onto it first (step >= 4 only), then step up
+/// or down to the next grid line, clamped to 0..max (100, or 150 with
+/// boost). `cur` is the live-read level rounded to whole percent.
+pub fn volume_grid_next(cur: i64, step: i64, boost: bool, up: bool) -> i64 {
+    let step = step.clamp(1, 20);
+    let max = if boost { 150 } else { 100 };
+    let mut cur = cur;
+    if step >= 4 {
+        let nearest = ((cur + step / 2) / step) * step;
+        if (cur - nearest).abs() <= 1 {
+            cur = nearest;
+        }
+    }
+    let next = if up {
+        (cur / step) * step + step
+    } else {
+        ((cur + step - 1) / step) * step - step
+    };
+    next.clamp(0, max)
+}
+
+/// (step, boost) from the settings store, mirroring the script's jq:
+/// a numeric volumeStep floors and clamps to 1..20, anything else
+/// falls back to the shipped 5; boost is `audio.boost` or the legacy
+/// `qsbar.audioBoost`.
+fn volume_step_boost() -> (i64, bool) {
+    let boost = crate::settings::bool_at_global("audio.boost")
+        || crate::settings::bool_at_global("qsbar.audioBoost");
+    let step = crate::settings::global_store()
+        .and_then(|s| {
+            let raw = s.raw_snapshot();
+            let v = raw.get("audio").and_then(|a| a.get("volumeStep"));
+            match v {
+                Some(serde_json::Value::Number(n)) => {
+                    n.as_f64().map(|f| (f.floor() as i64).clamp(1, 20))
+                }
+                _ => None,
+            }
+        })
+        .unwrap_or(5);
+    (step, boost)
+}
+
 pub fn audio_with<F>(daemon: &Daemon, sub: &str, run: &F) -> String
 where
     F: Fn(&str, &[String]) -> Result<(), String>,
 {
-    let (program, argv) = match audio_cmd(sub) {
-        Some(cmd) => cmd,
-        None => return "err audio: expected up, down, or mute".to_string(),
-    };
+    if !matches!(sub, "up" | "down" | "mute") {
+        return "err audio: expected up, down, or mute".to_string();
+    }
     daemon.play_sound("volume-change");
+    // Up/down read the sink level live on every press. The OsdState
+    // cache is refreshed only after the daemon's own verbs, so an
+    // external change (pavucontrol, the mute bind's direct wpctl,
+    // hardware knobs) leaves it stale: computing from it would move
+    // volume the wrong way on "up". One get-volume fork per press is
+    // the script's own cost; the win is dropping jq/awk/bash.
+    // `seeded` carries the level this press just set (with the mute
+    // state the live read saw, which a volume set does not toggle), so
+    // the OSD publish after a successful set needs no second sink
+    // read: daemon forks per up/down press are get, set, and the
+    // source half of the publish.
+    let mut seeded: Option<(f64, bool)> = None;
+    let (program, argv) = if sub == "mute" {
+        match audio_cmd(sub) {
+            Some(cmd) => cmd,
+            None => return "err audio: expected up, down, or mute".to_string(),
+        }
+    } else {
+        let Some((value, muted)) = crate::media::osd::read_wpctl_volume("@DEFAULT_AUDIO_SINK@")
+        else {
+            return "err audio: wpctl get-volume failed".to_string();
+        };
+        let (step, boost) = volume_step_boost();
+        let cur = (value * 100.0 + 0.5) as i64;
+        let next = volume_grid_next(cur, step, boost, sub == "up");
+        seeded = Some((next as f64 / 100.0, muted));
+        let lim = if boost { "1.5" } else { "1" };
+        (
+            "wpctl",
+            vec![
+                "set-volume".to_string(),
+                "-l".to_string(),
+                lim.to_string(),
+                "@DEFAULT_AUDIO_SINK@".to_string(),
+                format!("{next}%"),
+            ],
+        )
+    };
     match run(program, &argv) {
         Ok(()) => {
             if let Some(osd) = daemon.osd() {
-                osd.refresh_audio();
+                match seeded {
+                    Some((value, muted)) => osd.refresh_audio_after_sink_set(value, muted),
+                    None => osd.refresh_audio(),
+                }
             }
             "ok".to_string()
         }
@@ -460,21 +545,176 @@ mod tests {
 
     #[test]
     fn audio_cmd_literals() {
-        let cases: &[(&str, &str, &[&str])] = &[
-            ("up", "redku-volume", &["up"]),
-            ("down", "redku-volume", &["down"]),
-            (
-                "mute",
-                "wpctl",
-                &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
-            ),
-        ];
-        for (sub, want_program, want_argv) in cases {
-            let (program, argv) = audio_cmd(sub).expect("known sub");
-            assert_eq!(program, *want_program, "{sub}");
-            assert_eq!(argv.join(" "), want_argv.join(" "), "{sub}");
-        }
+        // Only mute still maps to a fixed invocation; up/down are
+        // computed from the live level (see volume_grid_next tests).
+        let (program, argv) = audio_cmd("mute").expect("mute sub");
+        assert_eq!(program, "wpctl");
+        assert_eq!(argv.join(" "), "set-mute @DEFAULT_AUDIO_SINK@ toggle");
+        assert!(audio_cmd("up").is_none());
+        assert!(audio_cmd("down").is_none());
         assert!(audio_cmd("sideways").is_none());
+    }
+
+    #[test]
+    fn volume_grid_table_matches_script() {
+        // (cur, step, boost, up) -> next, mirroring redku-volume:
+        // snap within 1pt for step>=4, next grid line, clamp 0/max.
+        let cases: &[(i64, i64, bool, bool, i64)] = &[
+            (40, 5, false, true, 45),
+            (40, 5, false, false, 35),
+            (42, 5, false, true, 45),  // between lines: up to next
+            (42, 5, false, false, 40), // between lines: down to prev
+            (41, 5, false, true, 45),  // within 1pt of 40: snaps, full step
+            (41, 5, false, false, 35), // snapped to 40, then down a step
+            (66, 5, false, true, 70),  // one-point read drift snaps to 65
+            (41, 3, false, true, 42),  // step<4: no snap tolerance
+            (41, 3, false, false, 39),
+            (0, 5, false, false, 0),
+            (3, 5, false, false, 0),
+            (98, 5, false, true, 100),
+            (100, 5, false, true, 100),
+            (100, 5, true, true, 105),
+            (148, 5, true, true, 150),
+            (150, 5, true, true, 150),
+            (80, 5, false, true, 85), // the stale-cache regression case
+        ];
+        for (cur, step, boost, up, want) in cases {
+            assert_eq!(
+                volume_grid_next(*cur, *step, *boost, *up),
+                *want,
+                "cur={cur} step={step} boost={boost} up={up}"
+            );
+        }
+    }
+
+    /// Install a stub `wpctl` first on PATH for one test. Returns the
+    /// temp dir (keep alive); caller restores PATH after.
+    fn stub_wpctl(dir_name: &str, get_volume_line: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("redku-vol-test-{}-{dir_name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = format!(
+            "#!/bin/bash\necho \"$@\" >>\"${{WPCTL_STUB_LOG:-/dev/null}}\"\ncase \"$1\" in\nget-volume) echo '{get_volume_line}';;\nset-volume) exit 0;;\nesac\n"
+        );
+        let path = dir.join("wpctl");
+        std::fs::write(&path, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn audio_up_reads_live_level_not_cache() {
+        // Behavioural fail-before (transplants onto HEAD): the stub
+        // reports 80% live while no OsdState cache was ever populated
+        // (a cache read would compute from 0%). HEAD delegates to
+        // `redku-volume up`, so the recorded invocation differs.
+        let _guard = crate::settings::test_support::env_lock();
+        let dir = stub_wpctl("live", "Volume: 0.80");
+        let saved_path = std::env::var_os("PATH").unwrap_or_default();
+        let mut paths = vec![dir.clone()];
+        paths.extend(std::env::split_paths(&saved_path));
+        std::env::set_var("PATH", std::env::join_paths(&paths).unwrap());
+        std::env::remove_var("WPCTL_STUB_LOG");
+
+        let daemon = Daemon::new();
+        let seen: RecordedCalls = Arc::new(Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        let reply = audio_with(&daemon, "up", &move |program: &str, argv: &[String]| {
+            seen2
+                .lock()
+                .unwrap()
+                .push((program.to_string(), argv.to_vec()));
+            Ok(())
+        });
+        std::env::set_var("PATH", &saved_path);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(reply, "ok");
+        let calls = seen.lock().unwrap();
+        assert_eq!(calls.len(), 1, "exactly one set invocation: {calls:?}");
+        assert_eq!(calls[0].0, "wpctl");
+        assert_eq!(
+            calls[0].1.join(" "),
+            "set-volume -l 1 @DEFAULT_AUDIO_SINK@ 85%"
+        );
+    }
+
+    #[test]
+    fn audio_up_seeds_osd_without_rereading_sink() {
+        // The OSD publish after a successful set must not re-fork a
+        // sink read the press already did live: the stub log shows
+        // exactly one sink get-volume (the press) plus one source
+        // get-volume (the publish's mic half), and the frame carries
+        // the seeded level with the mute state the live read saw.
+        // Against a tree that refreshes after the set, the sink count
+        // is 2 and this fails.
+        let _guard = crate::settings::test_support::env_lock();
+        let dir = stub_wpctl("seed", "Volume: 0.80 [MUTED]");
+        let log = dir.join("wpctl.log");
+        let saved_path = std::env::var_os("PATH").unwrap_or_default();
+        let saved_log = std::env::var_os("WPCTL_STUB_LOG");
+        let mut paths = vec![dir.clone()];
+        paths.extend(std::env::split_paths(&saved_path));
+        std::env::set_var("PATH", std::env::join_paths(&paths).unwrap());
+        std::env::set_var("WPCTL_STUB_LOG", &log);
+
+        let daemon = Daemon::new();
+        let osd = Arc::new(crate::media::osd::OsdState::new(Arc::new(
+            crate::topics::StateTopic::new(),
+        )));
+        *daemon.osd_state.lock().unwrap() = Some(Arc::clone(&osd));
+        let seen: RecordedCalls = Arc::new(Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        let reply = audio_with(&daemon, "up", &move |program: &str, argv: &[String]| {
+            seen2
+                .lock()
+                .unwrap()
+                .push((program.to_string(), argv.to_vec()));
+            Ok(())
+        });
+        let frame = osd.frame_full();
+        let calls = seen.lock().unwrap().clone();
+        std::env::set_var("PATH", &saved_path);
+        match saved_log {
+            Some(value) => std::env::set_var("WPCTL_STUB_LOG", value),
+            None => std::env::remove_var("WPCTL_STUB_LOG"),
+        }
+        let log_text = std::fs::read_to_string(&log).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(reply, "ok");
+        assert_eq!(
+            calls,
+            vec![(
+                "wpctl".to_string(),
+                vec![
+                    "set-volume".to_string(),
+                    "-l".to_string(),
+                    "1".to_string(),
+                    "@DEFAULT_AUDIO_SINK@".to_string(),
+                    "85%".to_string(),
+                ]
+            )]
+        );
+        let sink_gets = log_text
+            .lines()
+            .filter(|line| *line == "get-volume @DEFAULT_AUDIO_SINK@")
+            .count();
+        let source_gets = log_text
+            .lines()
+            .filter(|line| *line == "get-volume @DEFAULT_AUDIO_SOURCE@")
+            .count();
+        assert_eq!(sink_gets, 1, "sink read once per press, log: {log_text}");
+        assert_eq!(source_gets, 1, "source read once for publish: {log_text}");
+        assert_eq!(frame["volume"]["value"], serde_json::json!(0.85), "{frame}");
+        assert_eq!(frame["volume"]["muted"], serde_json::json!(true), "{frame}");
+        assert_eq!(frame["volume"]["seq"], serde_json::json!(1), "{frame}");
+        assert_eq!(frame["mic"]["seq"], serde_json::json!(1), "{frame}");
     }
 
     #[test]
@@ -486,6 +726,13 @@ mod tests {
 
     #[test]
     fn audio_plays_cue_even_when_runner_fails() {
+        let _guard = crate::settings::test_support::env_lock();
+        let dir = stub_wpctl("cue", "Volume: 0.40");
+        let saved_path = std::env::var_os("PATH").unwrap_or_default();
+        let mut paths = vec![dir.clone()];
+        paths.extend(std::env::split_paths(&saved_path));
+        std::env::set_var("PATH", std::env::join_paths(&paths).unwrap());
+
         let daemon = Daemon::new();
         let played = Arc::new(Mutex::new(Vec::new()));
         let recorded = played.clone();
@@ -501,13 +748,19 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((program.to_string(), argv.to_vec()));
-            Err("redku-volume broke".to_string())
+            Err("wpctl broke".to_string())
         });
-        assert_eq!(reply, "err audio: redku-volume broke");
+        std::env::set_var("PATH", &saved_path);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(reply, "err audio: wpctl broke");
         assert_eq!(played.lock().unwrap().as_slice(), ["volume-change"]);
         let calls = seen.lock().unwrap();
-        assert_eq!(calls[0].0, "redku-volume");
-        assert_eq!(calls[0].1.join(" "), "up");
+        assert_eq!(calls[0].0, "wpctl");
+        assert_eq!(
+            calls[0].1.join(" "),
+            "set-volume -l 1 @DEFAULT_AUDIO_SINK@ 45%"
+        );
     }
 
     #[test]

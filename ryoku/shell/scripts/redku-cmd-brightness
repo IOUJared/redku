@@ -11,6 +11,11 @@ set -euo pipefail
 
 drm_path="${REDKU_DRM_PATH:-/sys/class/drm}"
 ddc_state="${XDG_STATE_HOME:-$HOME/.local/state}/redku/ddc"
+# Seconds of quiet before the detached recorder reads a bus back, and how
+# long that read may run. Bus 9 on this machine needs ~6.1 s for one
+# getvcp; the recorder is off the press path, so it can afford the wait.
+refresh_debounce="${REDKU_BRIGHTNESS_REFRESH_DEBOUNCE:-1}"
+refresh_timeout="${REDKU_BRIGHTNESS_GETVCP_TIMEOUT:-10}"
 
 external_connected() {
   case "${1##*/}" in *eDP*|*LVDS*|*DSI*|*Writeback*) return 1 ;; esac
@@ -29,19 +34,94 @@ monitor_state() {
   printf '%s/%s-%s\n' "$ddc_state" "${name#*-}" "$id"
 }
 
-remember_ddc() {
-  local bus=$1 level=${2:-} connector path
+# The record file for the monitor on this bus, if one is connected.
+ddc_record_path() {
+  local bus=$1 connector
   for connector in "$drm_path"/card*-*; do
     external_connected "$connector" || continue
     [[ $(readlink -f "$connector/ddc") == */i2c-"$bus" ]] || continue
-    path=$(monitor_state "$connector") || return 0
-    if [[ -z $level ]]; then
-      level=$(timeout 2 ddcutil getvcp 10 --brief --bus "$bus" | awk '$3 == "C" {print $4; exit}') || return 0
-    fi
-    [[ $level =~ ^([0-9]{1,2}|100)$ ]] || return 0
-    mkdir -p "$ddc_state" && printf '%s\n' "$level" >"$path"
-    return
+    monitor_state "$connector" || return 1
+    return 0
   done
+  return 1
+}
+
+# Replace a record atomically: the arithmetic press writer and the
+# detached recorder use different locks, so a plain truncation write
+# from one could be read torn by the other, or by restore-ddc.
+write_ddc_record() {
+  local path=$1 level=$2 tmp
+  mkdir -p "$ddc_state" || return 1
+  tmp=$(mktemp "$ddc_state/.record.XXXXXX") || return 1
+  printf '%s\n' "$level" >"$tmp" && mv -f "$tmp" "$path"
+}
+
+# Record an absolute level we just set. Never reads the monitor back:
+# a getvcp read-back here held the flock for the full `timeout 2` on
+# slow buses (bus 9 reads at ~6.1 s), silently dropping every repeat
+# press in that window.
+remember_ddc() {
+  local bus=$1 level=${2:-} path
+  [[ $level =~ ^([0-9]{1,2}|100)$ ]] || return 0
+  path=$(ddc_record_path "$bus") || return 0
+  write_ddc_record "$path" "$level" || true
+}
+
+# After a relative (+N/-N) setvcp, advance the recorded level
+# arithmetically so the record is right even if the detached recorder
+# never runs. The advance inherits any drift from out-of-band changes,
+# which is why schedule_ddc_refresh reconciles it with a real read.
+# With no recorded level there is nothing to advance; the recorder
+# seeds the record from the monitor instead.
+remember_ddc_step() {
+  local bus=$1 sign=$2 mag=$3 path old new
+  path=$(ddc_record_path "$bus") || return 0
+  [[ -r $path ]] || return 0
+  old=$(<"$path")
+  [[ $old =~ ^([0-9]{1,2}|100)$ ]] || return 0
+  if [[ $sign == "+" ]]; then new=$((old + mag)); else new=$((old - mag)); fi
+  (( new < 0 )) && new=0
+  (( new > 100 )) && new=100
+  write_ddc_record "$path" "$new" || true
+}
+
+# Detached recorder for one bus. It never takes the press flock, so a
+# slow bus cannot stall or drop a press; its own lock only serializes
+# recorders against each other. Each round waits for quiet (rapid
+# presses keep touching the pending marker, coalescing their reads
+# into one), reads the level back, and discards the reading if a
+# press landed while it was in flight, since a setvcp after the read
+# started invalidates it. The loop ends when a full round completes
+# with no press intervening; a press that lands after that check has
+# already spawned its own recorder, which takes the lock next and
+# sees the marker.
+refresh_ddc_record() {
+  local bus=$1 cache=$2 pending level path
+  pending="$cache/ddc-refresh-$bus.pending"
+  exec 8>"$cache/ddc-refresh-$bus.lock" || return 0
+  flock 8 || return 0
+  while [[ -e $pending ]]; do
+    rm -f "$pending"
+    sleep "$refresh_debounce" 2>/dev/null || sleep 1
+    [[ -e $pending ]] && continue
+    level=$(timeout "$refresh_timeout" ddcutil getvcp 10 --brief --bus "$bus" 2>/dev/null |
+      awk '$3 == "C" {print $4; exit}') || level=
+    [[ -e $pending ]] && continue
+    [[ $level =~ ^([0-9]{1,2}|100)$ ]] || break
+    path=$(ddc_record_path "$bus") || break
+    write_ddc_record "$path" "$level" || true
+  done
+}
+
+# Mark this bus dirty and make sure a recorder is headed for it. The
+# spawned recorder blocks on its own lock if one is already running,
+# then re-checks the marker, so overlapping spawns cannot lose a
+# press between the running recorder's last check and its exit.
+schedule_ddc_refresh() {
+  local bus=$1
+  mkdir -p "$cache_dir" 2>/dev/null || return 0
+  : >>"$cache_dir/ddc-refresh-$bus.pending" 2>/dev/null || return 0
+  ( refresh_ddc_record "$bus" "$cache_dir" ) </dev/null >/dev/null 2>&1 &
 }
 
 restore_ddc() {
@@ -127,7 +207,13 @@ if command -v ddcutil >/dev/null 2>&1; then
       for bus in "${buses[@]}"; do
         [[ $bus =~ ^[0-9]+$ ]] || continue
         (
-          ddcutil --bus "$bus" --noverify setvcp 10 "$sign" "$mag" && remember_ddc "$bus"
+          if ddcutil --bus "$bus" --noverify setvcp 10 "$sign" "$mag"; then
+            # Instant arithmetic record first, then the detached
+            # recorder reconciles it (and seeds cold buses) off the
+            # press path.
+            remember_ddc_step "$bus" "$sign" "$mag"
+            schedule_ddc_refresh "$bus"
+          fi
         ) >/dev/null 2>&1 &
       done
       wait
