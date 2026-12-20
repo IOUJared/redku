@@ -234,10 +234,11 @@ the blocking pool when called from a worker (a spawned future
 stranded in the blocked worker's local queue otherwise starves;
 regression tested). Known deviations: presence, lock recovery, updates
 and backlight are event-driven (inotify, condvar, deadlines, POLLPRI with
-a 30 s fallback; shared primitives in `event_wake.rs`), while nightlight
-still re-reads its backend on a 2 s deadline; matugen and
+a 30 s fallback; shared primitives in `event_wake.rs`), and so is
+nightlight (inotify on its state files, pidfd on the backend, a 60 s
+safety scan for starts that touch neither); matugen and
 clipboard thumbnails decode via ffmpeg subprocesses (Go's own
-fallback path); tray PNGs use a hand-rolled stored-block encoder.
+fallback path); tray icons are deflated 48 px PNGs.
 Cosmetic: JSON floats (`1.0` vs `1`) in some payloads.
 
 Phase 6 (Hub pages) is complete: every QML Hub page is ported to GPUI
@@ -472,9 +473,14 @@ subscriptions gated on visibility with every page still prebuilt.
 Steady-state rig numbers (75 s settle, 30 s window, playing): qs 24.1 to
 24.7% at `c0a74aca9`; qs 1.8 to 3.0% with the gate off; qs plus shell-ui
 2.3 to 2.5% with `REDKU_SHELL_UI_BAR=1` (about 10x). Paused: qs 0.07%,
-daemon and shell-ui 0.00%. Still open: the panel slices (WP10 d, panels
-stay QML-hosted), the default-on cutover that retires qs (needs a live
-visual check), and the nightlight 2 s backend re-read.
+daemon and shell-ui 0.00%. Decided, not deferred: bar panels and the
+control center stay QML-hosted (WP10 d allows it). Closed panels cost
+nothing (paused stack: qs 0.07%), and qs cannot be retired by a bar
+cutover anyway: it hosts 378 QML files (about 76,600 lines; panels and
+control center are 16,300 of them), including the launcher and overview.
+The GPUI bar stays opt-in because its steady playing cost (2.3 to 2.5%)
+is no lower than the tuned QML bar's (1.8 to 3.0%); flip the default only
+when a measurement shows a win.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,

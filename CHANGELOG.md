@@ -62,6 +62,8 @@ with upstream in git; this file starts at the fork.
   pruned.
 - The backlight watcher no longer forks a helper every 30 s on machines
   without a backlight.
+- The night-light watcher no longer wakes every 2 s: it follows its
+  state files with inotify and the backend process with a pidfd.
 
 ## 0.1.0
 
