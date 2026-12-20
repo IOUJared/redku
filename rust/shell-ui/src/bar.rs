@@ -4,13 +4,18 @@
 //! its marquee and EQ `Behavior`s on the vsync animation clock: while
 //! music plays, a `NumberAnimation` is always in flight, so the bar
 //! commits a frame per vsync per output (540 Hz on DP-1). This slice
-//! keeps the same arithmetic and holds but steps on the shared
-//! 16 ms slide pacer (`spawn_slide_pacer`, process-wide pacing),
-//! cadence-gated to 50 ms steps in render (20 fps marquee, QML
-//! speed 50 px/s), and binds EQ heights directly to feed frames.
-//! A view re-renders when `apply_*` reports a change; while the
-//! marquee scrolls the pacer additionally notifies at 16 ms and
-//! only steps at 50 ms.
+//! keeps the same arithmetic and holds but, like the fixed QML widget
+//! (one shared 50 ms `uiTimer`), runs one 50 ms tick that steps the
+//! marquee AND samples the latest EQ levels into pixel-quantized
+//! heights (13 px of travel): a tick landing in the same pixel commits
+//! nothing. Level frames only store the latest levels; they never
+//! render by themselves. The tick is a view-local timer task calling
+//! `cx.notify()` only when the sampled heights or marquee offset
+//! changed, so steady playback renders at most 20 fps per output and
+//! idle passages render nothing. (The shared 16 ms slide pacer
+//! notifies unconditionally, which would still render at 62 fps.)
+//! A view also re-renders when `apply_*` reports a title/playing
+//! change.
 //!
 //! Data sources:
 //! - `music` topic frames (daemon enrichment, `MusicFrame::to_value`):
@@ -35,7 +40,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{div, prelude::*, px, rgba, Context, Render, Window};
 use serde_json::Value;
@@ -52,6 +57,10 @@ const MARQUEE_HOLD_END_TICKS: u32 = 18; // 0.9 s at 50 ms
 pub const TITLE_CLIP_PX: f32 = 116.0;
 /// EQ rest height (QML `feedLevel` floor).
 pub const EQ_REST: f32 = 0.08;
+/// EQ travel in whole pixels (QML `sampleEqLevels`: the EQ item is
+/// 14 px tall, minus 1). Quantizing sampled heights to this grid
+/// means a tick landing in the same pixel commits nothing.
+pub const EQ_TRAVEL_PX: f32 = 13.0;
 const EQ_BANDS: [(usize, usize); 3] = [(0, 10), (10, 26), (26, 40)];
 
 /// One band level, ported from `MprisWidget.qml` `feedLevel(lo, hi)`:
@@ -153,8 +162,11 @@ pub struct BarMediaState {
     pub title: String,
     pub artist: String,
     pub playing: Option<bool>,
-    /// Raw 40-bin cava levels from the bar-media publisher.
+    /// Raw 40-bin cava levels from the bar-media publisher. Stored
+    /// on arrival; sampled into `sampled` only by `tick`.
     pub levels: Vec<f32>,
+    /// Tick-sampled, pixel-quantized EQ heights actually rendered.
+    pub sampled: [f32; 3],
     /// Reduce-motion / pill-frozen: marquee static, EQ at rest.
     /// Default true (motion allowed) — the reduce=false path is the
     /// one this slice exists to fix.
@@ -170,6 +182,7 @@ impl BarMediaState {
     pub fn new() -> Self {
         Self {
             motion_allowed: true,
+            sampled: [EQ_REST; 3],
             ..Self::default()
         }
     }
@@ -222,6 +235,9 @@ impl BarMediaState {
             }
         }
         if let Some(levels) = frame.get("levels").and_then(Value::as_array) {
+            // Store only: rendering waits for the 50 ms tick, which
+            // samples these into quantized heights. A levels-only
+            // frame never counts as a change by itself.
             let next: Vec<f32> = levels
                 .iter()
                 .filter_map(Value::as_f64)
@@ -229,7 +245,6 @@ impl BarMediaState {
                 .collect();
             if next != self.levels {
                 self.levels = next;
-                changed = true;
             }
         }
         if changed {
@@ -238,15 +253,55 @@ impl BarMediaState {
         changed
     }
 
-    /// The three EQ bar heights. Rest unless playing, motion is
-    /// allowed, and a levels feed is present — the same gate as the
-    /// QML `eqActive` (visible ∧ playing ∧ motionAllowed), minus
-    /// visibility (the window is unmapped when the bar stands down).
+    /// The QML `eqActive` gate (playing ∧ motion ∧ feed present),
+    /// minus visibility (the window is unmapped when the bar
+    /// stands down).
+    pub fn eq_active(&self) -> bool {
+        self.playing == Some(true) && self.motion_allowed && !self.levels.is_empty()
+    }
+
+    /// The three rendered EQ bar heights: the tick-sampled quantized
+    /// heights, or rest unless `eq_active`.
     pub fn eq_bands(&self) -> [f32; 3] {
-        if self.playing != Some(true) || !self.motion_allowed || self.levels.is_empty() {
+        if !self.eq_active() {
             return [EQ_REST; 3];
         }
-        EQ_BANDS.map(|(lo, hi)| feed_level(&self.levels, lo, hi))
+        self.sampled
+    }
+
+    /// Quantize one band height to whole pixels of EQ travel, as
+    /// QML `sampleEqLevels` does (`round(h * 13) / 13`).
+    pub fn quantize_band(level: f32) -> f32 {
+        (level * EQ_TRAVEL_PX).round() / EQ_TRAVEL_PX
+    }
+
+    /// The shared 50 ms widget tick: sample the latest levels into
+    /// quantized heights and step the marquee. Returns true only
+    /// when a rendered value changed (heights or marquee offset),
+    /// i.e. when a render is warranted.
+    pub fn tick(&mut self) -> bool {
+        let mut changed = false;
+        if self.eq_active() {
+            let next =
+                EQ_BANDS.map(|(lo, hi)| Self::quantize_band(feed_level(&self.levels, lo, hi)));
+            if next != self.sampled {
+                self.sampled = next;
+                changed = true;
+            }
+        }
+        if self.marquee_step() {
+            changed = true;
+        }
+        if changed {
+            self.rev += 1;
+        }
+        changed
+    }
+
+    /// Whether the 50 ms tick should be running: while the marquee
+    /// scrolls or the EQ is active (the QML `uiTimer` gate).
+    pub fn tick_needed(&self) -> bool {
+        self.marquee_deadline().is_some() || self.eq_active()
     }
 
     /// Overflow for the marquee, from an injected text-width measure
@@ -281,11 +336,13 @@ impl BarMediaState {
     }
 }
 
-/// Simulated-feed bench used by the tests (and by the fix worker's
-/// acceptance script): apply `frames` bar-media frames at the feed's
-/// own cadence and count how many renders they cause. The QML widget
-/// under the same feed renders once per vsync per output because its
-/// 80 ms `Behavior` never idles; this counts changed frames only.
+/// Simulated-feed bench used by the tests: apply `frames` bar-media
+/// frames at the feed's own cadence and count how many renders the
+/// *changes* cause. Levels-only frames store without rendering
+/// (the 50 ms tick renders), so this counts title/playing renders;
+/// tests add tick renders via `tick()` at the tick cadence. The QML
+/// widget under the same feed rendered once per vsync per output
+/// because its 80 ms `Behavior` never idles.
 #[cfg(test)]
 pub fn simulate_feed(state: &mut BarMediaState, frames: &[Value]) -> u64 {
     let mut renders = 0;
@@ -303,19 +360,13 @@ pub fn simulate_feed(state: &mut BarMediaState, frames: &[Value]) -> u64 {
 pub type BarState = Rc<RefCell<BarMediaState>>;
 type ValueRx = Rc<std::sync::Mutex<mpsc::Receiver<Value>>>;
 
-/// How long one shared-pacer spawn animates the marquee before
-/// `poll` (driven by feed frames) renews it while still scrolling.
-const MARQUEE_PACER_WINDOW_MS: u64 = 1000;
-
 pub struct BarMediaView {
     state: BarState,
     music_rx: ValueRx,
     bar_rx: Option<ValueRx>,
     last_rev: u64,
-    /// Last marquee step instant (render-side cadence gate).
-    last_step: Option<Instant>,
-    /// Until when the current `spawn_slide_pacer` spawn is live.
-    pacer_until: Option<Instant>,
+    /// The 50 ms tick task is live (it clears this when it ends).
+    tick_live: bool,
 }
 
 pub fn bar_enabled() -> bool {
@@ -351,11 +402,12 @@ impl BarMediaView {
         wake_hub: WakeHub,
     ) -> Self {
         let mut wake = wake_hub.subscribe();
-        // Frame arrivals only: marquee stepping is paced by the
-        // shared slide pacer (ANIM_PACE_MS notifies into render,
-        // cadence-gated there), never by a bar-local timer, so the
-        // pacing has exactly one mechanism process-wide. `poll`
-        // renews the pacer while the marquee scrolls.
+        // Frame arrivals only: `poll` stores levels and spawns the
+        // 50 ms tick task while the tick is needed (EQ active or
+        // marquee scrolling); the task samples + steps and notifies
+        // only on change. A dedicated 50 ms timer, not the shared
+        // 16 ms slide pacer, whose unconditional notify would still
+        // render at 62 fps.
         cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
             use futures::StreamExt;
             while wake.next().await.is_some() {
@@ -371,8 +423,7 @@ impl BarMediaView {
             music_rx,
             bar_rx,
             last_rev: 0,
-            last_step: None,
-            pacer_until: None,
+            tick_live: false,
         }
     }
 
@@ -394,7 +445,6 @@ impl BarMediaView {
                 }
             }
         }
-        let scrolling;
         {
             // Slice-level width estimate (12 px monospace ≈ 7.2 px per
             // char); the cutover must measure via the text system.
@@ -402,26 +452,46 @@ impl BarMediaView {
             let label = st.label();
             let est = label.chars().count() as f32 * 7.2;
             st.refresh_marquee(est, TITLE_CLIP_PX);
-            scrolling = st.marquee_deadline().is_some();
         }
-        // Shared pacing: while the marquee scrolls, keep one
-        // spawn_slide_pacer (ANIM_PACE_MS notifies) alive in
-        // MARQUEE_PACER_WINDOW_MS windows; render cadence-gates the
-        // actual steps to MARQUEE_STEP_MS. Feed frames (30 fps while
-        // playing) drive poll often enough to renew the window; a
-        // silent feed lets the marquee rest until the next frame.
-        if scrolling {
-            let now = Instant::now();
-            if self.pacer_until.is_none_or(|until| now >= until) {
-                crate::spawn_slide_pacer(cx, MARQUEE_PACER_WINDOW_MS);
-                self.pacer_until = Some(now + Duration::from_millis(MARQUEE_PACER_WINDOW_MS));
-            }
-        }
+        self.ensure_tick_task(cx);
         let rev = self.state.borrow().rev;
         if changed || rev != self.last_rev {
             self.last_rev = rev;
             cx.notify();
         }
+    }
+
+    /// Spawn the shared 50 ms tick while needed (EQ active or
+    /// marquee scrolling). The task ticks on a 50 ms timer, samples
+    /// levels and steps the marquee via `tick`, notifies only on
+    /// change, and ends itself (clearing `tick_live`) once the tick
+    /// is no longer needed. Timer wakeups without a change cost no
+    /// render.
+    fn ensure_tick_task(&mut self, cx: &mut Context<Self>) {
+        if self.tick_live || !self.state.borrow().tick_needed() {
+            return;
+        }
+        self.tick_live = true;
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
+            executor.timer(Duration::from_millis(MARQUEE_STEP_MS)).await;
+            let keep = this.update(cx, |view, cx| {
+                let changed = view.state.borrow_mut().tick();
+                let needed = view.state.borrow().tick_needed();
+                if changed {
+                    cx.notify();
+                }
+                if !needed {
+                    view.tick_live = false;
+                }
+                needed
+            });
+            match keep {
+                Ok(true) => continue,
+                _ => break,
+            }
+        })
+        .detach();
     }
 }
 
@@ -430,21 +500,9 @@ const ACCENT_COL: u32 = 0x7aa2f7ff;
 
 impl Render for BarMediaView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        // Draw only: sampling and marquee stepping happen in the
+        // 50 ms tick task, which notifies only on change.
         let mut state = self.state.borrow_mut();
-        // Pacer notifies arrive every ANIM_PACE_MS; step the marquee
-        // at most once per MARQUEE_STEP_MS so scroll speed and holds
-        // keep their QML timing (renders between steps redraw the
-        // same offset, bounded by the pacer, scroll phase only).
-        if state.marquee_deadline().is_some() {
-            let now = Instant::now();
-            let due = self
-                .last_step
-                .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(MARQUEE_STEP_MS));
-            if due {
-                state.marquee_step();
-                self.last_step = Some(now);
-            }
-        }
         state.renders += 1;
         let label = state.label();
         if label.is_empty() {
@@ -467,7 +525,11 @@ impl Render for BarMediaView {
             .child(
                 div().w(px(TITLE_CLIP_PX)).overflow_hidden().child(
                     div()
-                        .ml(px(-x))
+                        // x is <= 0 while scrolling (QML text x): a
+                        // negative margin shifts the text left inside
+                        // the clip. (-x shifted it right, blanking the
+                        // clip for the whole scroll phase.)
+                        .ml(px(x))
                         .whitespace_nowrap()
                         .font_family("monospace")
                         .text_size(px(12.0))
@@ -534,12 +596,17 @@ mod tests {
 
     #[test]
     fn eq_bands_port_qml_feed_level() {
-        // 40 bins all at 0.5: mean 0.5, pow(0.7) ≈ 0.6155 per band.
+        // 40 bins all at 0.5: mean 0.5, pow(0.7) ≈ 0.6155 per band,
+        // quantized by the tick to round(0.6155*13)/13 = 8/13 ≈ 0.6154.
+        // Before any tick the sampled heights still rest.
         let mut s = BarMediaState::new();
         s.apply_bar_frame(&json!({"playing": true, "levels": vec![0.5; 40]}));
+        assert_eq!(s.eq_bands(), [EQ_REST; 3], "levels alone never render");
+        assert!(s.tick(), "first tick samples the heights");
         for b in s.eq_bands() {
-            assert!((b - 0.61557).abs() < 0.001, "band {b}");
+            assert!((b - 8.0 / 13.0).abs() < 0.001, "band {b}");
         }
+        assert!(!s.tick(), "steady levels: second tick commits nothing");
         // Paused: rest, even with a live feed.
         s.apply_bar_frame(&json!({"playing": false}));
         assert_eq!(s.eq_bands(), [EQ_REST; 3]);
@@ -600,72 +667,111 @@ mod tests {
         assert_eq!(s.marquee.x(), 0.0);
     }
 
+    /// Count renders over `ticks` 50 ms ticks, spreading `frames`
+    /// evenly across the ticks as a 30 fps feed would arrive.
+    /// Renders = apply-changes (title/playing) + tick changes
+    /// (sampled heights / marquee offset).
+    fn feed_and_tick_renders(s: &mut BarMediaState, frames: &[Value], ticks: usize) -> u64 {
+        let mut renders = 0u64;
+        for t in 0..ticks {
+            let lo = t * frames.len() / ticks.max(1);
+            let hi = ((t + 1) * frames.len()) / ticks.max(1);
+            for frame in &frames[lo..hi] {
+                if s.apply_bar_frame(frame) {
+                    renders += 1;
+                }
+            }
+            if s.tick() {
+                renders += 1;
+            }
+        }
+        renders
+    }
+
     #[test]
     fn render_count_feed_vs_vsync() {
-        // Render-count bench (the acceptance shape for WP-BAR1):
-        // 10 s of 30 fps EQ feed (300 frames, all distinct) + a
-        // scrolling marquee. GPUI renders only on changed frames and
-        // on marquee steps that move (20/s). The QML widget renders
-        // per vsync while its Behavior is in flight: 540/s on DP-1.
+        // Render-count bench: 10 s of 30 fps EQ feed (300 frames,
+        // all distinct) + a scrolling marquee, ticked at 20 Hz.
+        // The QML widget renders per vsync while its Behavior is
+        // in flight: 540/s on DP-1.
         let mut s = BarMediaState::new();
         s.apply_bar_frame(&json!({"playing": true, "title": "T"}));
         s.refresh_marquee(600.0, TITLE_CLIP_PX);
         let frames: Vec<Value> = (0..300)
             .map(|i| json!({"playing": true, "levels": vec![((i % 10) as f32) / 10.0; 40]}))
             .collect();
-        let feed_renders = simulate_feed(&mut s, &frames);
-        // Levels cycle with period 10, so distinct frames: 300 applies
-        // all register (each differs from its predecessor).
-        assert_eq!(feed_renders, 300);
-        // Identical resends cost zero renders.
-        let same = json!({"playing": true, "levels": vec![0.0; 40]});
-        assert_eq!(simulate_feed(&mut s, &vec![same.clone(); 300]), 1);
-        // Marquee: in 10 s at 20 steps/s, moving steps <= 200 (holds
-        // render nothing), vs 5400 vsync frames on DP-1.
-        let mut steps = 0;
-        for _ in 0..200 {
-            if s.marquee_step() {
-                steps += 1;
-            }
-        }
-        assert!(steps <= 200);
-        let vsync_10s_dp1 = 540 * 10;
-        let gpui_worst = feed_renders + steps;
+        // 200 ticks (20 Hz for 10 s) bound every render source:
+        // levels-only applies render nothing, ticks render at most
+        // once each (sampled heights and/or marquee step).
+        let feed_renders = feed_and_tick_renders(&mut s, &frames, 200);
         assert!(
-            vsync_10s_dp1 >= gpui_worst * 10,
-            "vsync {vsync_10s_dp1} must be >=10x GPUI renders {gpui_worst}"
+            feed_renders <= 200,
+            "10 s of feed+marquee caused {feed_renders} renders, want <=200 ticks"
+        );
+        let vsync_10s_dp1 = 540 * 10;
+        assert!(
+            vsync_10s_dp1 >= feed_renders * 10,
+            "vsync {vsync_10s_dp1} must be >=10x GPUI renders {feed_renders}"
         );
     }
 
     #[test]
-    fn marquee_paced_by_shared_anim_pacer() {
-        // The bar must ride the process-wide pacing mechanism
-        // (landed with frame pacing): ANIM_PACE_MS is the pacer's
-        // tick, and the marquee step gate sits on top of it.
-        assert_eq!(crate::ANIM_PACE_MS, 16);
+    fn marquee_and_eq_share_one_50ms_tick() {
+        // The bar tick cadence is the QML uiTimer's 50 ms, and EQ
+        // sampling quantizes to whole pixels of the 13 px travel.
         assert_eq!(MARQUEE_STEP_MS, 50);
+        assert_eq!(EQ_TRAVEL_PX, 13.0);
+        assert!((BarMediaState::quantize_band(0.61557) - 8.0 / 13.0).abs() < 1e-6);
+        assert_eq!(BarMediaState::quantize_band(1.0), 1.0);
     }
 
     #[test]
-    fn feed_renders_capped_at_feed_rate_not_vsync() {
-        // Numbers: a 30 fps feed for 10 s is 300 frames. Every frame
-        // distinct => 300 renders worst case = 30 renders/s, bounded
-        // by the feed, never by the 540 Hz output. Identical frames
-        // (paused track, steady levels) => 0 renders. Prints both
-        // counts for the evidence log (`--nocapture`).
+    fn level_frames_alone_render_at_most_20_per_second() {
+        // Acceptance: a 30 Hz feed of distinct levels over 1 s
+        // (marquee idle), ticked at 20 Hz, causes at most 20
+        // renders, not one per frame (30 on the frame-bound design).
         let mut s = BarMediaState::new();
+        s.apply_bar_frame(&json!({"playing": true, "title": "T"}));
+        let frames: Vec<Value> = (0..30)
+            .map(|i| json!({"playing": true, "levels": vec![((i % 10) as f32) / 10.0; 40]}))
+            .collect();
+        let renders = feed_and_tick_renders(&mut s, &frames, 20);
+        assert!(
+            renders <= 20,
+            "30 distinct level frames/1s caused {renders} renders, want <=20"
+        );
+    }
+
+    #[test]
+    fn identical_quantized_heights_render_nothing() {
+        // Steady levels sample to the same pixels every tick:
+        // exactly one render for the first sample, then zero.
+        let mut s = BarMediaState::new();
+        s.apply_bar_frame(&json!({"playing": true, "title": "T"}));
+        let same = json!({"playing": true, "levels": vec![0.25; 40]});
+        assert_eq!(simulate_feed(&mut s, &vec![same.clone(); 30]), 0);
+        assert!(s.tick(), "first sample renders the heights");
+        let idle = feed_and_tick_renders(&mut s, &vec![same; 300], 200);
+        println!("bar bench: 300 identical frames/10s steady -> {idle} renders");
+        assert_eq!(idle, 0, "identical quantized heights must not re-render");
+    }
+
+    #[test]
+    fn feed_renders_capped_at_tick_rate_not_vsync() {
+        // Numbers: a 30 fps feed sampled on the 50 ms tick commits
+        // at most 20 renders/s however distinct the frames are,
+        // never one per frame and never per vsync. Prints the count
+        // for the evidence log (`--nocapture`).
+        let mut s = BarMediaState::new();
+        s.apply_bar_frame(&json!({"playing": true}));
         let distinct: Vec<Value> = (0..300)
             .map(|i| json!({"playing": true, "levels": vec![(i % 97) as f32 / 97.0; 40]}))
             .collect();
-        let renders = simulate_feed(&mut s, &distinct);
-        let per_sec = renders / 10;
-        println!("bar bench: 300 distinct 30fps frames/10s -> {renders} renders ({per_sec}/s)");
-        assert!(renders <= 300, "renders {renders} exceeds feed frames");
-        assert!(per_sec <= 30, "renders/s {per_sec} exceeds feed rate 30");
-        let same = json!({"playing": true, "levels": vec![0.25; 40]});
-        assert_eq!(simulate_feed(&mut s, &vec![same.clone(); 300]), 1);
-        let idle = simulate_feed(&mut s, &vec![same; 300]);
-        println!("bar bench: 300 identical frames/10s -> {idle} renders");
-        assert_eq!(idle, 0, "identical frames must not re-render");
+        let renders = feed_and_tick_renders(&mut s, &distinct, 200);
+        println!("bar bench: 300 distinct 30fps frames/10s, 20Hz tick -> {renders} renders");
+        assert!(
+            renders <= 200,
+            "renders {renders} exceeds 20 Hz ticks over 10 s"
+        );
     }
 }
