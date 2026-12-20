@@ -758,9 +758,23 @@ pub fn running_pid_scan(proc: &str) -> (bool, i64) {
     (false, 0)
 }
 
-/// Watcher tick: cheap enough to keep the old 250 ms cadence for
-/// cached-pid death detection.
-pub const NL_WATCH_TICK: Duration = Duration::from_millis(250);
+/// The watcher sleeps until the earlier of the marker/temp re-read
+/// deadline and the pid-scan deadline (both NL_READ_FALLBACK /
+/// NL_PID_SCAN_FALLBACK cadences), or until a daemon kick. A backend
+/// death is therefore noticed at the next deadline, at most
+/// NL_READ_FALLBACK late, instead of every 250 ms forever.
+pub fn next_wake(
+    now: tokio::time::Instant,
+    next_reads: tokio::time::Instant,
+    next_scan: tokio::time::Instant,
+) -> tokio::time::Instant {
+    let wake = next_reads.min(next_scan);
+    if wake < now {
+        now
+    } else {
+        wake
+    }
+}
 /// Full /proc scan fallback when the backend pid is unknown or absent.
 pub const NL_PID_SCAN_FALLBACK: Duration = Duration::from_secs(2);
 /// Marker/temp re-read cadence between daemon kicks.
@@ -1123,8 +1137,9 @@ fn nightlight_set(s: &NightlightState, args: &Value) -> Result<Value, String> {
     Ok(json!({"ok": true, "schedule": s.schedule_mode()}))
 }
 
-/// Polling watcher (250 ms tick + settle), replacing Go's inotify+pidfd loop.
-/// The backend pid is cached after the first scan: a tick re-checks only
+/// Deadline watcher replacing Go's inotify+pidfd loop: it sleeps to
+/// `next_wake` (earlier re-read/scan deadline) or a daemon kick.
+/// The backend pid is cached after the first scan: a wake re-checks only
 /// that pid, a full scan runs at most every `NL_PID_SCAN_FALLBACK` while
 /// unknown/absent (or immediately on a daemon kick, or once when the
 /// cached pid dies), and marker/temp are re-read on the same cadence.
@@ -1140,9 +1155,10 @@ async fn watch_nightlight(s: Arc<NightlightState>) {
     let mut next_scan = tokio::time::Instant::now() + NL_PID_SCAN_FALLBACK;
     let mut next_reads = tokio::time::Instant::now() + NL_READ_FALLBACK;
     loop {
+        let deadline = next_wake(tokio::time::Instant::now(), next_reads, next_scan);
         let kicked = tokio::select! {
             _ = s.proc_kick.notified() => true,
-            _ = tokio::time::sleep(NL_WATCH_TICK) => false,
+            _ = tokio::time::sleep_until(deadline) => false,
         };
         let now = tokio::time::Instant::now();
         if kicked || now >= next_reads {
@@ -1164,6 +1180,13 @@ async fn watch_nightlight(s: Arc<NightlightState>) {
                 }
                 tokio::time::sleep(NL_SETTLE_POLL).await;
             }
+        }
+        // A live cached pid never scans, leaving next_scan in the
+        // past; normalize it so the next deadline is a real future
+        // bound instead of an immediate wake.
+        let settled_now = tokio::time::Instant::now();
+        if next_scan <= settled_now {
+            next_scan = settled_now + NL_PID_SCAN_FALLBACK;
         }
         let next_temp = read_temp;
         if next != on || next_temp != temp {
@@ -1363,6 +1386,23 @@ mod tests {
     fn write_exe(path: &Path, body: &str) {
         std::fs::write(path, body).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn next_wake_is_the_earlier_fallback_deadline() {
+        let now = tokio::time::Instant::now();
+        let reads = now + Duration::from_secs(5);
+        let scan = now + Duration::from_secs(2);
+        assert_eq!(next_wake(now, reads, scan), scan);
+        assert_eq!(next_wake(now, scan, reads), scan);
+        // Unkicked and idle, the wake is the fallback bound itself,
+        // never a sub-second fixed tick.
+        let bound = next_wake(now, now + NL_READ_FALLBACK, now + NL_PID_SCAN_FALLBACK);
+        assert_eq!(bound, now + NL_READ_FALLBACK.min(NL_PID_SCAN_FALLBACK));
+        assert!(bound - now >= Duration::from_secs(2));
+        // A past deadline means "now", so the caller re-derives
+        // fresh deadlines instead of busy-looping.
+        assert_eq!(next_wake(now, now, now), now);
     }
 
     struct NlFake {

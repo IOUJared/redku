@@ -252,6 +252,13 @@ impl Daemon {
 
     pub fn signal_quit(&self) {
         let _ = self.quit_tx.send(true);
+        // The lock-recovery thread parks on a condvar while idle; wake
+        // it so shutdown does not wait for the next confirmed/unlocked.
+        if let Ok(slot) = self.lock_recovery.lock() {
+            if let Some(policy) = slot.as_ref() {
+                policy.wake();
+            }
+        }
     }
 
     pub fn hold_lock_file(&self, file: File) {

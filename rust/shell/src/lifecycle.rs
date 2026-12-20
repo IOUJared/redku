@@ -1633,6 +1633,9 @@ struct RecoveryInner {
     recovering: bool,
     started: Instant,
     attempts: usize,
+    /// Bumped by every state wake (confirmed/unlocked/wake) so the
+    /// parked recovery thread can tell a real wake from a timeout.
+    wake_gen: u64,
 }
 
 /// Relaunches qylock on a bounded schedule while a confirmed lock's
@@ -1640,6 +1643,7 @@ struct RecoveryInner {
 /// or unlock.
 pub struct LockRecoveryPolicy {
     inner: Mutex<RecoveryInner>,
+    wake: std::sync::Condvar,
     now: Arc<dyn Fn() -> Instant + Send + Sync>,
     launch: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
 }
@@ -1655,10 +1659,17 @@ impl LockRecoveryPolicy {
                 recovering: false,
                 started: Instant::now(),
                 attempts: 0,
+                wake_gen: 0,
             }),
+            wake: std::sync::Condvar::new(),
             now,
             launch,
         }
+    }
+
+    fn bump_wake(&self, inner: &mut RecoveryInner) {
+        inner.wake_gen += 1;
+        self.wake.notify_all();
     }
 
     pub fn confirmed(&self) {
@@ -1666,6 +1677,7 @@ impl LockRecoveryPolicy {
             inner.held = true;
             inner.recovering = false;
             inner.attempts = 0;
+            self.bump_wake(&mut inner);
         }
     }
 
@@ -1674,6 +1686,55 @@ impl LockRecoveryPolicy {
             inner.held = false;
             inner.recovering = false;
             inner.attempts = 0;
+            self.bump_wake(&mut inner);
+        }
+    }
+
+    /// Wakes the parked recovery thread without changing state (the
+    /// daemon quit path uses it so shutdown never waits on a park).
+    pub fn wake(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            self.bump_wake(&mut inner);
+        }
+    }
+
+    /// Parks until the next state wake, or `timeout` elapses when one
+    /// is given. With no timeout the thread sleeps until confirmed(),
+    /// unlocked() or wake() — the idle state costs zero wakeups.
+    pub fn wait_for_wake(&self, timeout: Option<Duration>) {
+        let mut inner = match self.inner.lock() {
+            Ok(inner) => inner,
+            Err(_) => {
+                std::thread::sleep(
+                    timeout
+                        .unwrap_or(Duration::from_secs(1))
+                        .min(Duration::from_secs(1)),
+                );
+                return;
+            }
+        };
+        let gen = inner.wake_gen;
+        let deadline = timeout.map(|d| Instant::now() + d);
+        loop {
+            if inner.wake_gen != gen {
+                return;
+            }
+            match deadline {
+                None => match self.wake.wait(inner) {
+                    Ok(guard) => inner = guard,
+                    Err(_) => return,
+                },
+                Some(d) => {
+                    let now = Instant::now();
+                    if now >= d {
+                        return;
+                    }
+                    match self.wake.wait_timeout(inner, d - now) {
+                        Ok((guard, _)) => inner = guard,
+                        Err(_) => return,
+                    }
+                }
+            }
         }
     }
 
@@ -1725,24 +1786,44 @@ pub fn start_lock_recovery(daemon: &Daemon) {
     daemon.set_lock_recovery(policy.clone());
     let quit = daemon.quit_receiver();
     let quiesced = Arc::clone(&daemon.lock_quiesced);
-    std::thread::spawn(move || loop {
-        std::thread::sleep(LOCK_RECOVERY_POLL);
+    let proof_valid: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(actions::lock_proof_valid);
+    let _ = std::thread::Builder::new()
+        .name("redku-lockrec".to_string())
+        .spawn(move || run_lock_recovery_loop(policy, quit, quiesced, proof_valid));
+}
+
+/// Recovery loop: parked (zero wakeups) while no lock is held, woken
+/// immediately by confirmed()/unlocked(); while a lock is held it
+/// keeps the bounded 1 s cadence the launch schedule was tuned for.
+fn run_lock_recovery_loop(
+    policy: Arc<LockRecoveryPolicy>,
+    quit: watch::Receiver<bool>,
+    quiesced: Arc<std::sync::atomic::AtomicBool>,
+    proof_valid: Arc<dyn Fn() -> bool + Send + Sync>,
+) {
+    loop {
         if *quit.borrow() {
             return;
         }
-        if quiesced.load(Ordering::SeqCst) || !policy.active() {
+        if !policy.active() {
+            policy.wait_for_wake(None);
             continue;
         }
-        match policy.step(actions::lock_proof_valid()) {
-            Err(err) => eprintln!("redku-shell: relaunch qylock while session lock is held: {err}"),
-            Ok(true) => {
-                eprintln!(
-                    "redku-shell: qylock proof disappeared while session lock is held; relaunching"
-                )
+        if !quiesced.load(Ordering::SeqCst) {
+            match policy.step(proof_valid()) {
+                Err(err) => {
+                    eprintln!("redku-shell: relaunch qylock while session lock is held: {err}")
+                }
+                Ok(true) => {
+                    eprintln!(
+                        "redku-shell: qylock proof disappeared while session lock is held; relaunching"
+                    )
+                }
+                Ok(false) => {}
             }
-            Ok(false) => {}
         }
-    });
+        policy.wait_for_wake(Some(LOCK_RECOVERY_POLL));
+    }
 }
 
 // --- presence (presence.go) -----------------------------------------------------------
@@ -1812,6 +1893,27 @@ impl PresenceState {
     }
 }
 
+/// Poll cadence for a presence parent that inotify cannot watch yet
+/// (missing at spawn, or removed): that side is never unwatched, it
+/// just polls mtimes until the watch installs.
+pub const PRESENCE_POLL_FALLBACK: Duration = Duration::from_millis(250);
+/// Full refresh period while inotify is live (Go parity: the
+/// 5-minute fallback reconciliation).
+pub const PRESENCE_RESYNC: Duration = Duration::from_secs(300);
+const PRESENCE_MASK: u32 = crate::event_wake::IN_CLOSE_WRITE
+    | crate::event_wake::IN_CREATE
+    | crate::event_wake::IN_DELETE
+    | crate::event_wake::IN_MOVED_TO
+    | crate::event_wake::IN_MOVED_FROM
+    | crate::event_wake::IN_MOVE_SELF
+    | crate::event_wake::IN_DELETE_SELF;
+
+fn file_mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+}
+
 pub fn start_presence(daemon: &Daemon) {
     let output_dir = idle_output_state_dir();
     if let Err(err) = std::fs::create_dir_all(&output_dir) {
@@ -1827,36 +1929,223 @@ pub fn start_presence(daemon: &Daemon) {
         Arc::new(actions::lock_proof_valid),
     ));
     let quit = daemon.quit_receiver();
-    std::thread::spawn(move || {
-        // Go watches both files with inotify (5-minute fallback poll);
-        // this port polls mtimes at 250ms, which decides identically —
-        // only the reaction latency differs.
-        state.refresh(true, true);
-        let modified = |path: &Path| -> Option<SystemTime> {
-            std::fs::metadata(path)
-                .ok()
-                .and_then(|meta| meta.modified().ok())
+    let handle = tokio::runtime::Handle::try_current().ok();
+    let _ = std::thread::Builder::new()
+        .name("redku-presence".to_string())
+        .spawn(move || run_presence_watch(state, quit, handle));
+}
+
+/// Presence watch: inotify on both files' parent directories plus a
+/// 300 s resync. Watches install BEFORE the initial refresh so a
+/// change racing startup queues as an event instead of being lost
+/// between the refresh and the watch. A parent that cannot be
+/// watched (missing at spawn) polls mtimes at PRESENCE_POLL_FALLBACK
+/// and retries the watch each tick: never unwatched. Quit arrives on
+/// an eventfd fed by a forwarder parked on the quit watch, so the
+/// idle thread costs zero wakeups; without a runtime handle it
+/// degrades to a 1 s poll slice for the quit check only.
+fn run_presence_watch(
+    state: Arc<PresenceState>,
+    quit: watch::Receiver<bool>,
+    handle: Option<tokio::runtime::Handle>,
+) {
+    use crate::event_wake::{add_watch, drain_events, inotify_init, poll_fds, PollFd, POLLIN};
+    use std::os::unix::io::{AsRawFd, FromRawFd};
+
+    let mut inotify_file: Option<std::fs::File> = match inotify_init() {
+        Ok(fd) => {
+            // SAFETY: fd is a fresh inotify instance from
+            // inotify_init1; this File owns it from here.
+            Some(unsafe { std::fs::File::from_raw_fd(fd) })
+        }
+        Err(err) => {
+            eprintln!("redku-shell: presence inotify unavailable, polling mtimes: {err}");
+            None
+        }
+    };
+    let parent_of = |path: &Path| {
+        path.parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    };
+    let try_watch = |file: &std::fs::File, path: &Path| -> Option<i32> {
+        add_watch(file.as_raw_fd(), &parent_of(path), PRESENCE_MASK).ok()
+    };
+    let mut marker_wd = inotify_file
+        .as_ref()
+        .and_then(|f| try_watch(f, &state.marker));
+    let mut generation_wd = inotify_file
+        .as_ref()
+        .and_then(|f| try_watch(f, &state.generation));
+
+    let quit_rx = quit;
+    let quit_file: Option<std::fs::File> = match (handle, crate::event_wake::new_eventfd()) {
+        (Some(handle), Ok(file)) => {
+            let write_file = file.try_clone().ok();
+            let mut rx = quit_rx.clone();
+            std::thread::spawn(move || {
+                handle.block_on(async move {
+                    let _ = rx.wait_for(|held| *held).await;
+                });
+                if let Some(w) = write_file {
+                    crate::event_wake::write_event(&w);
+                }
+            });
+            Some(file)
+        }
+        _ => None,
+    };
+
+    state.refresh(true, true);
+    let mut last_marker = file_mtime(&state.marker);
+    let mut last_generation = file_mtime(&state.generation);
+    let marker_name = state
+        .marker
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let generation_name = state
+        .generation
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut next_resync = Instant::now() + PRESENCE_RESYNC;
+
+    loop {
+        if *quit_rx.borrow() {
+            return;
+        }
+        let any_unwatched =
+            inotify_file.is_none() || marker_wd.is_none() || generation_wd.is_none();
+        let mut timeout = next_resync.saturating_duration_since(Instant::now());
+        if any_unwatched {
+            timeout = timeout.min(PRESENCE_POLL_FALLBACK);
+        }
+        if quit_file.is_none() {
+            timeout = timeout.min(Duration::from_secs(1));
+        }
+
+        let mut pfds: Vec<PollFd> = Vec::new();
+        if let Some(f) = inotify_file.as_ref() {
+            pfds.push(PollFd {
+                fd: f.as_raw_fd(),
+                events: POLLIN,
+                revents: 0,
+            });
+        }
+        let inotify_idx = if pfds.is_empty() { None } else { Some(0) };
+        if let Some(f) = quit_file.as_ref() {
+            pfds.push(PollFd {
+                fd: f.as_raw_fd(),
+                events: POLLIN,
+                revents: 0,
+            });
+        }
+        let quit_idx = if quit_file.is_some() {
+            Some(pfds.len() - 1)
+        } else {
+            None
         };
-        let mut last_marker = modified(&state.marker);
-        let mut last_generation = modified(&state.generation);
-        loop {
-            // Check quit once per poll: the old 25 ms inner sleep woke
-            // this thread 40x/s just to watch the quit flag.
-            std::thread::sleep(Duration::from_millis(250));
-            if *quit.borrow() {
-                return;
+        if pfds.is_empty() {
+            std::thread::sleep(timeout);
+        } else {
+            let ready = poll_fds(&mut pfds, timeout);
+            if ready < 0 && crate::event_wake::errno() == crate::event_wake::EINTR {
+                continue;
             }
-            let marker_now = modified(&state.marker);
-            let generation_now = modified(&state.generation);
-            let lock_changed = marker_now != last_marker;
-            let display_changed = generation_now != last_generation;
-            last_marker = marker_now;
-            last_generation = generation_now;
-            if lock_changed || display_changed {
-                state.refresh(lock_changed, display_changed);
+            if let Some(qi) = quit_idx {
+                if pfds[qi].revents != 0 {
+                    return;
+                }
             }
         }
-    });
+
+        let mut lock_changed = false;
+        let mut display_changed = false;
+        if let Some(idx) = inotify_idx {
+            if pfds[idx].revents != 0 {
+                if let Some(f) = inotify_file.as_ref() {
+                    match drain_events(f) {
+                        Ok(events) => {
+                            for event in events {
+                                if event.mask & crate::event_wake::IN_Q_OVERFLOW != 0 {
+                                    lock_changed = true;
+                                    display_changed = true;
+                                }
+                                if Some(event.wd) == marker_wd {
+                                    if event.mask
+                                        & (crate::event_wake::IN_DELETE_SELF
+                                            | crate::event_wake::IN_MOVE_SELF
+                                            | crate::event_wake::IN_IGNORED)
+                                        != 0
+                                    {
+                                        marker_wd = None;
+                                        lock_changed = true;
+                                    } else if event.name == marker_name {
+                                        lock_changed = true;
+                                    }
+                                }
+                                if Some(event.wd) == generation_wd {
+                                    if event.mask
+                                        & (crate::event_wake::IN_DELETE_SELF
+                                            | crate::event_wake::IN_MOVE_SELF
+                                            | crate::event_wake::IN_IGNORED)
+                                        != 0
+                                    {
+                                        generation_wd = None;
+                                        display_changed = true;
+                                    } else if event.name == generation_name {
+                                        display_changed = true;
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            eprintln!(
+                                "redku-shell: presence inotify read failed ({err}); polling mtimes"
+                            );
+                            inotify_file = None;
+                            marker_wd = None;
+                            generation_wd = None;
+                            lock_changed = true;
+                            display_changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        // Unwatched sides poll mtimes and retry their watch.
+        if marker_wd.is_none() {
+            let now = file_mtime(&state.marker);
+            if now != last_marker {
+                lock_changed = true;
+                last_marker = now;
+            }
+            if let Some(f) = inotify_file.as_ref() {
+                marker_wd = try_watch(f, &state.marker);
+            }
+        }
+        if generation_wd.is_none() {
+            let now = file_mtime(&state.generation);
+            if now != last_generation {
+                display_changed = true;
+                last_generation = now;
+            }
+            if let Some(f) = inotify_file.as_ref() {
+                generation_wd = try_watch(f, &state.generation);
+            }
+        }
+        if Instant::now() >= next_resync {
+            lock_changed = true;
+            display_changed = true;
+            next_resync = Instant::now() + PRESENCE_RESYNC;
+        }
+        if lock_changed || display_changed {
+            state.refresh(lock_changed, display_changed);
+            last_marker = file_mtime(&state.marker);
+            last_generation = file_mtime(&state.generation);
+        }
+    }
 }
 
 // --- voxtype watcher (voicewatch.go) ----------------------------------------------------
@@ -2769,6 +3058,187 @@ mod tests {
             assert!(!policy.step(false).expect("step"));
         }
         assert_eq!(*launches.lock().unwrap(), 1);
+    }
+
+    fn thread_ctxt(name: &str) -> Option<u64> {
+        let tasks = std::fs::read_dir("/proc/self/task").ok()?;
+        for entry in tasks.flatten() {
+            let comm = std::fs::read_to_string(entry.path().join("comm")).ok()?;
+            if comm.trim() == name {
+                let status = std::fs::read_to_string(entry.path().join("status")).ok()?;
+                for line in status.lines() {
+                    if let Some(rest) = line.strip_prefix("voluntary_ctxt_switches:") {
+                        return rest.trim().parse().ok();
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn spawn_named<F>(name: &str, f: F) -> std::thread::JoinHandle<()>
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        std::thread::Builder::new()
+            .name(name.to_string())
+            .spawn(f)
+            .unwrap()
+    }
+
+    #[test]
+    fn lock_recovery_parked_thread_wakes_on_confirmed() {
+        let launches = Arc::new(Mutex::new(0u32));
+        let launches2 = launches.clone();
+        let policy = Arc::new(LockRecoveryPolicy::new(
+            Arc::new(Instant::now),
+            Arc::new(move || {
+                *launches2.lock().unwrap() += 1;
+                Ok(())
+            }),
+        ));
+        let (quit_tx, quit_rx) = watch::channel(false);
+        let quiesced = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let proof: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| false);
+        let policy2 = Arc::clone(&policy);
+        let thread = spawn_named("redku-lockrec", move || {
+            run_lock_recovery_loop(policy2, quit_rx, quiesced, proof)
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            *launches.lock().unwrap(),
+            0,
+            "parked thread launched while inactive"
+        );
+        let before = thread_ctxt("redku-lockrec").expect("lock-recovery thread missing");
+        std::thread::sleep(Duration::from_secs(1));
+        let after = thread_ctxt("redku-lockrec").expect("lock-recovery thread vanished");
+        assert!(
+            after - before <= 1,
+            "parked lock-recovery thread woke {} times in 1s idle",
+            after - before
+        );
+        let started = Instant::now();
+        policy.confirmed();
+        while *launches.lock().unwrap() == 0 && started.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            *launches.lock().unwrap() >= 1,
+            "confirmed() did not wake the parked thread"
+        );
+        assert!(
+            started.elapsed() <= Duration::from_millis(100),
+            "confirmed() wake took {:?}, want <=100ms",
+            started.elapsed()
+        );
+        let _ = quit_tx.send(true);
+        policy.wake();
+        thread.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn presence_watch_publishes_on_touch_and_parks_idle() {
+        use tokio::io::AsyncBufReadExt;
+        let dir = temp_dir("presence-watch");
+        let marker_dir = dir.join("runtime");
+        let gen_dir = dir.join("idle-out");
+        std::fs::create_dir_all(&marker_dir).unwrap();
+        std::fs::create_dir_all(&gen_dir).unwrap();
+        let marker = marker_dir.join("qylock.test.locked");
+        let generation = gen_dir.join("generation");
+        let topic = Arc::new(StateTopic::new());
+        let state = Arc::new(PresenceState::new(
+            topic.clone(),
+            marker.clone(),
+            generation.clone(),
+            Arc::new(|| true),
+        ));
+        let (quit_tx, quit_rx) = watch::channel(false);
+        let handle = tokio::runtime::Handle::current();
+        let state2 = Arc::clone(&state);
+        let thread = spawn_named("redku-presence", move || {
+            run_presence_watch(state2, quit_rx, Some(handle))
+        });
+        let (client, server) = tokio::net::UnixStream::pair().unwrap();
+        let (read_half, write_half) = server.into_split();
+        let (client_read, _client_write) = client.into_split();
+        let (_serve_quit_tx, serve_quit_rx) = watch::channel(false);
+        tokio::spawn(crate::topics::serve_subscription(
+            topic,
+            write_half,
+            read_half,
+            serve_quit_rx,
+        ));
+        let mut reader = tokio::io::BufReader::new(client_read);
+        assert_eq!(
+            read_presence_frame(&mut reader).await,
+            PresenceFrame::default()
+        );
+        std::fs::write(&marker, b"token\n").unwrap();
+        let frame = read_presence_frame(&mut reader).await;
+        assert!(frame.locked && !frame.displays_off, "{frame:?}");
+        let before = thread_ctxt("redku-presence").expect("presence thread missing");
+        let mut line = String::new();
+        let got = tokio::time::timeout(Duration::from_secs(2), reader.read_line(&mut line)).await;
+        assert!(got.is_err(), "unexpected presence frame while idle: {line}");
+        let after = thread_ctxt("redku-presence").expect("presence thread vanished");
+        assert!(
+            after - before <= 2,
+            "presence thread woke {} times in 2s idle",
+            after - before
+        );
+        let _ = quit_tx.send(true);
+        thread.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn presence_watch_polls_when_a_parent_is_missing() {
+        let dir = temp_dir("presence-missing-parent");
+        let marker_dir = dir.join("runtime-not-yet");
+        let gen_dir = dir.join("idle-out");
+        std::fs::create_dir_all(&gen_dir).unwrap();
+        let marker = marker_dir.join("qylock.test.locked");
+        let generation = gen_dir.join("generation");
+        let topic = Arc::new(StateTopic::new());
+        let state = Arc::new(PresenceState::new(
+            topic.clone(),
+            marker.clone(),
+            generation.clone(),
+            Arc::new(|| true),
+        ));
+        let (quit_tx, quit_rx) = watch::channel(false);
+        let handle = tokio::runtime::Handle::current();
+        let state2 = Arc::clone(&state);
+        let thread = spawn_named("redku-pres2", move || {
+            run_presence_watch(state2, quit_rx, Some(handle))
+        });
+        let (client, server) = tokio::net::UnixStream::pair().unwrap();
+        let (read_half, write_half) = server.into_split();
+        let (client_read, _client_write) = client.into_split();
+        let (_serve_quit_tx, serve_quit_rx) = watch::channel(false);
+        tokio::spawn(crate::topics::serve_subscription(
+            topic,
+            write_half,
+            read_half,
+            serve_quit_rx,
+        ));
+        let mut reader = tokio::io::BufReader::new(client_read);
+        assert_eq!(
+            read_presence_frame(&mut reader).await,
+            PresenceFrame::default()
+        );
+        std::fs::create_dir_all(&marker_dir).unwrap();
+        std::fs::write(&marker, b"token\n").unwrap();
+        let frame = read_presence_frame(&mut reader).await;
+        assert!(frame.locked && !frame.displays_off, "{frame:?}");
+        std::fs::write(&generation, b"1\n").unwrap();
+        let frame = read_presence_frame(&mut reader).await;
+        assert!(frame.locked && frame.displays_off, "{frame:?}");
+        let _ = quit_tx.send(true);
+        thread.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // --- voicewatch_test.go (pure parts) ---
