@@ -245,6 +245,7 @@ pub fn shell_ui_enabled() -> bool {
 /// daemon sets `REDKU_SHELL_UI_BAR=1` in the qs and shell-ui
 /// environments iff this holds (`qs_env`), the daemon's bar-media
 /// publisher runs iff this holds (`bar_media::register_bar_media`),
+/// its battery-topic watcher likewise (`battery::register_bar_battery`),
 /// and shell-ui creates its bar windows from that same env. Pure, so
 /// the rule is testable without touching env or disk.
 fn bar_gate(shell_ui_on: bool, bar_disabled: bool, env_opt_in: bool) -> bool {

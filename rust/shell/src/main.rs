@@ -3,6 +3,7 @@
 //! up helpers, and owns one Unix socket. As `redku-shell <command>` it
 //! forwards that command to the daemon; Hyprland keybinds use this form.
 
+mod battery;
 mod client;
 mod clipboard;
 mod daemon;
