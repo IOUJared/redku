@@ -112,7 +112,13 @@ Singleton {
         root.seek(seconds);
     }
 
-    onPlayingChanged: root.reanchor(root.estimate())
+    onPlayingChanged: {
+        root.reanchor(root.estimate())
+        // `playing` rides the (additive) music.track call for the
+        // daemon bar-media publisher; the music topic frame this
+        // service subscribes to is unchanged.
+        root.push()
+    }
 
     // MPRIS reports position only when asked. Four polls a second keep the
     // anchor honest (a seek elsewhere, a stream stall) while the frame ticker
@@ -169,6 +175,7 @@ Singleton {
             artUrl: p.trackArtUrl || "",
             url: (p.metadata && p.metadata["xesam:url"]) ? String(p.metadata["xesam:url"]) : "",
             length: p.length > 0 ? p.length : 0,
+            playing: root.playing,
             player: p.dbusName || ""
         });
     }

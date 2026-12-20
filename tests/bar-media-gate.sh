@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Gate test for the GPUI bar slice stand-down (WP10 slice b3).
+#
+# The QML bar must stand its MPRIS slot and cava feed down ONLY under
+# REDKU_SHELL_UI_BAR=1, which the daemon sets in the qs (and shell-ui)
+# environment iff its single bar_enabled() predicate holds: shell-ui
+# resolves, the `bar` component is not disabled, and the daemon env
+# opted in. With the env unset (the default), nothing in QML changes
+# and the QML bar owns everything exactly as before.
+#
+# The daemon side of the predicate is unit-tested in
+# rust/shell/src/lifecycle.rs (bar_gate / qs_env_inner); this script
+# pins the QML wiring so the stand-down cannot drift from the env
+# name, and so Music.qml keeps feeding `playing` to the daemon
+# bar-media publisher (additive music.track field; the music topic
+# frame shape is unchanged).
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+shell_dir="$here/ryoku/shell/quickshell/shell"
+config="$shell_dir/services/Config.qml"
+audiobars="$shell_dir/services/AudioBars.qml"
+music="$shell_dir/services/Music.qml"
+barslot="$shell_dir/modules/bar/barstyles/qsbar/BarSlot.qml"
+
+fail() {
+    echo "bar-media-gate: FAIL: $1" >&2
+    exit 1
+}
+
+grep -q 'REDKU_SHELL_UI_BAR") === "1"' "$config" \
+    || fail "Config.qml must expose styleOwnsBar from REDKU_SHELL_UI_BAR"
+grep -q 'readonly property bool styleOwnsBar' "$config" \
+    || fail "Config.qml styleOwnsBar property missing"
+grep -q '!Config.styleOwnsBar' "$audiobars" \
+    || fail "AudioBars.qml analysing gate must include !Config.styleOwnsBar (single cava owner)"
+grep -q 'root.modMpris && !Svc.Config.styleOwnsBar' "$barslot" \
+    || fail "BarSlot.qml G9 group must stand down under styleOwnsBar"
+grep -q 'playing: root.playing' "$music" \
+    || fail "Music.qml push() must send playing for the bar-media publisher"
+grep -q 'onPlayingChanged' "$music" \
+    || fail "Music.qml onPlayingChanged missing"
+
+echo "bar-media-gate: PASS"

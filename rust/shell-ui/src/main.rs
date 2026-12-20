@@ -3493,6 +3493,8 @@ fn warm_window<V>(
     .detach();
 }
 
+mod bar;
+
 fn main() {
     let preview = parse_preview_args();
     let shared = Rc::new(RefCell::new(Shared::default()));
@@ -3528,6 +3530,10 @@ fn main() {
     subscribe("launcher-ui", launcher_tx);
     let (power_tx, power_rx) = mpsc::channel::<Value>();
     subscribe("power-ui", power_tx);
+    // Bar media segment (slice 1): subscriptions only under
+    // REDKU_SHELL_UI_BAR=1 (daemon-set iff its bar_enabled gate
+    // holds); gate off => no threads, no bar-media subscriber.
+    let (bar_music_rx, bar_media_rx) = bar::spawn_bar_subscriptions(&wake_hub);
     // One settings snapshot reused below (was two socket roundtrips,
     // each with a 600 ms blocking read before the event loop starts).
     let settings_snapshot = snapshot_first_frame("settings");
@@ -3587,6 +3593,10 @@ fn main() {
     let confirm_rx = Rc::new(std::sync::Mutex::new(confirm_rx));
     let launcher_rx = Rc::new(std::sync::Mutex::new(launcher_rx));
     let power_rx = Rc::new(std::sync::Mutex::new(power_rx));
+    let bar_music_rx = Rc::new(std::sync::Mutex::new(bar_music_rx));
+    let bar_media_rx: Option<Rc<std::sync::Mutex<mpsc::Receiver<Value>>>> =
+        bar_media_rx.map(|rx| Rc::new(std::sync::Mutex::new(rx)));
+    let bar_state: bar::BarState = Rc::new(RefCell::new(bar::BarMediaState::new()));
     let icon_warm_rx = Rc::new(std::sync::Mutex::new(warm_rx));
     if let Some(settings) = &settings_snapshot {
         if let Some(clip) = settings.get("clipboard") {
@@ -3690,6 +3700,53 @@ fn main() {
                 )
                 .detach_and_log_err(cx);
                 opened += 1;
+            }
+        }
+        // Bar media segment window (slice 1): one top-left strip per
+        // output, width capped from display bounds (GPUI caveat: an
+        // L+R-anchored surface keeps the explicit width, so size
+        // from bounds, never index), created only under
+        // REDKU_SHELL_UI_BAR=1. Exclusive zone stays 0 in this slice:
+        // the QML bar still owns/reserves the strip geometry; only
+        // its MPRIS slot stands down (Config.styleOwnsBar).
+        if bar::bar_enabled() {
+            for display in &displays {
+                let display_id = display.id();
+                let bounds = display.bounds();
+                let width = f32::from(bounds.size.width).min(480.0);
+                let state = bar_state.clone();
+                let music_rx = bar_music_rx.clone();
+                let media_rx = bar_media_rx.clone();
+                let wake_hub = wake_hub.clone();
+                cx.open_window(
+                    WindowOptions {
+                        titlebar: None,
+                        focus: false,
+                        show: true,
+                        display_id: Some(display_id),
+                        window_bounds: Some(WindowBounds::Windowed(Bounds {
+                            origin: bounds.origin,
+                            size: Size::new(px(width), px(28.0)),
+                        })),
+                        window_background: WindowBackgroundAppearance::Transparent,
+                        kind: WindowKind::LayerShell(LayerShellOptions {
+                            namespace: "redku-bar-media".to_string(),
+                            layer: Layer::Top,
+                            anchor: Anchor::TOP | Anchor::LEFT,
+                            exclusive_zone: Some(px(0.0)),
+                            exclusive_edge: None,
+                            margin: Some((px(0.0), px(0.0), px(0.0), px(0.0))),
+                            keyboard_interactivity: KeyboardInteractivity::None,
+                        }),
+                        app_id: Some("redku-shell-ui".to_string()),
+                        ..Default::default()
+                    },
+                    move |window, cx| {
+                        window.set_input_region(Some(&[]));
+                        cx.new(|cx| bar::BarMediaView::new(cx, state, music_rx, media_rx, wake_hub))
+                    },
+                )
+                .detach_and_log_err(cx);
             }
         }
         // Warm-up: the first focused-surface window in a fresh

@@ -1250,7 +1250,7 @@ PanelWindow {
     function groupOn(gid) {
         switch (gid) {
         case "G6": return root.modVolume
-        case "G9": return root.modMpris
+        case "G9": return root.modMpris && !Svc.Config.styleOwnsBar
         case "G10": return root.modQuick
         case "G11": return root.modNetwork
         case "G14": return root.modPower
