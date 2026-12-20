@@ -4,16 +4,23 @@
 //! `devicesounds.go`, `autoprofile.go`, `batteryalerts.go`.
 //!
 //! Deviations from Go, recorded:
-//! - The state-dir watcher ticks (250 ms) instead of inotify+pidfd poll(2);
-//!   the settle-until-agree logic and frame cadence are the same, but the
-//!   backend pid is cached: each tick re-checks only that pid's comm, and a
-//!   full /proc scan runs at most every 2 s (or on a daemon command kick).
+//! - The state-dir watcher is event-driven like Go (inotify on the
+//!   marker/temp directory plus a pidfd on the backend pid, via
+//!   `event_wake` and tokio `AsyncFd`): it parks with no periodic
+//!   wakeups and re-reads/re-scans on file events, daemon kicks and
+//!   backend death, with the settle-until-agree logic unchanged. A
+//!   slow `NL_SAFETY_RECHECK` backstop covers starts that write no
+//!   marker and kick nothing (the boot `restore` script path and
+//!   direct `wm act nightlight.on` launches); only when no inotify
+//!   watch can be installed does it keep the `NL_READ_FALLBACK`
+//!   cadence. The backend pid is cached: a wake re-checks only that
+//!   pid's comm unless a scan is forced.
 //! - The wm-output hotplug hook runs on this module's own provider watch
 //!   thread (kind `outputs`) instead of the daemon's shared wm pump.
 //! - `kickPalettePark` after a profile change is the palette chunk's hook
 //!   and is not called here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -758,11 +765,8 @@ pub fn running_pid_scan(proc: &str) -> (bool, i64) {
     (false, 0)
 }
 
-/// The watcher sleeps until the earlier of the marker/temp re-read
-/// deadline and the pid-scan deadline (both NL_READ_FALLBACK /
-/// NL_PID_SCAN_FALLBACK cadences), or until a daemon kick. A backend
-/// death is therefore noticed at the next deadline, at most
-/// NL_READ_FALLBACK late, instead of every 250 ms forever.
+/// The earlier of two deadlines (both already in the future for the
+/// caller's cadence bookkeeping), or `now` when one has passed.
 pub fn next_wake(
     now: tokio::time::Instant,
     next_reads: tokio::time::Instant,
@@ -775,10 +779,18 @@ pub fn next_wake(
         wake
     }
 }
-/// Full /proc scan fallback when the backend pid is unknown or absent.
+/// Full /proc scan fallback when the backend pid is unknown or absent;
+/// also the comm-recheck cadence while a known pid has no pidfd.
 pub const NL_PID_SCAN_FALLBACK: Duration = Duration::from_secs(2);
-/// Marker/temp re-read cadence between daemon kicks.
+/// Marker/temp re-read cadence used only when no inotify watch can be
+/// installed (the no-watch fallback path).
 pub const NL_READ_FALLBACK: Duration = Duration::from_secs(2);
+/// Slow safety recheck: one marker/temp re-read and backend resolve
+/// with no event at all. Covers the two start paths that neither
+/// write the marker nor kick the watcher: the boot `restore` script
+/// (marker pre-existing, backend started seconds after daemon start)
+/// and a direct `redku wm act nightlight.on` launch.
+pub const NL_SAFETY_RECHECK: Duration = Duration::from_secs(60);
 pub const NL_SETTLE: Duration = Duration::from_secs(2);
 pub const NL_SETTLE_POLL: Duration = Duration::from_millis(100);
 
@@ -1137,62 +1149,368 @@ fn nightlight_set(s: &NightlightState, args: &Value) -> Result<Value, String> {
     Ok(json!({"ok": true, "schedule": s.schedule_mode()}))
 }
 
-/// Deadline watcher replacing Go's inotify+pidfd loop: it sleeps to
-/// `next_wake` (earlier re-read/scan deadline) or a daemon kick.
-/// The backend pid is cached after the first scan: a wake re-checks only
-/// that pid, a full scan runs at most every `NL_PID_SCAN_FALLBACK` while
-/// unknown/absent (or immediately on a daemon kick, or once when the
-/// cached pid dies), and marker/temp are re-read on the same cadence.
-/// Settle polls go through the same gate, with one forced scan on entry
-/// so a helper that just started is found without waiting for the
-/// fallback; later polls are O(1) cached checks until a scan is due.
+/// Test instrumentation for the watcher loop.
+#[derive(Default)]
+pub(crate) struct NightlightWatchOpts {
+    /// When true the watcher never installs inotify and keeps the
+    /// deadline cadence (the no-watch fallback path).
+    pub force_poll: bool,
+    /// Slow safety recheck cadence (production `NL_SAFETY_RECHECK`).
+    pub safety: Duration,
+    /// Counts watcher loop iterations (wakeups handled).
+    pub wakeups: Option<Arc<std::sync::atomic::AtomicU64>>,
+}
+
 async fn watch_nightlight(s: Arc<NightlightState>) {
+    watch_nightlight_inner(s, NightlightWatchOpts::default()).await
+}
+
+/// Unified pidfd_open syscall number (x86_64, aarch64 and i386 agree
+/// since the 2019 syscall allocation); no libc crate is linked here,
+/// matching the hand-declared externs elsewhere in this daemon.
+const SYS_PIDFD_OPEN: i64 = 434;
+const PIDFD_NONBLOCK: i64 = 0o4000;
+
+extern "C" {
+    fn syscall(num: i64, ...) -> i64;
+}
+
+/// Opens a nonblocking pidfd for `pid` (10x: `AsyncFd` needs it), or
+/// None when the kernel has no pidfd or the process is already gone.
+fn pidfd_open(pid: i64) -> Option<std::fs::File> {
+    use std::os::unix::io::FromRawFd;
+    if pid <= 0 {
+        return None;
+    }
+    // SAFETY: pidfd_open(pid, PIDFD_NONBLOCK) with a positive pid.
+    let fd = unsafe { syscall(SYS_PIDFD_OPEN, pid as i32, PIDFD_NONBLOCK) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: fd is a fresh pidfd; the returned File owns it.
+    Some(unsafe { std::fs::File::from_raw_fd(fd as i32) })
+}
+
+type AsyncFdFile = tokio::io::unix::AsyncFd<std::fs::File>;
+
+fn async_fd_file(file: std::fs::File) -> Option<AsyncFdFile> {
+    // SAFETY: `file` owns its (nonblocking: inotify_init1 / pidfd_open
+    // PIDFD_NONBLOCK) fd for the AsyncFd's whole lifetime, and the fd
+    // number never changes while registered.
+    unsafe { AsyncFdFile::register(file).ok() }
+}
+
+const NL_DIR_MASK: u32 = crate::event_wake::IN_CLOSE_WRITE
+    | crate::event_wake::IN_MOVED_TO
+    | crate::event_wake::IN_DELETE
+    | crate::event_wake::IN_MOVED_FROM
+    | crate::event_wake::IN_CREATE
+    | crate::event_wake::IN_DELETE_SELF
+    | crate::event_wake::IN_MOVE_SELF;
+
+enum DirWatchKind {
+    /// Watching this directory itself for marker/temp entry changes.
+    Dir(PathBuf),
+    /// Directory missing: watching `ancestor` (the wd key's dir) for
+    /// its child `name` to appear, at which point `target` installs.
+    Await(String, PathBuf),
+}
+
+type DirWatches = HashMap<i32, DirWatchKind>;
+
+fn install_dir_watches(af: &AsyncFdFile, watches: &mut DirWatches, targets: &[PathBuf]) {
+    use crate::event_wake::add_watch;
+    use std::os::unix::io::AsRawFd;
+    let fd = af.get_ref().as_raw_fd();
+    for target in targets {
+        if watches
+            .values()
+            .any(|w| matches!(w, DirWatchKind::Dir(d) if d == target))
+        {
+            continue;
+        }
+        watches.retain(|_, w| !matches!(w, DirWatchKind::Await(_, t) if t == target));
+        if target.is_dir() {
+            if let Ok(wd) = add_watch(fd, target, NL_DIR_MASK) {
+                watches.insert(wd, DirWatchKind::Dir(target.clone()));
+            }
+            continue;
+        }
+        // Nearest existing ancestor carries the watch for the missing
+        // child's creation; the next install round walks one level in.
+        let Some(ancestor) = target.ancestors().skip(1).find(|p| p.is_dir()) else {
+            continue;
+        };
+        let Ok(rel) = target.strip_prefix(ancestor) else {
+            continue;
+        };
+        let Some(first) = rel.components().next() else {
+            continue;
+        };
+        let name = first.as_os_str().to_string_lossy().into_owned();
+        if let Ok(wd) = add_watch(fd, ancestor, NL_DIR_MASK) {
+            watches.insert(wd, DirWatchKind::Await(name, target.clone()));
+        }
+    }
+}
+
+/// Folds one drained event batch into "marker/temp changed?". Gone
+/// directory watches are dropped here; the caller reinstalls before
+/// re-reading, so a write racing the reinstall is read, not lost.
+fn scan_nightlight_events(
+    events: &[crate::event_wake::InotifyEvent],
+    watches: &mut DirWatches,
+    marker_name: &str,
+    temp_name: &str,
+) -> bool {
+    use crate::event_wake::{
+        IN_CREATE, IN_DELETE_SELF, IN_IGNORED, IN_MOVED_TO, IN_MOVE_SELF, IN_Q_OVERFLOW,
+    };
+    let mut changed = false;
+    let mut gone: Vec<i32> = Vec::new();
+    for ev in events {
+        if ev.mask & IN_Q_OVERFLOW != 0 {
+            watches.clear();
+            return true;
+        }
+        match watches.get(&ev.wd) {
+            Some(DirWatchKind::Dir(_)) => {
+                if ev.mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED) != 0 {
+                    gone.push(ev.wd);
+                    changed = true;
+                } else if ev.name == marker_name || ev.name == temp_name {
+                    changed = true;
+                }
+            }
+            Some(DirWatchKind::Await(name, _))
+                if ev.mask & (IN_CREATE | IN_MOVED_TO) != 0 && ev.name == *name =>
+            {
+                changed = true;
+            }
+            Some(DirWatchKind::Await(_, _)) => {}
+            None => {}
+        }
+    }
+    for wd in gone {
+        watches.remove(&wd);
+    }
+    changed
+}
+
+/// Event-driven watcher (Go's inotify+pidfd loop): parks on the
+/// inotify fd, the backend pidfd and the daemon kick until one fires,
+/// a fallback deadline expires (only when no watch is installed, or
+/// when a known pid has no pidfd), or the safety recheck is due.
+/// The backend pid is cached after a scan: a wake re-checks only that
+/// pid, a full /proc scan runs on file events, kicks, pidfd death and
+/// the safety recheck. A transition settles for up to `NL_SETTLE` at
+/// `NL_SETTLE_POLL`, re-scanning each poll so a helper that is still
+/// starting is found as soon as it appears.
+async fn watch_nightlight_inner(s: Arc<NightlightState>, opts: NightlightWatchOpts) {
+    use crate::event_wake::{drain_events, inotify_init};
+    use std::os::unix::io::FromRawFd;
+
+    let safety_every = if opts.safety.is_zero() {
+        NL_SAFETY_RECHECK
+    } else {
+        opts.safety
+    };
+    let wakeups = opts.wakeups.clone();
+
+    // Watches install before the initial read so a write racing
+    // startup queues as an event instead of being lost.
+    let mut ino_af: Option<AsyncFdFile> = if opts.force_poll {
+        None
+    } else {
+        match inotify_init() {
+            Ok(fd) => {
+                // SAFETY: fd is a fresh inotify instance from
+                // inotify_init1 (nonblocking); the File owns it.
+                let file = unsafe { std::fs::File::from_raw_fd(fd) };
+                async_fd_file(file)
+            }
+            Err(err) => {
+                eprintln!(
+                    "redku-shell: nightlight inotify unavailable, polling state files: {err}"
+                );
+                None
+            }
+        }
+    };
+    let marker_name = "redku-nightlight-enabled".to_string();
+    let temp_name = s
+        .temp_file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut targets: Vec<PathBuf> = vec![s.state_dir.clone()];
+    if let Some(parent) = s.temp_file.parent() {
+        if !targets.iter().any(|t| t == parent) {
+            targets.push(parent.to_path_buf());
+        }
+    }
+    let mut watches: DirWatches = HashMap::new();
+    if let Some(af) = &ino_af {
+        install_dir_watches(af, &mut watches, &targets);
+    }
+
     let (mut on, pid) = s.running_pid();
     let mut known: Option<i64> = if on && pid > 0 { Some(pid) } else { None };
+    let mut pidfd_af: Option<AsyncFdFile> = None;
+    let mut pidfd_for: Option<i64> = None;
+    if let Some(pid) = known {
+        if let Some(af) = pidfd_open(pid).and_then(async_fd_file) {
+            pidfd_af = Some(af);
+            pidfd_for = Some(pid);
+        }
+    }
     let mut temp = s.saved_temp();
     let mut read_temp = temp;
     let mut marker = s.marker_enabled();
     let mut next_scan = tokio::time::Instant::now() + NL_PID_SCAN_FALLBACK;
-    let mut next_reads = tokio::time::Instant::now() + NL_READ_FALLBACK;
+    let mut safety_at = tokio::time::Instant::now() + safety_every;
+    let mut fallback_at = tokio::time::Instant::now() + NL_READ_FALLBACK;
+    let mut pid_check_at = tokio::time::Instant::now() + NL_PID_SCAN_FALLBACK;
+
+    enum Wake {
+        Kick,
+        /// None: the inotify read failed; drop the watch entirely.
+        Inotify(Option<Vec<crate::event_wake::InotifyEvent>>),
+        Pidfd,
+        Timeout,
+    }
+
     loop {
-        let deadline = next_wake(tokio::time::Instant::now(), next_reads, next_scan);
-        let kicked = tokio::select! {
-            _ = s.proc_kick.notified() => true,
-            _ = tokio::time::sleep_until(deadline) => false,
-        };
+        if let Some(af) = &ino_af {
+            install_dir_watches(af, &mut watches, &targets);
+        }
+        let has_watch = ino_af.is_some() && !watches.is_empty();
         let now = tokio::time::Instant::now();
-        if kicked || now >= next_reads {
-            next_reads = now + NL_READ_FALLBACK;
+        let mut deadline = safety_at;
+        if !has_watch {
+            deadline = next_wake(now, deadline, fallback_at);
+        }
+        if known.is_some() && pidfd_af.is_none() {
+            deadline = next_wake(now, deadline, pid_check_at);
+        }
+        let wake = tokio::select! {
+            _ = s.proc_kick.notified() => Wake::Kick,
+            events = async {
+                match &ino_af {
+                    Some(af) => match af.readable().await {
+                        Ok(mut guard) => {
+                            guard.clear_ready();
+                            drain_events(af.get_ref()).ok()
+                        }
+                        Err(_) => Some(Vec::new()),
+                    },
+                    None => std::future::pending().await,
+                }
+            } => Wake::Inotify(events),
+            _ = async {
+                match &pidfd_af {
+                    Some(af) => {
+                        let _ = af.readable().await;
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            } => Wake::Pidfd,
+            _ = tokio::time::sleep_until(deadline) => Wake::Timeout,
+        };
+        if let Some(counter) = &wakeups {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+        let now = tokio::time::Instant::now();
+        let mut fs_changed = false;
+        let mut kicked = false;
+        let mut pidfd_hit = false;
+        match wake {
+            Wake::Kick => kicked = true,
+            Wake::Pidfd => pidfd_hit = true,
+            Wake::Inotify(Some(events)) => {
+                fs_changed =
+                    scan_nightlight_events(&events, &mut watches, &marker_name, &temp_name);
+            }
+            Wake::Inotify(None) => {
+                // A failed inotify read must not re-fire forever:
+                // drop to the fallback cadence (presence does the same).
+                eprintln!("redku-shell: nightlight inotify read failed; polling state files");
+                ino_af = None;
+                watches.clear();
+                fs_changed = true;
+            }
+            Wake::Timeout => {}
+        }
+        let fallback_hit = !has_watch && now >= fallback_at;
+        let safety_hit = now >= safety_at;
+        if let Some(af) = &ino_af {
+            install_dir_watches(af, &mut watches, &targets);
+        }
+        if pidfd_hit {
+            pidfd_af = None;
+            pidfd_for = None;
+        }
+        if kicked || fs_changed || safety_hit || fallback_hit {
             marker = s.marker_enabled();
             read_temp = s.saved_temp();
         }
-        let mut next = resolve_running(&s, &mut known, &mut next_scan, kicked);
+        let force = kicked || fs_changed || safety_hit || fallback_hit || pidfd_hit;
+        let mut next = resolve_running(&s, &mut known, &mut next_scan, force);
         if marker != next {
-            // settle: wait up to 2 s for /proc truth to agree with intent
-            let deadline = tokio::time::Instant::now() + NL_SETTLE;
-            let mut first = true;
+            // Settle: wait up to NL_SETTLE for /proc truth to agree
+            // with intent; a pidfd death cuts a poll short.
+            let settle_deadline = tokio::time::Instant::now() + NL_SETTLE;
             loop {
-                let got = resolve_running(&s, &mut known, &mut next_scan, first);
-                first = false;
+                let got = resolve_running(&s, &mut known, &mut next_scan, true);
                 next = got;
-                if got == marker || tokio::time::Instant::now() >= deadline {
+                if got == marker || tokio::time::Instant::now() >= settle_deadline {
                     break;
                 }
-                tokio::time::sleep(NL_SETTLE_POLL).await;
+                let mut died = false;
+                tokio::select! {
+                    _ = async {
+                        match &pidfd_af {
+                            Some(af) => {
+                                let _ = af.readable().await;
+                            }
+                            None => std::future::pending::<()>().await,
+                        }
+                    } => died = true,
+                    _ = tokio::time::sleep(NL_SETTLE_POLL) => {}
+                }
+                if died {
+                    pidfd_af = None;
+                    pidfd_for = None;
+                }
             }
         }
-        // A live cached pid never scans, leaving next_scan in the
-        // past; normalize it so the next deadline is a real future
-        // bound instead of an immediate wake.
+        // (Re)arm the pidfd for the known backend pid, if any.
+        match known {
+            Some(pid) if pidfd_for != Some(pid) => {
+                pidfd_af = pidfd_open(pid).and_then(async_fd_file);
+                pidfd_for = if pidfd_af.is_some() { Some(pid) } else { None };
+            }
+            None => {
+                pidfd_af = None;
+                pidfd_for = None;
+            }
+            _ => {}
+        }
         let settled_now = tokio::time::Instant::now();
+        if pidfd_af.is_none() && known.is_some() {
+            pid_check_at = settled_now + NL_PID_SCAN_FALLBACK;
+        }
         if next_scan <= settled_now {
             next_scan = settled_now + NL_PID_SCAN_FALLBACK;
         }
-        let next_temp = read_temp;
-        if next != on || next_temp != temp {
+        if next != on || read_temp != temp {
             on = next;
-            temp = next_temp;
+            temp = read_temp;
             s.publish(on);
+        }
+        safety_at = tokio::time::Instant::now() + safety_every;
+        if !has_watch {
+            fallback_at = tokio::time::Instant::now() + NL_READ_FALLBACK;
         }
     }
 }
@@ -1841,6 +2159,316 @@ mod tests {
             n <= 2,
             "power sounds loop stepped {n} times in 200 ms with closed channels (reconcile is 300 s)"
         );
+    }
+
+    fn frame_on_temp(topic: &StateTopic) -> Option<(bool, i64)> {
+        let bytes = topic.last_frame()?;
+        let v: Value = serde_json::from_slice(&bytes).ok()?;
+        Some((
+            v.get("on").and_then(Value::as_bool)?,
+            v.get("temperature").and_then(Value::as_i64)?,
+        ))
+    }
+
+    async fn wait_frame<F: Fn((bool, i64)) -> bool>(
+        topic: &StateTopic,
+        from: Instant,
+        budget: Duration,
+        what: &str,
+        pred: F,
+    ) -> Duration {
+        loop {
+            if let Some(frame) = frame_on_temp(topic) {
+                if pred(frame) {
+                    return from.elapsed();
+                }
+            }
+            assert!(
+                from.elapsed() <= budget,
+                "no frame {what} within {budget:?} (last: {:?})",
+                frame_on_temp(topic)
+            );
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }
+
+    fn spawn_fake_backend(f: &NlFake) -> FakeBackend {
+        use std::os::unix::process::CommandExt;
+        extern "C" {
+            fn setsid() -> i32;
+        }
+        let mut cmd = std::process::Command::new(&f.fake);
+        cmd.arg("600")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        // SAFETY: setsid is async-signal-safe and only affects our child.
+        unsafe {
+            cmd.pre_exec(|| {
+                if setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        FakeBackend(cmd.spawn().expect("spawn fake backend"))
+    }
+
+    /// Owns a fake backend child; dropping it kills the whole group so a
+    /// failed assertion cannot leak a 600 s sleeper into the sandbox.
+    struct FakeBackend(std::process::Child);
+
+    impl FakeBackend {
+        fn kill(&mut self) {
+            kill_process_group(&mut self.0);
+        }
+    }
+
+    impl Drop for FakeBackend {
+        fn drop(&mut self) {
+            self.kill();
+        }
+    }
+
+    fn kill_process_group(child: &mut std::process::Child) {
+        extern "C" {
+            fn kill(pid: i32, sig: i32) -> i32;
+        }
+        // SAFETY: child was setsid'd by spawn_fake_backend, so it leads
+        // its own group; negative pid targets exactly that group.
+        unsafe {
+            kill(-(child.id() as i32), 9);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    fn counted_opts(counter: Arc<std::sync::atomic::AtomicU64>) -> NightlightWatchOpts {
+        NightlightWatchOpts {
+            wakeups: Some(counter),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn watcher_idle_zero_wakeups_with_night_light_off() {
+        let f = build_fake("watchidle", "nlfakeidle", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic.clone(), None);
+        let counter = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let watcher = Arc::clone(&n);
+        let counter2 = Arc::clone(&counter);
+        let handle =
+            tokio::spawn(
+                async move { watch_nightlight_inner(watcher, counted_opts(counter2)).await },
+            );
+        // Let the watcher park, then prove the idle path never wakes:
+        // any periodic re-read or /proc scan fails this.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let before = counter.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let after = counter.load(Ordering::SeqCst);
+        handle.abort();
+        assert_eq!(
+            after,
+            before,
+            "idle watcher woke {} times in 3s with night light off",
+            after - before
+        );
+        cleanup(&f);
+    }
+
+    #[tokio::test]
+    async fn watcher_marker_inplace_publishes_within_200ms() {
+        let f = build_fake("watchmark", "nlfakemark", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic.clone(), None);
+        n.publish(n.running());
+        let watcher = Arc::clone(&n);
+        let handle = tokio::spawn(watch_nightlight(watcher));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut backend = spawn_fake_backend(&f);
+        assert!(n.running(), "fake backend must be scannable");
+        let from = Instant::now();
+        std::fs::write(&f.marker, "").unwrap();
+        let elapsed = wait_frame(
+            &topic,
+            from,
+            Duration::from_millis(200),
+            "on=true",
+            |(on, _)| on,
+        )
+        .await;
+        assert!(
+            elapsed <= Duration::from_millis(200),
+            "in-place marker publish took {elapsed:?}"
+        );
+        handle.abort();
+        backend.kill();
+        cleanup(&f);
+    }
+
+    #[tokio::test]
+    async fn watcher_marker_atomic_rename_publishes_within_200ms() {
+        let f = build_fake("watchren", "nlfakeren", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic.clone(), None);
+        n.publish(n.running());
+        let watcher = Arc::clone(&n);
+        let handle = tokio::spawn(watch_nightlight(watcher));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut backend = spawn_fake_backend(&f);
+        assert!(n.running(), "fake backend must be scannable");
+        let tmp = f.state_dir.join("redku-nightlight-enabled.tmp");
+        std::fs::write(&tmp, "").unwrap();
+        let from = Instant::now();
+        std::fs::rename(&tmp, &f.marker).unwrap();
+        let elapsed = wait_frame(
+            &topic,
+            from,
+            Duration::from_millis(200),
+            "on=true",
+            |(on, _)| on,
+        )
+        .await;
+        assert!(
+            elapsed <= Duration::from_millis(200),
+            "atomic-rename marker publish took {elapsed:?}"
+        );
+        handle.abort();
+        backend.kill();
+        cleanup(&f);
+    }
+
+    #[tokio::test]
+    async fn watcher_temp_change_publishes_within_200ms() {
+        let f = build_fake("watchtemp", "nlfaketemp", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic.clone(), None);
+        n.publish(n.running());
+        let watcher = Arc::clone(&n);
+        let handle = tokio::spawn(watch_nightlight(watcher));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut backend = spawn_fake_backend(&f);
+        std::fs::write(&f.marker, "").unwrap();
+        wait_frame(
+            &topic,
+            Instant::now(),
+            Duration::from_secs(5),
+            "on=true setup",
+            |(on, _)| on,
+        )
+        .await;
+        let from = Instant::now();
+        std::fs::write(&f.temp, "4100\n").unwrap();
+        let elapsed = wait_frame(
+            &topic,
+            from,
+            Duration::from_millis(200),
+            "temperature=4100",
+            |(_, temp)| temp == 4100,
+        )
+        .await;
+        assert!(
+            elapsed <= Duration::from_millis(200),
+            "temp publish took {elapsed:?}"
+        );
+        handle.abort();
+        backend.kill();
+        cleanup(&f);
+    }
+
+    #[tokio::test]
+    async fn watcher_backend_death_publishes_off_within_200ms() {
+        let f = build_fake("watchdie", "nlfakedie", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic.clone(), None);
+        let mut backend = spawn_fake_backend(&f);
+        assert!(n.running(), "fake backend must be scannable");
+        n.publish(true);
+        let watcher = Arc::clone(&n);
+        let handle = tokio::spawn(watch_nightlight(watcher));
+        // Park the watcher with the backend known-running, then kill it:
+        // death must publish off from the pidfd, not a later deadline.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let from = Instant::now();
+        backend.kill();
+        let elapsed = wait_frame(
+            &topic,
+            from,
+            Duration::from_millis(200),
+            "on=false",
+            |(on, _)| !on,
+        )
+        .await;
+        assert!(
+            elapsed <= Duration::from_millis(200),
+            "death publish took {elapsed:?}"
+        );
+        handle.abort();
+        cleanup(&f);
+    }
+
+    #[tokio::test]
+    async fn watcher_no_watch_fallback_still_publishes() {
+        let f = build_fake("watchpoll", "nlfakepoll", false);
+        let topic = Arc::new(StateTopic::new());
+        let n = fake_state(&f, topic.clone(), None);
+        let watcher = Arc::clone(&n);
+        let handle = tokio::spawn(async move {
+            watch_nightlight_inner(
+                watcher,
+                NightlightWatchOpts {
+                    force_poll: true,
+                    ..Default::default()
+                },
+            )
+            .await
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let from = Instant::now();
+        std::fs::write(&f.temp, "4300\n").unwrap();
+        wait_frame(
+            &topic,
+            from,
+            Duration::from_secs(5),
+            "temperature=4300 via fallback cadence",
+            |(_, temp)| temp == 4300,
+        )
+        .await;
+        handle.abort();
+        cleanup(&f);
+    }
+
+    #[tokio::test]
+    async fn watcher_missing_dir_ancestor_watch_publishes() {
+        let root = tempdir("watchmiss");
+        let state_dir = root.join("state-sub");
+        let topic = Arc::new(StateTopic::new());
+        let n = Arc::new(NightlightState::with_paths(
+            topic.clone(),
+            state_dir.clone(),
+            state_dir.join("redku-nightlight"),
+            Arc::new(|| "nlfakemiss".to_string()),
+            "redku-cmd-nightlight".to_string(),
+        ));
+        n.publish(n.running());
+        let watcher = Arc::clone(&n);
+        let handle = tokio::spawn(watch_nightlight(watcher));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        std::fs::create_dir_all(&state_dir).unwrap();
+        let from = Instant::now();
+        std::fs::write(state_dir.join("redku-nightlight"), "4400\n").unwrap();
+        wait_frame(
+            &topic,
+            from,
+            Duration::from_millis(500),
+            "temperature=4400 after dir appears",
+            |(_, temp)| temp == 4400,
+        )
+        .await;
+        handle.abort();
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
