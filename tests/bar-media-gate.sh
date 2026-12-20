@@ -23,6 +23,7 @@ config="$shell_dir/services/Config.qml"
 audiobars="$shell_dir/services/AudioBars.qml"
 music="$shell_dir/services/Music.qml"
 barslot="$shell_dir/modules/bar/barstyles/qsbar/BarSlot.qml"
+shell_root="$shell_dir/shell.qml"
 
 fail() {
     echo "bar-media-gate: FAIL: $1" >&2
@@ -45,5 +46,8 @@ grep -q 'playing: root.playing' "$music" \
     || fail "Music.qml push() must send playing for the bar-media publisher"
 grep -q 'onPlayingChanged' "$music" \
     || fail "Music.qml onPlayingChanged missing"
+grep -q 'if (Config.styleOwnsBar)' "$shell_root" \
+    && grep -q 'Music.push()' "$shell_root" \
+    || fail "shell.qml must instantiate Music under styleOwnsBar so bar-media gets track pushes"
 
 echo "bar-media-gate: PASS"

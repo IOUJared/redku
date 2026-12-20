@@ -581,6 +581,11 @@ ShellRoot {
         // needed in the first seconds. startProbes() also probes on
         // first surface open, so an early mixer open still works.
         displayProbeTimer.restart();
+        // Music is a lazy singleton only popouts reference; the GPUI bar's
+        // media title rides its music.track pushes, so wake it when the
+        // daemon owns the bar.
+        if (Config.styleOwnsBar)
+            Music.push();
     }
 
     Timer {
