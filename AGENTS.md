@@ -232,8 +232,10 @@ login1 connection is created on a plain thread (zbus blocking cannot
 start its runtime inside a tokio worker), and `block_on_with` hops to
 the blocking pool when called from a worker (a spawned future
 stranded in the blocked worker's local queue otherwise starves;
-regression tested). Known deviations: presence/file-watch and several device
-watchers poll (250 ms–2 s) instead of kernel events; matugen and
+regression tested). Known deviations: presence, lock recovery, updates
+and backlight are event-driven (inotify, condvar, deadlines, POLLPRI with
+a 30 s fallback; shared primitives in `event_wake.rs`), while nightlight
+still re-reads its backend on a 2 s deadline; matugen and
 clipboard thumbnails decode via ffmpeg subprocesses (Go's own
 fallback path); tray PNGs use a hand-rolled stored-block encoder.
 Cosmetic: JSON floats (`1.0` vs `1`) in some payloads.
@@ -430,6 +432,28 @@ by the `[redku]` repo list when configured, else redku-/ryoku-
 prefixed packages the desktop requires. ZapFast gained a matugen
 template wired like Sidra. Still open from upstream sync:
 wm.<provider>.settingsWindow retirement.
+
+Performance pass (2026-12-19, gauntlet audit, branch
+`perf/gauntlet-fixes`): the dominant desktop cost was the QML bar while
+media plays (qs median 26 ticks/s, about a quarter of a core, vs about 0
+paused), because vsync-paced animations render at 540 Hz on DP-1. Fixed:
+MprisWidget marquee/EQ/vinyl on timers, ParticleStream mode-7 dormant
+tick, vitals cadence split, one-process voxtype poll (no latency claim,
+about 1.04x; the win is forks); shell-ui animations paced at 16 ms (no
+`request_animation_frame`, guarded by a test); palette-bridge self-pipe
+(69.9 to 0.0 wakeups/s); daemon pollers on events; in-process volume grid
+with a live wpctl read; brightness DDC read-back moved off the press
+path (bus 9 `getvcp` takes about 6.1 s); lock keys from sysfs LEDs;
+subscription exits logged by topic and reason with a global budget; QML
+reconnect backoff; and the notifications topic now installs when the bus
+name is taken (dunst), which was the 2 s PeerClosed loop. The GPUI bar
+port has its first slice: daemon `bar-media` topic (`bar_media.rs`,
+single cava owner, subscriber-gated, backoff) and the shell-ui media
+segment (`bar.rs`), all behind `lifecycle::bar_enabled()`
+(`REDKU_SHELL_UI_BAR=1`), off by default. Still open: the remaining bar
+slices (clock, workspaces, tray, battery, panels, cutover), shell-ui RSS
+(about 144 MB anon, cause unmeasured; needs a display-side A/B before
+lazy windows), and the nightlight 2 s backend re-read.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,

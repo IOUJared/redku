@@ -21,6 +21,27 @@ with upstream in git; this file starts at the fork.
   /proc four times a second, the settings watcher uses inotify with a
   polling fallback, mousemap and wm watchers block on events, and
   notification popups stop re-shaping text every frame.
+- The bar's media widget no longer renders every vsync while music plays:
+  the title marquee, EQ bars and vinyl step on timers instead of infinite
+  animations, which on a 540 Hz panel cut the shell's playback CPU from
+  about a quarter of a core toward the paused level. The reactor stream
+  idles at 2 fps, vitals poll every 5 s when no panel shows them, and the
+  voxtype status poll runs one process instead of a bash pipeline.
+- shell-ui animations step at 16 ms instead of once per vsync (about 8x
+  fewer frames per popup on high-refresh outputs).
+- palette-bridge, the presence, lock-recovery, updates and backlight
+  watchers block on events instead of waking several times a second.
+- Volume keys compute the step in the shell daemon from a live level read
+  instead of a bash, jq and awk chain. Brightness keys no longer stall up
+  to 2 s on slow DDC monitors: the level is re-read in the background.
+  Caps and Num Lock read the keyboard LEDs instead of forking a query.
+- The notification history stays connected when another notification
+  daemon (such as dunst) owns the bus name, instead of reconnecting every
+  2 s and filling the shell log. Shell services back off reconnects up to
+  30 s.
+- An opt-in GPUI bar media segment (`REDKU_SHELL_UI_BAR=1` in the shell
+  daemon's environment) renders title and EQ from a new `bar-media` topic
+  only when a frame changes. Off by default; the QML bar is unchanged.
 
 ## 0.1.0
 
