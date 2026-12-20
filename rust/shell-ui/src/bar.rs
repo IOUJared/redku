@@ -4,10 +4,13 @@
 //! its marquee and EQ `Behavior`s on the vsync animation clock: while
 //! music plays, a `NumberAnimation` is always in flight, so the bar
 //! commits a frame per vsync per output (540 Hz on DP-1). This slice
-//! keeps the same arithmetic and holds but steps on an explicit
-//! 50 ms timer (20 fps marquee, QML speed 50 px/s) and binds EQ
-//! heights directly to feed frames. A view re-renders only when
-//! `apply_*` reports a change or a marquee step actually moved.
+//! keeps the same arithmetic and holds but steps on the shared
+//! 16 ms slide pacer (`spawn_slide_pacer`, process-wide pacing),
+//! cadence-gated to 50 ms steps in render (20 fps marquee, QML
+//! speed 50 px/s), and binds EQ heights directly to feed frames.
+//! A view re-renders when `apply_*` reports a change; while the
+//! marquee scrolls the pacer additionally notifies at 16 ms and
+//! only steps at 50 ms.
 //!
 //! Data sources:
 //! - `music` topic frames (daemon enrichment, `MusicFrame::to_value`):
@@ -31,7 +34,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, px, rgba, Context, Render, Window};
 use serde_json::Value;
@@ -299,11 +302,19 @@ pub fn simulate_feed(state: &mut BarMediaState, frames: &[Value]) -> u64 {
 pub type BarState = Rc<RefCell<BarMediaState>>;
 type ValueRx = Rc<std::sync::Mutex<mpsc::Receiver<Value>>>;
 
+/// How long one shared-pacer spawn animates the marquee before
+/// `poll` (driven by feed frames) renews it while still scrolling.
+const MARQUEE_PACER_WINDOW_MS: u64 = 1000;
+
 pub struct BarMediaView {
     state: BarState,
     music_rx: ValueRx,
     bar_rx: Option<ValueRx>,
     last_rev: u64,
+    /// Last marquee step instant (render-side cadence gate).
+    last_step: Option<Instant>,
+    /// Until when the current `spawn_slide_pacer` spawn is live.
+    pacer_until: Option<Instant>,
 }
 
 pub fn bar_enabled() -> bool {
@@ -339,29 +350,17 @@ impl BarMediaView {
         wake_hub: WakeHub,
     ) -> Self {
         let mut wake = wake_hub.subscribe();
-        let state_poll = state.clone();
-        let executor = cx.background_executor().clone();
+        // Frame arrivals only: marquee stepping is paced by the
+        // shared slide pacer (ANIM_PACE_MS notifies into render,
+        // cadence-gated there), never by a bar-local timer, so the
+        // pacing has exactly one mechanism process-wide. `poll`
+        // renews the pacer while the marquee scrolls.
         cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
             use futures::StreamExt;
             loop {
-                let delay = state_poll.borrow().marquee_deadline();
-                let executor = executor.clone();
-                let timer = async move {
-                    match delay {
-                        Some(d) => executor.timer(d).await,
-                        None => std::future::pending::<()>().await,
-                    }
-                };
-                let timer = Box::pin(timer);
-                let next = Box::pin(wake.next());
-                match futures::future::select(timer, next).await {
-                    futures::future::Either::Left((_, _)) => {}
-                    futures::future::Either::Right((item, _)) => {
-                        if item.is_none() {
-                            break;
-                        }
-                        while wake.try_recv().is_ok() {}
-                    }
+                match wake.next().await {
+                    Some(_) => while wake.try_recv().is_ok() {},
+                    None => break,
                 }
                 if this.update(cx, |view, cx| view.poll(cx)).is_err() {
                     break;
@@ -374,6 +373,8 @@ impl BarMediaView {
             music_rx,
             bar_rx,
             last_rev: 0,
+            last_step: None,
+            pacer_until: None,
         }
     }
 
@@ -395,6 +396,7 @@ impl BarMediaView {
                 }
             }
         }
+        let scrolling;
         {
             // Slice-level width estimate (12 px monospace ≈ 7.2 px per
             // char); the cutover must measure via the text system.
@@ -402,7 +404,20 @@ impl BarMediaView {
             let label = st.label();
             let est = label.chars().count() as f32 * 7.2;
             st.refresh_marquee(est, TITLE_CLIP_PX);
-            changed |= st.marquee_step();
+            scrolling = st.marquee_deadline().is_some();
+        }
+        // Shared pacing: while the marquee scrolls, keep one
+        // spawn_slide_pacer (ANIM_PACE_MS notifies) alive in
+        // MARQUEE_PACER_WINDOW_MS windows; render cadence-gates the
+        // actual steps to MARQUEE_STEP_MS. Feed frames (30 fps while
+        // playing) drive poll often enough to renew the window; a
+        // silent feed lets the marquee rest until the next frame.
+        if scrolling {
+            let now = Instant::now();
+            if self.pacer_until.map_or(true, |until| now >= until) {
+                crate::spawn_slide_pacer(cx, MARQUEE_PACER_WINDOW_MS);
+                self.pacer_until = Some(now + Duration::from_millis(MARQUEE_PACER_WINDOW_MS));
+            }
         }
         let rev = self.state.borrow().rev;
         if changed || rev != self.last_rev {
@@ -418,6 +433,20 @@ const ACCENT_COL: u32 = 0x7aa2f7ff;
 impl Render for BarMediaView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let mut state = self.state.borrow_mut();
+        // Pacer notifies arrive every ANIM_PACE_MS; step the marquee
+        // at most once per MARQUEE_STEP_MS so scroll speed and holds
+        // keep their QML timing (renders between steps redraw the
+        // same offset, bounded by the pacer, scroll phase only).
+        if state.marquee_deadline().is_some() {
+            let now = Instant::now();
+            let due = self.last_step.map_or(true, |t| {
+                now.duration_since(t) >= Duration::from_millis(MARQUEE_STEP_MS)
+            });
+            if due {
+                state.marquee_step();
+                self.last_step = Some(now);
+            }
+        }
         state.renders += 1;
         let label = state.label();
         if label.is_empty() {
@@ -602,6 +631,16 @@ mod tests {
             vsync_10s_dp1 >= gpui_worst * 10,
             "vsync {vsync_10s_dp1} must be >=10x GPUI renders {gpui_worst}"
         );
+    }
+
+    #[test]
+    fn marquee_paced_by_shared_anim_pacer() {
+        // The bar must ride the process-wide pacing mechanism
+        // (landed with frame pacing): ANIM_PACE_MS is the pacer's
+        // tick, and the marquee step gate sits on top of it.
+        assert_eq!(crate::ANIM_PACE_MS, 16);
+        assert!(MARQUEE_STEP_MS >= crate::ANIM_PACE_MS);
+        assert_eq!(MARQUEE_STEP_MS, 50);
     }
 
     #[test]
