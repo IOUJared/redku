@@ -117,25 +117,47 @@ async fn watch_auto_power_saver_with(pp: Arc<PowerProfilesState>) {
 
     reconcile(&pp, &mut a, &mut prev_ac, &mut first).await;
     loop {
-        tokio::select! {
-            sig = sig_rx.recv() => {
+        match wait_auto_profile_wake(&mut sig_rx, events_healthy, AUTO_PROFILE_RECONCILE).await {
+            AutoProfileWake::Signal(sig) => {
                 match sig {
                     Some((path, member)) => {
                         if !power_state_signal(Some((&path, &member))) {
                             continue;
                         }
                     }
-                    None => { events_healthy = false; }
+                    None => {
+                        events_healthy = false;
+                    }
                 }
                 reconcile(&pp, &mut a, &mut prev_ac, &mut first).await;
             }
-            _ = tokio::time::sleep(AUTO_PROFILE_RECONCILE) => {
+            AutoProfileWake::Timer => {
                 if events_healthy {
                     continue;
                 }
                 reconcile(&pp, &mut a, &mut prev_ac, &mut first).await;
             }
         }
+    }
+}
+
+enum AutoProfileWake {
+    Signal(Option<(String, String)>),
+    Timer,
+}
+
+/// Waits for the next UPower signal or the reconcile timer, whichever
+/// comes first. `events_healthy` gates the signal branch: a closed
+/// channel's recv resolves immediately, so an unguarded branch would
+/// win every round and starve the timer.
+async fn wait_auto_profile_wake(
+    sig_rx: &mut tokio::sync::mpsc::UnboundedReceiver<(String, String)>,
+    events_healthy: bool,
+    timeout: Duration,
+) -> AutoProfileWake {
+    tokio::select! {
+        sig = sig_rx.recv(), if events_healthy => AutoProfileWake::Signal(sig),
+        _ = tokio::time::sleep(timeout) => AutoProfileWake::Timer,
     }
 }
 
@@ -220,6 +242,31 @@ mod tests {
         );
         let mut disabled = AutoProfile::default();
         assert_eq!(disabled.step(false, true, "balanced", &saver), "");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn closed_signal_channel_parks_on_reconcile_timer() {
+        // No system bus: the sender is dropped before the loop starts.
+        // Each wake must come from the timer branch, never from the
+        // closed channel resolving immediately.
+        let (sig_tx, mut sig_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+        drop(sig_tx);
+        let mut healthy = false;
+        let mut timers = 0;
+        let started = std::time::Instant::now();
+        for _ in 0..3 {
+            match wait_auto_profile_wake(&mut sig_rx, healthy, Duration::from_millis(10)).await {
+                AutoProfileWake::Timer => timers += 1,
+                AutoProfileWake::Signal(None) => healthy = false,
+                AutoProfileWake::Signal(Some(_)) => panic!("unexpected signal on closed channel"),
+            }
+        }
+        assert_eq!(timers, 3, "closed channel won rounds instead of the timer");
+        assert!(
+            started.elapsed() >= Duration::from_millis(20),
+            "three 10 ms timer waits elapsed in {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
