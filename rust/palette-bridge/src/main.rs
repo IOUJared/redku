@@ -18,8 +18,7 @@ mod watch;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hub::PaletteHub;
 use preferences::PreferencesHub;
@@ -129,10 +128,15 @@ fn parse_flags() -> FlagOutcome {
     FlagOutcome::Run(Args { palette, listen })
 }
 
-static STOPPED: AtomicBool = AtomicBool::new(false);
+static STOP: OnceLock<watch::Stop> = OnceLock::new();
 
 extern "C" fn on_signal(_signal: i32) {
-    STOPPED.store(true, Ordering::SeqCst);
+    // `request` stores a flag and writes one byte to the wake pipe; both
+    // are async-signal-safe, and the pipe is what lets a blocked `poll`
+    // in the watcher/accept loops return immediately.
+    if let Some(stop) = STOP.get() {
+        stop.request();
+    }
 }
 
 extern "C" {
@@ -140,8 +144,9 @@ extern "C" {
 }
 
 fn install_signal_handlers() {
-    // SAFETY: `on_signal` is a plain extern "C" fn that only stores to an
-    // atomic; installing it for SIGINT/SIGTERM replaces the default kill.
+    // SAFETY: `on_signal` only stores to an atomic and writes one byte to
+    // the wake pipe, both async-signal-safe; installing it for
+    // SIGINT/SIGTERM replaces the default kill.
     unsafe {
         signal(2, on_signal as *const () as usize);
         signal(15, on_signal as *const () as usize);
@@ -160,6 +165,9 @@ fn main() -> ExitCode {
         .unwrap_or_else(|| home.join(".config"));
     let preferences_path = config.join("redku").join("ryogami.json");
 
+    let stop = STOP.get_or_init(|| {
+        watch::Stop::new().unwrap_or_else(|err| fatal(&format!("stop pipe: {err}")))
+    });
     let palette_hub = Arc::new(PaletteHub::new());
     // No palette yet is a box nobody has logged in to: the session writes
     // one on first login, and until then the endpoints answer
@@ -172,8 +180,7 @@ fn main() -> ExitCode {
         let watched = palette.clone();
         let reloaded = palette.clone();
         std::thread::spawn(move || {
-            if let Err(err) =
-                watch::watch_palette(&watched, &STOPPED, move || hub.read_file(&reloaded))
+            if let Err(err) = watch::watch_palette(&watched, stop, move || hub.read_file(&reloaded))
             {
                 fatal(&format!("palette watcher: {err}"));
             }
@@ -189,8 +196,7 @@ fn main() -> ExitCode {
         let watched = preferences_path.clone();
         let reloaded = preferences_path.clone();
         std::thread::spawn(move || {
-            if let Err(err) =
-                watch::watch_palette(&watched, &STOPPED, move || hub.read_file(&reloaded))
+            if let Err(err) = watch::watch_palette(&watched, stop, move || hub.read_file(&reloaded))
             {
                 log_line(&format!(
                     "preferences watcher unavailable; retaining current preferences: {err}"
@@ -208,7 +214,7 @@ fn main() -> ExitCode {
         std::net::TcpListener::bind(&bind_addr).unwrap_or_else(|err| fatal(&err.to_string()));
     install_signal_handlers();
     log_line(&format!("serving {} on http://{listen}", palette.display()));
-    match server::serve(listener, palette_hub, preferences_hub, &STOPPED) {
+    match server::serve(listener, palette_hub, preferences_hub, stop) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => fatal(&err),
     }

@@ -6,12 +6,26 @@
 
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::os::unix::io::AsRawFd;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::hub::{PaletteHub, Snapshot, SnapshotSource};
 use crate::preferences::PreferencesHub;
+use crate::watch::Stop;
+
+const POLLIN: i16 = 0x0001;
+
+#[repr(C)]
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
+extern "C" {
+    fn poll(fds: *mut PollFd, nfds: u64, timeout: i32) -> i32;
+}
 
 /// Maximum header block, as Go's server default.
 const MAX_HEADER_BYTES: usize = 1 << 20;
@@ -22,14 +36,18 @@ struct Routes {
     preferences: Arc<PreferencesHub>,
 }
 
-/// Accepts connections until `stop` is set. The listener is non-blocking so
-/// a signal lands promptly; each connection runs on its own thread.
+/// Accepts connections until `stop` is requested. `poll` blocks on the
+/// listener and the stop self-pipe together (no timeout), so an idle
+/// server never wakes; each connection runs on its own thread.
 pub fn serve(
     listener: TcpListener,
     palette: Arc<PaletteHub>,
     preferences: Arc<PreferencesHub>,
-    stop: &AtomicBool,
+    stop: &Stop,
 ) -> Result<(), String> {
+    // Non-blocking so the accept after a readable `poll` can never block
+    // shutdown if the pending connection was aborted in between; the
+    // `poll` is what blocks, never a timeout slice.
     listener
         .set_nonblocking(true)
         .map_err(|err| err.to_string())?;
@@ -37,18 +55,48 @@ pub fn serve(
         palette,
         preferences,
     });
+    let mut poll_fds = [
+        PollFd {
+            fd: listener.as_raw_fd(),
+            events: POLLIN,
+            revents: 0,
+        },
+        PollFd {
+            fd: stop.wake_fd(),
+            events: POLLIN,
+            revents: 0,
+        },
+    ];
     loop {
-        if stop.load(Ordering::SeqCst) {
+        if stop.is_stopped() {
             return Ok(());
+        }
+        poll_fds[0].revents = 0;
+        poll_fds[1].revents = 0;
+        // SAFETY: `poll_fds` is a valid two-element pollfd array; both fds
+        // stay open (owned by `listener` and `stop`) throughout.
+        let ready = unsafe { poll(poll_fds.as_mut_ptr(), 2, -1) };
+        if ready < 0 {
+            if stop.is_stopped() {
+                return Ok(());
+            }
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        if poll_fds[1].revents != 0 {
+            continue;
+        }
+        if poll_fds[0].revents == 0 {
+            continue;
         }
         match listener.accept() {
             Ok((stream, _)) => {
                 let routes = Arc::clone(&routes);
                 std::thread::spawn(move || handle_connection(stream, &routes));
             }
-            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => continue,
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(err) => return Err(err.to_string()),
         }
@@ -243,9 +291,9 @@ mod tests {
     use super::serve;
     use crate::hub::PaletteHub;
     use crate::preferences::PreferencesHub;
+    use crate::watch::Stop;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -254,7 +302,7 @@ mod tests {
 
     struct TestServer {
         addr: std::net::SocketAddr,
-        stop: Arc<AtomicBool>,
+        stop: Arc<Stop>,
         handle: Option<std::thread::JoinHandle<Result<(), String>>>,
         palette: Arc<PaletteHub>,
     }
@@ -264,7 +312,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let palette = Arc::new(PaletteHub::new());
         let preferences = Arc::new(PreferencesHub::new());
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(Stop::new().expect("stop pipe"));
         let flag = Arc::clone(&stop);
         let (p, q) = (Arc::clone(&palette), Arc::clone(&preferences));
         let handle = std::thread::spawn(move || serve(listener, p, q, &flag));
@@ -278,7 +326,7 @@ mod tests {
 
     impl TestServer {
         fn finish(mut self) {
-            self.stop.store(true, Ordering::SeqCst);
+            self.stop.request();
             if let Some(handle) = self.handle.take() {
                 let _ = handle.join();
             }

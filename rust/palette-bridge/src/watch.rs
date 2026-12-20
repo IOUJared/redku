@@ -52,6 +52,69 @@ extern "C" {
     fn inotify_add_watch(fd: i32, pathname: *const u8, mask: u32) -> i32;
     fn inotify_rm_watch(fd: i32, wd: u32) -> i32;
     fn poll(fds: *mut PollFd, nfds: u64, timeout: i32) -> i32;
+    fn pipe2(fds: *mut i32, flags: i32) -> i32;
+    fn close(fd: i32) -> i32;
+    fn write(fd: i32, buf: *const std::ffi::c_void, len: usize) -> isize;
+}
+
+/// Shutdown signal shared by the watcher and accept loops: an atomic flag
+/// for state checks plus a self-pipe so a blocked `poll` wakes at once
+/// instead of on a short slicing timeout. `request` only stores the flag
+/// and writes one byte, so it is safe to call from a signal handler.
+pub struct Stop {
+    flag: AtomicBool,
+    wake_read: i32,
+    wake_write: i32,
+}
+
+impl Stop {
+    pub fn new() -> std::io::Result<Stop> {
+        // SAFETY: `fds` is a valid two-element array for the call.
+        // O_CLOEXEC (0o2000000) keeps both ends out of any exec'd child;
+        // O_NONBLOCK (0o4000) makes the signal-handler write fail instead
+        // of blocking if the pipe is ever full. The read end is only
+        // ever polled, never read, so nonblocking reads change nothing.
+        let mut fds = [-1i32; 2];
+        if unsafe { pipe2(fds.as_mut_ptr(), 0o2004000) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Stop {
+            flag: AtomicBool::new(false),
+            wake_read: fds[0],
+            wake_write: fds[1],
+        })
+    }
+
+    pub fn request(&self) {
+        self.flag.store(true, Ordering::SeqCst);
+        // SAFETY: `wake_write` is a live pipe fd owned by this Stop and
+        // is O_NONBLOCK, so even a full pipe only makes the write fail
+        // (EAGAIN) instead of blocking the signal handler. The flag is
+        // set and every loop also checks it at the top.
+        let byte = [1u8; 1];
+        unsafe {
+            write(self.wake_write, byte.as_ptr().cast::<std::ffi::c_void>(), 1);
+        }
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+
+    /// Read end of the wake pipe, for inclusion in a `poll` set.
+    pub(crate) fn wake_fd(&self) -> i32 {
+        self.wake_read
+    }
+}
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        // SAFETY: both fds are owned by this Stop and closed exactly once.
+        unsafe {
+            close(self.wake_read);
+            close(self.wake_write);
+        }
+    }
 }
 
 fn errno() -> i32 {
@@ -111,7 +174,7 @@ struct PaletteWatch<R> {
 
 /// Watches `path`, calling `reload` whenever it may have changed, until
 /// `stop` is set. Reload errors are logged and the last valid value stands.
-pub fn watch_palette<R>(path: &Path, stop: &AtomicBool, reload: R) -> Result<(), String>
+pub fn watch_palette<R>(path: &Path, stop: &Stop, reload: R) -> Result<(), String>
 where
     R: FnMut() -> Result<(), String>,
 {
@@ -138,7 +201,7 @@ where
     watch.sync()?;
     let mut buffer = vec![0u8; 16 + 4096];
     'outer: loop {
-        if stop.load(Ordering::SeqCst) {
+        if stop.is_stopped() {
             return Ok(());
         }
         match wait_readable(&file, stop, RESYNC_INTERVAL) {
@@ -169,7 +232,7 @@ where
         if changed {
             watch.read();
         }
-        if stop.load(Ordering::SeqCst) {
+        if stop.is_stopped() {
             break 'outer;
         }
     }
@@ -183,30 +246,41 @@ enum WaitOutcome {
     Stopped,
 }
 
-/// Polls the inotify fd in short slices so `stop` is honoured promptly; the
-/// overall deadline preserves the Go resync cadence.
-fn wait_readable(file: &std::fs::File, stop: &AtomicBool, timeout: Duration) -> WaitOutcome {
+/// Polls the inotify fd until the resync deadline or a stop request; the
+/// stop self-pipe is in the poll set, so one poll blocks for the whole
+/// interval instead of waking every slice to re-check the flag.
+fn wait_readable(file: &std::fs::File, stop: &Stop, timeout: Duration) -> WaitOutcome {
     let deadline = Instant::now() + timeout;
-    let mut poll_fd = PollFd {
-        fd: file.as_raw_fd(),
-        events: POLLIN,
-        revents: 0,
-    };
+    let mut poll_fds = [
+        PollFd {
+            fd: file.as_raw_fd(),
+            events: POLLIN,
+            revents: 0,
+        },
+        PollFd {
+            fd: stop.wake_fd(),
+            events: POLLIN,
+            revents: 0,
+        },
+    ];
     loop {
-        if stop.load(Ordering::SeqCst) {
+        if stop.is_stopped() {
             return WaitOutcome::Stopped;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return WaitOutcome::Timeout;
         }
-        let slice = remaining.min(Duration::from_millis(100));
-        poll_fd.revents = 0;
-        // SAFETY: `poll_fd` is a valid single-element pollfd array for the
-        // call; the fd stays open (owned by `file`) throughout.
-        let ready = unsafe { poll(&mut poll_fd, 1, slice.as_millis() as i32) };
+        poll_fds[0].revents = 0;
+        poll_fds[1].revents = 0;
+        // SAFETY: `poll_fds` is a valid two-element pollfd array for the
+        // call; both fds stay open (owned by `file` and `stop`) throughout.
+        let ready = unsafe { poll(poll_fds.as_mut_ptr(), 2, remaining.as_millis() as i32) };
         if ready > 0 {
-            if poll_fd.revents & (POLLIN | POLLERR | POLLHUP) != 0 {
+            if poll_fds[1].revents & (POLLIN | POLLERR | POLLHUP) != 0 {
+                return WaitOutcome::Stopped;
+            }
+            if poll_fds[0].revents & (POLLIN | POLLERR | POLLHUP) != 0 {
                 return WaitOutcome::Readable;
             }
             continue;
@@ -396,11 +470,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::watch_palette;
+    use super::{watch_palette, Stop};
     use crate::hub::{PaletteHub, SnapshotSource};
     use crate::test_support;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -412,12 +485,12 @@ mod tests {
         br##"{"primary":"#333333","surface":"#112233","onSurface":"#ffffff"}"##;
 
     struct Watcher {
-        stop: Arc<AtomicBool>,
+        stop: Arc<Stop>,
         handle: Option<std::thread::JoinHandle<Result<(), String>>>,
     }
 
     fn start_watcher(path: &Path, hub: Arc<PaletteHub>) -> Watcher {
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(Stop::new().expect("stop pipe"));
         let flag = Arc::clone(&stop);
         let owned = path.to_path_buf();
         let reloaded = owned.clone();
@@ -432,7 +505,7 @@ mod tests {
 
     impl Watcher {
         fn finish(mut self) {
-            self.stop.store(true, Ordering::SeqCst);
+            self.stop.request();
             let handle = self.handle.take().expect("watcher handle");
             match handle.join() {
                 Ok(Ok(())) => {}
@@ -456,6 +529,56 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn stop_request_wakes_a_blocked_poll_promptly() {
+        use super::{PollFd, POLLIN};
+        let stop = Arc::new(Stop::new().expect("stop pipe"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let flag = Arc::clone(&stop);
+        std::thread::spawn(move || {
+            let mut poll_fd = PollFd {
+                fd: flag.wake_fd(),
+                events: POLLIN,
+                revents: 0,
+            };
+            // SAFETY: single-element pollfd array; the fd is owned by the
+            // Stop kept alive in `flag` for the duration of the call.
+            let ready = unsafe { super::poll(&mut poll_fd, 1, 60_000) };
+            let _ = tx.send((ready, poll_fd.revents));
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        stop.request();
+        let (ready, revents) = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("blocked poll did not wake on stop request");
+        assert_eq!(ready, 1, "poll ready count");
+        assert_ne!(revents & POLLIN, 0, "wake fd revents");
+        assert!(stop.is_stopped(), "flag after request");
+    }
+
+    #[test]
+    fn stop_wake_pipe_is_nonblocking_so_request_never_blocks() {
+        extern "C" {
+            fn fcntl(fd: i32, cmd: i32, arg: i32) -> i32;
+        }
+        const F_GETFL: i32 = 3;
+        const O_NONBLOCK: i32 = 0o4000;
+        let stop = Stop::new().expect("stop pipe");
+        for fd in [stop.wake_read, stop.wake_write] {
+            // SAFETY: `fd` is a live pipe end owned by `stop`.
+            let flags = unsafe { fcntl(fd, F_GETFL, 0) };
+            assert!(flags >= 0, "fcntl F_GETFL on wake fd {fd}");
+            assert_ne!(flags & O_NONBLOCK, 0, "wake fd {fd} must be O_NONBLOCK");
+        }
+        // The read end is never drained, so a full pipe must make further
+        // requests fail fast (EAGAIN), never block the caller; the signal
+        // handler is a caller. 200k requests overflow any pipe capacity.
+        for _ in 0..200_000 {
+            stop.request();
+        }
+        assert!(stop.is_stopped());
     }
 
     // Mirrors TestBridgeWaitsForAPaletteWrittenAfterStart (snapshot half).
