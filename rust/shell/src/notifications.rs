@@ -1487,7 +1487,10 @@ pub async fn start_notifications(daemon: &Daemon) -> Option<Arc<NotifShared>> {
         .await
     {
         Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {}
-        Ok(_) => {
+        // With DoNotQueue, a taken name arrives as Err(NameTaken), not
+        // as the Ok(Exists) reply: both mean another server (dunst on
+        // some boxes) holds the name, handled the same below.
+        Ok(_) | Err(zbus::Error::NameTaken) => {
             // Another server (dunst on some boxes) holds the name:
             // keep the object served and retry ownership in the
             // background so it lands cleanly if that holder exits.
@@ -2196,6 +2199,54 @@ mod tests {
         assert_eq!(history[0].body, "From Ada");
         assert_eq!(history[0].actions[0].key, "default");
         assert!(restarted.frame_value().is_empty());
+    }
+
+    #[tokio::test]
+    async fn name_taken_still_installs_notifications_topic() {
+        let Some((addr, _reap)) = throwaway_bus().await else {
+            return;
+        };
+        // Another server (dunst) already owns the well-known name.
+        let holder = zbus::connection::Builder::address(addr.as_str())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        holder
+            .request_name_with_flags(NOTIF_NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into())
+            .await
+            .unwrap();
+
+        // start_notifications connects to the session bus; point it at
+        // the throwaway bus and keep its cache inside the test temp dir.
+        let cache_home = temp_cache_dir("name-taken-home");
+        let saved: Vec<(&str, Option<String>)> = [
+            "DBUS_SESSION_BUS_ADDRESS",
+            "REDKU_NOTIFICATIONS_DAEMON",
+            "XDG_CACHE_HOME",
+        ]
+        .iter()
+        .map(|key| (*key, std::env::var(key).ok()))
+        .collect();
+        std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &addr);
+        std::env::set_var("REDKU_NOTIFICATIONS_DAEMON", "1");
+        std::env::set_var("XDG_CACHE_HOME", &cache_home);
+
+        let daemon = Daemon::new();
+        let started = start_notifications(&daemon).await;
+
+        for (key, value) in saved {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+
+        // zbus reports the taken name as Err(NameTaken); the topic must
+        // still install (with background ownership retry) instead of
+        // leaving subscribers looping on `err unknown topic`.
+        assert!(started.is_some(), "name held elsewhere still starts");
+        assert!(daemon.topic("notifications").is_some());
     }
 
     #[tokio::test]
