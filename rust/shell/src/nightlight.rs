@@ -1233,13 +1233,13 @@ async fn watch_power_sounds() {
     let mut cue = PowerCue::default();
     let mut dc = DeviceCue::default();
     // UPower signal stream (best effort; reconcile timer covers absence).
-    let (sig_tx, mut sig_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
-    let mut bus_events = crate::network::spawn_upower_signal_stream(sig_tx).await;
+    let (sig_tx, sig_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+    let bus_events = crate::network::spawn_upower_signal_stream(sig_tx).await;
     // USB uevent netlink thread (best effort).
-    let (usb_tx, mut usb_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-    let mut usb_events = spawn_usb_uevent_watcher(usb_tx);
+    let (usb_tx, usb_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let usb_events = spawn_usb_uevent_watcher(usb_tx);
 
-    loop {
+    power_sounds_loop(sig_rx, usb_rx, bus_events, usb_events, |bus, usb| {
         let now = civiltime::now_epoch_secs();
         for c in cue.step(&read_power_state(), now) {
             crate::media::sounds::play_sound(&c);
@@ -1256,19 +1256,32 @@ async fn watch_power_sounds() {
         } else {
             dc = DeviceCue::default();
         }
-        let wait = power_cue_wait(&cue, bus_events, usb_events, device_cues, now);
-        // Wait for the earliest of: signal, usb event, timer.
-        let mut slept = false;
-        if wait.is_zero() && !bus_events && !usb_events {
-            // Fully eventless: reconcile on the computed wait (5 min).
-            tokio::time::sleep(POWER_RECONCILE).await;
-            slept = true;
-        }
-        if slept {
-            continue;
-        }
+        power_cue_wait(&cue, bus, usb, device_cues, now)
+    })
+    .await;
+}
+
+/// The power-sounds wait loop. `step` runs one reconcile (power and
+/// device cues) and returns how long to wait before the next one when
+/// no event arrives first; the event flags say whether each channel
+/// is still a live source.
+async fn power_sounds_loop<F>(
+    mut sig_rx: tokio::sync::mpsc::UnboundedReceiver<(String, String)>,
+    mut usb_rx: tokio::sync::mpsc::UnboundedReceiver<()>,
+    mut bus_events: bool,
+    mut usb_events: bool,
+    mut step: F,
+) where
+    F: FnMut(bool, bool) -> Duration,
+{
+    loop {
+        let wait = step(bus_events, usb_events);
+        // Wait for the earliest of: signal, usb event, timer. The
+        // `if` preconditions matter: a closed channel's recv resolves
+        // immediately, so an unguarded branch would win every round
+        // and starve the timer, spinning the reconcile step.
         tokio::select! {
-            sig = sig_rx.recv() => {
+            sig = sig_rx.recv(), if bus_events => {
                 match sig {
                     Some((path, member)) => {
                         if !autoprofile::power_state_signal(Some((&path, &member))) {
@@ -1281,7 +1294,7 @@ async fn watch_power_sounds() {
                     None => { bus_events = false; }
                 }
             }
-            usb = usb_rx.recv() => {
+            usb = usb_rx.recv(), if usb_events => {
                 if usb.is_none() { usb_events = false; }
             }
             _ = tokio::time::sleep(if wait.is_zero() { POWER_RECONCILE } else { wait }) => {}
@@ -1793,6 +1806,41 @@ mod tests {
         cleanup(&f);
         let _ = topic;
         let _ = std::io::stdout().flush();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn power_sounds_loop_parks_when_event_channels_closed() {
+        use std::sync::atomic::AtomicU64;
+        // Both senders dropped at once: the no-system-bus rig case.
+        // The step count is bounded so a spinning loop fails the
+        // assert instead of hanging the test.
+        let (sig_tx, sig_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+        drop(sig_tx);
+        let (usb_tx, usb_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        drop(usb_tx);
+        let steps = std::sync::Arc::new(AtomicU64::new(0));
+        let counted = std::sync::Arc::clone(&steps);
+        let cue = PowerCue::default();
+        let handle = tokio::spawn(power_sounds_loop(
+            sig_rx,
+            usb_rx,
+            false,
+            false,
+            move |bus, usb| {
+                let n = counted.fetch_add(1, Ordering::SeqCst) + 1;
+                if n > 1000 {
+                    panic!("power sounds step spun {n} times with closed channels");
+                }
+                power_cue_wait(&cue, bus, usb, false, 0)
+            },
+        ));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        handle.abort();
+        let n = steps.load(Ordering::SeqCst);
+        assert!(
+            n <= 2,
+            "power sounds loop stepped {n} times in 200 ms with closed channels (reconcile is 300 s)"
+        );
     }
 
     #[test]
