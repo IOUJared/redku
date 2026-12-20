@@ -1320,6 +1320,12 @@ PanelWindow {
                 // workspace draws a pill 4px wider than its implicitWidth on each
                 // side; pad its slot symmetrically so inter-group gaps stay uniform.
                 readonly property int pad: (slot.gid === "G2" ? barSlot.root.wsPillPad : 0) + barSlot.root.widgetPad(slot.gid)
+                // GPUI-owned under the gate: the widget loads (so the
+                // slot keeps its width and neighbours do not shift
+                // into it, exactly like the kept clockSlot width)
+                // but never renders; the GPUI window draws there.
+                readonly property bool gpuiReserved: Svc.Config.styleOwnsBar
+                    && (slot.gid === "G2" || slot.gid === "G9")
                 readonly property var contentItem: ldr.item
                 readonly property bool hasContent: occupied && Math.round(ldr.implicitWidth) > 0.5
                 readonly property real contentLeftInset: contentItem
@@ -1413,6 +1419,7 @@ PanelWindow {
                     radius: barSlot.root.widgetRadius(slot.gid)
                     clip: true
                     visible: slot.occupied && slot.hasContent && slot.autoShown
+                        && !slot.gpuiReserved
                         && (barSlot.root.widgetHasFill(slot.gid)
                             || barSlot.root.widgetHasBorder(slot.gid))
                     color: connectedFillContour
@@ -1744,7 +1751,8 @@ PanelWindow {
                     id: ldr
                     x: slot.pad
                     anchors.verticalCenter: parent.verticalCenter
-                    sourceComponent: (!slot.occupied || !barSlot.groupOn(slot.gid)) ? null
+                    visible: !slot.gpuiReserved
+                    sourceComponent: (!slot.occupied || (!barSlot.groupOn(slot.gid) && !slot.gpuiReserved)) ? null
                         : (slot.isPlugin ? pluginHostComp : barSlot.registry[slot.gid])
                     // dim the original while its ghost is being dragged
                     opacity: (barSlot.dragItem === ldr && barSlot.dragActive) ? 0.25 : 1.0

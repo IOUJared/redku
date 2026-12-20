@@ -1,0 +1,845 @@
+//! Pure qsbar slot geometry, ported from the QML bar (`BarSlot.qml` +
+//! `Theme.qml` tokens). The GPUI bar segments are separate layer
+//! windows, so their on-screen rects are computed here from the same
+//! inputs the QML row layout uses: bar edge/gaps/scale, the layout
+//! document, per-widget visibility, separators, per-widget pads and
+//! each widget's implicit width. Windows are created with exclusive
+//! zone -1 on the overlay layer so they land in the strip the QML bar
+//! reserves instead of below its exclusive zone.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::Value;
+
+/// Catalogue order and gid/visibility mapping from
+/// `barstyles/qsbar/core/widgets.json` (id, gid, visKey).
+pub const CATALOG: [(&str, &str, Option<&str>); 13] = [
+    ("launcher", "G1", None),
+    ("workspaces", "G2", None),
+    ("status", "G3", Some("status")),
+    ("vitals", "G20", Some("vitals")),
+    ("volume", "G6", Some("volume")),
+    ("clock", "G8", None),
+    ("media", "G9", Some("mpris")),
+    ("quick", "G10", Some("quick")),
+    ("network", "G11", Some("network")),
+    ("power", "G14", Some("power")),
+    ("bluetooth", "G15", Some("bluetooth")),
+    ("storage", "G18", Some("storage")),
+    ("layout", "G19", Some("layout")),
+];
+
+/// QML `Theme` mod defaults for widgets the settings frame omits.
+fn default_visible(id: &str) -> bool {
+    !matches!(id, "power" | "bluetooth")
+}
+
+pub fn gid_of(id: &str) -> Option<&'static str> {
+    CATALOG
+        .iter()
+        .find(|(i, _, _)| *i == id)
+        .map(|(_, g, _)| *g)
+}
+
+/// G8 centre-group content widths (weather/clock/date/indicators),
+/// the inputs behind the in-G8 clock slot position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct G8Widths {
+    pub weather: f32,
+    pub clock: f32,
+    pub date: f32,
+    pub icons: f32,
+    pub show_weather: bool,
+    pub show_date: bool,
+    pub show_icons: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GeomSettings {
+    pub top: bool,
+    pub scale: f32,
+    pub gap_top: i32,
+    pub gap_bottom: i32,
+    pub gap_left: i32,
+    pub gap_right: i32,
+    pub auto_hide: bool,
+    /// Full/islands shells stretch across the output; compact shells
+    /// (fit/dock/notch) centre a content-width surface and are not
+    /// modelled (callers fall back to the legacy placement).
+    pub stretch: bool,
+    pub islands: bool,
+    /// Raw layout ids from `qsbar.layout` (normalised in `slot_rects`).
+    pub left: Vec<String>,
+    pub center: Vec<String>,
+    pub right: Vec<String>,
+    /// Widget id -> on/off (catalogue visKey applied).
+    pub visible: HashMap<String, bool>,
+    /// Gids with a separator after them (`qsbar.barSeps`).
+    pub seps: HashSet<String>,
+    /// Gid -> `widgetGeom` pad.
+    pub pads: HashMap<String, i32>,
+    /// Widget id -> implicit width (see `default_widths`).
+    pub widths: HashMap<String, f32>,
+    /// Gids in `qsbar.iconOnlyGids`.
+    pub icon_only: HashSet<String>,
+    pub mpris_title_width: f32,
+    pub mpris_full: bool,
+    pub launcher_mode_text: bool,
+    pub launcher_text: String,
+    pub launcher_icon: String,
+    pub g8: G8Widths,
+}
+
+impl GeomSettings {
+    pub fn is_visible(&self, id: &str) -> bool {
+        self.visible
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| default_visible(id))
+    }
+    pub fn width_of(&self, id: &str) -> f32 {
+        self.widths.get(id).copied().unwrap_or(0.0)
+    }
+    pub fn pad_of(&self, gid: &str) -> i32 {
+        self.pads.get(gid).copied().unwrap_or(0)
+    }
+    pub fn gap_lead(&self) -> i32 {
+        if self.top {
+            self.gap_top
+        } else {
+            self.gap_bottom
+        }
+    }
+}
+
+/// On-screen rect of one bar segment window (output-relative px).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlotRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarSlots {
+    pub workspaces: Option<SlotRect>,
+    pub media: Option<SlotRect>,
+    pub clock: Option<SlotRect>,
+    pub strip_h: f32,
+    pub gap_lead: f32,
+}
+
+/// `Theme.v2BarHeight`: `Math.round(33 * barScale)`.
+pub fn strip_height(scale: f32) -> f32 {
+    (33.0 * scale).round()
+}
+
+/// JetBrainsMono advance at `px` is 0.6em per char; QML letter
+/// spacing lands between characters. This is the width `Text`
+/// reports as implicitWidth for the bar's mono labels.
+pub fn mono_width(text: &str, px: f32, letter_spacing: f32) -> f32 {
+    let n = text.chars().count() as f32;
+    if n == 0.0 {
+        return 0.0;
+    }
+    n * px * 0.6 + (n - 1.0).max(0.0) * letter_spacing
+}
+
+const WIDGET_SPACING: f32 = 6.0;
+const SEP_W: f32 = 15.0;
+const SECTION_SPACING: f32 = 8.0;
+const CENTER_GAP: f32 = 12.0;
+const ROW_MARGIN: f32 = 5.0;
+const ISLANDS_PAD: f32 = 8.0;
+
+/// `Theme._normalizeLayout`: stored ids in order (eligible, deduped),
+/// then every missing catalogue id appended to the right lane.
+/// Plugins are not modelled (no plugin ids in the catalogue).
+fn normalize_layout(s: &GeomSettings) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let mut out: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut used: HashSet<&str> = HashSet::new();
+    for (lane, ids) in out.iter_mut().zip([&s.left, &s.center, &s.right]) {
+        for id in ids.iter() {
+            if gid_of(id).is_some() && used.insert(id.as_str()) {
+                lane.push(id.clone());
+            }
+        }
+    }
+    for (id, _, _) in CATALOG {
+        if used.insert(id) {
+            out[2].push(id.to_string());
+        }
+    }
+    (out[0].clone(), out[1].clone(), out[2].clone())
+}
+
+struct SlotInfo {
+    id: String,
+    x: f32,
+    width: f32,
+}
+
+/// One SlotRow lane (`BarSlot.qml` SlotRow + delegate): visible slots
+/// only, each `round(implicitWidth) + 2*pad + (sepAfter ? 15 : 0)`,
+/// laid out with 6px spacing from `row_x`.
+fn layout_row(ids: &[String], s: &GeomSettings, row_x: f32) -> (Vec<SlotInfo>, f32) {
+    let mut slots = Vec::new();
+    let mut x = row_x;
+    for id in ids {
+        if !s.is_visible(id) {
+            continue;
+        }
+        let raw = s.width_of(id);
+        if raw.round() <= 0.5 {
+            continue;
+        }
+        let gid = gid_of(id).unwrap_or("");
+        let mut w = raw.round() + 2.0 * s.pad_of(gid) as f32;
+        if s.seps.contains(gid) {
+            w += SEP_W;
+        }
+        slots.push(SlotInfo {
+            id: id.clone(),
+            x,
+            width: w,
+        });
+        x += w + WIDGET_SPACING;
+    }
+    let total = if slots.is_empty() {
+        0.0
+    } else {
+        x - row_x - WIDGET_SPACING
+    };
+    (slots, total)
+}
+
+fn find_rect(slots: &[SlotInfo], id: &str, y: f32, h: f32) -> Option<SlotRect> {
+    slots.iter().find(|s| s.id == id).map(|s| SlotRect {
+        x: s.x,
+        y,
+        width: s.width,
+        height: h,
+    })
+}
+
+/// Slot rects for the three GPUI-owned segments on one output.
+/// Windows span the full strip height so their content centres
+/// exactly like the QML widgets (28px tall, centred in the strip).
+/// Returns `None` for compact shells (see `GeomSettings.stretch`).
+pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<BarSlots> {
+    if !s.stretch {
+        return None;
+    }
+    let strip_h = strip_height(s.scale);
+    let lead = s.gap_lead() as f32;
+    let island_x = s.gap_left as f32;
+    let island_w = (display_w - s.gap_left as f32 - s.gap_right as f32).max(1.0);
+    let row_inset = if s.islands {
+        ROW_MARGIN + ISLANDS_PAD
+    } else {
+        ROW_MARGIN
+    };
+    let island_y = if s.top {
+        lead
+    } else {
+        display_h - strip_h - lead
+    };
+
+    let (left_ids, center_ids, right_ids) = normalize_layout(s);
+    let (left_slots, left_total) = layout_row(&left_ids, s, island_x + row_inset);
+    let (_, right_total) = layout_row(&right_ids, s, 0.0);
+    let right_x = island_x + island_w - row_inset - right_total;
+    let (right_slots, _) = layout_row(&right_ids, s, right_x);
+
+    // Centre lane: the clock id carries the whole G8 group width
+    // (inner row + 18px of insets, `compCenter.implicitWidth`).
+    let g8 = &s.g8;
+    let mut inner = 0.0f32;
+    let mut inner_n = 0usize;
+    if g8.show_weather {
+        inner += g8.weather;
+        inner_n += 1;
+    }
+    inner += g8.clock;
+    inner_n += 1;
+    if g8.show_date {
+        inner += g8.date;
+        inner_n += 1;
+    }
+    if g8.show_icons && g8.icons > 0.5 {
+        inner += g8.icons;
+        inner_n += 1;
+    }
+    if inner_n > 1 {
+        inner += SECTION_SPACING * (inner_n - 1) as f32;
+    }
+    let g8_width = inner.round() + 18.0;
+    let inner_offset = ((g8_width - inner) / 2.0).round();
+
+    let mut center_settings = s.clone();
+    center_settings.widths.insert("clock".to_string(), g8_width);
+    let (_, center_total) = layout_row(&center_ids, &center_settings, 0.0);
+    // The centre row is clamped between the side rows (island
+    // centerTargetX), falling back to the screen-clamped ideal.
+    let ideal = island_x + ((island_w - center_total) / 2.0).round();
+    let min_x = island_x + row_inset + left_total + CENTER_GAP;
+    let max_x = right_x - CENTER_GAP - center_total;
+    let center_x = if max_x < min_x {
+        ideal.clamp(
+            island_x + 4.0,
+            (island_x + island_w - center_total - 4.0).max(island_x + 4.0),
+        )
+    } else {
+        ideal.clamp(min_x, max_x)
+    };
+    let (center_slots, _) = layout_row(&center_ids, &center_settings, center_x);
+
+    // Clock slot inside G8: after the G8 left inset (the inner row
+    // offset), the weather item and one section gap when shown.
+    // The clockSlot width is kept in QML under the gate, so its
+    // slot rect is the ClockWidget's own implicit width.
+    let clock = center_slots.iter().find(|sl| sl.id == "clock").map(|sl| {
+        let mut x = sl.x + s.pad_of("G8") as f32 + inner_offset;
+        if g8.show_weather {
+            x += g8.weather + SECTION_SPACING;
+        }
+        SlotRect {
+            x,
+            y: island_y,
+            width: g8.clock,
+            height: strip_h,
+        }
+    });
+
+    Some(BarSlots {
+        workspaces: find_rect(&left_slots, "workspaces", island_y, strip_h),
+        media: find_rect(&right_slots, "media", island_y, strip_h),
+        clock,
+        strip_h,
+        gap_lead: lead,
+    })
+}
+
+/// Representative implicit widths per widget id, from the QML widget
+/// formulas. Material icon glyphs advance 1em (proven by the rig
+/// pitch measurements: 13px icons pitch 17 with 4px spacing);
+/// mono labels advance 0.6em/char, so only character counts of the
+/// dynamic labels matter. Those counts are the rig-measured idle
+/// values (storage `70%`, mem `9 GB`, cpu `5%`): the QML slot itself
+/// shifts by one character (7px) when a digit changes, which a
+/// fixed GPUI window cannot track.
+pub fn default_widths(s: &GeomSettings) -> HashMap<String, f32> {
+    let mut w: HashMap<String, f32> = HashMap::new();
+    let icon_only = |gid: &str| s.icon_only.contains(gid);
+    // LauncherWidget: logo implicit + 12px logoPadding.
+    let launcher = if s.launcher_mode_text {
+        mono_width(&s.launcher_text.to_uppercase(), 12.0, 2.0) + 12.0
+    } else {
+        let size = match s.launcher_icon.as_str() {
+            "arch" => 17.0,
+            "dragon" => 16.0,
+            "redku" => 15.0,
+            _ => 16.0,
+        };
+        size + 12.0
+    };
+    w.insert("launcher".to_string(), launcher);
+    // Workspaces: allocated at the fixed 10-pill maximum (active
+    // mode count varies and GPUI windows do not resize; content
+    // aligns at the slot's left edge).
+    w.insert(
+        "workspaces".to_string(),
+        10.0 * crate::bar_workspaces::PILL_CELL_W + 9.0 * crate::bar_workspaces::PILL_SPACING,
+    );
+    // AudioWidget: icon 15 + 4 + percent text + 18.
+    w.insert(
+        "volume".to_string(),
+        if s.is_visible("volume") {
+            15.0 + 4.0 + mono_width("100%", 12.0, 0.0) + 18.0
+        } else {
+            0.0
+        },
+    );
+    // MprisWidget: default row 3*13 icons + 4*4 spacing + title +
+    // 16 EQ + 18; full row is the fixed 144px muse core + 18.
+    let media = if !s.is_visible("media") {
+        0.0
+    } else if s.mpris_full {
+        144.0 + 18.0
+    } else {
+        39.0 + 16.0 + s.mpris_title_width + 16.0 + 18.0
+    };
+    w.insert("media".to_string(), media);
+    w.insert(
+        "storage".to_string(),
+        if s.is_visible("storage") {
+            15.0 + 4.0 + mono_width("99%", 12.0, 0.0) + 18.0
+        } else {
+            0.0
+        },
+    );
+    w.insert(
+        "bluetooth".to_string(),
+        if s.is_visible("bluetooth") {
+            14.0 + 18.0
+        } else {
+            0.0
+        },
+    );
+    // NetworkWidget: icon only when icon-only, else icon + SSID
+    // (capped 88) + traffic meter 16, plus 18.
+    let network = if !s.is_visible("network") {
+        0.0
+    } else if icon_only("G11") {
+        15.0 + 18.0
+    } else {
+        15.0 + 4.0 + 88.0 + 4.0 + 16.0 + 18.0
+    };
+    w.insert("network".to_string(), network);
+    // Status group: no tray items assumed (tray row 0), notif 26,
+    // 4 spacing, 2*5 group padding.
+    w.insert(
+        "status".to_string(),
+        if s.is_visible("status") {
+            26.0 + 4.0 + 10.0
+        } else {
+            0.0
+        },
+    );
+    // Vitals: mem (16 ring + 4 + label + 18) + 4 + cpu (15 + 4 +
+    // label + 18); icon-only drops the labels.
+    let vitals = if !s.is_visible("vitals") {
+        0.0
+    } else if icon_only("G20") {
+        (16.0 + 18.0) + 4.0 + (15.0 + 18.0)
+    } else {
+        (16.0 + 4.0 + mono_width("9 GB", 12.0, 0.0) + 18.0)
+            + 4.0
+            + (15.0 + 4.0 + mono_width("9%", 12.0, 0.0) + 18.0)
+    };
+    w.insert("vitals".to_string(), vitals);
+    // Quick group: three 22px cells + 2px cluster spacing + 2*5 pad.
+    w.insert(
+        "quick".to_string(),
+        if s.is_visible("quick") {
+            22.0 * 3.0 + 2.0 * 2.0 + 10.0
+        } else {
+            0.0
+        },
+    );
+    w.insert(
+        "power".to_string(),
+        if s.is_visible("power") {
+            8.0 + 18.0
+        } else {
+            0.0
+        },
+    );
+    let layout = if !s.is_visible("layout") {
+        0.0
+    } else if icon_only("G19") {
+        15.0 + 18.0
+    } else {
+        15.0 + 4.0 + mono_width("US", 12.0, 0.0) + 18.0
+    };
+    w.insert("layout".to_string(), layout);
+    w.insert("clock".to_string(), s.g8.clock);
+    w
+}
+
+fn clamp_gap(v: &Value) -> i32 {
+    v.as_i64().unwrap_or(0).clamp(-12, 64) as i32
+}
+
+fn clamp_scale(v: &Value) -> f32 {
+    let n = v.as_f64().unwrap_or(1.0);
+    if !n.is_finite() {
+        return 1.0;
+    }
+    ((n.clamp(1.0, 2.0) * 10.0).round() / 10.0) as f32
+}
+
+fn str_list(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Parse a daemon `settings` frame's `qsbar` object into geometry
+/// settings (Theme.qml `applyStudioSettings` ingestion), filling
+/// the width table from `default_widths`.
+pub fn settings_from_frame(
+    frame: &Value,
+    epoch_secs: i64,
+    tz_offset_secs: i32,
+    is24h: bool,
+) -> GeomSettings {
+    let q = frame.get("qsbar").cloned().unwrap_or(Value::Null);
+    let get = |k: &str| q.get(k);
+    let shell = get("barShellStyle")
+        .and_then(Value::as_str)
+        .unwrap_or("full");
+    let widgets_frame = get("widgets").cloned().unwrap_or(Value::Null);
+    let mut visible = HashMap::new();
+    for (id, _, vis) in CATALOG {
+        if let Some(key) = vis {
+            let on = widgets_frame
+                .get(key)
+                .and_then(Value::as_bool)
+                .unwrap_or_else(|| default_visible(id));
+            visible.insert(id.to_string(), on);
+        }
+    }
+    let weather_on = widgets_frame
+        .get("weather")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let mut pads = HashMap::new();
+    if let Some(obj) = get("widgetGeom").and_then(Value::as_object) {
+        for (gid, g) in obj {
+            if let Some(p) = g.get("pad").and_then(Value::as_i64) {
+                pads.insert(gid.clone(), p as i32);
+            }
+        }
+    }
+    let clock_text = crate::bar_clock::format_clock(epoch_secs, tz_offset_secs, is24h);
+    let mut s = GeomSettings {
+        top: get("barPosition").and_then(Value::as_str) != Some("bottom"),
+        scale: get("barScale").map(clamp_scale).unwrap_or(1.0),
+        gap_top: get("barGapTop").map(clamp_gap).unwrap_or(3),
+        gap_bottom: get("barGapBottom").map(clamp_gap).unwrap_or(0),
+        gap_left: get("barGapLeft").map(clamp_gap).unwrap_or(0),
+        gap_right: get("barGapRight").map(clamp_gap).unwrap_or(0),
+        auto_hide: get("barAutoHide").and_then(Value::as_bool).unwrap_or(false),
+        stretch: shell == "full" || shell == "islands",
+        islands: shell == "islands",
+        left: str_list(get("layout").and_then(|l| l.get("left"))),
+        center: str_list(get("layout").and_then(|l| l.get("center"))),
+        right: str_list(get("layout").and_then(|l| l.get("right"))),
+        visible,
+        seps: str_list(get("barSeps")).into_iter().collect(),
+        pads,
+        widths: HashMap::new(),
+        icon_only: str_list(get("iconOnlyGids")).into_iter().collect(),
+        mpris_title_width: {
+            let n = get("mprisTitleWidth")
+                .and_then(Value::as_f64)
+                .unwrap_or(88.0);
+            if n.is_finite() {
+                n.clamp(88.0, 400.0).round() as f32
+            } else {
+                88.0
+            }
+        },
+        mpris_full: get("mprisBarStyle").and_then(Value::as_str) == Some("full"),
+        launcher_mode_text: get("launcherLogoMode").and_then(Value::as_str) != Some("icon"),
+        launcher_text: get("launcherLogoText")
+            .and_then(Value::as_str)
+            .unwrap_or("redku")
+            .to_string(),
+        launcher_icon: get("launcherLogoIcon")
+            .and_then(Value::as_str)
+            .unwrap_or("redku")
+            .to_string(),
+        g8: G8Widths {
+            // WeatherWidget at 14px: nerd glyph (0.6em) + 4 + temp
+            // (representative 4-char mono temp, e.g. `72°F`).
+            weather: 14.0 * 0.6 + 4.0 + mono_width("72°F", 12.0, 0.0),
+            clock: mono_width(&clock_text, 12.0, 1.0),
+            date: date_label_width(epoch_secs, tz_offset_secs),
+            // One active 20px indicator cell plus one 4px row
+            // gap (rig-measured against the QML centre row: the
+            // G8 separator lands at x=1387 only with icons=24).
+            icons: 24.0,
+            show_weather: weather_on,
+            show_date: true,
+            show_icons: true,
+        },
+    };
+    s.widths = default_widths(&s);
+    s
+}
+
+/// (year, month, day) for days since the Unix epoch (Hinnant civil).
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Width of the G8 date label (`Sat 19` at 10px, letter spacing 0.5).
+pub fn date_label_width(epoch_secs: i64, tz_offset_secs: i32) -> f32 {
+    let local = epoch_secs + tz_offset_secs as i64;
+    let days = local.div_euclid(86_400);
+    // 1970-01-01 was a Thursday; index 0 = Sunday.
+    let weekday =
+        ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][((days + 4).rem_euclid(7)) as usize];
+    let (_, _, day) = civil_from_days(days);
+    mono_width(&format!("{weekday} {day}"), 10.0, 0.5)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user_settings() -> GeomSettings {
+        // The live qsbar config (shell.json, read-only at design
+        // time): top bar, scale 1, all gaps 0, full shell, layout
+        // left launcher/workspaces/volume, centre clock, right
+        // media/quick/power/storage/bluetooth/network/layout/
+        // status/vitals; quick/power/layout off, the rest on;
+        // separators after G1/G2/G8/G11/G18. Widths are the QML
+        // implicit widths derived in `default_widths` (launcher 56
+        // measured off the rig screenshot's G1 fill surface,
+        // workspaces allocated at the 10-pill max, media
+        // 116+89, and the G8 pieces 41/65/39/24 summing to the
+        // measured centre geometry).
+        let mut visible = HashMap::new();
+        for id in [
+            "launcher",
+            "workspaces",
+            "clock",
+            "media",
+            "storage",
+            "bluetooth",
+            "network",
+            "status",
+            "vitals",
+            "volume",
+            "weather",
+        ] {
+            visible.insert(id.to_string(), true);
+        }
+        for id in ["quick", "power", "layout"] {
+            visible.insert(id.to_string(), false);
+        }
+        let mut widths = HashMap::new();
+        for (id, w) in [
+            ("launcher", 56.0),
+            ("workspaces", 265.0),
+            ("volume", 46.0),
+            ("media", 205.0),
+            ("storage", 59.0),
+            ("bluetooth", 32.0),
+            ("network", 33.0),
+            ("status", 40.0),
+            ("vitals", 122.0),
+            ("quick", 0.0),
+            ("power", 0.0),
+            ("layout", 0.0),
+        ] {
+            widths.insert(id.to_string(), w);
+        }
+        GeomSettings {
+            top: true,
+            scale: 1.0,
+            gap_top: 0,
+            gap_bottom: 0,
+            gap_left: 0,
+            gap_right: 0,
+            auto_hide: false,
+            stretch: true,
+            islands: false,
+            left: ["launcher", "workspaces", "volume"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            center: ["clock"].iter().map(|s| s.to_string()).collect(),
+            right: [
+                "media",
+                "quick",
+                "power",
+                "storage",
+                "bluetooth",
+                "network",
+                "layout",
+                "status",
+                "vitals",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+            visible,
+            seps: ["G8", "G2", "G1", "G18", "G11"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            pads: HashMap::new(),
+            widths,
+            icon_only: ["G15", "G11"].iter().map(|s| s.to_string()).collect(),
+            mpris_title_width: 116.0,
+            mpris_full: false,
+            launcher_mode_text: true,
+            launcher_text: "redku".to_string(),
+            launcher_icon: "redku".to_string(),
+            g8: G8Widths {
+                weather: 41.0,
+                clock: 65.0,
+                date: 39.0,
+                icons: 24.0,
+                show_weather: true,
+                show_date: true,
+                show_icons: true,
+            },
+        }
+    }
+
+    #[test]
+    fn golden_user_config_top_2560x1440() {
+        // Derived from BarSlot.qml for the live config:
+        // strip 33 at y=0 (gapLead 0), rowInset 5, widget spacing 6,
+        // separator adds 15 to its slot.
+        // Left: launcher slot 56+15=71 at x5; workspaces slot at
+        // 5+71+6=82, width 265+15=280 (10-pill allocation).
+        // Centre: G8 inner 41+65+39+24+3*8=193, +18=211, plus
+        // the G8 separator 15 = 226 wide centre row, centred at
+        // round((2560-226)/2)=1167; clock inside G8 at
+        // +9 (inset) +41 (weather) +8 (section spacing) = 1225
+        // (rig clock ink starts 1228, divider at 1387).
+        // Right: slots media205, storage59+15, bluetooth32,
+        // network33+15, status40, vitals122 = 521 + 5*6 spacing
+        // = 551; row x = 2560-5-551 = 2004, media first at 2004.
+        let s = slot_rects(2560.0, 1440.0, &user_settings()).expect("stretch shell");
+        assert_eq!(s.strip_h, 33.0);
+        assert_eq!(s.gap_lead, 0.0);
+        assert_eq!(
+            s.workspaces,
+            Some(SlotRect {
+                x: 82.0,
+                y: 0.0,
+                width: 280.0,
+                height: 33.0
+            })
+        );
+        assert_eq!(
+            s.clock,
+            Some(SlotRect {
+                x: 1225.0,
+                y: 0.0,
+                width: 65.0,
+                height: 33.0
+            })
+        );
+        assert_eq!(
+            s.media,
+            Some(SlotRect {
+                x: 2004.0,
+                y: 0.0,
+                width: 205.0,
+                height: 33.0
+            })
+        );
+    }
+
+    #[test]
+    fn golden_bottom_bar_and_scale() {
+        // Bottom edge mirrors top: strip sits at
+        // display_h - strip_h - gapLead; x geometry is unchanged.
+        // Scale 1.5: strip = round(33*1.5)=50, y=1440-50-4=1386
+        // with barGapBottom=4 (the lead gap at the bottom edge).
+        let mut cfg = user_settings();
+        cfg.top = false;
+        cfg.gap_bottom = 4;
+        let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
+        assert_eq!(s.gap_lead, 4.0);
+        assert_eq!(s.workspaces.expect("ws").y, 1403.0);
+        assert_eq!(s.clock.expect("clock").y, 1403.0);
+        assert_eq!(s.media.expect("media").y, 1403.0);
+        assert_eq!(s.media.expect("media").x, 2004.0);
+        cfg.scale = 1.5;
+        let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
+        assert_eq!(s.strip_h, 50.0);
+        assert_eq!(s.workspaces.expect("ws").y, 1386.0);
+        assert_eq!(s.workspaces.expect("ws").height, 50.0);
+    }
+
+    #[test]
+    fn centre_clamps_between_rows_on_narrow() {
+        // 400px wide: ideal centre 95 cannot fit between a 100px
+        // left row and a 100px right row, so QML falls back to the
+        // screen-clamped ideal (island centerTargetX): clock at
+        // 95+9+41+8 = 153.
+        let mut cfg = user_settings();
+        cfg.left = ["launcher"].iter().map(|s| s.to_string()).collect();
+        cfg.right = ["media"].iter().map(|s| s.to_string()).collect();
+        cfg.widths.insert("launcher".to_string(), 100.0);
+        cfg.widths.insert("media".to_string(), 100.0);
+        cfg.seps.clear();
+        let s = slot_rects(400.0, 800.0, &cfg).expect("stretch shell");
+        assert_eq!(s.clock.expect("clock").x, 153.0);
+        // Workspaces not in layout: no rect.
+        assert_eq!(s.workspaces, None);
+    }
+
+    #[test]
+    fn compact_shell_not_modelled() {
+        let mut cfg = user_settings();
+        cfg.stretch = false;
+        assert!(slot_rects(2560.0, 1440.0, &cfg).is_none());
+    }
+
+    #[test]
+    fn mono_and_date_widths_match_qml_text() {
+        // PyQt-measured JetBrainsMono advances at 12px: 7.2/char.
+        assert_eq!(mono_width("REDKU", 12.0, 2.0), 44.0); // 36 + 4*2
+        assert!((mono_width("11:36 PM", 12.0, 1.0) - 64.6).abs() < 0.01); // 57.6 + 7*1
+        assert_eq!(mono_width("", 12.0, 1.0), 0.0);
+        // Sat 19 Dec 2026, 23:36 at UTC-6.
+        assert_eq!(date_label_width(1797744960, -21600), 38.5);
+    }
+
+    #[test]
+    fn settings_frame_parses_user_qsbar() {
+        let frame = serde_json::json!({
+            "qsbar": {
+                "barPosition": "top", "barScale": 1,
+                "barGapTop": 0, "barGapBottom": 0, "barGapLeft": 0, "barGapRight": 0,
+                "barAutoHide": false, "barShellStyle": "full",
+                "barSeps": ["G8", "G2", "G1", "G18", "G11"],
+                "iconOnlyGids": ["G15", "G11"],
+                "widgetGeom": {},
+                "mprisTitleWidth": 116, "mprisBarStyle": "default",
+                "launcherLogoMode": "text",
+                "layout": {
+                    "left": ["launcher", "workspaces", "volume"],
+                    "center": ["clock"],
+                    "right": ["media", "quick", "power", "storage", "bluetooth", "network", "layout", "status", "vitals"]
+                },
+                "widgets": {"bluetooth": true, "layout": false, "media": true, "mpris": true, "network": true, "power": false, "quick": false, "status": true, "storage": true, "vitals": true, "volume": true, "weather": true}
+            },
+            "general": {"clock_format_24_h": false}
+        });
+        let s = settings_from_frame(&frame, 1797744960, -21600, false);
+        assert!(s.top);
+        assert_eq!(s.scale, 1.0);
+        assert_eq!(
+            (s.gap_top, s.gap_bottom, s.gap_left, s.gap_right),
+            (0, 0, 0, 0)
+        );
+        assert!(s.stretch && !s.islands);
+        assert_eq!(s.mpris_title_width, 116.0);
+        assert!(s.seps.contains("G2") && s.seps.contains("G18"));
+        assert!(!s.is_visible("quick") && !s.is_visible("power") && !s.is_visible("layout"));
+        assert!(s.is_visible("media") && s.is_visible("storage"));
+        // G8 from the live moment: clock "11:36 PM" -> 64.6.
+        assert!((s.g8.clock - 64.6).abs() < 0.01);
+        assert_eq!(s.g8.date, 38.5);
+        let widths = default_widths(&s);
+        assert_eq!(widths["launcher"], 56.0);
+        assert_eq!(widths["media"], 205.0);
+        assert_eq!(widths["workspaces"], 265.0);
+    }
+}
