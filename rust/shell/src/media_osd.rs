@@ -353,10 +353,10 @@ impl OsdState {
         self.publish_full();
     }
 
-    /// Waits for a backlight device to appear: inotify on the class
-    /// directory when available, else a plain fallback sleep. Either
-    /// way the wait expires within `fallback`.
-    fn wait_backlight_appear(file: &Option<std::fs::File>, fallback: Duration) {
+    /// One bounded wait for a backlight class event: inotify on the
+    /// class directory when available, else a plain fallback sleep.
+    /// True when an event was seen.
+    fn wait_backlight_appear(file: &Option<std::fs::File>, fallback: Duration) -> bool {
         use crate::event_wake::{drain_events, POLLIN};
         use std::os::unix::io::AsRawFd;
         match file {
@@ -369,13 +369,48 @@ impl OsdState {
                 let ready = poll_fds(&mut pfds, fallback);
                 if ready > 0 {
                     let _ = drain_events(f);
+                    return true;
                 }
+                false
             }
-            None => std::thread::sleep(fallback),
+            None => {
+                std::thread::sleep(fallback);
+                false
+            }
+        }
+    }
+
+    /// Waits until a class event arrives. With the inotify watch
+    /// installed that is the only wakeup: expiring on the fallback
+    /// would just re-fork the helper on a machine with no device,
+    /// forever. Without a watch the fallback sleep is the retry
+    /// cadence, so a single bounded wait is returned instead.
+    fn wait_backlight_until_appear(
+        file: &Option<std::fs::File>,
+        watch_installed: bool,
+        fallback: Duration,
+    ) -> bool {
+        if !watch_installed || file.is_none() {
+            return Self::wait_backlight_appear(file, fallback);
+        }
+        loop {
+            if Self::wait_backlight_appear(file, fallback) {
+                return true;
+            }
         }
     }
 
     fn watch_loop(&self, initial_dev: String, base: PathBuf, fallback: Duration) {
+        self.watch_loop_with(initial_dev, base, fallback, helper_backlight_name);
+    }
+
+    fn watch_loop_with<F: Fn() -> Option<String>>(
+        &self,
+        initial_dev: String,
+        base: PathBuf,
+        fallback: Duration,
+        helper: F,
+    ) {
         use crate::event_wake::{
             add_watch, inotify_init, IN_CREATE, IN_DELETE, IN_MOVED_FROM, IN_MOVED_TO,
         };
@@ -411,11 +446,7 @@ impl OsdState {
             let cache_valid = cached
                 .as_ref()
                 .is_some_and(|d| Path::new(d).join("brightness").exists());
-            let helper_out = if cache_valid {
-                None
-            } else {
-                helper_backlight_name()
-            };
+            let helper_out = if cache_valid { None } else { helper() };
             let dev = resolve_backlight_device(&base, &cached, helper_out);
             let max = if dev.is_empty() {
                 0
@@ -430,7 +461,11 @@ impl OsdState {
             };
             if dev.is_empty() || max <= 0 {
                 cached = None;
-                Self::wait_backlight_appear(&appear_file, fallback);
+                // No usable device: park here until the class
+                // reports one (watch installed), so the helper fork
+                // above runs once at start and once per appear
+                // event, never on a timer.
+                Self::wait_backlight_until_appear(&appear_file, appear_wd.is_some(), fallback);
                 continue;
             }
             cached = Some(dev.clone());
@@ -715,6 +750,57 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(brightness_of(&state), 0.75, "recovery publish missing");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn backlight_helper_forks_once_without_a_device_then_on_appear() {
+        // A machine with no backlight device: the helper may run once
+        // at loop start, then only again when inotify reports a
+        // device appearing in the class directory. The fallback
+        // expiry must not re-fork it while the watch is installed.
+        let base = tempdir("nodev-base");
+        let forks = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let counted = std::sync::Arc::clone(&forks);
+        let topic = std::sync::Arc::new(StateTopic::new());
+        let state = std::sync::Arc::new(OsdState::new(topic));
+        let s2 = std::sync::Arc::clone(&state);
+        let base2 = base.clone();
+        std::thread::Builder::new()
+            .name("redku-backlight-nodev".to_string())
+            .spawn(move || {
+                s2.watch_loop_with(String::new(), base2, Duration::from_millis(50), move || {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    None
+                })
+            })
+            .unwrap();
+        let forks = || forks.load(std::sync::atomic::Ordering::SeqCst);
+        // Let the loop run about eight old fallback cycles.
+        std::thread::sleep(Duration::from_millis(400));
+        let before_appear = forks();
+        assert_eq!(
+            before_appear, 1,
+            "helper forked {before_appear} times with no device and a live inotify watch"
+        );
+        // A device appears in the class dir: the appear event wakes
+        // the wait and the loop resolves and publishes it.
+        let dev = base.join("amdgpu_bl0");
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(dev.join("max_brightness"), "10000\n").unwrap();
+        std::fs::write(dev.join("brightness"), "5000\n").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while *state.brightness.lock().unwrap() == 0.0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        // Restore-on-acquire may rewrite the level from saved
+        // state, so assert a publish landed, not the fixture value.
+        assert!(
+            *state.brightness.lock().unwrap() > 0.0,
+            "appeared device level never published"
+        );
+        assert_eq!(forks(), 2, "helper forks after appear: {}", forks());
         let _ = std::fs::remove_dir_all(&base);
     }
 
