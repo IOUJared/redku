@@ -449,11 +449,21 @@ reconnect backoff; and the notifications topic now installs when the bus
 name is taken (dunst), which was the 2 s PeerClosed loop. The GPUI bar
 port has its first slice: daemon `bar-media` topic (`bar_media.rs`,
 single cava owner, subscriber-gated, backoff) and the shell-ui media
-segment (`bar.rs`), all behind `lifecycle::bar_enabled()`
-(`REDKU_SHELL_UI_BAR=1`), off by default. Still open: the remaining bar
-slices (clock, workspaces, tray, battery, panels, cutover), shell-ui RSS
-(about 144 MB anon, cause unmeasured; needs a display-side A/B before
-lazy windows), and the nightlight 2 s backend re-read.
+segment (`bar.rs`), plus workspaces (`bar_workspaces.rs`) and clock
+(`bar_clock.rs`), all behind `lifecycle::bar_enabled()`
+(`REDKU_SHELL_UI_BAR=1`), off by default. Later in the pass: the daemon's
+power-sounds and auto power saver loops spun on a closed UPower channel
+(about 200% CPU whenever the stream ended; select branches are now
+gated), shell-ui's anon growth was GPUI's unbounded path-keyed image
+cache holding full-size notification images (`thumb.rs`: decode at
+display size, LRU 64, evict on prune), and the tray cache is content-
+hashed, 48 px, deflated and pruned (`tray_icon_cache.rs`). Measured in a
+nested Hyprland rig (two headless outputs at 540/240 Hz, the stack in a
+user+PID namespace with stubbed hardware, reduce-motion off, media
+playing): stack CPU 228.9% at `c0a74aca9` to 5.9% (qs 23.6% to 5.8%), and
+3.7% with the GPUI bar on; 20 distinct notification images grow shell-ui
+anon by 6 MB instead of 93 MB. Still open: tray, battery and panel
+slices and the qs cutover, and the nightlight 2 s backend re-read.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,

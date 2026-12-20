@@ -39,9 +39,22 @@ with upstream in git; this file starts at the fork.
   daemon (such as dunst) owns the bus name, instead of reconnecting every
   2 s and filling the shell log. Shell services back off reconnects up to
   30 s.
-- An opt-in GPUI bar media segment (`REDKU_SHELL_UI_BAR=1` in the shell
-  daemon's environment) renders title and EQ from a new `bar-media` topic
-  only when a frame changes. Off by default; the QML bar is unchanged.
+- An opt-in GPUI bar (`REDKU_SHELL_UI_BAR=1` in the shell daemon's
+  environment) renders the media title and EQ, workspaces and clock from
+  daemon topics only when something changes. Off by default; the QML bar
+  is unchanged.
+
+### Fixed
+- The shell daemon no longer spins two cores re-reading power-supply
+  files when the UPower signal stream goes away (system bus or UPower
+  restart); the auto power saver had the same loop.
+- shell-ui memory no longer grows by about 4 MB per distinct notification
+  image: images are decoded once at display size into a bounded cache.
+- The tray icon cache no longer grows forever: icons are stored once by
+  content at tray size (a 4 MB file becomes a few KB) and stale ones are
+  pruned.
+- The backlight watcher no longer forks a helper every 30 s on machines
+  without a backlight.
 
 ## 0.1.0
 
