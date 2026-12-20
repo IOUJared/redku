@@ -3564,7 +3564,60 @@ fn warm_window<V>(
 
 mod bar;
 mod bar_clock;
+mod bar_geom;
 mod bar_workspaces;
+
+/// Placement for one GPUI bar segment window. With a computed slot
+/// rect the window overlays the strip the QML bar reserves
+/// (exclusive zone -1 ignores the QML exclusive zone instead of
+/// being pushed below it, overlay layer sits above the QML bar);
+/// without one (compact shell or no settings snapshot) the legacy
+/// top-left placement is kept.
+fn bar_segment_placement(
+    rect: Option<bar_geom::SlotRect>,
+    display_w: f32,
+    display_h: f32,
+    top: bool,
+    legacy_size: (f32, f32),
+    legacy_x: f32,
+) -> (
+    f32,
+    f32,
+    Layer,
+    Anchor,
+    Pixels,
+    (Pixels, Pixels, Pixels, Pixels),
+) {
+    match rect {
+        Some(r) => {
+            let (anchor, margin_top, margin_bottom) = if top {
+                (Anchor::TOP | Anchor::LEFT, px(r.y), px(0.0))
+            } else {
+                (
+                    Anchor::BOTTOM | Anchor::LEFT,
+                    px(0.0),
+                    px((display_h - r.y - r.height).max(0.0)),
+                )
+            };
+            (
+                r.width.min(display_w),
+                r.height,
+                Layer::Overlay,
+                anchor,
+                px(-1.0),
+                (margin_top, px(0.0), margin_bottom, px(r.x)),
+            )
+        }
+        None => (
+            legacy_size.0,
+            legacy_size.1,
+            Layer::Top,
+            Anchor::TOP | Anchor::LEFT,
+            px(0.0),
+            (px(0.0), px(0.0), px(0.0), px(legacy_x)),
+        ),
+    }
+}
 
 fn main() {
     let preview = parse_preview_args();
@@ -3635,6 +3688,22 @@ fn main() {
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         shared.borrow_mut().tz_offset_secs = parse_tz_offset(&text);
     }
+    // Bar slot geometry from the same settings snapshot (the QML
+    // bar's layout document and tokens). Gate off or no snapshot:
+    // the bar windows below fall back to their legacy placement and
+    // are never created without the gate anyway.
+    let bar_geom_settings = if bar::bar_enabled() {
+        settings_snapshot.as_ref().map(|settings| {
+            let epoch = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let state = shared.borrow();
+            bar_geom::settings_from_frame(settings, epoch, state.tz_offset_secs, state.clock_24h)
+        })
+    } else {
+        None
+    };
     // Pre-resolve the icons the empty-query ranking shows first, so
     // the first launcher open never pays resolution cost.
     let (warm_tx, warm_rx) = mpsc::channel::<(String, Option<std::path::PathBuf>)>();
@@ -3785,18 +3854,32 @@ fn main() {
                 opened += 1;
             }
         }
-        // Bar media segment window (slice 1): one top-left strip per
-        // output, width capped from display bounds (GPUI caveat: an
-        // L+R-anchored surface keeps the explicit width, so size
-        // from bounds, never index), created only under
-        // REDKU_SHELL_UI_BAR=1. Exclusive zone stays 0 in this slice:
-        // the QML bar still owns/reserves the strip geometry; only
-        // its MPRIS slot stands down (Config.styleOwnsBar).
+        // Bar media segment window (slice 1): one strip per output
+        // at the computed QML media slot (bar_geom), sized from
+        // display bounds (GPUI caveat: an L+R-anchored surface
+        // keeps the explicit width, so size from bounds, never
+        // index), created only under REDKU_SHELL_UI_BAR=1. The QML
+        // bar keeps reserving its exclusive zone; this window
+        // overlays the strip (zone -1, overlay layer) instead of
+        // being pushed below it.
         if bar::bar_enabled() {
             for display in &displays {
                 let display_id = display.id();
                 let bounds = display.bounds();
-                let width = f32::from(bounds.size.width).min(480.0);
+                let display_w = f32::from(bounds.size.width);
+                let display_h = f32::from(bounds.size.height);
+                let slots = bar_geom_settings
+                    .as_ref()
+                    .and_then(|g| bar_geom::slot_rects(display_w, display_h, g));
+                let top_edge = bar_geom_settings.as_ref().map(|g| g.top).unwrap_or(true);
+                let (width, height, layer, anchor, exclusive_zone, margin) = bar_segment_placement(
+                    slots.as_ref().and_then(|s| s.media),
+                    display_w,
+                    display_h,
+                    top_edge,
+                    (display_w.min(480.0), 28.0),
+                    0.0,
+                );
                 let state = bar_state.clone();
                 let music_rx = bar_music_rx.clone();
                 let media_rx = bar_media_rx.clone();
@@ -3809,16 +3892,16 @@ fn main() {
                         display_id: Some(display_id),
                         window_bounds: Some(WindowBounds::Windowed(Bounds {
                             origin: bounds.origin,
-                            size: Size::new(px(width), px(28.0)),
+                            size: Size::new(px(width), px(height)),
                         })),
                         window_background: WindowBackgroundAppearance::Transparent,
                         kind: WindowKind::LayerShell(LayerShellOptions {
                             namespace: "redku-bar-media".to_string(),
-                            layer: Layer::Top,
-                            anchor: Anchor::TOP | Anchor::LEFT,
-                            exclusive_zone: Some(px(0.0)),
+                            layer,
+                            anchor,
+                            exclusive_zone: Some(exclusive_zone),
                             exclusive_edge: None,
-                            margin: Some((px(0.0), px(0.0), px(0.0), px(0.0))),
+                            margin: Some(margin),
                             keyboard_interactivity: KeyboardInteractivity::None,
                         }),
                         app_id: Some("redku-shell-ui".to_string()),
@@ -3833,17 +3916,22 @@ fn main() {
             }
         }
         // Bar slice (a): workspaces (left row, past the launcher slot)
-        // and clock (centred, where the QML G8 island sits) windows,
-        // one set per output under the same single gate. Sizes and
-        // the clock margin derive from display bounds (matched by
-        // geometry, never by cx.displays() index). Exclusive zone
-        // stays 0: the QML bar still reserves the strip; only its
-        // G2 slot and G8 clock stand down (Config.styleOwnsBar).
+        // and clock (inside the QML G8 centre group) windows, one set
+        // per output under the same single gate, at the computed
+        // slot rects (bar_geom). Sizes derive from display bounds
+        // (matched by geometry, never by cx.displays() index). The
+        // QML bar keeps reserving the strip; these windows overlay
+        // it (zone -1, overlay layer).
         if bar::bar_enabled() {
             for display in &displays {
                 let display_id = display.id();
                 let bounds = display.bounds();
                 let display_w = f32::from(bounds.size.width);
+                let display_h = f32::from(bounds.size.height);
+                let slots = bar_geom_settings
+                    .as_ref()
+                    .and_then(|g| bar_geom::slot_rects(display_w, display_h, g));
+                let top_edge = bar_geom_settings.as_ref().map(|g| g.top).unwrap_or(true);
                 let diag_bounds = (
                     f32::from(bounds.origin.x) as i64,
                     f32::from(bounds.origin.y) as i64,
@@ -3854,9 +3942,21 @@ fn main() {
                 let ws_wm_rx = bar_ws_wm_rx.clone();
                 let ws_settings_rx = bar_ws_settings_rx.clone();
                 let ws_wake = wake_hub.clone();
-                let ws_width = display_w.min(
-                    bar_workspaces::pill_row_width(10) + bar_workspaces::WORKSPACE_LEFT_INSET_PX,
-                );
+                let (ws_width, ws_height, ws_layer, ws_anchor, ws_zone, ws_margin) =
+                    bar_segment_placement(
+                        slots.as_ref().and_then(|s| s.workspaces),
+                        display_w,
+                        display_h,
+                        top_edge,
+                        (
+                            display_w.min(
+                                bar_workspaces::pill_row_width(10)
+                                    + bar_workspaces::WORKSPACE_LEFT_INSET_PX,
+                            ),
+                            bar_workspaces::BAR_ROW_H,
+                        ),
+                        bar_workspaces::WORKSPACE_LEFT_INSET_PX,
+                    );
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -3865,21 +3965,16 @@ fn main() {
                         display_id: Some(display_id),
                         window_bounds: Some(WindowBounds::Windowed(Bounds {
                             origin: bounds.origin,
-                            size: Size::new(px(ws_width), px(bar_workspaces::BAR_ROW_H)),
+                            size: Size::new(px(ws_width), px(ws_height)),
                         })),
                         window_background: WindowBackgroundAppearance::Transparent,
                         kind: WindowKind::LayerShell(LayerShellOptions {
                             namespace: "redku-bar-workspaces".to_string(),
-                            layer: Layer::Top,
-                            anchor: Anchor::TOP | Anchor::LEFT,
-                            exclusive_zone: Some(px(0.0)),
+                            layer: ws_layer,
+                            anchor: ws_anchor,
+                            exclusive_zone: Some(ws_zone),
                             exclusive_edge: None,
-                            margin: Some((
-                                px(0.0),
-                                px(0.0),
-                                px(0.0),
-                                px(bar_workspaces::WORKSPACE_LEFT_INSET_PX),
-                            )),
+                            margin: Some(ws_margin),
                             keyboard_interactivity: KeyboardInteractivity::None,
                         }),
                         app_id: Some("redku-shell-ui".to_string()),
@@ -3904,6 +3999,15 @@ fn main() {
                 let clock_wake = wake_hub.clone();
                 let clock_w = 110.0f32.min(display_w);
                 let clock_left = ((display_w - clock_w) / 2.0).max(0.0);
+                let (clock_w, clock_h, clock_layer, clock_anchor, clock_zone, clock_margin) =
+                    bar_segment_placement(
+                        slots.as_ref().and_then(|s| s.clock),
+                        display_w,
+                        display_h,
+                        top_edge,
+                        (clock_w, 28.0),
+                        clock_left,
+                    );
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -3912,16 +4016,16 @@ fn main() {
                         display_id: Some(display_id),
                         window_bounds: Some(WindowBounds::Windowed(Bounds {
                             origin: bounds.origin,
-                            size: Size::new(px(clock_w), px(28.0)),
+                            size: Size::new(px(clock_w), px(clock_h)),
                         })),
                         window_background: WindowBackgroundAppearance::Transparent,
                         kind: WindowKind::LayerShell(LayerShellOptions {
                             namespace: "redku-bar-clock".to_string(),
-                            layer: Layer::Top,
-                            anchor: Anchor::TOP | Anchor::LEFT,
-                            exclusive_zone: Some(px(0.0)),
+                            layer: clock_layer,
+                            anchor: clock_anchor,
+                            exclusive_zone: Some(clock_zone),
                             exclusive_edge: None,
-                            margin: Some((px(0.0), px(0.0), px(0.0), px(clock_left))),
+                            margin: Some(clock_margin),
                             keyboard_interactivity: KeyboardInteractivity::None,
                         }),
                         app_id: Some("redku-shell-ui".to_string()),

@@ -28,8 +28,9 @@
 //! same env reaches qs, where the QML widget stands down under the
 //! same flag; like the OSD/clipboard/launcher slices). Unset => no
 //! window, no bar-media subscription, QML owns the bar exactly as
-//! today. This slice draws only the media segment in a capped strip
-//! at the top-left; the rest of the QML bar keeps its geometry.
+//! today. This slice draws only the media segment, in the slot the
+//! QML widget occupies (`bar_geom`); the rest of the QML bar keeps
+//! its geometry.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -451,12 +452,17 @@ impl Render for BarMediaView {
         }
         let bands = state.eq_bands();
         let x = state.marquee.x();
+        // The transport glyphs have no GPUI port (display-only
+        // surface), so the title clip starts where the QML default
+        // row puts it inside the widget: 9px centring offset + 3
+        // 13px glyphs + 3*4px spacing = 60px from the slot left.
         div()
             .size_full()
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap_1()
+            .ml(px(52.0))
             .px_2()
             .child(
                 div().w(px(TITLE_CLIP_PX)).overflow_hidden().child(
