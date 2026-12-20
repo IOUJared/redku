@@ -356,21 +356,6 @@ fn restart_hyprpaper() -> Result<(), String> {
     spawn_hyprpaper()
 }
 
-pub(crate) fn ensure_hyprpaper() {
-    if hyprpaper_running() {
-        return;
-    }
-    if spawn_hyprpaper().is_err() {
-        return;
-    }
-    for _ in 0..20 {
-        if hyprpaper_running() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-}
-
 /// setWallpaper (wallpaper.go): returns "ok" or "err ..." reply strings.
 pub(crate) fn set_wallpaper(path: &str) -> String {
     if path.is_empty() {
