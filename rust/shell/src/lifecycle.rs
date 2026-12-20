@@ -248,20 +248,28 @@ pub fn shell_ui_enabled() -> bool {
 /// its battery-topic watcher likewise (`battery::register_bar_battery`),
 /// and shell-ui creates its bar windows from that same env. Pure, so
 /// the rule is testable without touching env or disk.
-fn bar_gate(shell_ui_on: bool, bar_disabled: bool, env_opt_in: bool) -> bool {
-    shell_ui_on && !bar_disabled && env_opt_in
+fn bar_gate(shell_ui_on: bool, bar_disabled: bool, env_enabled: bool) -> bool {
+    shell_ui_on && !bar_disabled && env_enabled
+}
+
+/// The bar is on unless the daemon env opts out (`0` or `false`).
+fn bar_env_enabled(value: Option<&str>) -> bool {
+    !matches!(value, Some("0") | Some("false"))
 }
 
 fn bar_env_opt_in() -> bool {
-    std::env::var(crate::media::bar_media::BAR_MEDIA_ENV).as_deref() == Ok("1")
+    bar_env_enabled(
+        std::env::var(crate::media::bar_media::BAR_MEDIA_ENV)
+            .ok()
+            .as_deref(),
+    )
 }
 
-/// Whether the GPUI bar owns the MPRIS/EQ slot this session:
-/// shell-ui will actually run, the `bar` component is not disabled
-/// in performance.json, and the daemon env explicitly opted in
-/// (`REDKU_SHELL_UI_BAR=1`). Default off: unset env, a missing
-/// shell-ui binary, or a disabled component all leave QML owning
-/// the bar unchanged.
+/// Whether the GPUI bar owns the bar slots this session: shell-ui will
+/// actually run, the `bar` component is not disabled in performance.json,
+/// and the daemon env did not opt out (`REDKU_SHELL_UI_BAR=0`). Default
+/// on; a missing shell-ui binary or a disabled component still leaves
+/// QML owning the bar unchanged.
 pub fn bar_enabled() -> bool {
     bar_gate(
         shell_ui_enabled(),
@@ -364,13 +372,13 @@ fn qs_env_inner(enabled: bool, bar: bool) -> Vec<String> {
             env.push("REDKU_SHELL_UI_NOTIFICATIONS=1".to_string());
         }
         // Bar slice: set under the single `bar_enabled` predicate
-        // (shell-ui resolving, `bar` not disabled, explicit daemon
-        // opt-in), in both the qs and shell-ui environments (this
+        // (shell-ui resolving, `bar` not disabled, daemon env not
+        // opting out), in both the qs and shell-ui environments (this
         // env goes to every supervised component). QML stands its
-        // MPRIS slot and cava feed down only under this flag, and
-        // shell-ui creates bar windows only from it, so gate-off
-        // (default) leaves QML owning the bar and gate-on without a
-        // resolvable shell-ui strips it again below.
+        // slots down only under this flag, and shell-ui creates bar
+        // windows only from it, so gate-off (opt-out) leaves QML
+        // owning the bar and gate-on without a resolvable shell-ui
+        // strips it again below.
         if bar {
             env.retain(|entry| !entry.starts_with("REDKU_SHELL_UI_BAR="));
             env.push("REDKU_SHELL_UI_BAR=1".to_string());
@@ -2619,8 +2627,15 @@ mod tests {
             .any(|e| e.starts_with("REDKU_SHELL_UI_BAR=")));
         assert!(bar_gate(true, false, true));
         assert!(!bar_gate(true, true, true), "disabled bar component");
-        assert!(!bar_gate(true, false, false), "no explicit opt-in");
+        assert!(!bar_gate(true, false, false), "explicit opt-out");
         assert!(!bar_gate(false, false, true), "shell-ui absent/disabled");
+        // Default on: an unset or unrecognised env value enables the bar;
+        // only "0"/"false" opt out.
+        assert!(bar_env_enabled(None));
+        assert!(bar_env_enabled(Some("1")));
+        assert!(bar_env_enabled(Some("")));
+        assert!(!bar_env_enabled(Some("0")));
+        assert!(!bar_env_enabled(Some("false")));
         // without a resolvable binary the flag stays unset (QML keeps OSD)
         std::env::remove_var("REDKU_SHELL_UI_BIN");
         std::env::set_var("PATH", "");

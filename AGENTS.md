@@ -452,7 +452,8 @@ port has its first slice: daemon `bar-media` topic (`bar_media.rs`,
 single cava owner, subscriber-gated, backoff) and the shell-ui media
 segment (`bar.rs`), plus workspaces (`bar_workspaces.rs`) and clock
 (`bar_clock.rs`), all behind `lifecycle::bar_enabled()`
-(`REDKU_SHELL_UI_BAR=1`), off by default. Later in the pass: the daemon's
+(default on; `REDKU_SHELL_UI_BAR=0` or the `bar` disabled component opts
+out to the QML bar). Later in the pass: the daemon's
 power-sounds and auto power saver loops spun on a closed UPower channel
 (about 200% CPU whenever the stream ended; select branches are now
 gated), shell-ui's anon growth was GPUI's unbounded path-keyed image
@@ -472,15 +473,17 @@ EQ/marquee tick on both the QML and GPUI media segments, and Hub
 subscriptions gated on visibility with every page still prebuilt.
 Steady-state rig numbers (75 s settle, 30 s window, playing): qs 24.1 to
 24.7% at `c0a74aca9`; qs 1.8 to 3.0% with the gate off; qs plus shell-ui
-2.3 to 2.5% with `REDKU_SHELL_UI_BAR=1` (about 10x). Paused: qs 0.07%,
-daemon and shell-ui 0.00%. Decided, not deferred: bar panels and the
-control center stay QML-hosted (WP10 d allows it). Closed panels cost
-nothing (paused stack: qs 0.07%), and qs cannot be retired by a bar
-cutover anyway: it hosts 378 QML files (about 76,600 lines; panels and
-control center are 16,300 of them), including the launcher and overview.
-The GPUI bar stays opt-in because its steady playing cost (2.3 to 2.5%)
-is no lower than the tuned QML bar's (1.8 to 3.0%); flip the default only
-when a measurement shows a win.
+2.3 to 2.5% with the GPUI bar (about 10x). Paused: qs 0.07%, daemon
+and shell-ui 0.00%. Decided, not deferred: bar panels and the control
+center stay QML-hosted (WP10 d allows it). Closed panels cost nothing
+(paused stack: qs 0.07%), and qs cannot be retired by a bar cutover
+anyway: it hosts 378 QML files (about 76,600 lines; panels and control
+center are 16,300 of them), including the launcher and overview. The
+GPUI bar is the default after the 2026-12-20 request; `REDKU_SHELL_UI_BAR=0`
+in the daemon env (or `bar` in performance.json `disabledComponents`)
+returns the QML bar. Its steady playing cost is close to the tuned QML
+bar's (2.3 to 2.5% vs 1.8 to 3.0%), so keep measuring before changing the
+default again.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,

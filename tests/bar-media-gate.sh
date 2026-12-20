@@ -6,8 +6,9 @@
 # qs (and shell-ui)
 # environment iff its single bar_enabled() predicate holds: shell-ui
 # resolves, the `bar` component is not disabled, and the daemon env
-# opted in. With the env unset (the default), nothing in QML changes
-# and the QML bar owns everything exactly as before.
+# did not opt out (REDKU_SHELL_UI_BAR=0). With the env unset (QML
+# fallback, e.g. no shell-ui binary), nothing in QML changes and the
+# QML bar owns everything exactly as before.
 #
 # The daemon side of the predicate is unit-tested in
 # rust/shell/src/lifecycle.rs (bar_gate / qs_env_inner); this script

@@ -42,12 +42,13 @@ with upstream in git; this file starts at the fork.
 - The bar's EQ and title marquee share one 50 ms tick with pixel-
   quantized bar heights (the EQ now samples at 20 Hz instead of 30), so a
   playing track costs about 20 bar frames a second instead of 55.
-- An opt-in GPUI bar (`REDKU_SHELL_UI_BAR=1` in the shell daemon's
-  environment) renders the media title and EQ, workspaces, clock, pinned
-  tray items and battery from daemon topics only when something changes.
-  The tray toggle opens the QML tray panel, and tray pins are shared with
-  the QML bar through the daemon. cava runs only while something plays.
-  Off by default; the QML bar is unchanged.
+- A GPUI bar rendered by `redku-shell-ui` (default on; set
+  `REDKU_SHELL_UI_BAR=0` in the shell daemon's environment or disable the
+  `bar` component in performance.json to keep the QML bar) draws the bar's
+  media title and EQ, workspaces, clock, pinned tray items and battery
+  from daemon topics only when something changes. The tray toggle opens
+  the QML tray panel, and tray pins are shared with the QML bar through
+  the daemon. cava runs only while something plays.
 - The Hub keeps its pages prebuilt but holds no daemon subscriptions while
   it is hidden.
 

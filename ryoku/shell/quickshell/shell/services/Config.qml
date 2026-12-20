@@ -86,12 +86,12 @@ Singleton {
     // it (REDKU_SHELL_UI_POWER=1): Super+Escape forwards to the
     // daemon `power` verb instead of opening the Hub here.
     readonly property bool styleOwnsPower: Quickshell.env("REDKU_SHELL_UI_POWER") === "1"
-    // The GPUI bar-media segment owns the MPRIS slot when the daemon
-    // sets REDKU_SHELL_UI_BAR=1 (its single bar_enabled predicate:
-    // shell-ui resolves, bar not disabled, explicit opt-in; the same
+    // The GPUI bar owns the bar slots when the daemon sets
+    // REDKU_SHELL_UI_BAR=1 (its single bar_enabled predicate: shell-ui
+    // resolves, bar not disabled, daemon env not opting out; the same
     // env reaches shell-ui, which creates the bar windows from it).
-    // QML stands MprisWidget and the cava feed down. Unset => QML
-    // owns the bar exactly as before.
+    // QML stands its slots and the cava feed down. Unset => QML owns
+    // the bar (daemon absent, or the bar disabled).
     readonly property bool styleOwnsBar: Quickshell.env("REDKU_SHELL_UI_BAR") === "1"
     readonly property int styleNotificationMs: 0
 
