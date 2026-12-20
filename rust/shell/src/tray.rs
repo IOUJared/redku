@@ -7,7 +7,7 @@
 //! asks for attention keeps its ordinary icon upstream, but here the
 //! attention icon is preferred while Status is NeedsAttention.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -234,6 +234,27 @@ impl TrayShared {
         self.order.lock().expect("order lock").clone()
     }
 
+    /// Deletes cached pixmap icons no live item references any more
+    /// (legacy per-registration files and icons of departed items).
+    /// A file two items share stays while either item points at it.
+    pub fn prune_unreferenced_icons(&self) {
+        let keep: HashSet<std::path::PathBuf> = {
+            let items = self.items.lock().expect("items lock");
+            items
+                .values()
+                .filter_map(|item| {
+                    let inner = item.inner.lock().expect("item lock");
+                    if inner.icon_path.is_empty() {
+                        None
+                    } else {
+                        Some(std::path::PathBuf::from(&inner.icon_path))
+                    }
+                })
+                .collect()
+        };
+        crate::dbus_services::tray_icon_cache::prune_unreferenced(&self.cache_dir, &keep);
+    }
+
     pub fn publish(&self) {
         let items: Vec<serde_json::Value> = {
             let order = self.order.lock().expect("order lock");
@@ -389,7 +410,10 @@ impl TrayShared {
                     });
                 }
             }
+            // Publish first so no frame in flight still points at the
+            // departed item's icon when its file is pruned.
             self.publish();
+            self.prune_unreferenced_icons();
         }
     }
 
@@ -523,15 +547,16 @@ impl TrayShared {
             }
             let mut icon_path = icon.path.clone();
             if let Some(rgba) = &icon.rgba {
-                if let Some(png) = rgba_to_png(rgba, icon.w, icon.h) {
-                    let path = self
-                        .cache_dir
-                        .join(format!("icon-{}.png", sanitize_key(&it.service)));
-                    if std::fs::write(&path, png).is_ok() {
-                        icon_path = path.to_string_lossy().into_owned();
-                    }
+                if let Some(path) = crate::dbus_services::tray_icon_cache::store_icon(
+                    &self.cache_dir,
+                    rgba,
+                    icon.w,
+                    icon.h,
+                ) {
+                    icon_path = path.to_string_lossy().into_owned();
                 }
             }
+            let previous_icon_path = std::mem::replace(&mut inner.icon_path, icon_path);
             let force = inner.pending_force_menu;
             inner.pending_force_menu = false;
             inner.ready = true;
@@ -545,7 +570,6 @@ impl TrayShared {
                 .map(|value| parse_tooltip(value))
                 .unwrap_or_default();
             inner.icon_name = icon.name.clone();
-            inner.icon_path = icon_path;
             let changed = inner.menu_path != menu_path;
             if changed {
                 inner.menu_path = menu_path;
@@ -561,9 +585,19 @@ impl TrayShared {
                 inner.menu_loading = false;
                 inner.menu_error = false;
             }
-            needs_fetch
+            let replaced_icon =
+                if previous_icon_path.is_empty() || previous_icon_path == inner.icon_path {
+                    None
+                } else {
+                    Some(previous_icon_path)
+                };
+            (needs_fetch, replaced_icon)
         };
+        let (refresh_menu, replaced_icon) = refresh_menu;
         self.publish();
+        if replaced_icon.is_some() {
+            self.prune_unreferenced_icons();
+        }
         if refresh_menu
             && self
                 .item_by_service(&it.service)
@@ -1104,6 +1138,10 @@ pub async fn start_tray(daemon: &Daemon) -> Option<Arc<TrayShared>> {
     // bus leaves no topic behind. The shared state carries a standalone
     // topic until the registry installs it below.
     let shared = Arc::new(TrayShared::new(Arc::new(StateTopic::new()), cache_dir));
+    // No item references a cached icon yet: drop files left by earlier
+    // runs (including the old per-registration naming) before the bus
+    // connection decides whether the tray starts at all.
+    shared.prune_unreferenced_icons();
     let service = TrayService::new(Arc::clone(&shared));
     let builder = match zbus::connection::Builder::session() {
         Ok(builder) => builder,
@@ -1594,18 +1632,6 @@ pub fn valid_object_path(path: &str) -> bool {
     })
 }
 
-pub fn sanitize_key(key: &str) -> String {
-    key.chars()
-        .map(|ch| {
-            if matches!(ch, '/' | ':' | '.') {
-                '_'
-            } else {
-                ch
-            }
-        })
-        .collect()
-}
-
 // --- PNG encoding (no image crate in the dep set) ---
 
 fn crc32(data: &[u8]) -> u32 {
@@ -1620,15 +1646,6 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-fn adler32(data: &[u8]) -> u32 {
-    let (mut a, mut b) = (1u32, 0u32);
-    for byte in data {
-        a = (a + *byte as u32) % 65521;
-        b = (b + a) % 65521;
-    }
-    (b << 16) | a
-}
-
 fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(kind);
@@ -1639,11 +1656,14 @@ fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&crc32(&crc_data).to_be_bytes());
 }
 
-/// Encodes RGBA pixels as a PNG. Go used image/png (deflate); here the
-/// IDAT is a zlib stream of stored (uncompressed) DEFLATE blocks, which
-/// every PNG reader accepts. Icons are at most a few hundred pixels, so
-/// the size cost is trivial against the dependency it avoids.
+/// Encodes RGBA pixels as a PNG with a real DEFLATE IDAT (flate2,
+/// vendored like the rest of the tree). The old stored-block stream
+/// wrote every scanline verbatim, so a noisy full-size pixmap cost
+/// its whole RGBA size on disk; tray icons are small, but the encoder
+/// must not be the reason a large pixmap stays large if a caller ever
+/// hands it one.
 pub fn rgba_to_png(rgba: &[u8], w: i32, h: i32) -> Option<Vec<u8>> {
+    use std::io::Write as _;
     if w <= 0 || h <= 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
         return None;
     }
@@ -1653,22 +1673,9 @@ pub fn rgba_to_png(rgba: &[u8], w: i32, h: i32) -> Option<Vec<u8>> {
         raw.push(0u8); // filter: none
         raw.extend_from_slice(row);
     }
-    // zlib: 0x78 0x01 header, stored DEFLATE blocks, Adler-32 trailer.
-    let mut idat = vec![0x78u8, 0x01];
-    let mut offset = 0;
-    loop {
-        let take = (raw.len() - offset).min(0xffff);
-        let last = offset + take >= raw.len();
-        idat.push(if last { 1 } else { 0 });
-        idat.extend_from_slice(&(take as u16).to_le_bytes());
-        idat.extend_from_slice(&(!(take as u16)).to_le_bytes());
-        idat.extend_from_slice(&raw[offset..offset + take]);
-        offset += take;
-        if last {
-            break;
-        }
-    }
-    idat.extend_from_slice(&adler32(&raw).to_be_bytes());
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&raw).ok()?;
+    let idat = encoder.finish().ok()?;
 
     let mut out = vec![0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     let mut ihdr = Vec::with_capacity(13);
@@ -1985,6 +1992,51 @@ mod tests {
         assert!(shared.item_by_service(&key).is_none());
     }
 
+    // Pruning follows live references: a stored icon survives while
+    // its item is registered and is deleted once that item leaves;
+    // an icon no item ever referenced goes at the first prune.
+    #[test]
+    fn prune_follows_live_item_references() {
+        use crate::dbus_services::tray_icon_cache::store_icon;
+        let cache_dir =
+            std::env::temp_dir().join(format!("redku-tray-prune-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+        let topic = Arc::new(StateTopic::new());
+        let shared = Arc::new(TrayShared::new(topic, cache_dir.clone()));
+        let live =
+            store_icon(&cache_dir, &[10u8, 20, 30, 255].repeat(16), 4, 4).expect("live icon");
+        let orphan =
+            store_icon(&cache_dir, &[40u8, 50, 60, 255].repeat(16), 4, 4).expect("orphan icon");
+        let key = "app.example/StatusNotifierItem".to_string();
+        let item = Arc::new(TrayItem {
+            service: key.clone(),
+            bus_name: "app.example".to_string(),
+            owner: ":1.1".to_string(),
+            alias: "app.example".to_string(),
+            path: "/StatusNotifierItem".to_string(),
+            inner: Mutex::new(ItemInner {
+                icon_path: live.to_string_lossy().into_owned(),
+                ready: true,
+                ..Default::default()
+            }),
+            menu_gen: Mutex::new(0),
+        });
+        {
+            let mut items = shared.items.lock().unwrap();
+            let mut order = shared.order.lock().unwrap();
+            items.insert(key.clone(), Arc::clone(&item));
+            order.push(key.clone());
+        }
+        shared.prune_unreferenced_icons();
+        assert!(live.exists(), "referenced icon kept");
+        assert!(!orphan.exists(), "unreferenced icon pruned");
+
+        shared.remove_registration(&key, Some(&item));
+        assert!(!live.exists(), "icon pruned when its item leaves");
+        let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
     // argbToRGBA rewrites each pixel from ARGB (network order) to RGBA.
     #[test]
     fn argb_to_rgba_cases() {
@@ -2151,12 +2203,6 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_key_cases() {
-        assert_eq!(sanitize_key(":1.5/org/x.y"), "_1_5_org_x_y");
-        assert_eq!(sanitize_key("plain"), "plain");
-    }
-
-    #[test]
     fn parse_pixmaps_cases() {
         let pixmap = Value::new((16i32, 16i32, vec![1u8, 2, 3, 4]));
         let value = Value::new(vec![pixmap]);
@@ -2307,7 +2353,10 @@ mod tests {
         };
 
         let topic = Arc::new(StateTopic::new());
-        let shared = Arc::new(TrayShared::new(topic, tray_cache_dir()));
+        let shared = Arc::new(TrayShared::new(
+            topic,
+            std::env::temp_dir().join("redku-tray-register-test"),
+        ));
         *shared.is_watcher.lock().expect("watcher lock") = true;
         let watcher_conn = connect(true, Some(Arc::clone(&shared))).await;
         shared.install_connection(watcher_conn.clone());

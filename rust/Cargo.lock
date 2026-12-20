@@ -4502,6 +4502,7 @@ version = "0.1.0"
 dependencies = [
  "aes 0.8.4",
  "cbc 0.1.2",
+ "flate2",
  "hkdf 0.12.4",
  "num-bigint",
  "redku-wm",
