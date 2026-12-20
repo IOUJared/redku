@@ -3494,6 +3494,8 @@ fn warm_window<V>(
 }
 
 mod bar;
+mod bar_clock;
+mod bar_workspaces;
 
 fn main() {
     let preview = parse_preview_args();
@@ -3534,6 +3536,10 @@ fn main() {
     // REDKU_SHELL_UI_BAR=1 (daemon-set iff its bar_enabled gate
     // holds); gate off => no threads, no bar-media subscriber.
     let (bar_music_rx, bar_media_rx) = bar::spawn_bar_subscriptions(&wake_hub);
+    // Bar slice (a): workspaces + clock subscriptions, same gate.
+    let (bar_ws_wm_rx, bar_ws_settings_rx) =
+        bar_workspaces::spawn_workspaces_subscriptions(&wake_hub);
+    let bar_clock_settings_rx = bar_clock::spawn_clock_settings_subscription(&wake_hub);
     // One settings snapshot reused below (was two socket roundtrips,
     // each with a 600 ms blocking read before the event loop starts).
     let settings_snapshot = snapshot_first_frame("settings");
@@ -3597,6 +3603,14 @@ fn main() {
     let bar_media_rx: Option<Rc<std::sync::Mutex<mpsc::Receiver<Value>>>> =
         bar_media_rx.map(|rx| Rc::new(std::sync::Mutex::new(rx)));
     let bar_state: bar::BarState = Rc::new(RefCell::new(bar::BarMediaState::new()));
+    let bar_ws_wm_rx = Rc::new(std::sync::Mutex::new(bar_ws_wm_rx));
+    let bar_ws_settings_rx = Rc::new(std::sync::Mutex::new(bar_ws_settings_rx));
+    let bar_clock_settings_rx = Rc::new(std::sync::Mutex::new(bar_clock_settings_rx));
+    let bar_ws_state: bar_workspaces::BarWorkspacesShared =
+        Rc::new(RefCell::new(bar_workspaces::BarWorkspacesState::new()));
+    let bar_clock_state: bar_clock::BarClockShared = Rc::new(RefCell::new(
+        bar_clock::BarClockState::new(shared.borrow().tz_offset_secs),
+    ));
     let icon_warm_rx = Rc::new(std::sync::Mutex::new(warm_rx));
     if let Some(settings) = &settings_snapshot {
         if let Some(clip) = settings.get("clipboard") {
@@ -3744,6 +3758,115 @@ fn main() {
                     move |window, cx| {
                         window.set_input_region(Some(&[]));
                         cx.new(|cx| bar::BarMediaView::new(cx, state, music_rx, media_rx, wake_hub))
+                    },
+                )
+                .detach_and_log_err(cx);
+            }
+        }
+        // Bar slice (a): workspaces (left row, past the launcher slot)
+        // and clock (centred, where the QML G8 island sits) windows,
+        // one set per output under the same single gate. Sizes and
+        // the clock margin derive from display bounds (matched by
+        // geometry, never by cx.displays() index). Exclusive zone
+        // stays 0: the QML bar still reserves the strip; only its
+        // G2 slot and G8 clock stand down (Config.styleOwnsBar).
+        if bar::bar_enabled() {
+            for display in &displays {
+                let display_id = display.id();
+                let bounds = display.bounds();
+                let display_w = f32::from(bounds.size.width);
+                let diag_bounds = (
+                    f32::from(bounds.origin.x) as i64,
+                    f32::from(bounds.origin.y) as i64,
+                    f32::from(bounds.size.width) as i64,
+                    f32::from(bounds.size.height) as i64,
+                );
+                let ws_state = bar_ws_state.clone();
+                let ws_wm_rx = bar_ws_wm_rx.clone();
+                let ws_settings_rx = bar_ws_settings_rx.clone();
+                let ws_wake = wake_hub.clone();
+                let ws_width = display_w.min(
+                    bar_workspaces::pill_row_width(10) + bar_workspaces::WORKSPACE_LEFT_INSET_PX,
+                );
+                cx.open_window(
+                    WindowOptions {
+                        titlebar: None,
+                        focus: false,
+                        show: true,
+                        display_id: Some(display_id),
+                        window_bounds: Some(WindowBounds::Windowed(Bounds {
+                            origin: bounds.origin,
+                            size: Size::new(px(ws_width), px(bar_workspaces::BAR_ROW_H)),
+                        })),
+                        window_background: WindowBackgroundAppearance::Transparent,
+                        kind: WindowKind::LayerShell(LayerShellOptions {
+                            namespace: "redku-bar-workspaces".to_string(),
+                            layer: Layer::Top,
+                            anchor: Anchor::TOP | Anchor::LEFT,
+                            exclusive_zone: Some(px(0.0)),
+                            exclusive_edge: None,
+                            margin: Some((
+                                px(0.0),
+                                px(0.0),
+                                px(0.0),
+                                px(bar_workspaces::WORKSPACE_LEFT_INSET_PX),
+                            )),
+                            keyboard_interactivity: KeyboardInteractivity::None,
+                        }),
+                        app_id: Some("redku-shell-ui".to_string()),
+                        ..Default::default()
+                    },
+                    move |_window, cx| {
+                        cx.new(|cx| {
+                            bar_workspaces::BarWorkspacesView::new(
+                                cx,
+                                ws_state,
+                                ws_wm_rx,
+                                ws_settings_rx,
+                                ws_wake,
+                                diag_bounds,
+                            )
+                        })
+                    },
+                )
+                .detach_and_log_err(cx);
+                let clock_state = bar_clock_state.clone();
+                let clock_settings_rx = bar_clock_settings_rx.clone();
+                let clock_wake = wake_hub.clone();
+                let clock_w = 110.0f32.min(display_w);
+                let clock_left = ((display_w - clock_w) / 2.0).max(0.0);
+                cx.open_window(
+                    WindowOptions {
+                        titlebar: None,
+                        focus: false,
+                        show: true,
+                        display_id: Some(display_id),
+                        window_bounds: Some(WindowBounds::Windowed(Bounds {
+                            origin: bounds.origin,
+                            size: Size::new(px(clock_w), px(28.0)),
+                        })),
+                        window_background: WindowBackgroundAppearance::Transparent,
+                        kind: WindowKind::LayerShell(LayerShellOptions {
+                            namespace: "redku-bar-clock".to_string(),
+                            layer: Layer::Top,
+                            anchor: Anchor::TOP | Anchor::LEFT,
+                            exclusive_zone: Some(px(0.0)),
+                            exclusive_edge: None,
+                            margin: Some((px(0.0), px(0.0), px(0.0), px(clock_left))),
+                            keyboard_interactivity: KeyboardInteractivity::None,
+                        }),
+                        app_id: Some("redku-shell-ui".to_string()),
+                        ..Default::default()
+                    },
+                    move |_window, cx| {
+                        cx.new(|cx| {
+                            bar_clock::BarClockView::new(
+                                cx,
+                                clock_state,
+                                clock_settings_rx,
+                                clock_wake,
+                            )
+                        })
                     },
                 )
                 .detach_and_log_err(cx);

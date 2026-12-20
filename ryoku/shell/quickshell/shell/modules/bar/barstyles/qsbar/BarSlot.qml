@@ -1123,7 +1123,19 @@ PanelWindow {
                         onActivated: g8.openDash()
                     }
                 }
-                ClockWidget   { id: clock;   root: barSlot.root; onActivated: g8.openDash() }
+                Item {                                   // clock (GPUI-owned under styleOwnsBar; slot width kept so G8 geometry holds)
+                    id: clockSlot
+                    visible: width > 0.5
+                    width: clock.implicitWidth
+                    height: 28
+                    ClockWidget {
+                        id: clock
+                        anchors.centerIn: parent
+                        root: barSlot.root
+                        visible: !Svc.Config.styleOwnsBar
+                        onActivated: g8.openDash()
+                    }
+                }
                 Item {                                   // date (stage-gated)
                     id: dateSlot
                     visible: width > 0.5
@@ -1249,6 +1261,7 @@ PanelWindow {
     // the group on in settings activates the Loader then.
     function groupOn(gid) {
         switch (gid) {
+        case "G2": return !Svc.Config.styleOwnsBar
         case "G6": return root.modVolume
         case "G9": return root.modMpris && !Svc.Config.styleOwnsBar
         case "G10": return root.modQuick
