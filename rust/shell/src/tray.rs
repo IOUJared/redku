@@ -190,6 +190,13 @@ pub struct TrayShared {
     // Lock order is always order -> items (publish takes both).
     items: Mutex<HashMap<String, Arc<TrayItem>>>,
     order: Mutex<Vec<String>>,
+    /// Pinned bar items (`Theme.trayPinned` in QML, the GPUI tray
+    /// segment's pin list): the single shared source both shells
+    /// read from the tray topic frame (`pinned`) and write through
+    /// the `tray.pin` call. In memory only, like the watcher state
+    /// around it: pins reset when the daemon restarts (they used
+    /// to reset when the QML shell restarted instead).
+    pinned: Mutex<Vec<String>>,
     /// pid -> unfocused window id; None uses the one-shot wm state read.
     window_resolver: Mutex<Option<WindowResolver>>,
 }
@@ -205,6 +212,7 @@ impl TrayShared {
             host_reg: Mutex::new(false),
             items: Mutex::new(HashMap::new()),
             order: Mutex::new(Vec::new()),
+            pinned: Mutex::new(Vec::new()),
             window_resolver: Mutex::new(None),
         }
     }
@@ -256,6 +264,16 @@ impl TrayShared {
     }
 
     pub fn publish(&self) {
+        let frame = self.frame_value();
+        self.topic.publish_json(&frame);
+    }
+
+    /// The full `tray` topic frame: live items plus the shared
+    /// pin list (additive `pinned` field; QML and GPUI both read
+    /// their bar-visible set from it). Locks are taken one at a
+    /// time (order -> items, then pinned) so no nesting order can
+    /// form against `set_pin`.
+    fn frame_value(&self) -> serde_json::Value {
         let items: Vec<serde_json::Value> = {
             let order = self.order.lock().expect("order lock");
             let items = self.items.lock().expect("items lock");
@@ -266,8 +284,34 @@ impl TrayShared {
                 .map(|item| item.view())
                 .collect()
         };
-        let frame = serde_json::json!({ "items": items });
-        self.topic.publish_json(&frame);
+        let pinned = self.pinned_list();
+        serde_json::json!({ "items": items, "pinned": pinned })
+    }
+
+    /// Current pin list, in pin order.
+    pub fn pinned_list(&self) -> Vec<String> {
+        self.pinned.lock().expect("pinned lock").clone()
+    }
+
+    /// Pin or unpin one item service (`tray.pin`, the write path
+    /// both shells share). Idempotent; returns true only when the
+    /// list actually changed, so callers publish on change.
+    pub fn set_pin(&self, service: &str, pinned: bool) -> bool {
+        if service.is_empty() {
+            return false;
+        }
+        let mut list = self.pinned.lock().expect("pinned lock");
+        match (pinned, list.iter().position(|p| p == service)) {
+            (true, None) => {
+                list.push(service.to_string());
+                true
+            }
+            (false, Some(index)) => {
+                list.remove(index);
+                true
+            }
+            _ => false,
+        }
     }
 
     async fn emit(&self, member: &str, service: Option<&str>) {
@@ -1271,6 +1315,37 @@ fn register_tray_calls(daemon: &Daemon, shared: &Arc<TrayShared>) {
             .unwrap_or_default()
             .to_string();
         s.about_to_show(&service).map(|_| serde_json::Value::Null)
+    });
+    // Pin writes: the one shared pin list both shells read from
+    // the tray frame. An instant state write, so it rides the
+    // concurrent tray calls like the D-Bus actions above.
+    let s = Arc::clone(shared);
+    daemon.register_concurrent_call("tray.pin", move |raw| {
+        let service = raw
+            .get("service")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        let pinned = raw
+            .get("pinned")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        if s.set_pin(service, pinned) {
+            s.publish();
+        }
+        Ok(serde_json::Value::Null)
+    });
+    // Panel relay: the GPUI tray segment cannot flip QML state, so
+    // its overflow toggle lands here and rides the established
+    // shell-surface topic (SurfaceFeed -> VariantRoot tray case),
+    // the same path keybinds and rail clicks already use. The
+    // daemon stamps the active monitor, so the panel opens on the
+    // output being clicked.
+    let daemon_arc = daemon.arc();
+    daemon.register_concurrent_call("tray.panel", move |_raw| {
+        if let Some(d) = &daemon_arc {
+            crate::dispatch::publish_shell_surface(d, "tray");
+        }
+        Ok(serde_json::Value::Null)
     });
 }
 
@@ -2631,6 +2706,63 @@ mod integration_tests {
                 "{method} must not serialize connection-ordered state calls"
             );
         }
+    }
+
+    #[test]
+    fn tray_pin_state_is_shared_and_published_in_frame() {
+        let shared = TrayShared::new(
+            Arc::new(StateTopic::new()),
+            std::env::temp_dir().join("redku-tray-pin-test"),
+        );
+        assert_eq!(
+            shared.frame_value(),
+            serde_json::json!({"items": [], "pinned": []})
+        );
+        assert!(shared.set_pin(":1.2/StatusNotifierItem", true));
+        assert!(
+            !shared.set_pin(":1.2/StatusNotifierItem", true),
+            "pinning twice is idempotent"
+        );
+        assert!(shared.set_pin(":1.3/StatusNotifierItem", true));
+        assert_eq!(
+            shared.frame_value()["pinned"],
+            serde_json::json!([":1.2/StatusNotifierItem", ":1.3/StatusNotifierItem"])
+        );
+        assert!(shared.set_pin(":1.2/StatusNotifierItem", false));
+        assert!(!shared.set_pin(":1.2/StatusNotifierItem", false));
+        assert!(!shared.set_pin("", true));
+        assert_eq!(
+            shared.pinned_list(),
+            vec![":1.3/StatusNotifierItem".to_string()]
+        );
+    }
+
+    #[test]
+    fn tray_pin_and_panel_calls_write_and_relay() {
+        let daemon = Daemon::new_shared();
+        let shared = Arc::new(TrayShared::new(
+            Arc::new(StateTopic::new()),
+            std::env::temp_dir().join("redku-tray-panel-test"),
+        ));
+        register_tray_calls(&daemon, &shared);
+        for method in ["tray.pin", "tray.panel"] {
+            assert_eq!(
+                daemon.calls.order(method),
+                crate::topics::CallOrder::Concurrent,
+                "{method} must opt into concurrent execution"
+            );
+        }
+        let pin = daemon.calls.get("tray.pin").expect("tray.pin handler");
+        pin(serde_json::json!({"service": "svc", "pinned": true})).unwrap();
+        assert_eq!(shared.pinned_list(), vec!["svc".to_string()]);
+        pin(serde_json::json!({"service": "svc", "pinned": false})).unwrap();
+        assert!(shared.pinned_list().is_empty());
+        let panel = daemon.calls.get("tray.panel").expect("tray.panel handler");
+        panel(serde_json::json!({})).unwrap();
+        assert!(
+            daemon.topic("shell-surface").is_some(),
+            "tray.panel must relay onto the shell-surface topic"
+        );
     }
 
     #[test]

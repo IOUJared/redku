@@ -1086,6 +1086,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[tokio::test]
+    async fn shell_surface_tray_toggle_frame_golden() {
+        // The GPUI tray overflow toggle reaches the QML TrayPanel
+        // through this relay: tray.panel publishes a keyed toggle
+        // for id "tray" (publish_shell_surface), which SurfaceFeed
+        // in QML turns into a tray surface request on the active
+        // monitor. Frame shape pinned here.
+        let daemon = Daemon::new_shared();
+        register_ui_topics(&daemon);
+        let mut reader = serve_on_pair(&daemon, SHELL_SURFACE_TOPIC);
+        {
+            let topic = daemon.topic(SHELL_SURFACE_TOPIC).expect("topic registered");
+            for _ in 0..200 {
+                if topic.subscriber_count() > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(topic.subscriber_count() > 0, "subscriber never registered");
+        }
+        publish_shell_surface(&daemon, "tray");
+        let frame = next_topic_frame(&mut reader).await;
+        assert_eq!(frame["action"], json!("toggle"));
+        assert_eq!(frame["id"], json!("tray"));
+        assert!(
+            frame["monitor"].is_string(),
+            "monitor rides the frame as a string: {frame}"
+        );
+        assert!(frame["seq"].is_number(), "toggle carries a seq: {frame}");
+        let idle = next_topic_frame(&mut reader).await;
+        assert_eq!(idle["action"], json!("idle"));
+        assert_eq!(idle["seq"], frame["seq"]);
+    }
+
     #[allow(clippy::await_holding_lock)]
     #[tokio::test]
     async fn power_verb_toggles_shell_ui_when_enabled() {
