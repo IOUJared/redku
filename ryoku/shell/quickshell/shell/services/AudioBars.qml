@@ -9,7 +9,11 @@ Singleton {
 
     property var activeOwners: []
     readonly property bool active: activeOwners.length > 0
-    readonly property bool analysing: root.active && !Perf.pillFrozen
+    // Single cava owner: when the GPUI bar slice is on, the daemon
+    // owns cava for the bar-media topic and this feed stands down
+    // (remaining QML EQ surfaces freeze until their own slices port;
+    // the gate is an explicit opt-in and off by default).
+    readonly property bool analysing: root.active && !Perf.pillFrozen && !Config.styleOwnsBar
     readonly property int bars: 40
     readonly property int fps: 30
     readonly property list<real> levels: feed.levels
