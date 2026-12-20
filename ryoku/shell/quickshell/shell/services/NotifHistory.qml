@@ -826,6 +826,7 @@ Singleton {
 
     Socket {
         id: daemonSub
+        property int retryMs: 2000
         path: root.sockPath
         parser: SplitParser { onRead: line => root.applyDaemonFrame(line) }
         Component.onCompleted: if (root.daemonMode) connected = true
@@ -833,9 +834,11 @@ Singleton {
             if (!root.daemonMode)
                 return;
             if (connected) {
+                daemonSub.retryMs = 2000;
                 write("subscribe notifications\n");
                 flush();
             } else {
+                daemonSub.retryMs = Math.min(daemonSub.retryMs * 2, 30000);
                 retry.restart();
             }
         }
@@ -843,7 +846,7 @@ Singleton {
 
     Timer {
         id: retry
-        interval: 2000
+        interval: daemonSub.retryMs
         onTriggered: if (root.daemonMode && !daemonSub.connected) daemonSub.connected = true
     }
 
