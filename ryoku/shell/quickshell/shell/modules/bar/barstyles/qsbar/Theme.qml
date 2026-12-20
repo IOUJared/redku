@@ -1444,9 +1444,10 @@ Item {
     }
 
     Timer {
-        interval: ((theme.modVitals || theme.cpuVisible || theme.memVisible) ? 2000 : 10000) * Perf.pollFactor
+        // Bar vitals refresh at 5 s; any open panel that shows them at 2 s.
         // Stop entirely when no vitals consumer exists (was: 10 s reloads forever).
-        running: theme.modVitals || theme.cpuVisible || theme.memVisible
+        interval: ((theme.cpuVisible || theme.memVisible || theme.controlVisible) ? 2000 : 5000) * Perf.pollFactor
+        running: theme.modVitals || theme.cpuVisible || theme.memVisible || theme.controlVisible
         repeat: true; triggeredOnStart: true
         onTriggered: {
             systemCpuFile.reload()
@@ -1701,6 +1702,7 @@ Item {
         if (!voxAvailable && !modStatus) return
         if (voxProc.running) return
         voxProc.running = true
+        voxWatchdog.restart()
     }
 
     Process {
@@ -1913,27 +1915,41 @@ Item {
         onTriggered: theme.updateScreenRecordingElapsed()
     }
 
+    // One direct Process, parsed in QML: the old bash/timeout/jq pipeline
+    // forked three extra processes per poll. The watchdog replaces
+    // `timeout 1`: without it a wedged voxtype would sit behind the
+    // running guard in refreshVoxtypeStatus() and freeze voxState forever.
     Process {
         id: voxProc
-        command: ["bash", "-c",
-            "if command -v voxtype >/dev/null 2>&1; then " +
-            "timeout 1 voxtype status --extended --format json 2>/dev/null | jq -r '[(.class // .alt // \"idle\"), ((.tooltip // \"\") | split(\"\\n\")[0])] | @tsv' 2>/dev/null; " +
-            "else echo 'MISSING'; fi"
-        ]
+        command: ["voxtype", "status", "--extended", "--format", "json"]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
-                var parts = this.text.trim().split("\t")
-                if (parts[0] === "MISSING") {
+                voxWatchdog.stop()
+                var doc = null
+                try { doc = JSON.parse(this.text) } catch (e) { doc = null }
+                if (!doc || typeof doc !== "object") {
                     theme.voxAvailable = false
                     theme.voxState = "idle"
                     theme.voxHint = ""
                     return
                 }
                 theme.voxAvailable = true
-                theme.voxState = parts[0] || "idle"
-                theme.voxHint = parts[1] || ""
+                theme.voxState = String(doc.class || doc.alt || "idle")
+                theme.voxHint = String(doc.tooltip || "").split("\n")[0]
             }
+        }
+    }
+    Timer {
+        id: voxWatchdog
+        interval: 1500
+        repeat: false
+        running: false
+        onTriggered: {
+            if (voxProc.running) voxProc.running = false
+            theme.voxAvailable = false
+            theme.voxState = "idle"
+            theme.voxHint = ""
         }
     }
     Timer {

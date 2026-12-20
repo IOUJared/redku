@@ -88,35 +88,19 @@ Item {
     readonly property real barH2: rootMod.eqActive ? rootMod.feedLevel(10, 26) : 0.08
     readonly property real barH3: rootMod.eqActive ? rootMod.feedLevel(26, 40) : 0.08
 
-    // Vinyl rotation is a vsync-paced NumberAnimation driven here rather than
-    // an implicit `NumberAnimation on rotation`: an implicit animation reverts
-    // its property to the declared base value (0) whenever it stops, so
-    // leaving full mode or hiding the widget snapped the record back to 0.
-    // The animation is stopped (not left running paused) whenever it is not
-    // wanted, so no animation clock ticks while paused; stopping this explicit
-    // target/property animation leaves spinAngle at the held angle, and
-    // resuming continues from there.
+    // Vinyl rotation steps on a 33 ms Timer, not a vsync-paced
+    // NumberAnimation: a running animation commits a frame every vsync
+    // (540/s on DP-1) for a 3.2 s revolution nobody can resolve past
+    // ~30 fps. Stopping the timer leaves spinAngle at the held angle, and
+    // resuming continues from there, as the old explicit animation did.
     function syncVinylSpin() {
-        if (!vinylSpin) return
+        if (!vinylTimer) return
         var want = rootMod.visible && rootMod.fullMode && rootMod.active
             && rootMod.playing && rootMod.motionAllowed
-        if (!want) {
-            vinylSpin.stop()
-            return
-        }
-        if (vinylSpin.running) return
-        var angle = ((vinylMark.spinAngle % 360) + 360) % 360
-        vinylMark.spinAngle = angle
-        if (angle <= 0.001) {
-            vinylSpin.from = 0
-            vinylSpin.duration = 3200
-            vinylSpin.loops = Animation.Infinite
-        } else {
-            vinylSpin.from = angle
-            vinylSpin.duration = Math.max(1, Math.round((360 - angle) * 3200 / 360))
-            vinylSpin.loops = 1
-        }
-        vinylSpin.start()
+        if (!want)
+            vinylTimer.stop()
+        else if (!vinylTimer.running)
+            vinylTimer.start()
     }
     onMotionAllowedChanged: {
         if (marqueeClip) marqueeClip.resetMarquee()
@@ -264,33 +248,46 @@ Item {
             onOverflowChanged: resetMarquee()
             onMarqueeScrollingChanged: resetMarquee()
 
-            // Vsync-paced scroll (50 px/s) with a 2 s hold at start and 0.9 s at
-            // the end. Only a plain Text x transform runs while playing; the
-            // animation is stopped and reset whenever the marquee is not scrolling.
-            SequentialAnimation {
-                id: scrollAnim
-                loops: Animation.Infinite
-                PauseAnimation { duration: 2000 }
-                NumberAnimation {
-                    target: marqueeText
-                    property: "x"
-                    from: 0
-                    to: -marqueeClip.overflow
-                    duration: Math.max(1, Math.round(marqueeClip.overflow * 20))
-                    easing.type: Easing.Linear
+            // Timer-stepped scroll (50 px/s in 50 ms steps) with a 2 s hold at
+            // start and 0.9 s at the end. A vsync-paced NumberAnimation here
+            // committed a bar frame every vsync (540/s on DP-1) for the whole
+            // scroll; 20 fps steps are visually identical at 50 px/s.
+            property int marqueePhase: 0 // 0 = start hold, 1 = scrolling, 2 = tail hold
+            property int marqueeTicks: 0
+            Timer {
+                id: scrollTimer
+                interval: 50
+                repeat: true
+                running: marqueeClip.marqueeScrolling
+                onTriggered: {
+                    marqueeClip.marqueeTicks++
+                    if (marqueeClip.marqueePhase === 0) {
+                        if (marqueeClip.marqueeTicks >= 40) {
+                            marqueeClip.marqueePhase = 1
+                            marqueeClip.marqueeTicks = 0
+                        }
+                    } else if (marqueeClip.marqueePhase === 1) {
+                        marqueeText.x = Math.max(-marqueeClip.overflow,
+                                                 marqueeText.x - 2.5)
+                        if (marqueeText.x <= -marqueeClip.overflow) {
+                            marqueeClip.marqueePhase = 2
+                            marqueeClip.marqueeTicks = 0
+                        }
+                    } else if (marqueeClip.marqueeTicks >= 18) {
+                        // Loop boundary: return to the start before the leading
+                        // 2 s hold, otherwise every repeat parks at the tail.
+                        marqueeText.x = 0
+                        marqueeClip.marqueePhase = 0
+                        marqueeClip.marqueeTicks = 0
+                    }
                 }
-                PauseAnimation { duration: 900 }
-                // Loop boundary: return to the start before the leading 2 s
-                // hold, otherwise every repeat parks at the clipped tail.
-                ScriptAction { script: marqueeText.x = 0 }
             }
 
             function resetMarquee() {
                 if (!marqueeText) return
                 marqueeText.x = 0
-                if (!scrollAnim) return
-                scrollAnim.stop()
-                if (marqueeScrolling) scrollAnim.restart()
+                marqueePhase = 0
+                marqueeTicks = 0
             }
 
             Connections {
@@ -301,9 +298,10 @@ Item {
         }
 
         // ── equalizer bars ──
-        // Three scene-graph rectangles bound to the shared AudioBars feed;
-        // the height Behavior smooths the 30 fps analyser updates at vsync and
-        // is disabled at rest so no animation timer runs while paused.
+        // Three scene-graph rectangles bound directly to the shared 30 fps
+        // AudioBars feed. No height Behavior: a Behavior restarts an 80 ms
+        // vsync-paced animation on every feed frame, so the animation clock
+        // (and a bar commit per vsync) never idled during playback.
         Item {
             id: eqBars
             implicitWidth: 16
@@ -320,10 +318,6 @@ Item {
                     width: 3
                     radius: 1.5
                     height: Math.max(3, (index === 0 ? rootMod.barH1 : index === 1 ? rootMod.barH2 : rootMod.barH3) * (eqBars.height - 1))
-                    Behavior on height {
-                        enabled: rootMod.eqActive
-                        NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
-                    }
                     x: 1.5 + index * 5
                     anchors.bottom: parent.bottom
                     color: eqBars.tint
@@ -365,26 +359,15 @@ Item {
                     transformOrigin: Item.Center
                     property real spinAngle: 0
                     rotation: spinAngle
-                    // Vsync-paced spin, stopped at its current angle when playback
-                    // pauses, when the widget is hidden, full mode is off, or
-                    // motion is reduced. Stopping instead of holding `paused`
-                    // keeps the animation clock idle while paused.
-                    NumberAnimation {
-                        id: vinylSpin
-                        target: vinylMark
-                        property: "spinAngle"
-                        from: 0; to: 360; duration: 3200
-                        loops: Animation.Infinite
+                    // 33 ms steps (360 deg per 3.2 s), stopped at the held angle
+                    // whenever the spin is not wanted; see syncVinylSpin.
+                    Timer {
+                        id: vinylTimer
+                        interval: 33
+                        repeat: true
                         running: false
-                        onFinished: {
-                            if (!rootMod.visible || !rootMod.fullMode || !rootMod.active
-                                    || !rootMod.playing || !rootMod.motionAllowed)
-                                return
-                            vinylSpin.from = 0
-                            vinylSpin.duration = 3200
-                            vinylSpin.loops = Animation.Infinite
-                            vinylSpin.start()
-                        }
+                        onTriggered: vinylMark.spinAngle =
+                            (vinylMark.spinAngle + 3.75) % 360
                     }
 
                     Canvas {
@@ -437,10 +420,6 @@ Item {
                             width: 2
                             radius: 1
                             height: 2 + lvl * 18
-                            Behavior on height {
-                                enabled: rootMod.museWanted
-                                NumberAnimation { duration: 80; easing.type: Easing.OutCubic }
-                            }
                             y: (parent.height - height) / 2
                             x: index * 4.087
                             color: rootMod.accentColor
