@@ -643,7 +643,8 @@ async fn handle_connection(stream: UnixStream, daemon: Arc<Daemon>) {
         match daemon.topic(&name) {
             Some(topic) => {
                 let (read_half2, write_half2) = (reader.into_inner(), write_half);
-                crate::topics::serve_subscription(
+                crate::topics::serve_subscription_named(
+                    name,
                     topic,
                     write_half2,
                     read_half2,

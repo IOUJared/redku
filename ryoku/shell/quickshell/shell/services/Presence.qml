@@ -37,15 +37,18 @@ Singleton {
 
     Socket {
         id: sub
+        property int retryMs: 2000
         path: root.sockPath
         parser: SplitParser { onRead: line => root.apply(line) }
         Component.onCompleted: connected = true
         onConnectionStateChanged: {
             if (connected) {
+                sub.retryMs = 2000;
                 write("subscribe presence\n");
                 flush();
             } else {
                 root.clear();
+                sub.retryMs = Math.min(sub.retryMs * 2, 30000);
                 retry.restart();
             }
         }
@@ -53,7 +56,7 @@ Singleton {
 
     Timer {
         id: retry
-        interval: 2000
+        interval: sub.retryMs
         onTriggered: if (!sub.connected) sub.connected = true
     }
 }

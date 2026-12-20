@@ -957,7 +957,8 @@ mod tests {
         let (read_half, write_half) = server.into_split();
         let (client_read, client_write) = client.into_split();
         std::mem::forget(client_write);
-        tokio::spawn(crate::topics::serve_subscription(
+        tokio::spawn(crate::topics::serve_subscription_named(
+            topic_name.to_string(),
             topic,
             write_half,
             read_half,

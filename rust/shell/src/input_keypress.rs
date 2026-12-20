@@ -1887,8 +1887,12 @@ mod e2e_tests {
         let (client, server) = tokio::net::UnixStream::pair().unwrap();
         let (read_half, write_half) = server.into_split();
         let (_quit_tx, quit_rx) = tokio::sync::watch::channel(false);
-        tokio::spawn(crate::topics::serve_subscription(
-            topic, write_half, read_half, quit_rx,
+        tokio::spawn(crate::topics::serve_subscription_named(
+            "presence".to_string(),
+            topic,
+            write_half,
+            read_half,
+            quit_rx,
         ));
         client
     }
