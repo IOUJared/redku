@@ -468,6 +468,7 @@ impl Render for BarMediaView {
                 div().w(px(TITLE_CLIP_PX)).overflow_hidden().child(
                     div()
                         .ml(px(-x))
+                        .whitespace_nowrap()
                         .font_family("monospace")
                         .text_size(px(12.0))
                         .text_color(rgba(TEXT_COL))
