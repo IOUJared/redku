@@ -12,7 +12,12 @@
 //! only while the one gate (`lifecycle::bar_enabled`, captured at
 //! registration; toggling it means restarting the daemon, like the
 //! other `REDKU_SHELL_UI_*` gates) holds AND at least one subscriber
-//! is attached to `bar-media`. The daemon sets `REDKU_SHELL_UI_BAR=1`
+//! is attached to `bar-media` AND the track is playing (matching the
+//! QML `AudioBars` gate, which only analyses while playing). While
+//! paused or subscriberless the loop parks on a condvar notified by
+//! playing flips and subscriber attach/detach, with a 5 s fallback
+//! recheck at most, so idle costs no periodic wakeups. The daemon sets
+//! `REDKU_SHELL_UI_BAR=1`
 //! in the qs and shell-ui environments under the same predicate
 //! (`lifecycle::qs_env`), so QML stands its MPRIS slot and its cava
 //! feed down exactly when -- and only when -- this publisher may run
@@ -46,7 +51,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -68,8 +73,11 @@ const PEAK_TARGET: f32 = 0.6;
 const PEAK_RELEASE_MS: f32 = 8000.0;
 const QUIET_BOOST_MAX: f32 = 8.0;
 const LOUD_CUT_MIN: f32 = 0.5;
-const NO_SUBSCRIBER_POLL_MS: u64 = 250;
 const RECV_TIMEOUT_MS: u64 = 500;
+/// Parked recheck bound: the loop wakes on playing flips and
+/// subscriber attach/detach, and at most once per this fallback
+/// (also the bound for noticing a captured gate flip in tests).
+const PARK_FALLBACK: Duration = Duration::from_secs(5);
 
 /// Exponential restart backoff: 1 s doubling to a 60 s cap, reset
 /// after a healthy run. Pure state machine so the crash-loop bound
@@ -187,19 +195,113 @@ struct TrackState {
     levels: Vec<f32>,
 }
 
+/// Generation-counted condvar so the cava loop can park with zero
+/// periodic wakeups and be woken by playing flips, subscriber
+/// attach/detach, and explicit `wake` calls. Waiters snapshot the
+/// generation before checking their condition, so a bump between
+/// check and wait is never missed.
+struct Wake {
+    gen: Mutex<u64>,
+    cv: Condvar,
+}
+
+impl Wake {
+    fn new() -> Self {
+        Wake {
+            gen: Mutex::new(0),
+            cv: Condvar::new(),
+        }
+    }
+
+    fn bump(&self) {
+        *self.gen.lock().unwrap() += 1;
+        self.cv.notify_all();
+    }
+
+    fn gen(&self) -> u64 {
+        *self.gen.lock().unwrap()
+    }
+
+    fn wait_since(&self, seen: u64, timeout: Option<Duration>) -> u64 {
+        let mut gen = self.gen.lock().unwrap();
+        match timeout {
+            None => {
+                while *gen == seen {
+                    gen = self.cv.wait(gen).unwrap();
+                }
+                *gen
+            }
+            Some(dur) => {
+                let deadline = Instant::now() + dur;
+                while *gen == seen {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    let (next, _) = self.cv.wait_timeout(gen, remaining).unwrap();
+                    gen = next;
+                }
+                *gen
+            }
+        }
+    }
+}
+
 pub struct BarPublisher {
     topic: Arc<StateTopic>,
     track: Mutex<TrackState>,
     peak: Mutex<PeakFollow>,
+    wake: Arc<Wake>,
 }
 
 impl BarPublisher {
     pub fn new(topic: Arc<StateTopic>) -> Arc<BarPublisher> {
+        let wake = Arc::new(Wake::new());
+        let wake_for_topic = Arc::clone(&wake);
+        topic.on_subscriber_change(move |_count| wake_for_topic.bump());
         Arc::new(BarPublisher {
             topic,
             track: Mutex::new(TrackState::default()),
             peak: Mutex::new(PeakFollow::default()),
+            wake,
         })
+    }
+
+    /// Wake a parked cava loop so it rechecks gate/subscribers/
+    /// playing (gate flips in tests, future gate wiring).
+    pub fn wake(&self) {
+        self.wake.bump();
+    }
+
+    fn wake_gen(&self) -> u64 {
+        self.wake.gen()
+    }
+
+    fn wait_wake(&self, seen: u64, timeout: Option<Duration>) -> u64 {
+        self.wake.wait_since(seen, timeout)
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.track.lock().unwrap().playing
+    }
+
+    /// cava may run only with a subscriber attached and a track
+    /// playing (the gate half is the loop's captured predicate).
+    pub fn can_run(&self) -> bool {
+        self.is_playing() && self.topic.subscriber_count() > 0
+    }
+
+    /// Publish the rest frame: playing false, levels cleared, same
+    /// shape. The topic suppresses it when the pause push already
+    /// published the identical frame.
+    pub fn publish_rest(&self) {
+        {
+            let mut t = self.track.lock().unwrap();
+            t.playing = false;
+            t.levels.clear();
+        }
+        let frame = self.frame_value();
+        self.topic.publish_json(&frame);
     }
 
     /// The pinned `bar-media` frame shape.
@@ -218,20 +320,32 @@ impl BarPublisher {
     /// metadata-only push that changes nothing visible costs no
     /// frame). Levels ride along unchanged.
     pub fn note_track(&self, title: &str, artist: &str, playing: bool) {
-        {
+        let flipped = {
             let mut t = self.track.lock().unwrap();
+            let flipped = t.playing != playing;
             t.title = title.to_string();
             t.artist = artist.to_string();
             t.playing = playing;
-        }
+            if !playing {
+                // Rest frame: shell-ui rests its EQ on playing
+                // false regardless, and clearing levels keeps the
+                // last published frame honest for late subscribers.
+                t.levels.clear();
+            }
+            flipped
+        };
         let frame = self.frame_value();
         self.topic.publish_json(&frame);
+        if flipped {
+            self.wake();
+        }
     }
 
     /// One cava frame: fold levels in and publish. Returns false
-    /// when the caller should stop the child (no subscriber anymore).
+    /// when the caller should stop the child (no subscriber, or the
+    /// track paused since the frame was read).
     pub fn note_cava_frame(&self, bytes: &[u8], now: Instant) -> bool {
-        if self.topic.subscriber_count() == 0 {
+        if self.topic.subscriber_count() == 0 || !self.is_playing() {
             return false;
         }
         let levels = {
@@ -263,25 +377,16 @@ fn reap(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// Sleep in short slices so a closed gate (or daemon shutdown in
-/// tests) is noticed promptly instead of after a 60 s backoff.
-fn sleep_or_stop(dur: Duration, should_run: &(dyn Fn() -> bool + Send)) {
-    let deadline = Instant::now() + dur;
-    loop {
-        if !should_run() {
-            return;
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return;
-        }
-        std::thread::sleep(remaining.min(Duration::from_millis(50)));
-    }
-}
-
 /// The cava supervision loop. Spawned only when the gate was on at
-/// registration; `should_run` is the captured gate predicate (the
-/// subscriber half is re-checked live every frame/timeout).
+/// registration; `should_run` is the captured gate predicate. cava
+/// runs iff the gate holds, a subscriber is attached, and the track
+/// is playing; otherwise the loop parks on the publisher wake
+/// condvar (notified by playing flips and subscriber changes) with
+/// a `PARK_FALLBACK` recheck. Backoff sleeps ride the same condvar,
+/// so a pause or detach curtails them. The running branch keeps its
+/// 500 ms recv timeout as a wedge guard, bounding pause/detach
+/// notice while cava is up to that timeout when frames stall
+/// (frame-driven notice is one frame period when they flow).
 pub fn run_cava_loop(
     publisher: Arc<BarPublisher>,
     cava_bin: String,
@@ -293,15 +398,20 @@ pub fn run_cava_loop(
     let mut backoff = Backoff::default();
     let mut last_state = "";
     while should_run() {
-        if publisher.subscriber_count() == 0 {
+        // Snapshot before the condition check so a wake racing the
+        // check is never missed by the park below.
+        let seen = publisher.wake_gen();
+        if !publisher.can_run() {
             if last_state != "idle" {
-                eprintln!("bar-media: cava stopped (no subscribers)");
+                let reason = if publisher.subscriber_count() == 0 {
+                    "no subscribers"
+                } else {
+                    "paused"
+                };
+                eprintln!("bar-media: cava stopped ({reason})");
                 last_state = "idle";
             }
-            sleep_or_stop(
-                Duration::from_millis(NO_SUBSCRIBER_POLL_MS),
-                should_run.as_ref(),
-            );
+            publisher.wait_wake(seen, Some(PARK_FALLBACK));
             continue;
         }
         let desired = cava_config(&cava_source());
@@ -321,7 +431,7 @@ pub fn run_cava_loop(
                     wait.as_secs()
                 );
                 last_state = "spawn-failed";
-                sleep_or_stop(wait, should_run.as_ref());
+                publisher.wait_wake(seen, Some(wait));
                 continue;
             }
         };
@@ -339,7 +449,7 @@ pub fn run_cava_loop(
                     "bar-media: cava stdout missing; retry in {}s",
                     wait.as_secs()
                 );
-                sleep_or_stop(wait, should_run.as_ref());
+                publisher.wait_wake(seen, Some(wait));
                 continue;
             }
         };
@@ -371,7 +481,11 @@ pub fn run_cava_loop(
                     }
                     if !should_run() || !publisher.note_cava_frame(&bytes, Instant::now()) {
                         stop_reason = Some(if should_run() {
-                            "no subscribers"
+                            if publisher.is_playing() {
+                                "no subscribers"
+                            } else {
+                                "paused"
+                            }
                         } else {
                             "gate closed"
                         });
@@ -387,10 +501,14 @@ pub fn run_cava_loop(
                         stop_reason = Some("no subscribers");
                         break;
                     }
-                    // Source stall with subscribers live: keep
-                    // waiting; cava emits silent frames normally,
-                    // so only a wedged child sits here, and the
-                    // subscriber/gate checks above bound it.
+                    if !publisher.is_playing() {
+                        stop_reason = Some("paused");
+                        break;
+                    }
+                    // Source stall with subscribers live and playing:
+                    // keep waiting; cava emits silent frames normally,
+                    // so only a wedged child sits here, and the checks
+                    // above bound it.
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
@@ -402,6 +520,11 @@ pub fn run_cava_loop(
         let _ = reader.join();
         match stop_reason {
             Some(reason) => {
+                if reason == "paused" {
+                    // One rest frame on pause (suppressed by the
+                    // topic when note_track already published it).
+                    publisher.publish_rest();
+                }
                 eprintln!("bar-media: cava stopped ({reason})");
                 last_state = "idle";
                 if reason == "gate closed" {
@@ -420,7 +543,7 @@ pub fn run_cava_loop(
                         started.elapsed(),
                         wait.as_secs()
                     );
-                    sleep_or_stop(wait, should_run.as_ref());
+                    publisher.wait_wake(seen, Some(wait));
                 } else {
                     let wait = backoff.next_delay();
                     eprintln!(
@@ -430,7 +553,7 @@ pub fn run_cava_loop(
                         wait.as_secs()
                     );
                     last_state = "exited";
-                    sleep_or_stop(wait, should_run.as_ref());
+                    publisher.wait_wake(seen, Some(wait));
                 }
             }
         }
@@ -581,6 +704,23 @@ mod tests {
     }
 
     #[test]
+    fn note_cava_frame_stops_while_paused_and_rest_clears_levels() {
+        let (p, _topic) = publisher_with_subscriber();
+        p.note_track("T", "A", true);
+        assert!(p.note_cava_frame(&[0xFFu8; CAVA_FRAME_BYTES], Instant::now()));
+        assert_eq!(p.frame_value()["levels"].as_array().unwrap().len(), 40);
+        p.note_track("T", "A", false);
+        assert!(
+            !p.note_cava_frame(&[0xFFu8; CAVA_FRAME_BYTES], Instant::now()),
+            "paused publisher must stop the cava child"
+        );
+        let frame = p.frame_value();
+        assert_eq!(frame["playing"], false);
+        assert_eq!(frame["levels"], json!([]));
+        assert!(!p.can_run());
+    }
+
+    #[test]
     fn no_subscriber_spawns_no_cava() {
         // Owner rule: gate on but zero subscribers => zero spawns.
         let dir = stub_dir("nosub");
@@ -621,6 +761,7 @@ mod tests {
             &format!("#!/bin/sh\necho spawned >> '{}'\nexit 1\n", log.display()),
         );
         let (p, _topic) = publisher_with_subscriber();
+        p.note_track("T", "A", true);
         let gate = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let g = Arc::clone(&gate);
         let handle = std::thread::spawn(move || {
@@ -700,5 +841,176 @@ mod tests {
         gate.store(false, std::sync::atomic::Ordering::SeqCst);
         handle.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn thread_ctxt(name: &str) -> Option<u64> {
+        let tasks = std::fs::read_dir("/proc/self/task").ok()?;
+        for entry in tasks.flatten() {
+            let comm = std::fs::read_to_string(entry.path().join("comm")).ok()?;
+            if comm.trim() == name {
+                let status = std::fs::read_to_string(entry.path().join("status")).ok()?;
+                for line in status.lines() {
+                    if let Some(rest) = line.strip_prefix("voluntary_ctxt_switches:") {
+                        return rest.trim().parse().ok();
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn spawn_count(log: &Path) -> usize {
+        std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    }
+
+    #[test]
+    fn paused_subscriber_spawns_no_cava_until_playing_then_rest_frame() {
+        // Owner rule with the playing half: subscriber attached but
+        // nothing playing => zero cava spawns. Playing flips true:
+        // exactly one spawn promptly. Playing flips false: child
+        // reaped promptly and one rest frame (playing false, levels
+        // cleared) is the last frame on the topic.
+        let dir = stub_dir("paused");
+        let log = dir.join("argv.log");
+        let pidfile = dir.join("pid");
+        let stub = write_stub(
+            &dir,
+            "cava-stub",
+            &format!(
+                "#!/bin/sh\necho spawned >> '{}'\necho $$ > '{}'\nexec python3 -c '\nimport sys, time\nfor _ in range(300):\n    sys.stdout.buffer.write(bytes([0, 128]) * 40)\n    sys.stdout.buffer.flush()\n    time.sleep(0.033)\ntime.sleep(30)\n'\n",
+                log.display(),
+                pidfile.display()
+            ),
+        );
+        let topic = Arc::new(StateTopic::new());
+        let _sub = topic.subscribe();
+        let p = BarPublisher::new(Arc::clone(&topic));
+        p.note_track("T", "A", false);
+        let gate = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let g = Arc::clone(&gate);
+        let p_thread = Arc::clone(&p);
+        let handle = std::thread::spawn(move || {
+            run_cava_loop(p_thread, stub.to_string_lossy().into_owned(), move || {
+                g.load(std::sync::atomic::Ordering::SeqCst)
+            })
+        });
+        std::thread::sleep(Duration::from_millis(1000));
+        assert_eq!(spawn_count(&log), 0, "cava spawned while paused");
+
+        let flipped = Instant::now();
+        p.note_track("T", "A", true);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while spawn_count(&log) == 0 {
+            assert!(Instant::now() < deadline, "cava never spawned after play");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let spawn_elapsed = flipped.elapsed();
+        let pid: u32 = std::fs::read_to_string(&pidfile)
+            .unwrap_or_default()
+            .trim()
+            .parse()
+            .expect("stub pidfile");
+        assert!(
+            spawn_elapsed <= Duration::from_millis(200),
+            "spawn after play took {spawn_elapsed:?}, want <=200ms"
+        );
+        // Levels flow while playing.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let lv = p.frame_value()["levels"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if lv.iter().any(|v| v.as_f64().unwrap_or(0.0) > 0.3) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "playing levels never published");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let paused_at = Instant::now();
+        p.note_track("T", "A", false);
+        let frame = p.frame_value();
+        assert_eq!(frame["playing"], false);
+        assert_eq!(frame["levels"], json!([]), "rest frame clears levels");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let last = topic
+                .last_frame()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default();
+            if last.contains("\"playing\":false") && last.contains("\"levels\":[]") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "no rest frame on topic: {last}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if !Path::new(&format!("/proc/{pid}")).exists() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "cava child {pid} not reaped after pause"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let reaped_in = paused_at.elapsed();
+        assert!(
+            reaped_in <= Duration::from_millis(600),
+            "cava reaped {reaped_in:?} after pause, want <=600ms"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(spawn_count(&log), 1, "exactly one spawn for the play run");
+        gate.store(false, std::sync::atomic::Ordering::SeqCst);
+        handle.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parked_cava_loop_wakes_at_most_once_per_second() {
+        // Idle bound (lifecycle.rs thread_ctxt pattern): parked with
+        // no subscriber, and parked with a subscriber but paused,
+        // the loop thread must not poll. Base behaviour wakes ~20/s
+        // via 50 ms sleep slices in both branches.
+        let topic = Arc::new(StateTopic::new());
+        let p = BarPublisher::new(topic.clone());
+        let gate = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let g = Arc::clone(&gate);
+        let p_thread = Arc::clone(&p);
+        let handle = std::thread::Builder::new()
+            .name("redku-cava-idle".to_string())
+            .spawn(move || {
+                run_cava_loop(p_thread, "cava-unused".to_string(), move || {
+                    g.load(std::sync::atomic::Ordering::SeqCst)
+                });
+            })
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        let before = thread_ctxt("redku-cava-idle").expect("cava loop thread missing");
+        std::thread::sleep(Duration::from_secs(2));
+        let after = thread_ctxt("redku-cava-idle").expect("cava loop thread vanished");
+        assert!(
+            after - before <= 2,
+            "no-subscriber parked loop woke {} times in 2s, want <=2",
+            after - before
+        );
+        let _sub = topic.subscribe();
+        p.note_track("T", "A", false);
+        std::thread::sleep(Duration::from_millis(400));
+        let before = thread_ctxt("redku-cava-idle").expect("cava loop thread missing");
+        std::thread::sleep(Duration::from_secs(2));
+        let after = thread_ctxt("redku-cava-idle").expect("cava loop thread vanished");
+        assert!(
+            after - before <= 2,
+            "paused parked loop woke {} times in 2s, want <=2",
+            after - before
+        );
+        gate.store(false, std::sync::atomic::Ordering::SeqCst);
+        handle.join().unwrap();
     }
 }

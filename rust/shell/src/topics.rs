@@ -129,6 +129,10 @@ struct TopicInner {
     /// no-op); a non-parity request replaces the previous one.
     pending: Vec<(String, Instant, Frame)>,
     next_id: u64,
+    /// Subscriber-count listeners, invoked outside the lock after
+    /// every attach/detach with the new count. Lets a publisher park
+    /// on an event instead of polling `subscriber_count`.
+    sub_listeners: Vec<Arc<dyn Fn(usize) + Send + Sync>>,
 }
 
 impl TopicInner {
@@ -150,6 +154,7 @@ impl StateTopic {
                 last: None,
                 pending: Vec::new(),
                 next_id: 1,
+                sub_listeners: Vec::new(),
             }),
             ordered: false,
         }
@@ -162,46 +167,74 @@ impl StateTopic {
                 last: None,
                 pending: Vec::new(),
                 next_id: 1,
+                sub_listeners: Vec::new(),
             }),
             ordered: true,
+        }
+    }
+
+    /// Registers a listener called with the new subscriber count
+    /// after every attach/detach. Listeners run outside the topic
+    /// lock, so they may lock their own state freely. Wire behaviour
+    /// is unchanged.
+    pub fn on_subscriber_change<F>(&self, listener: F)
+    where
+        F: Fn(usize) + Send + Sync + 'static,
+    {
+        self.inner
+            .lock()
+            .unwrap()
+            .sub_listeners
+            .push(Arc::new(listener));
+    }
+
+    fn notify_sub_listeners(listeners: &[Arc<dyn Fn(usize) + Send + Sync>], count: usize) {
+        for listener in listeners {
+            listener(count);
         }
     }
 
     /// Registers a subscriber. The last published frame (if any) is
     /// delivered first.
     pub fn subscribe(&self) -> Subscription {
-        let mut inner = self.inner.lock().unwrap();
-        let id = inner.next_id;
-        inner.next_id += 1;
-        if self.ordered {
-            let (sender, receiver) = std::sync::mpsc::sync_channel(64);
-            if let Some(last) = &inner.last {
-                let _ = sender.send(Frame::clone(last));
-            }
-            for pending in inner.take_pending(Instant::now()) {
-                let _ = sender.send(pending);
-            }
-            inner.subs.push((id, SubEntry::Ordered(sender)));
-            Subscription {
-                id,
-                kind: SubscriptionKind::Ordered(receiver),
-            }
-        } else {
-            let (sender, receiver) = tokio::sync::watch::channel(inner.last.clone());
-            inner.subs.push((id, SubEntry::State(sender)));
-            Subscription {
-                id,
-                kind: SubscriptionKind::State(receiver),
-            }
-        }
+        let (subscription, listeners, count) = {
+            let mut inner = self.inner.lock().unwrap();
+            let id = inner.next_id;
+            inner.next_id += 1;
+            let subscription = if self.ordered {
+                let (sender, receiver) = std::sync::mpsc::sync_channel(64);
+                if let Some(last) = &inner.last {
+                    let _ = sender.send(Frame::clone(last));
+                }
+                for pending in inner.take_pending(Instant::now()) {
+                    let _ = sender.send(pending);
+                }
+                inner.subs.push((id, SubEntry::Ordered(sender)));
+                Subscription {
+                    id,
+                    kind: SubscriptionKind::Ordered(receiver),
+                }
+            } else {
+                let (sender, receiver) = tokio::sync::watch::channel(inner.last.clone());
+                inner.subs.push((id, SubEntry::State(sender)));
+                Subscription {
+                    id,
+                    kind: SubscriptionKind::State(receiver),
+                }
+            };
+            (subscription, inner.sub_listeners.clone(), inner.subs.len())
+        };
+        Self::notify_sub_listeners(&listeners, count);
+        subscription
     }
 
     pub fn unsubscribe_id(&self, id: u64) {
-        self.inner
-            .lock()
-            .unwrap()
-            .subs
-            .retain(|(sub_id, _)| *sub_id != id);
+        let (listeners, count) = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.subs.retain(|(sub_id, _)| *sub_id != id);
+            (inner.sub_listeners.clone(), inner.subs.len())
+        };
+        Self::notify_sub_listeners(&listeners, count);
     }
 
     pub fn subscriber_count(&self) -> usize {
@@ -224,29 +257,40 @@ impl StateTopic {
     /// to the latest; ordered topics deliver every frame in order
     /// (blocking when a subscriber's queue is full, as Go's select does).
     pub fn publish(&self, frame: Vec<u8>) {
-        let mut inner = self.inner.lock().unwrap();
-        // Suppress before converting Vec -> Arc so an identical frame is not copied.
-        if !self.ordered && inner.last.as_deref() == Some(frame.as_slice()) {
-            return;
-        }
-        let frame: Frame = frame.into();
-        inner.last = Some(Frame::clone(&frame));
-        if self.ordered {
-            inner.subs.retain(|(_, entry)| match entry {
-                SubEntry::Ordered(sender) => sender.send(Frame::clone(&frame)).is_ok(),
-                SubEntry::State(sender) => {
-                    let _ = sender.send(Some(Frame::clone(&frame)));
-                    true
-                }
-            });
-        } else {
-            inner.subs.retain(|(_, entry)| match entry {
-                SubEntry::State(sender) => {
-                    let _ = sender.send(Some(Frame::clone(&frame)));
-                    true
-                }
-                SubEntry::Ordered(sender) => sender.try_send(Frame::clone(&frame)).is_ok(),
-            });
+        let pruned = {
+            let mut inner = self.inner.lock().unwrap();
+            // Suppress before converting Vec -> Arc so an identical frame is not copied.
+            if !self.ordered && inner.last.as_deref() == Some(frame.as_slice()) {
+                return;
+            }
+            let before = inner.subs.len();
+            let frame: Frame = frame.into();
+            inner.last = Some(Frame::clone(&frame));
+            if self.ordered {
+                inner.subs.retain(|(_, entry)| match entry {
+                    SubEntry::Ordered(sender) => sender.send(Frame::clone(&frame)).is_ok(),
+                    SubEntry::State(sender) => {
+                        let _ = sender.send(Some(Frame::clone(&frame)));
+                        true
+                    }
+                });
+            } else {
+                inner.subs.retain(|(_, entry)| match entry {
+                    SubEntry::State(sender) => {
+                        let _ = sender.send(Some(Frame::clone(&frame)));
+                        true
+                    }
+                    SubEntry::Ordered(sender) => sender.try_send(Frame::clone(&frame)).is_ok(),
+                });
+            }
+            if inner.subs.len() != before {
+                Some((inner.sub_listeners.clone(), inner.subs.len()))
+            } else {
+                None
+            }
+        };
+        if let Some((listeners, count)) = pruned {
+            Self::notify_sub_listeners(&listeners, count);
         }
     }
 
@@ -743,6 +787,18 @@ mod tests {
             json!({"action": "toggle", "seq": seq}),
             json!({"action": "idle", "seq": seq}),
         )
+    }
+
+    #[test]
+    fn subscriber_change_listener_sees_attach_and_detach_counts() {
+        let topic = StateTopic::new();
+        let counts = Arc::new(Mutex::new(Vec::new()));
+        let counts2 = Arc::clone(&counts);
+        topic.on_subscriber_change(move |count| counts2.lock().unwrap().push(count));
+        let sub = topic.subscribe();
+        topic.publish(br#"{"v":1}"#.to_vec());
+        topic.unsubscribe_id(sub.id);
+        assert_eq!(*counts.lock().unwrap(), vec![1, 0]);
     }
 
     #[test]
