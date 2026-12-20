@@ -2,15 +2,20 @@
 //! the G3 status slot.
 //!
 //! Ports the interaction model of `TrayWidget.qml` in the qsbar:
-//! only pinned items render in the bar (the pin list starts empty,
-//! exactly like `Theme.trayPinned`), left-click activates the item
-//! through the daemon `tray.activate` call, right-click toggles the
-//! pin (`Theme.trayToggleHide`), and unpinned items count behind
-//! the overflow toggle. The hidden-items panel and the dbusmenu
-//! panel stay QML-hosted in this slice (WP10 slice d): GPUI has no
-//! path to `Theme.trayVisible`/`openTrayMenu`, so the overflow
-//! toggle renders its count but opens nothing yet, and pin state is
-//! segment-local until the panels unify it.
+//! only pinned items render in the bar, left-click activates the
+//! item through the daemon `tray.activate` call, right-click
+//! toggles the pin (`Theme.trayToggleHide`), and unpinned items
+//! count behind the overflow toggle. The pin list's single source
+//! is the daemon (the `pinned` field of every tray frame, written
+//! through the `tray.pin` call both shells share), so QML and GPUI
+//! bar visibility cannot drift. The hidden-items panel and the
+//! dbusmenu panel stay QML-hosted (WP10 slice d): the overflow
+//! toggle opens the QML TrayPanel through the daemon `tray.panel`
+//! relay onto the shell-surface topic, which VariantRoot answers
+//! exactly like a QML widget click on that monitor. GPUI-originated
+//! unpins do not close the panel the way the QML widget does (the
+//! panel auto-closes when its last hidden item leaves, and stays
+//! otherwise); menu opening remains a panel-slice concern.
 //!
 //! Data comes only from the daemon `tray` topic (full
 //! `{items:[...]}` frames on every change; icon paths already
@@ -59,10 +64,11 @@ pub struct TrayItemView {
     pub item_is_menu: bool,
 }
 
-/// Tray segment state. `pinned` mirrors `Theme.trayPinned`
-/// semantics: frame order is kept, the list starts empty, and a
-/// departed item's entry lingers harmlessly (the QML hidden count
-/// iterates live items, so stale pins never inflate it).
+/// Tray segment state. `pinned` is the daemon pin list carried
+/// on every tray frame (`Theme.trayPinned` binds the same list in
+/// QML): frame order is kept, and a departed item's entry lingers
+/// harmlessly (the hidden count iterates live items, so stale
+/// pins never inflate it).
 #[derive(Debug, Clone, Default)]
 pub struct BarTrayState {
     pub items: Vec<TrayItemView>,
@@ -80,10 +86,20 @@ impl BarTrayState {
     /// Daemon method for a left click (`TrayWidget.qml`
     /// `Tray.activate`, which sends `tray.activate`).
     pub const ACTIVATE_METHOD: &'static str = "tray.activate";
+    /// Daemon method for a right-click pin toggle. The daemon owns
+    /// the pin list; QML writes through the same call
+    /// (`Tray.setPin`), and this segment re-reads `pinned` from
+    /// the next tray frame rather than mutating local state.
+    pub const PIN_METHOD: &'static str = "tray.pin";
+    /// Daemon method for the overflow toggle: the daemon relays
+    /// it onto the shell-surface topic, where VariantRoot flips
+    /// `theme.trayVisible` exactly like the QML widget click.
+    pub const PANEL_METHOD: &'static str = "tray.panel";
 
-    /// Apply one daemon `tray` topic frame (`{items:[...]}`).
-    /// Returns true only when the item list moved; an identical
-    /// resend renders nothing.
+    /// Apply one daemon `tray` topic frame (`{items:[...],
+    /// pinned:[...]}`). Returns true only when items or pins
+    /// moved; an identical resend renders nothing. A frame
+    /// without the additive `pinned` field keeps the last list.
     pub fn apply_tray_frame(&mut self, frame: &Value) -> bool {
         let Some(rows) = frame.get("items").and_then(Value::as_array) else {
             return false;
@@ -92,10 +108,19 @@ impl BarTrayState {
         for row in rows {
             next.push(parse_item(row));
         }
-        if next == self.items {
+        let next_pinned = match frame.get("pinned").and_then(Value::as_array) {
+            Some(list) => list
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<String>>(),
+            None => self.pinned.clone(),
+        };
+        if next == self.items && next_pinned == self.pinned {
             return false;
         }
         self.items = next;
+        self.pinned = next_pinned;
         self.rev += 1;
         true
     }
@@ -119,22 +144,22 @@ impl BarTrayState {
             .count()
     }
 
-    /// `Theme.trayToggleHide`: pinned items unpin, others pin.
-    /// Returns true when the pin list changed. (The QML original
-    /// also closes the hidden panel on unpin; that panel is
-    /// QML-hosted in this slice and GPUI cannot reach it.)
-    pub fn toggle_pin(&mut self, service: &str) -> bool {
-        if service.is_empty() {
-            return false;
-        }
-        match self.pinned.iter().position(|p| p == service) {
-            Some(index) => {
-                self.pinned.remove(index);
-            }
-            None => self.pinned.push(service.to_string()),
-        }
-        self.rev += 1;
-        true
+    /// The exact daemon call a right-click makes
+    /// (`Theme.trayToggleHide` through `Tray.setPin`): write the
+    /// opposite of the item's current pin state and let the tray
+    /// frame round-trip move the rendered set.
+    pub fn pin_call_args(service: &str, pinned_now: bool) -> Value {
+        serde_json::json!({
+            "service": service,
+            "pinned": !pinned_now,
+        })
+    }
+
+    /// The exact daemon call the overflow toggle makes: no args;
+    /// the daemon stamps the active monitor when it relays the
+    /// toggle onto the shell-surface topic.
+    pub fn panel_call_args() -> Value {
+        serde_json::json!({})
     }
 
     /// The exact daemon call a left click makes. `x`/`y` are the
@@ -379,8 +404,16 @@ impl Render for BarTrayView {
                 .on_mouse_down(
                     gpui::MouseButton::Right,
                     cx.listener(move |this, _event, _window, cx| {
-                        this.state.borrow_mut().toggle_pin(&service);
-                        cx.notify();
+                        // What the QML widget does on right-click:
+                        // toggle the pin through the shared daemon
+                        // write; the tray frame round-trip moves
+                        // the rendered set on both shells at once.
+                        let pinned_now = this.state.borrow().pinned.contains(&service);
+                        spawn_daemon_call(
+                            cx,
+                            BarTrayState::PIN_METHOD,
+                            BarTrayState::pin_call_args(&service, pinned_now),
+                        );
                     }),
                 );
             if let Some(icon) = icon {
@@ -390,9 +423,10 @@ impl Render for BarTrayView {
         }
         if hidden > 0 {
             // Overflow toggle: glyph + hidden count, mirroring
-            // `TrayWidget.qml` toggleBtn. Its panel (TrayPanel) is
-            // QML-hosted in this slice, so the click is a no-op
-            // here until a daemon signal opens it (slice d).
+            // `TrayWidget.qml` toggleBtn. Either button relays to
+            // the QML-hosted TrayPanel through the daemon
+            // `tray.panel` call, exactly like the QML toggle's
+            // `trayVisible = !trayVisible` flip (VariantRoot).
             let toggle = div()
                 .w(px(TRAY_CELL_W))
                 .h_full()
@@ -412,6 +446,26 @@ impl Render for BarTrayView {
                         .text_size(px(9.0))
                         .text_color(rgba(TEXT_COL))
                         .child(hidden.to_string()),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|_this, _event, _window, cx| {
+                        spawn_daemon_call(
+                            cx,
+                            BarTrayState::PANEL_METHOD,
+                            BarTrayState::panel_call_args(),
+                        );
+                    }),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    cx.listener(|_this, _event, _window, cx| {
+                        spawn_daemon_call(
+                            cx,
+                            BarTrayState::PANEL_METHOD,
+                            BarTrayState::panel_call_args(),
+                        );
+                    }),
                 );
             row = row.child(toggle);
         }
@@ -478,34 +532,48 @@ mod tests {
     }
 
     #[test]
-    fn toggle_pin_mirrors_tray_toggle_hide() {
+    fn pins_come_from_the_shared_frame_field() {
+        // The daemon owns the pin list (tray topic `pinned`); the
+        // segment renders exactly that set, in frame order, and a
+        // frame without the additive field keeps the last list.
         let mut s = BarTrayState::new();
         s.apply_tray_frame(&frame());
-        let alpha = ":1.42/StatusNotifierItem";
-        assert!(s.toggle_pin(alpha));
+        assert!(s.visible_items().is_empty());
+        let mut pinned_frame = frame();
+        pinned_frame["pinned"] = json!([":1.42/StatusNotifierItem"]);
+        assert!(s.apply_tray_frame(&pinned_frame));
         assert_eq!(s.visible_items().len(), 1);
-        assert_eq!(s.visible_items()[0].service, alpha);
+        assert_eq!(s.visible_items()[0].service, ":1.42/StatusNotifierItem");
         assert_eq!(s.hidden_count(), 1);
-        // Second toggle unpins (back behind the overflow toggle).
-        assert!(s.toggle_pin(alpha));
+        // Identical pinned resend: no change.
+        assert!(!s.apply_tray_frame(&pinned_frame));
+        // A pre-pinned-field frame keeps the list (older daemon).
+        assert!(!s.apply_tray_frame(&frame()));
+        assert_eq!(s.visible_items().len(), 1);
+        // Unpin round-trips through the frame like the write does.
+        let mut unpinned = frame();
+        unpinned["pinned"] = json!([]);
+        assert!(s.apply_tray_frame(&unpinned));
         assert!(s.visible_items().is_empty());
         assert_eq!(s.hidden_count(), 2);
-        // Frame order is kept when several are pinned.
-        assert!(s.toggle_pin(":1.43/StatusNotifierItem"));
-        assert!(s.toggle_pin(alpha));
-        let services: Vec<String> = s
-            .visible_items()
-            .iter()
-            .map(|i| i.service.clone())
-            .collect();
+    }
+
+    #[test]
+    fn pin_and_panel_call_args_match_the_relay_contract() {
+        // Right-click on a pinned item unpins it (the toggle-hide
+        // write QML makes through Tray.setPin); on a hidden item
+        // it pins. The overflow toggle relays with no args.
         assert_eq!(
-            services,
-            vec![
-                ":1.42/StatusNotifierItem".to_string(),
-                ":1.43/StatusNotifierItem".to_string()
-            ]
+            BarTrayState::pin_call_args("svc", true),
+            json!({"service": "svc", "pinned": false})
         );
-        assert!(!s.toggle_pin(""));
+        assert_eq!(
+            BarTrayState::pin_call_args("svc", false),
+            json!({"service": "svc", "pinned": true})
+        );
+        assert_eq!(BarTrayState::PANEL_METHOD, "tray.panel");
+        assert_eq!(BarTrayState::PIN_METHOD, "tray.pin");
+        assert_eq!(BarTrayState::panel_call_args(), json!({}));
     }
 
     #[test]
@@ -526,9 +594,11 @@ mod tests {
             }
         }
         assert_eq!(renders, 1, "100 identical frames render once");
-        // A pin toggle is the only other change that renders.
-        assert!(s.toggle_pin(":1.42/StatusNotifierItem"));
-        assert!(!s.apply_tray_frame(&frame()));
+        // A pin-list change arriving on the frame renders once.
+        let mut pinned_frame = frame();
+        pinned_frame["pinned"] = json!([":1.42/StatusNotifierItem"]);
+        assert!(s.apply_tray_frame(&pinned_frame));
+        assert!(!s.apply_tray_frame(&pinned_frame));
         assert_eq!(row_width(1, 1), 22.0 * 2.0 + 2.0);
         assert_eq!(row_width(0, 0), 0.0);
         assert_eq!(row_width(0, 3), 22.0);

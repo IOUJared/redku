@@ -59,6 +59,35 @@ grep -q 'mod bar_tray;' "$here/rust/shell-ui/src/main.rs" \
     || fail "shell-ui must carry the GPUI tray segment"
 grep -q 'mod bar_battery;' "$here/rust/shell-ui/src/main.rs" \
     || fail "shell-ui must carry the GPUI battery segment"
+# Tray panel + pin sharing (WP10 a-tray fix): the GPUI overflow
+# toggle opens the QML TrayPanel through the daemon shell-surface
+# relay (the notifications precedent in VariantRoot), and the pin
+# list's single source is the daemon tray topic frame: QML writes
+# pins through Tray.setPin (tray.pin call), GPUI writes through
+# the same call and renders pins from the frame.
+tray_service="$shell_dir/services/Tray.qml"
+theme_qml="$shell_dir/modules/bar/barstyles/qsbar/Theme.qml"
+variant_root="$shell_dir/modules/bar/barstyles/qsbar/VariantRoot.qml"
+grep -q 'function setPin' "$tray_service" \
+    || fail "Tray.qml must write pins through the daemon tray.pin call"
+grep -q 'frame.pinned' "$tray_service" \
+    || fail "Tray.qml must read the shared pinned list from the tray frame"
+grep -q 'readonly property var trayPinned: Tray.pinned' "$theme_qml" \
+    || fail "Theme.trayPinned must bind to the shared daemon pin list"
+grep -q 'id === "tray"' "$variant_root" \
+    || fail "VariantRoot must toggle trayVisible on a tray surface request"
+grep -q '"tray.pin"' "$here/rust/shell/src/tray.rs" \
+    || fail "daemon must register tray.pin (the shared pin write)"
+grep -q '"tray.panel"' "$here/rust/shell/src/tray.rs" \
+    || fail "daemon must register tray.panel (the shell-surface relay)"
+grep -q 'publish_shell_surface' "$here/rust/shell/src/tray.rs" \
+    || fail "tray.panel must relay through the shell-surface topic"
+grep -q 'PANEL_METHOD' "$here/rust/shell-ui/src/bar_tray.rs" \
+    || fail "GPUI tray toggle must call tray.panel"
+grep -q 'fn pin_call_args' "$here/rust/shell-ui/src/bar_tray.rs" \
+    || fail "GPUI tray right-click must write pins through tray.pin"
+grep -q 'fn toggle_pin' "$here/rust/shell-ui/src/bar_tray.rs" \
+    && fail "GPUI tray must not keep a segment-local pin toggle" || true
 grep -q 'playing: root.playing' "$music" \
     || fail "Music.qml push() must send playing for the bar-media publisher"
 grep -q 'onPlayingChanged' "$music" \

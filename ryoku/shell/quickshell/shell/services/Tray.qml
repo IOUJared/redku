@@ -16,12 +16,19 @@ Singleton {
     id: root
 
     property var items: []
+    // Shared pin list, owned by the daemon and carried on every
+    // tray frame (`pinned`). The GPUI tray segment reads and
+    // writes the same list, so QML bar visibility and GPUI bar
+    // visibility cannot drift apart.
+    property var pinned: []
     readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/redku-shell.sock"
 
     function apply(line) {
         try {
             const frame = JSON.parse(line);
             root.items = Array.isArray(frame.items) ? frame.items : [];
+            if (Array.isArray(frame.pinned))
+                root.pinned = frame.pinned;
         } catch (e) {
             // A malformed frame must never wedge the strip; keep the last good set.
         }
@@ -40,6 +47,7 @@ Singleton {
     function scroll(service, delta, orientation) { root.send("tray.scroll", { service: service, delta: delta, orientation: orientation }); }
     function aboutToShow(service) { root.send("tray.aboutToShow", { service: service }); }
     function menuEvent(service, id) { root.send("tray.menuEvent", { service: service, item: id }); }
+    function setPin(service, pinned) { root.send("tray.pin", { service: service, pinned: pinned }); }
 
     function send(method, args) {
         ctl.queued += "call " + method + " " + JSON.stringify(args) + "\n";
@@ -64,6 +72,7 @@ Singleton {
                 flush();
             } else {
                 root.items = [];
+                root.pinned = [];
                 sub.retryMs = Math.min(sub.retryMs * 2, 30000);
                 retry.restart();
             }

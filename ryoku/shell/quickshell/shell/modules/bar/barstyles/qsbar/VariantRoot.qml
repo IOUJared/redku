@@ -431,6 +431,16 @@ Item {
         function onSurfaceRequested(id, mon, ctx) {
             if (id === "notifications")
                 root.toggleNotifications()
+            else if (id === "tray") {
+                // The GPUI tray segment's overflow toggle arrives
+                // here through the daemon tray.panel relay (the
+                // shell-surface topic). Activate the requested
+                // monitor first so the panel anchors under its own
+                // tray slot, exactly as a QML widget click does
+                // after the BarSlot hover activated that screen.
+                theme.activatePopupScreenByName(mon)
+                theme.trayVisible = !theme.trayVisible
+            }
             else if (id.startsWith("picker:"))
                 root.openPicker(id.slice(7))
         }

@@ -2845,7 +2845,11 @@ Item {
     // ── Tray state ──
     property bool trayVisible: false
     onTrayVisibleChanged: popupOpened("trayVisible")
-    property var trayPinned: []
+    // The pin list lives in the daemon (tray topic `pinned` field,
+    // written via the tray.pin call) so the GPUI tray segment and
+    // this bar share one source; the daemon is also the process
+    // that already owns the item list this reads against.
+    readonly property var trayPinned: Tray.pinned
     property real trayBarX: 10
     property real trayCaretBarX: trayBarX
 
@@ -2972,18 +2976,17 @@ Item {
         return trayPinned.indexOf(item.service) < 0
     }
 
-    // toggle: hidden items get pinned (shown in bar); pinned items get unpinned (back to panel)
+    // toggle: hidden items get pinned (shown in bar); pinned items get unpinned (back to panel).
+    // The write goes to the daemon pin list (Tray.setPin); the tray
+    // frame round-trip updates Tray.pinned, which trayPinned binds.
     function trayToggleHide(item) {
         var key = item.service
         if (!key) return
-        var i = trayPinned.indexOf(key)
-        if (i >= 0) {
-            var a = trayPinned.slice(0, i)
-            var b = trayPinned.slice(i + 1)
-            trayPinned = a.concat(b)
+        if (trayPinned.indexOf(key) >= 0) {
+            Tray.setPin(key, false)
             trayVisible = false
         } else {
-            trayPinned = trayPinned.concat([key])
+            Tray.setPin(key, true)
         }
     }
 
