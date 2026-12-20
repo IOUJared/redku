@@ -3,8 +3,11 @@
 //! rising sequences, persists the user's level. Volume/mic state is
 //! read back through wpctl after the daemon's own audio verbs (the
 //! GPUI shell-ui OSD consumes it; QML reads PipeWire directly and
-//! ignores the extra keys). Deviation: polls the sysfs attribute
-//! (250 ms) instead of poll(2) POLLPRI; sequence bumps on change.
+//! ignores the extra keys). Brightness changes arrive via poll(2)
+//! POLLPRI on the sysfs attribute with a 30 s fallback reread (sysfs
+//! POLLPRI delivery is not guaranteed on every driver); sequence
+//! bumps on change. A device appearing later is picked up via
+//! inotify on the backlight class directory.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -13,12 +16,15 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::daemon::Daemon;
+use crate::event_wake::{poll_fds, PollFd, POLLPRI};
 use crate::nightlight::state_dir;
 use crate::topics::StateTopic;
 
 pub const BACKLIGHT_BASE: &str = "/sys/class/backlight";
-pub const BACKLIGHT_RETRY_MIN: Duration = Duration::from_secs(1);
-pub const BACKLIGHT_RETRY_MAX: Duration = Duration::from_secs(30);
+/// Fallback reread bound while waiting on POLLPRI (and while waiting
+/// for a device to appear): sysfs notifies most drivers via
+/// POLLPRI, but the wait must still expire on its own.
+pub const BACKLIGHT_FALLBACK: Duration = Duration::from_secs(30);
 
 pub fn backlight_level_path_in(state: &Path) -> PathBuf {
     state.join("redku").join("backlight")
@@ -133,13 +139,32 @@ pub fn backlight_device_with(base: &Path, helper_out: Option<String>) -> String 
     }
 }
 
-pub fn backlight_device() -> String {
-    let base = Path::new(BACKLIGHT_BASE);
-    let helper_out = std::process::Command::new("redku-hw-backlight")
+fn helper_backlight_name() -> Option<String> {
+    std::process::Command::new("redku-hw-backlight")
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+}
+
+pub fn backlight_device() -> String {
+    backlight_device_with(Path::new(BACKLIGHT_BASE), helper_backlight_name())
+}
+
+/// Resolves the backlight device, preferring the cached path while
+/// its brightness attribute exists. The helper fork that produces
+/// `helper_out` happens only on a cache miss (callers compute it
+/// lazily), so a resolved device costs no fork per retry.
+pub fn resolve_backlight_device(
+    base: &Path,
+    cached: &Option<String>,
+    helper_out: Option<String>,
+) -> String {
+    if let Some(dev) = cached {
+        if Path::new(dev).join("brightness").exists() {
+            return dev.clone();
+        }
+    }
     backlight_device_with(base, helper_out)
 }
 
@@ -328,53 +353,130 @@ impl OsdState {
         self.publish_full();
     }
 
-    fn watch_loop(&self, initial_dev: String) {
-        let mut want = initial_dev;
-        let mut delay = BACKLIGHT_RETRY_MIN;
+    /// Waits for a backlight device to appear: inotify on the class
+    /// directory when available, else a plain fallback sleep. Either
+    /// way the wait expires within `fallback`.
+    fn wait_backlight_appear(file: &Option<std::fs::File>, fallback: Duration) {
+        use crate::event_wake::{drain_events, POLLIN};
+        use std::os::unix::io::AsRawFd;
+        match file {
+            Some(f) => {
+                let mut pfds = [PollFd {
+                    fd: f.as_raw_fd(),
+                    events: POLLIN,
+                    revents: 0,
+                }];
+                let ready = poll_fds(&mut pfds, fallback);
+                if ready > 0 {
+                    let _ = drain_events(f);
+                }
+            }
+            None => std::thread::sleep(fallback),
+        }
+    }
+
+    fn watch_loop(&self, initial_dev: String, base: PathBuf, fallback: Duration) {
+        use crate::event_wake::{
+            add_watch, inotify_init, IN_CREATE, IN_DELETE, IN_MOVED_FROM, IN_MOVED_TO,
+        };
+        use std::os::unix::io::{AsRawFd, FromRawFd};
+
+        let mut cached: Option<String> = if initial_dev.is_empty() {
+            None
+        } else {
+            Some(initial_dev)
+        };
+        // Device-appear watch on the class directory; a missing class
+        // dir at spawn just means the fallback sleep does the waiting
+        // until an appear event or the next retry installs it.
+        let appear_file: Option<std::fs::File> = match inotify_init() {
+            Ok(fd) => {
+                // SAFETY: fd is a fresh inotify instance from
+                // inotify_init1; this File owns it from here.
+                Some(unsafe { std::fs::File::from_raw_fd(fd) })
+            }
+            Err(_) => None,
+        };
+        let appear_mask = IN_CREATE | IN_MOVED_TO | IN_DELETE | IN_MOVED_FROM;
+        let mut appear_wd: Option<i32> = appear_file
+            .as_ref()
+            .and_then(|f| add_watch(f.as_raw_fd(), &base, appear_mask).ok());
+
         loop {
-            let mut dev = want.clone();
-            let mut max = 0i64;
-            if !dev.is_empty() {
+            if appear_file.is_some() && appear_wd.is_none() {
+                if let Some(f) = appear_file.as_ref() {
+                    appear_wd = add_watch(f.as_raw_fd(), &base, appear_mask).ok();
+                }
+            }
+            let cache_valid = cached
+                .as_ref()
+                .is_some_and(|d| Path::new(d).join("brightness").exists());
+            let helper_out = if cache_valid {
+                None
+            } else {
+                helper_backlight_name()
+            };
+            let dev = resolve_backlight_device(&base, &cached, helper_out);
+            let max = if dev.is_empty() {
+                0
+            } else {
                 match read_sys_int(&Path::new(&dev).join("max_brightness")) {
                     Some(m) if m > 0 => {
-                        max = m;
-                        restore_backlight(Path::new(&dev), max);
+                        restore_backlight(Path::new(&dev), m);
+                        m
                     }
-                    _ => dev = String::new(),
+                    _ => 0,
                 }
-            }
-            if dev.is_empty() {
-                std::thread::sleep(delay);
-                delay = (delay * 2).min(BACKLIGHT_RETRY_MAX);
-                want = backlight_device();
+            };
+            if dev.is_empty() || max <= 0 {
+                cached = None;
+                Self::wait_backlight_appear(&appear_file, fallback);
                 continue;
             }
-            // Poll the linear `brightness` attribute.
-            let mut last_raw: Option<i64> = None;
-            let mut read_ok = false;
-            while let Some((frac, raw)) = read_brightness_fraction(Path::new(&dev), max) {
-                read_ok = true;
-                if last_raw != Some(raw) {
-                    if last_raw.is_some() {
-                        self.bump_seq();
-                    }
-                    self.publish(frac);
-                    save_observed_backlight(raw);
-                    last_raw = Some(raw);
+            cached = Some(dev.clone());
+            let dev_path = PathBuf::from(&dev);
+            let Some((frac, raw)) = read_brightness_fraction(&dev_path, max) else {
+                cached = None;
+                Self::wait_backlight_appear(&appear_file, fallback);
+                continue;
+            };
+            self.publish(frac);
+            save_observed_backlight(raw);
+            let mut last_raw = raw;
+            let bright_file = match std::fs::File::open(dev_path.join("brightness")) {
+                Ok(f) => f,
+                Err(_) => {
+                    Self::wait_backlight_appear(&appear_file, fallback);
+                    continue;
                 }
-                std::thread::sleep(Duration::from_secs(1));
+            };
+            loop {
+                let mut pfds = [PollFd {
+                    fd: bright_file.as_raw_fd(),
+                    events: POLLPRI,
+                    revents: 0,
+                }];
+                let ready = poll_fds(&mut pfds, fallback);
+                if ready < 0 && crate::event_wake::errno() == crate::event_wake::EINTR {
+                    continue;
+                }
+                match read_brightness_fraction(&dev_path, max) {
+                    Some((frac, raw)) => {
+                        if raw != last_raw {
+                            self.bump_seq();
+                            self.publish(frac);
+                            save_observed_backlight(raw);
+                            last_raw = raw;
+                        }
+                    }
+                    // Read failed: re-resolve next round. The cache
+                    // is kept, so a still-present device costs no
+                    // helper fork; a vanished one fails the
+                    // cache_valid check and re-resolves once.
+                    None => break,
+                }
             }
-            if read_ok {
-                delay = BACKLIGHT_RETRY_MIN;
-            }
-            std::thread::sleep(delay);
-            delay = (delay * 2).min(BACKLIGHT_RETRY_MAX);
-            if want.is_empty() || delay == BACKLIGHT_RETRY_MAX {
-                want = backlight_device();
-            }
-            if want.is_empty() {
-                want = dev;
-            }
+            Self::wait_backlight_appear(&appear_file, fallback);
         }
     }
 }
@@ -412,10 +514,10 @@ pub fn register_osd(daemon: &Daemon) {
     }
     state.publish(0.0);
     let dev = backlight_device();
-    if !dev.is_empty() {
-        let s = std::sync::Arc::clone(&state);
-        std::thread::spawn(move || s.watch_loop(dev));
-    }
+    let s = std::sync::Arc::clone(&state);
+    let _ = std::thread::Builder::new()
+        .name("redku-backlight".to_string())
+        .spawn(move || s.watch_loop(dev, PathBuf::from(BACKLIGHT_BASE), BACKLIGHT_FALLBACK));
 }
 
 #[cfg(test)]
@@ -550,6 +652,72 @@ mod tests {
         assert_eq!(frame["mic"]["requestSeq"], json!(1));
         assert!(frame.get("volume").is_some());
     }
+    #[test]
+    fn resolve_backlight_prefers_valid_cache_without_helper() {
+        let base = tempdir("resolve-base");
+        let cached_dev = fake_backlight(10000, 5000);
+        let cached = Some(cached_dev.to_string_lossy().into_owned());
+        // A valid cache wins even when the helper names another
+        // device; callers only fork the helper on a cache miss.
+        assert_eq!(
+            resolve_backlight_device(&base, &cached, Some("other".to_string())),
+            cached.clone().unwrap()
+        );
+        // A vanished cache re-resolves through the helper name.
+        let gone = base.join("gone").to_string_lossy().into_owned();
+        assert_eq!(
+            resolve_backlight_device(&base, &Some(gone), Some("amdgpu_bl0".to_string())),
+            String::new()
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn backlight_watch_publishes_changes_and_recovers() {
+        let base = tempdir("watch-base");
+        let dev = fake_backlight(10000, 5000);
+        let topic = std::sync::Arc::new(StateTopic::new());
+        let state = std::sync::Arc::new(OsdState::new(topic));
+        let s2 = std::sync::Arc::clone(&state);
+        let base2 = base.clone();
+        let dev_initial = dev.to_string_lossy().into_owned();
+        std::thread::Builder::new()
+            .name("redku-backlight".to_string())
+            .spawn(move || s2.watch_loop(dev_initial, base2, Duration::from_millis(50)))
+            .unwrap();
+        let brightness_of = |state: &OsdState| *state.brightness.lock().unwrap();
+        let seq_of = |state: &OsdState| *state.seq.lock().unwrap();
+        // Initial publish lands (restore-on-acquire may rewrite the
+        // level from saved state, so read the level back rather
+        // than assuming the fixture value).
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while brightness_of(&state) == 0.0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(brightness_of(&state) > 0.0, "no initial brightness publish");
+        let seq0 = seq_of(&state);
+        std::fs::write(dev.join("brightness"), "2500\n").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while brightness_of(&state) != 0.25 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(brightness_of(&state), 0.25, "change publish missing");
+        assert!(seq_of(&state) > seq0, "seq did not bump on change");
+        let seq1 = seq_of(&state);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(seq_of(&state), seq1, "unchanged rereads bumped seq");
+        // Device vanishes and returns: the loop re-resolves and
+        // publishes the new level without a restart.
+        std::fs::remove_file(dev.join("brightness")).unwrap();
+        std::fs::write(dev.join("brightness"), "7500\n").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while brightness_of(&state) != 0.75 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(brightness_of(&state), 0.75, "recovery publish missing");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn confirm_frames_carry_seq_and_idle() {
         let topic = std::sync::Arc::new(StateTopic::new());

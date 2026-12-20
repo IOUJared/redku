@@ -21,89 +21,26 @@
 //! from the absence of change callbacks.
 
 use std::collections::HashMap;
-use std::ffi::CString;
 use std::io::Read;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::io::FromRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const IN_CLOSE_WRITE: u32 = 0x0000_0008;
-const IN_MOVED_TO: u32 = 0x0000_0080;
-const IN_DELETE: u32 = 0x0000_0200;
-const IN_MOVED_FROM: u32 = 0x0000_0040;
-const IN_MOVE_SELF: u32 = 0x0000_0800;
-const IN_DELETE_SELF: u32 = 0x0000_0400;
-const IN_ONLYDIR: u32 = 0x0100_0000;
-const IN_CREATE: u32 = 0x0000_0100;
-const IN_IGNORED: u32 = 0x0000_8000;
-const IN_Q_OVERFLOW: u32 = 0x0000_4000;
+use crate::event_wake::{
+    add_watch, errno, inotify_init, poll_fds, rm_watch, PollFd, EINTR, ENOENT, IN_CLOSE_WRITE,
+    IN_CREATE, IN_DELETE, IN_DELETE_SELF, IN_IGNORED, IN_MOVED_FROM, IN_MOVED_TO, IN_MOVE_SELF,
+    IN_ONLYDIR, IN_Q_OVERFLOW, POLLERR, POLLHUP, POLLIN,
+};
+
+const EACCES: i32 = 13;
 
 const DIR_EVENTS: u32 =
     IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_MOVED_FROM | IN_MOVE_SELF | IN_DELETE_SELF;
 const ANCESTOR_EVENTS: u32 = IN_ONLYDIR | IN_MOVE_SELF | IN_DELETE_SELF;
 const AWAIT_EVENTS: u32 = IN_CREATE | IN_MOVED_TO;
 const GONE_EVENTS: u32 = IN_MOVE_SELF | IN_DELETE_SELF | IN_IGNORED;
-
-const POLLIN: i16 = 0x0001;
-const POLLERR: i16 = 0x0008;
-const POLLHUP: i16 = 0x0010;
-
-#[repr(C)]
-struct PollFd {
-    fd: i32,
-    events: i16,
-    revents: i16,
-}
-
-extern "C" {
-    fn inotify_init1(flags: i32) -> i32;
-    fn inotify_add_watch(fd: i32, pathname: *const u8, mask: u32) -> i32;
-    fn inotify_rm_watch(fd: i32, wd: u32) -> i32;
-    fn poll(fds: *mut PollFd, nfds: u64, timeout: i32) -> i32;
-}
-
-fn errno() -> i32 {
-    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
-}
-
-const ENOENT: i32 = 2;
-const EINTR: i32 = 4;
-const EACCES: i32 = 13;
-
-// SAFETY: inotify_init1(IN_CLOEXEC | IN_NONBLOCK) — O_CLOEXEC 0o2000000,
-// O_NONBLOCK 0o4000 on Linux. Returns a fresh fd or -1 with errno set.
-fn inotify_init() -> Result<i32, String> {
-    let fd = unsafe { inotify_init1(0o2000000 | 0o4000) };
-    if fd < 0 {
-        Err(std::io::Error::last_os_error().to_string())
-    } else {
-        Ok(fd)
-    }
-}
-
-// SAFETY: `pathname` is NUL-terminated for the call; `fd` is a live inotify
-// instance owned by the caller for the duration of the call.
-fn add_watch(fd: i32, path: &Path, mask: u32) -> Result<i32, i32> {
-    let cstring = CString::new(path.as_os_str().as_bytes()).map_err(|_| ENOENT)?;
-    let wd = unsafe { inotify_add_watch(fd, cstring.as_ptr().cast(), mask) };
-    if wd < 0 {
-        Err(errno())
-    } else {
-        Ok(wd)
-    }
-}
-
-// SAFETY: `fd` is a live inotify instance owned by the caller.
-fn rm_watch(fd: i32, wd: i32) {
-    if wd >= 0 {
-        unsafe {
-            inotify_rm_watch(fd, wd as u32);
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) struct WatchConfig {
@@ -178,9 +115,7 @@ fn wait_readable(fd: i32, timeout: Duration) -> Wait {
         events: POLLIN,
         revents: 0,
     };
-    // SAFETY: `poll_fd` is a valid single-element pollfd array for the
-    // call; the fd stays open (owned by the SettingsWatch's File).
-    let ready = unsafe { poll(&mut poll_fd, 1, timeout.as_millis() as i32) };
+    let ready = poll_fds(std::slice::from_mut(&mut poll_fd), timeout);
     if ready > 0 {
         if poll_fd.revents & (POLLIN | POLLERR | POLLHUP) != 0 {
             return Wait::Readable;

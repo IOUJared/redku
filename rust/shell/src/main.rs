@@ -8,6 +8,7 @@ mod clipboard;
 mod daemon;
 mod dbus_services;
 mod dispatch;
+mod event_wake;
 mod input;
 mod lifecycle;
 mod lockkeys;

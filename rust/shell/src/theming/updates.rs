@@ -111,41 +111,115 @@ pub(crate) fn register(daemon: &Daemon) {
     });
     let quit = daemon.quit_receiver();
     let topic2 = topic.clone();
-    std::thread::spawn(move || {
-        check(&topic2);
-        loop {
-            if *quit.borrow() {
-                return;
-            }
-            match update_check_interval() {
-                None => match wake_rx.recv_timeout(Duration::from_secs(1)) {
-                    Ok(()) => check(&topic2),
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+    let _ = std::thread::Builder::new()
+        .name("redku-updates".to_string())
+        .spawn(move || run_updates_loop(topic2, wake_rx, quit));
+}
+
+/// Update-check loop: parks on the wake channel until the computed
+/// check deadline (or a manual wake), instead of re-arming a 1 s
+/// timeout. Quit is therefore only observed at a wake or deadline;
+/// shutdown kills this detached thread with the process either way.
+fn run_updates_loop(
+    topic: std::sync::Arc<StateTopic>,
+    wake_rx: mpsc::Receiver<()>,
+    quit: tokio::sync::watch::Receiver<bool>,
+) {
+    check(&topic);
+    loop {
+        if *quit.borrow() {
+            return;
+        }
+        match update_check_interval() {
+            None => match wake_rx.recv() {
+                Ok(()) => check(&topic),
+                Err(_) => return,
+            },
+            Some(d) => {
+                let deadline = std::time::Instant::now() + d;
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                match wake_rx.recv_timeout(remaining) {
+                    Ok(()) => check(&topic),
+                    Err(mpsc::RecvTimeoutError::Timeout) => check(&topic),
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                },
-                Some(d) => {
-                    let deadline = std::time::Instant::now() + d;
-                    let mut due = false;
-                    loop {
-                        if *quit.borrow() {
-                            return;
-                        }
-                        let remaining =
-                            deadline.saturating_duration_since(std::time::Instant::now());
-                        if remaining.is_zero() {
-                            due = true;
-                            break;
-                        }
-                        match wake_rx.recv_timeout(remaining.min(Duration::from_secs(1))) {
-                            Ok(()) => break, // woken: check now, reset the timer
-                            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                            Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                        }
-                    }
-                    let _ = due;
-                    check(&topic2);
                 }
             }
         }
-    });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn thread_ctxt(name: &str) -> Option<u64> {
+        let tasks = std::fs::read_dir("/proc/self/task").ok()?;
+        for entry in tasks.flatten() {
+            let comm = std::fs::read_to_string(entry.path().join("comm")).ok()?;
+            if comm.trim() == name {
+                let status = std::fs::read_to_string(entry.path().join("status")).ok()?;
+                for line in status.lines() {
+                    if let Some(rest) = line.strip_prefix("voluntary_ctxt_switches:") {
+                        return rest.trim().parse().ok();
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn updates_loop_parks_until_its_deadline() {
+        let topic = std::sync::Arc::new(StateTopic::new());
+        let (wake_tx, wake_rx) = mpsc::channel::<()>();
+        let (quit_tx, quit_rx) = tokio::sync::watch::channel(false);
+        let thread = std::thread::Builder::new()
+            .name("redku-updates".to_string())
+            .spawn(move || run_updates_loop(topic, wake_rx, quit_rx))
+            .unwrap();
+        // Let the initial check attempt settle (it forks `redku
+        // status` when present, fails fast when absent): wait until
+        // the thread's switch count stops moving, then prove the
+        // loop parks at most one voluntary switch in 2 s idle,
+        // where the old 1 s recv_timeout cycles woke it every second.
+        let mut before = None;
+        let appear_deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while before.is_none() && std::time::Instant::now() < appear_deadline {
+            before = thread_ctxt("redku-updates");
+            if before.is_none() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        let mut before = before.expect("updates thread missing");
+        // The initial check waits on its child with a 1 s recv tick,
+        // so stability must span longer than that tick to mean the
+        // check finished and the loop parked on the wake channel.
+        let settle_deadline = std::time::Instant::now() + Duration::from_secs(15);
+        let mut stable = 0;
+        while stable < 5 {
+            std::thread::sleep(Duration::from_millis(300));
+            let now = thread_ctxt("redku-updates").expect("updates thread missing");
+            if now == before {
+                stable += 1;
+            } else {
+                stable = 0;
+                before = now;
+            }
+            assert!(
+                std::time::Instant::now() < settle_deadline,
+                "updates thread never parked after its initial check"
+            );
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        let after = thread_ctxt("redku-updates").expect("updates thread vanished");
+        assert!(
+            after - before <= 1,
+            "updates thread woke {} times in 2s idle (want <=1)",
+            after - before
+        );
+        let _ = quit_tx.send(true);
+        let _ = wake_tx.send(());
+        thread.join().unwrap();
+    }
 }
