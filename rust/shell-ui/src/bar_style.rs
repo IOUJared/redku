@@ -274,17 +274,13 @@ impl BarPalette {
     }
 
     /// `Theme.widgetFillColor(gid)`: the assigned fill colour when
-    /// the widget has a fill, else transparent. The GPUI segments
-    /// draw this behind their contrast content because QML
-    /// suppresses the BarSlot fill surface for `gpuiReserved`
+    /// the widget has a fill, else `None` (no rect). The GPUI
+    /// segments draw this behind their contrast content because
+    /// QML suppresses the BarSlot fill surface for `gpuiReserved`
     /// slots (G2/G9) under the gate: porting only the content
-    /// colour left dark-on-dark text for filled widgets (M3).
-    pub fn widget_fill_color(&self, gid: &str) -> u32 {
-        if self.widget_has_fill(gid) {
-            self.assigned_color(gid)
-        } else {
-            0
-        }
+    /// colour left dark-on-dark text for filled widgets (M3/M4).
+    pub fn fill_color(&self, gid: &str) -> Option<u32> {
+        self.widget_has_fill(gid).then(|| self.assigned_color(gid))
     }
 
     /// `Theme.widgetContentColor(gid, fallback)`: contrast colour
@@ -316,6 +312,33 @@ impl BarPalette {
             self.seal()
         }
     }
+}
+
+/// One paint layer of a filled bar segment, in build order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PaintLayer {
+    /// The widget fill rect: must be built (and so painted and
+    /// hit-tested) before the content it backs.
+    Fill,
+    /// The segment's own content (glyphs, pills, title, EQ).
+    Content,
+}
+
+/// Paint/hit order for a segment that may draw a fill behind its
+/// content: `[Fill, Content]` when a fill is configured, else
+/// `[Content]`. GPUI has no z-index — children paint and hit-test
+/// in tree order — so appending the fill after the content (the
+/// round-3 M3 bug) covers the glyphs with an opaque rect and
+/// steals their clicks. Every filled segment builds its element
+/// tree by iterating this order, which is what the order tests
+/// pin.
+pub(crate) fn ordered_fill_layers(has_fill: bool) -> Vec<PaintLayer> {
+    let mut layers = Vec::with_capacity(2);
+    if has_fill {
+        layers.push(PaintLayer::Fill);
+    }
+    layers.push(PaintLayer::Content);
+    layers
 }
 
 fn linear_channel(v: f32) -> f32 {
@@ -716,10 +739,10 @@ mod tests {
         assert_eq!(p.accent_color("G9", p.paper), p.paper);
         // M3: the fill colour the content is contrasted against.
         // color01 resolved from named primary #ffffff.
-        assert_eq!(p.widget_fill_color("G9"), 0xffffffff);
+        assert_eq!(p.fill_color("G9"), Some(0xffffffff));
         assert_eq!(
-            p.widget_fill_color("G2"),
-            0x658594ff,
+            p.fill_color("G2"),
+            Some(0x658594ff),
             "G2 fill = color04 base"
         );
         assert_eq!(
@@ -728,7 +751,7 @@ mod tests {
             "tone foreground -> ink"
         );
         assert_eq!(p.content_color("G8", p.ink), p.ink, "no style -> fallback");
-        assert_eq!(p.widget_fill_color("G8"), 0, "no fill -> transparent");
+        assert_eq!(p.fill_color("G8"), None, "no style -> no fill rect");
         // Invalid entries dropped: G20 (out of G1..G19), bad tone.
         let mut q = BarPalette::default();
         q.apply_settings_frame(&json!({"qsbar": {
@@ -736,6 +759,45 @@ mod tests {
         }}));
         assert!(!q.widget_has_fill("G20"));
         assert!(!q.widget_has_fill("G2"));
+    }
+
+    #[test]
+    fn fill_color_is_assigned_colour_only_when_widget_has_fill() {
+        // Theme.widgetFillColor: Some(assigned) iff the widget has
+        // a fill (non-inherit colour, any mode); None = no rect.
+        let mut p = BarPalette::default();
+        assert_eq!(p.fill_color("G9"), None, "no style -> no fill rect");
+        p.apply_settings_frame(&json!({"qsbar": {
+            "widgetColorStyles": "G9~color04~fill~auto"
+        }}));
+        assert_eq!(
+            p.fill_color("G9"),
+            Some(p.colors[3]),
+            "fill rect is the assigned colour (color04)"
+        );
+        // Border mode with a colour still has a fill in QML
+        // (widgetHasFill is colour-based).
+        p.apply_settings_frame(&json!({"qsbar": {
+            "widgetColorStyles": "G9~color04~both~auto"
+        }}));
+        assert_eq!(p.fill_color("G9"), Some(p.colors[3]));
+        // Inherit colour: no fill rect even in border mode.
+        p.apply_settings_frame(&json!({"qsbar": {
+            "widgetColorStyles": "G9~inherit~border~auto"
+        }}));
+        assert_eq!(p.fill_color("G9"), None);
+    }
+
+    #[test]
+    fn fill_layer_is_built_before_content() {
+        // M3 paint/hit order: GPUI builds, paints and hit-tests in
+        // tree order, so the fill must precede the content; with
+        // no fill configured the content builds alone.
+        assert_eq!(
+            ordered_fill_layers(true),
+            vec![PaintLayer::Fill, PaintLayer::Content]
+        );
+        assert_eq!(ordered_fill_layers(false), vec![PaintLayer::Content]);
     }
 
     #[test]

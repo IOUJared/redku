@@ -154,47 +154,73 @@ grep -q 'PANEL_METHOD' "$here/rust/shell-ui/src/bar_workspaces.rs" \
 # Tray/bell overlap: the G3 slot and the vitals slot widths freeze
 # under the gate to the shared bar_geom model so fixed GPUI windows
 # and the QML bell never share pixels. The vitals freeze measures
-# the representative labels at the widget font (bar_geom
-# vitals_slot_width), not a literal total; wide labels clip inside
-# the slot; no width animation runs under the gate. The G3 freeze
-# adds cluster spacing only for a non-empty tray row, matching
-# bar_geom::status_slot_width at 0 cells.
+# the representative labels at the widget font with TextMetrics
+# (bar_geom vitals_slot_width), not a literal total and not an
+# invisible Text's implicitWidth; wide labels clip inside the slot;
+# no width animation runs under the gate. The G3 freeze reserves at
+# least one tray cell at every live count, matching
+# bar_geom::status_slot_width's one-cell minimum, so the seeded-1
+# to live-0 transition cannot shift the lane.
 grep -q 'Svc.Config.styleOwnsBar ? frozenWidth : vitalsRow.implicitWidth' "$barslot" \
     || fail "BarSlot.qml vitals slot width must freeze under styleOwnsBar (derived frozenWidth)"
 grep -q 'readonly property real frozenWidth' "$barslot" \
     || fail "BarSlot.qml vitals frozenWidth derivation missing"
 grep -q 'iconOnly("G20")' "$barslot" \
     || fail "BarSlot.qml vitals frozenWidth must branch on icon-only G20"
-grep -q 'vitalsMemRep.implicitWidth' "$barslot" \
-    || fail "BarSlot.qml vitals frozenWidth must measure the 100 GB representative label"
+grep -q 'TextMetrics { id: vitalsMemRep' "$barslot" \
+    || fail "BarSlot.qml vitals representatives must measure with TextMetrics (visible-independent)"
+grep -q 'vitalsMemRep.advanceWidth' "$barslot" \
+    || fail "BarSlot.qml vitals frozenWidth must measure the 100 GB representative label via advanceWidth"
+grep -q 'Text { id: vitalsMemRep' "$barslot" \
+    && fail "BarSlot.qml vitals representatives must not go back to invisible Text measurers" || true
 grep -q '? 137 :' "$barslot" \
     && fail "BarSlot.qml must not pin the vitals freeze to the literal 137" || true
 grep -q 'fn vitals_slot_width' "$here/rust/shell-ui/src/bar_geom.rs" \
     || fail "bar_geom must carry the shared vitals_slot_width model"
 grep -q 'fn status_slot_width' "$here/rust/shell-ui/src/bar_geom.rs" \
     || fail "bar_geom must carry the shared status_slot_width model"
-grep -q 'traySlot.width > 0 ? barSlot.root.v2IconClusterSpacing' "$barslot" \
-    || fail "BarSlot.qml G3 freeze must add cluster spacing only for a non-empty tray row (0-cell edge)"
+grep -q 'cells.max(1)' "$here/rust/shell-ui/src/bar_geom.rs" \
+    || fail "bar_geom status_slot_width must freeze at a one-cell minimum (live 0-cell transition)"
+grep -q 'Math.max(trayWidget.reservedWidth, barSlot.root.v2ActionIconCellWidth)' "$barslot" \
+    || fail "BarSlot.qml tray slot must reserve at least one cell under the gate (0-cell freeze)"
 grep -q 'trayWidget.reservedWidth' "$barslot" \
     || fail "BarSlot.qml tray slot must reserve the dynamic GPUI tray row width under the gate"
 grep -q 'readonly property real reservedWidth' "$shell_dir/modules/bar/barstyles/qsbar/modules/TrayWidget.qml" \
     || fail "TrayWidget must expose the visibility-independent reservedWidth"
 grep -q 'duration: Svc.Config.styleOwnsBar ? 0 : 200' "$barslot" \
     || fail "BarSlot frozen slots must not animate width under styleOwnsBar"
-# Palette live update (M1): after matugen writes colors.json the
-# daemon republishes a settings frame so GPUI segments re-read the
-# palette files; the paint-done hook is the post-apply signal.
+# Palette freshness (M1): the daemon watches colors.json and
+# theme.json and republishes the unchanged settings frame on any
+# content change, so GPUI segments re-read the palette files for
+# every writer (daemon matugen, hub-backend direct writes, external
+# edits). A daemon-paint-only hook is not enough and must not
+# come back.
+grep -q 'start_palette_file_watch' "$here/rust/shell/src/settings.rs" \
+    || fail "daemon must watch the palette files and republish the settings frame (palette refresh)"
+grep -q 'matugen_colors_path' "$here/rust/shell/src/settings.rs" \
+    || fail "palette watch must cover colors.json (matugen_colors_path)"
+grep -q 'theme.json' "$here/rust/shell/src/settings.rs" \
+    || fail "palette watch must cover theme.json (hub-backend theme writes)"
 grep -q 'set_paint_done_hook' "$here/rust/shell/src/settings.rs" \
-    || fail "settings registrar must install the paint-done republish hook (palette refresh)"
+    && fail "settings registrar must not go back to the daemon-paint-only republish hook" || true
 grep -q 'notify_paint_done' "$here/rust/shell/src/theming.rs" \
-    || fail "paint worker must notify after matugen applies a theme"
-# G9 fill (M3): the GPUI media segment draws the widget fill rect
-# behind its contrast content colour (QML suppresses the slot
-# surface for gpuiReserved G9, so GPUI owns the fill too).
-grep -q 'widget_fill_color' "$here/rust/shell-ui/src/bar_style.rs" \
-    || fail "BarPalette must expose widget_fill_color for the GPUI-owned fill surface"
+    && fail "theming must not go back to the daemon-paint-only republish hook" || true
+# G9/G2 fills (M3/M4): the GPUI segments draw the widget fill rects
+# behind their contrast content (QML suppresses the slot surfaces
+# for gpuiReserved G9/G2, so GPUI owns the fills too), built before
+# the content so they paint and hit-test behind it.
+grep -q 'fn fill_color' "$here/rust/shell-ui/src/bar_style.rs" \
+    || fail "BarPalette must expose fill_color for the GPUI-owned fill surfaces"
+grep -q 'fn ordered_fill_layers' "$here/rust/shell-ui/src/bar_style.rs" \
+    || fail "bar_style must own the fill-before-content paint order"
 grep -q 'media_fill_rect' "$here/rust/shell-ui/src/bar.rs" \
     || fail "GPUI media segment must draw the G9 fill rect behind its content"
+[ "$(grep -c 'ordered_fill_layers(fill_rect.is_some())' "$here/rust/shell-ui/src/bar.rs")" -ge 3 ] \
+    || fail "every GPUI media branch (idle/muse/default) must build its fill before its content"
+grep -q 'workspace_fill_rect' "$here/rust/shell-ui/src/bar_workspaces.rs" \
+    || fail "GPUI workspaces segment must draw the G2 fill rect behind its pills"
+awk '/workspace_fill_rect\(&palette, width\)/{f=NR} /for pill in pills/{if(!p)p=NR} END{exit !(f && p && f < p)}' "$here/rust/shell-ui/src/bar_workspaces.rs" \
+    || fail "G2 fill must be built before the workspace pills"
 grep -q 'STATUS_ROW_SPACING: f32 = 2.0' "$here/rust/shell-ui/src/bar_geom.rs" \
     || fail "bar_geom status spacing must be v2IconClusterSpacing (2px)"
 

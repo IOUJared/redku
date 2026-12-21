@@ -47,7 +47,7 @@ use std::time::Duration;
 use gpui::{div, point, prelude::*, px, rgba, Bounds, Context, FontWeight, Render, Size, Window};
 use serde_json::Value;
 
-use crate::bar_style::{icon_font, mono_font, BarPalette};
+use crate::bar_style::{icon_font, mono_font, ordered_fill_layers, BarPalette, PaintLayer};
 use crate::{spawn_daemon_call, spawn_subscribe, WakeHub};
 
 /// Marquee step cadence: one step per 50 ms (20 fps), 2.5 px per step
@@ -144,13 +144,28 @@ pub fn media_fill_rect(
     win_h: f32,
     content_w: f32,
 ) -> Option<(f32, f32, f32, f32, u32)> {
-    if !palette.widget_has_fill("G9") {
-        return None;
-    }
+    let fill = palette.fill_color("G9")?;
     let w = content_w.min(win_w);
     let x = ((win_w - w) / 2.0).max(0.0);
     let y = ((win_h - FILL_H_PX) / 2.0).max(0.0);
-    Some((x, y, w, FILL_H_PX, palette.widget_fill_color("G9")))
+    Some((x, y, w, FILL_H_PX, fill))
+}
+
+/// The G9 fill rect element. Render builds it first (via
+/// `ordered_fill_layers`) so it paints and hit-tests behind the
+/// transport glyphs/title/EQ it backs: GPUI has no z-index, and
+/// appending it last (the round-3 bug) covered the content with
+/// an opaque rect and stole the glyph clicks.
+fn media_fill_element(rect: (f32, f32, f32, f32, u32)) -> gpui::Div {
+    let (x, y, w, h, colour) = rect;
+    div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(FILL_RADIUS_PX))
+        .bg(rgba(colour))
 }
 
 /// One band level, ported from `MprisWidget.qml` `feedLevel(lo, hi)`:
@@ -903,27 +918,47 @@ impl Render for BarMediaView {
                 Size::new(px(w), px(WIDGET_H)),
             )]));
         }
+        // G9 fill surface (M3): drawn behind the content when G9
+        // has a widget fill; QML suppresses its slot surface under
+        // the gate for this gpuiReserved slot. The idle branch
+        // backs only the idle-note cell, the other branches the
+        // full slot width.
+        let fill_content_w = if idle {
+            IDLE_PX + 16.0
+        } else {
+            media_slot_width(&state)
+        };
+        let fill_rect = media_fill_rect(&palette, win_w, win_h, fill_content_w);
         if idle {
             // Idle: the single music-note glyph (content @0.45),
             // clickable to open the no-song panel (QML idleNote).
-            return div()
+            // The fill layer builds first, behind the glyph.
+            let mut root = div()
+                .relative()
                 .size_full()
                 .flex()
                 .items_center()
-                .justify_center()
-                .child(attach_panel_toggle(
-                    div()
-                        .cursor_pointer()
-                        .font(icon_font())
-                        .text_size(px(IDLE_PX))
-                        .text_color(rgba(BarPalette::at(
-                            palette.content_color("G9", palette.ink),
-                            0.45,
-                        )))
-                        .child(GLYPH_IDLE),
-                    cx,
-                ))
-                .into_any();
+                .justify_center();
+            for layer in ordered_fill_layers(fill_rect.is_some()) {
+                root = match layer {
+                    PaintLayer::Fill => root.child(media_fill_element(
+                        fill_rect.expect("fill layer implies a fill rect"),
+                    )),
+                    PaintLayer::Content => root.child(attach_panel_toggle(
+                        div()
+                            .cursor_pointer()
+                            .font(icon_font())
+                            .text_size(px(IDLE_PX))
+                            .text_color(rgba(BarPalette::at(
+                                palette.content_color("G9", palette.ink),
+                                0.45,
+                            )))
+                            .child(GLYPH_IDLE),
+                        cx,
+                    )),
+                };
+            }
+            return root.into_any();
         }
         let bands = state.eq_bands();
         let x = state.marquee.x();
@@ -933,25 +968,6 @@ impl Render for BarMediaView {
         // glyph and EQ bars ride accent, prev/next/title content).
         let content = palette.content_color("G9", palette.ink);
         let accent = palette.accent_color("G9", content);
-        // G9 fill surface (M3): drawn behind the row when G9 has a
-        // widget fill; QML suppresses its slot surface under the
-        // gate for this gpuiReserved slot.
-        let fill_rect = media_fill_rect(&palette, win_w, win_h, media_slot_width(&state));
-        let fill_div = |root: gpui::Div| -> gpui::Div {
-            match fill_rect {
-                Some((fx, fy, fw, fh, fc)) => root.relative().child(
-                    div()
-                        .absolute()
-                        .left(px(fx))
-                        .top(px(fy))
-                        .w(px(fw))
-                        .h(px(fh))
-                        .rounded(px(FILL_RADIUS_PX))
-                        .bg(rgba(fc)),
-                ),
-                None => root,
-            }
-        };
         if full {
             // FULL muse row (MprisWidget.qml fullRow): vinyl disc,
             // 24-band centred waveform, transport mark — 144px core
@@ -959,27 +975,29 @@ impl Render for BarMediaView {
             // has no cheap rotation here); the paused mark is the
             // play glyph where QML draws a canvas triangle.
             let muse = state.muse_bands();
-            let wave = div()
-                .relative()
-                .w(px(MUSE_WAVE_W))
-                .h(px(MUSE_WAVE_H))
-                .children(
-                    muse.iter()
-                        .enumerate()
-                        .map(|(i, lvl)| {
-                            let h = 2.0 + lvl * 18.0;
-                            div()
-                                .absolute()
-                                .left(px(i as f32 * (MUSE_WAVE_W / MUSE_BANDS as f32)))
-                                .top(px((MUSE_WAVE_H - h) / 2.0))
-                                .w(px(MUSE_BAND_W))
-                                .h(px(h))
-                                .rounded(px(1.0))
-                                .bg(rgba(accent))
-                        })
-                        .collect::<Vec<_>>(),
-                );
-            let mark = if playing {
+            let mut wave = Some(
+                div()
+                    .relative()
+                    .w(px(MUSE_WAVE_W))
+                    .h(px(MUSE_WAVE_H))
+                    .children(
+                        muse.iter()
+                            .enumerate()
+                            .map(|(i, lvl)| {
+                                let h = 2.0 + lvl * 18.0;
+                                div()
+                                    .absolute()
+                                    .left(px(i as f32 * (MUSE_WAVE_W / MUSE_BANDS as f32)))
+                                    .top(px((MUSE_WAVE_H - h) / 2.0))
+                                    .w(px(MUSE_BAND_W))
+                                    .h(px(h))
+                                    .rounded(px(1.0))
+                                    .bg(rgba(accent))
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
+            );
+            let mut mark = Some(if playing {
                 div()
                     .flex()
                     .flex_row()
@@ -1004,43 +1022,46 @@ impl Render for BarMediaView {
                     .text_size(px(TRANSPORT_PX))
                     .text_color(rgba(accent))
                     .child(GLYPH_PLAY)
-            };
-            return attach_wheel_skip(
-                attach_panel_toggle(
-                    fill_div(
-                        div()
-                            .size_full()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(7.0))
-                            .child(
-                                div()
-                                    .w(px(18.0))
-                                    .h(px(18.0))
-                                    .rounded(px(9.0))
-                                    .border_1()
-                                    .border_color(rgba(accent))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        div()
-                                            .w(px(3.0))
-                                            .h(px(3.0))
-                                            .rounded(px(1.5))
-                                            .bg(rgba(accent)),
-                                    ),
-                            )
-                            .child(wave)
-                            .child(mark),
-                    ),
-                    cx,
-                ),
-                cx,
-            )
-            .into_any();
+            });
+            // Fill first, content after: the rect paints and
+            // hit-tests behind the muse row it backs.
+            let mut muse_row = div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .gap(px(7.0));
+            for layer in ordered_fill_layers(fill_rect.is_some()) {
+                muse_row = match layer {
+                    PaintLayer::Fill => muse_row.child(media_fill_element(
+                        fill_rect.expect("fill layer implies a fill rect"),
+                    )),
+                    PaintLayer::Content => muse_row
+                        .child(
+                            div()
+                                .w(px(18.0))
+                                .h(px(18.0))
+                                .rounded(px(9.0))
+                                .border_1()
+                                .border_color(rgba(accent))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .w(px(3.0))
+                                        .h(px(3.0))
+                                        .rounded(px(1.5))
+                                        .bg(rgba(accent)),
+                                ),
+                        )
+                        .child(wave.take().expect("content layer built once"))
+                        .child(mark.take().expect("content layer built once")),
+                };
+            }
+            return attach_wheel_skip(attach_panel_toggle(muse_row, cx), cx).into_any();
         }
         let toggle_glyph = if playing { GLYPH_PAUSE } else { GLYPH_PLAY };
         let cap_alpha = |can: Option<bool>| match can {
@@ -1055,69 +1076,74 @@ impl Render for BarMediaView {
         // Transport clicks stop propagation; every other click on
         // the widget (title, EQ, padding, right button) toggles
         // the QML music panel through the daemon relay.
-        attach_wheel_skip(
-            attach_panel_toggle(
-                fill_div(
-                    div()
-                        .size_full()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(ROW_SPACING_PX))
-                        .child(transport_glyph(cx, GLYPH_PREV, prev_color, "previous"))
-                        .child(transport_glyph(cx, toggle_glyph, accent, "toggle-playing"))
-                        .child(transport_glyph(cx, GLYPH_NEXT, next_color, "next"))
-                        .child(
-                            div()
-                                .w(px(clip_px))
-                                .overflow_hidden()
-                                .cursor_pointer()
-                                .child(
-                                    div()
-                                        // x is <= 0 while scrolling (QML text x): a
-                                        // negative margin shifts the text left inside
-                                        // the clip. (-x shifted it right, blanking the
-                                        // clip for the whole scroll phase.)
-                                        .ml(px(x))
-                                        .whitespace_nowrap()
-                                        .font(mono_font(FontWeight::NORMAL))
-                                        .text_size(px(TITLE_PX))
-                                        .text_color(rgba(content))
-                                        .child(label),
-                                ),
-                        )
-                        .child(
-                            // EQ bars at QML x positions (1.5 + index*5, 3px
-                            // wide, 14px box), panel-clickable like QML.
-                            div()
-                                .relative()
-                                .w(px(EQ_BOX_W))
-                                .h(px(14.0))
-                                .cursor_pointer()
-                                .children(
-                                    bands
-                                        .iter()
-                                        .enumerate()
-                                        .map(|(i, b)| {
-                                            div()
-                                                .absolute()
-                                                .left(px(1.5 + i as f32 * 5.0))
-                                                .bottom(px(0.0))
-                                                .w(px(3.0))
-                                                .h(px((b * 13.0).max(2.0)))
-                                                .rounded(px(1.5))
-                                                .bg(rgba(accent))
-                                        })
-                                        .collect::<Vec<_>>(),
-                                ),
-                        ),
-                ),
-                cx,
-            ),
-            cx,
-        )
-        .into_any()
+        // Fill first, content after: the rect paints and
+        // hit-tests behind the glyphs/title/EQ it backs, so
+        // transport clicks still reach the glyphs and only the
+        // root panel toggle catches background clicks.
+        let mut row = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .gap(px(ROW_SPACING_PX));
+        for layer in ordered_fill_layers(fill_rect.is_some()) {
+            row = match layer {
+                PaintLayer::Fill => row.child(media_fill_element(
+                    fill_rect.expect("fill layer implies a fill rect"),
+                )),
+                PaintLayer::Content => row
+                    .child(transport_glyph(cx, GLYPH_PREV, prev_color, "previous"))
+                    .child(transport_glyph(cx, toggle_glyph, accent, "toggle-playing"))
+                    .child(transport_glyph(cx, GLYPH_NEXT, next_color, "next"))
+                    .child(
+                        div()
+                            .w(px(clip_px))
+                            .overflow_hidden()
+                            .cursor_pointer()
+                            .child(
+                                div()
+                                    // x is <= 0 while scrolling (QML text x): a
+                                    // negative margin shifts the text left inside
+                                    // the clip. (-x shifted it right, blanking the
+                                    // clip for the whole scroll phase.)
+                                    .ml(px(x))
+                                    .whitespace_nowrap()
+                                    .font(mono_font(FontWeight::NORMAL))
+                                    .text_size(px(TITLE_PX))
+                                    .text_color(rgba(content))
+                                    .child(label.clone()),
+                            ),
+                    )
+                    .child(
+                        // EQ bars at QML x positions (1.5 + index*5, 3px
+                        // wide, 14px box), panel-clickable like QML.
+                        div()
+                            .relative()
+                            .w(px(EQ_BOX_W))
+                            .h(px(14.0))
+                            .cursor_pointer()
+                            .children(
+                                bands
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, b)| {
+                                        div()
+                                            .absolute()
+                                            .left(px(1.5 + i as f32 * 5.0))
+                                            .bottom(px(0.0))
+                                            .w(px(3.0))
+                                            .h(px((b * 13.0).max(2.0)))
+                                            .rounded(px(1.5))
+                                            .bg(rgba(accent))
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                    ),
+            };
+        }
+        attach_wheel_skip(attach_panel_toggle(row, cx), cx).into_any()
     }
 }
 
@@ -1187,9 +1213,20 @@ mod tests {
         assert_eq!(rect.3, 24.0);
         // The rect colour is the assigned fill QML paints
         // (color01), and the content colour is its contrast.
-        assert_eq!(rect.4, filled.widget_fill_color("G9"));
+        assert_eq!(rect.4, filled.fill_color("G9").expect("fill colour"));
+        // Paint/hit order (M3): the render loops build the fill
+        // layer before the content layer, so the opaque rect
+        // cannot cover the glyphs or steal their clicks.
+        assert_eq!(
+            ordered_fill_layers(media_fill_rect(&filled, 205.0, 33.0, 205.0).is_some()),
+            vec![PaintLayer::Fill, PaintLayer::Content]
+        );
         let plain = BarPalette::default();
         assert_eq!(media_fill_rect(&plain, 205.0, 33.0, 205.0), None);
+        assert_eq!(
+            ordered_fill_layers(media_fill_rect(&plain, 205.0, 33.0, 205.0).is_some()),
+            vec![PaintLayer::Content]
+        );
     }
 
     #[test]

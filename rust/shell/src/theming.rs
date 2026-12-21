@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
@@ -254,33 +254,6 @@ pub(crate) fn schedule_theme() {
     }
 }
 
-/// Invoked after the paint worker finishes applying a theme
-/// (matugen has written `colors.json`). The settings registrar
-/// installs a hook that republishes the settings frame: GPUI bar
-/// segments re-read the palette files when a settings frame
-/// arrives, and a wallpaper or theme change otherwise produces
-/// no post-matugen frame (the change frame publishes before
-/// `schedule_theme`, and a pure wallpaper set publishes none at
-/// all), leaving every GPUI segment on the previous palette
-/// indefinitely. A plain slot (not `OnceLock`) so registration
-/// order between the settings and theming registrars does not
-/// matter.
-static PAINT_DONE_HOOK: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
-
-pub(crate) fn set_paint_done_hook(hook: Arc<dyn Fn() + Send + Sync>) {
-    *PAINT_DONE_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
-}
-
-fn notify_paint_done() {
-    let hook = PAINT_DONE_HOOK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    if let Some(hook) = hook {
-        hook();
-    }
-}
-
 fn leds_signal() {
     if let Some(tx) = LEDS_TX.get() {
         let _ = tx.try_send(());
@@ -379,7 +352,6 @@ fn paint_once() {
             apply_border_colors();
             reassert_preview();
             leds_signal();
-            notify_paint_done();
         }
         return;
     }
@@ -401,7 +373,6 @@ fn paint_once() {
     apply_border_colors();
     reassert_preview();
     leds_signal();
-    notify_paint_done();
 }
 
 pub(crate) fn theme_apps_enabled() -> bool {
@@ -578,28 +549,6 @@ mod tests {
     use crate::settings::test_support::*;
     use serde_json::json;
     use std::sync::Arc;
-
-    #[test]
-    fn paint_done_hook_fires_for_registered_callback() {
-        // M1 (round 3): the settings registrar's post-matugen
-        // republish rides this hook; registering then notifying
-        // must invoke it exactly once per notify, and clearing
-        // (re-registering) must not fire the previous hook again.
-        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let h = Arc::clone(&hits);
-        set_paint_done_hook(Arc::new(move || {
-            h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }));
-        notify_paint_done();
-        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
-        set_paint_done_hook(Arc::new(|| {}));
-        notify_paint_done();
-        assert_eq!(
-            hits.load(std::sync::atomic::Ordering::SeqCst),
-            1,
-            "replaced hook must not fire"
-        );
-    }
 
     fn is_hex(s: &str) -> bool {
         s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())

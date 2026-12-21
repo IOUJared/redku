@@ -166,17 +166,18 @@ pub fn tray_row_width(cells: usize) -> f32 {
     crate::bar_tray::row_width_for_cells(cells)
 }
 
-/// G3 status slot content width for `cells` tray cells: tray row +
-/// cluster spacing (only when a cell exists: an invisible tray
-/// slot takes no Row spacing in QML, so a 0-cell status slot is
-/// 0 + 0 + notif + 2 pads and the bell stays right-anchored) +
-/// notif cell + 2 group pads. This is the width BarSlot.qml
-/// freezes the slot to under the gate.
+/// G3 status slot content width for `cells` tray cells. This is
+/// the width BarSlot.qml freezes the slot to under the gate: the
+/// tray reservation (live row, but at least one cell) plus the
+/// cluster spacing, the notif cell and two group pads.
+///
+/// The one-cell minimum is load-bearing: production seeds
+/// `tray_cells: 1` and creates the GPUI windows once from that
+/// model, so a live drop to 0 cells must freeze at the same 60px
+/// instead of shrinking the QML right lane 24px under the fixed
+/// media/battery/tray windows.
 pub fn status_slot_width(cells: usize) -> f32 {
-    tray_row_width(cells)
-        + if cells > 0 { STATUS_ROW_SPACING } else { 0.0 }
-        + STATUS_NOTIF_W
-        + 2.0 * STATUS_GROUP_PAD
+    tray_row_width(cells.max(1)) + STATUS_ROW_SPACING + STATUS_NOTIF_W + 2.0 * STATUS_GROUP_PAD
 }
 
 /// Vitals (G20) geometry, shared with BarSlot.qml's frozen slot.
@@ -434,27 +435,22 @@ pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<Ba
         .find(|sl| sl.id == "status");
     let (tray, notif, battery) = match status_slot {
         Some(sl) => {
-            // Window wide (`STATUS_TRAY_WINDOW_W`), right edge where
-            // the one-cell allocation ended: the row right-aligns
-            // inside it, so any pin count's row ends one spacing
-            // left of the bell (notif below is computed from the
-            // cell, not the window).
+            // Window wide (`STATUS_TRAY_WINDOW_W`), right edge at
+            // the reserved row's end (live row, at least one cell —
+            // `status_slot_width`): the row right-aligns inside it,
+            // so any pin count's row ends one spacing left of the
+            // bell (notif below is computed from the reservation,
+            // not the window).
             let cell_x = sl.x + s.pad_of("G3") as f32 + STATUS_GROUP_PAD;
-            let tray_w = tray_row_width(s.tray_cells);
+            let reserved_w = tray_row_width(s.tray_cells.max(1));
             let tray = SlotRect {
-                x: cell_x + tray_w - STATUS_TRAY_WINDOW_W,
+                x: cell_x + reserved_w - STATUS_TRAY_WINDOW_W,
                 y: island_y,
                 width: STATUS_TRAY_WINDOW_W,
                 height: strip_h,
             };
             let notif = SlotRect {
-                x: cell_x
-                    + tray_w
-                    + if s.tray_cells > 0 {
-                        STATUS_ROW_SPACING
-                    } else {
-                        0.0
-                    },
+                x: cell_x + reserved_w + STATUS_ROW_SPACING,
                 y: island_y,
                 width: STATUS_NOTIF_W,
                 height: strip_h,
@@ -1127,6 +1123,15 @@ mod tests {
         }
     }
 
+    /// The materialised QML G3 frozen width (BarSlot.qml compStatus
+    /// under the gate): the tray slot reserves the live row but at
+    /// least one cell (`Math.max(reservedWidth, cellWidth)`), plus
+    /// cluster spacing, the 26px notif cell and 2*5 group pads.
+    /// At 0 cells this is 60 — the GPUI seed width — not 38.
+    fn qml_status_width(cells: usize) -> f32 {
+        qml_tray_row_width(cells).max(22.0) + 2.0 + 26.0 + 2.0 * 5.0
+    }
+
     #[test]
     fn vitals_shared_model_matches_qml_for_normal_and_icon_only() {
         assert_eq!(vitals_slot_width(false), 151.0);
@@ -1157,23 +1162,23 @@ mod tests {
 
     #[test]
     fn tray_cells_goldens_disjoint_for_0_1_2_3_cells() {
-        // M2 (round 3): for every live pinned-cell count the
-        // materialised QML status width (reservedWidth + spacing
-        // only when a cell exists + notif + group pads) equals the
-        // GPUI model, tray and bell rects share no pixels, and the
-        // bell stays right-anchored (its right edge is invariant
-        // across cell counts because the right lane is right-aligned
-        // and vitals is frozen).
+        // M2: for every live pinned-cell count the materialised QML
+        // status width (reserved row at least one cell + cluster
+        // spacing + notif + group pads) equals the GPUI model, tray
+        // and bell rects share no pixels, and the bell stays
+        // right-anchored (its right edge is invariant across cell
+        // counts because the right lane is right-aligned and vitals
+        // is frozen).
         for cells in [0usize, 1, 2, 3] {
             let mut cfg = user_settings();
             cfg.tray_cells = cells;
             cfg.widths = default_widths(&cfg);
-            let qml_status =
-                qml_tray_row_width(cells) + if cells > 0 { 2.0 } else { 0.0 } + 26.0 + 2.0 * 5.0;
             assert_eq!(
-                cfg.widths["status"], qml_status,
+                cfg.widths["status"],
+                qml_status_width(cells),
                 "cells={cells}: model status width must equal QML frozen width"
             );
+            assert_eq!(status_slot_width(cells), qml_status_width(cells));
             assert_eq!(tray_row_width(cells), qml_tray_row_width(cells));
             let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
             let tray = s.tray.expect("tray rect");
@@ -1186,8 +1191,7 @@ mod tests {
                 row_left + qml_tray_row_width(cells) <= notif.x,
                 "cells={cells}: tray row overlaps bell {notif:?}"
             );
-            let gap = if cells > 0 { 2.0 } else { 0.0 };
-            assert_eq!(notif.x - row_right, gap, "cells={cells}");
+            assert_eq!(notif.x - row_right, STATUS_ROW_SPACING, "cells={cells}");
             let vitals_w = cfg.widths["vitals"].round();
             assert_eq!(
                 notif.x + notif.width + 5.0 + 6.0 + vitals_w,
@@ -1195,6 +1199,12 @@ mod tests {
                 "cells={cells}: bell must stay anchored as pins change"
             );
         }
+        // The frozen widths, pinned directly: 0 cells freezes at
+        // the seeded 60, not 38.
+        assert_eq!(status_slot_width(0), 60.0);
+        assert_eq!(status_slot_width(1), 60.0);
+        assert_eq!(status_slot_width(2), 84.0);
+        assert_eq!(status_slot_width(3), 108.0);
     }
 
     #[test]
@@ -1204,8 +1214,10 @@ mod tests {
         cfg.gap_bottom = 4;
         cfg.scale = 1.5;
         cfg.icon_only.insert("G20".to_string());
+        cfg.tray_cells = 0;
         cfg.widths = default_widths(&cfg);
         assert_eq!(cfg.widths["vitals"], 71.0);
+        assert_eq!(cfg.widths["status"], 60.0);
         let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
         assert_eq!(s.strip_h, 50.0);
         let tray = s.tray.expect("tray");
@@ -1237,5 +1249,28 @@ mod tests {
             assert_eq!(row_x + row_w, 2365.0, "row {row_w} right edge");
             assert!(row_x + row_w <= notif.x, "row never under bell");
         }
+    }
+
+    #[test]
+    fn seeded_one_to_live_zero_keeps_lane_and_windows_put() {
+        // M2 live transition: production seeds tray_cells=1 and the
+        // GPUI windows are fixed from that model, so dropping to a
+        // live 0 cells must not move any neighbouring window. The
+        // one-cell-minimum freeze makes status_slot_width(0) equal
+        // the seeded 60 and every rect identical to the seed's.
+        assert_eq!(status_slot_width(0), 60.0);
+        assert_eq!(status_slot_width(0), status_slot_width(1));
+        let mut seeded = user_settings();
+        seeded.widths = default_widths(&seeded);
+        let mut live_zero = user_settings();
+        live_zero.tray_cells = 0;
+        live_zero.widths = default_widths(&live_zero);
+        assert_eq!(live_zero.widths["status"], seeded.widths["status"]);
+        let a = slot_rects(2560.0, 1440.0, &seeded).expect("seeded slots");
+        let b = slot_rects(2560.0, 1440.0, &live_zero).expect("live-zero slots");
+        assert_eq!(a.media, b.media, "media window must not shift");
+        assert_eq!(a.tray, b.tray, "tray window must not shift");
+        assert_eq!(a.notif, b.notif, "bell cell must not shift");
+        assert_eq!(a.battery, b.battery, "battery window must not shift");
     }
 }

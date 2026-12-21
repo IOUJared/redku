@@ -1835,6 +1835,68 @@ impl SettingsStore {
             );
         })
     }
+
+    /// Palette-file watch: the current settings frame is
+    /// republished whenever a palette file (`colors.json` /
+    /// `theme.json`) changes content, for any writer — the daemon's
+    /// own matugen paint, the hub backend's direct palette/theme
+    /// writes, or an external edit. GPUI bar segments re-read the
+    /// palette files on every settings frame, so the republish is
+    /// the trigger QML gets from its `FileView { watchChanges }`
+    /// (Scheme.qml). The frame bytes are unchanged, so the
+    /// register on_change callback sees no theme/font signature
+    /// change and the republish cannot loop into another publish
+    /// cycle; the watcher itself only fires on a content change.
+    ///
+    /// The config uses a long poll slice: inotify events (ancestor
+    /// watch, so atomic rename-replace is covered) wake the poll
+    /// immediately, so the slice only bounds quit latency of these
+    /// never-joined daemon-lifetime threads, keeping idle wakeups
+    /// near zero. The 30 s resync read is the safety net for a
+    /// missed event.
+    pub(crate) fn start_palette_file_watch(
+        self: &Arc<Self>,
+        path: &Path,
+        quit: tokio::sync::watch::Receiver<bool>,
+    ) -> std::thread::JoinHandle<()> {
+        self.start_palette_file_watch_with_config(
+            path,
+            quit,
+            crate::settings_watch::WatchConfig {
+                poll_slice: std::time::Duration::from_secs(5),
+                resync: std::time::Duration::from_secs(30),
+                retry: std::time::Duration::from_secs(5),
+                fallback_poll: std::time::Duration::from_millis(500),
+            },
+        )
+    }
+
+    pub(crate) fn start_palette_file_watch_with_config(
+        self: &Arc<Self>,
+        path: &Path,
+        quit: tokio::sync::watch::Receiver<bool>,
+        config: crate::settings_watch::WatchConfig,
+    ) -> std::thread::JoinHandle<()> {
+        let store = Arc::clone(self);
+        // Baseline captured synchronously here, before the thread
+        // spawns — same race guard as start_watch.
+        let initial_last = std::fs::read(path).ok();
+        let path = path.to_path_buf();
+        std::thread::spawn(move || {
+            crate::settings_watch::watch_settings(
+                path,
+                quit,
+                config,
+                crate::settings_watch::Inject::default(),
+                Arc::new(Mutex::new(crate::settings_watch::WatchStats::default())),
+                initial_last,
+                move || {
+                    let frame = store.frame();
+                    store.notify(frame);
+                },
+            );
+        })
+    }
 }
 
 // --- provider gating (caps / deadKeys / windowRuleActions) -------------------
@@ -2144,21 +2206,6 @@ pub fn register(daemon: &Daemon) {
             crate::theming::schedule_theme();
         }
     }));
-    // M1 (round 3): republish the settings frame once the paint
-    // worker has applied the theme (matugen wrote colors.json).
-    // The change frame above publishes before schedule_theme, so
-    // GPUI segments re-reading the palette files on that frame
-    // still see the old palette; a pure wallpaper set publishes
-    // no settings frame at all. The republish is byte-identical
-    // settings content: segments treat it as the palette-refresh
-    // trigger (refresh_from_disk), nothing else changes.
-    {
-        let done_topic = Arc::clone(&topic);
-        let done_store = Arc::clone(&store);
-        crate::theming::set_paint_done_hook(Arc::new(move || {
-            done_topic.publish(done_store.frame());
-        }));
-    }
     topic.publish(frame0.clone());
     let initial = frame0.clone();
     std::thread::spawn(move || crate::theming::matugen_svc::apply_font(&initial));
@@ -2232,6 +2279,18 @@ pub fn register(daemon: &Daemon) {
 
     let _watcher = store.start_watch(daemon.quit_receiver());
     std::mem::forget(_watcher);
+    // Palette files are written after the settings publish that
+    // schedules matugen (and by the hub backend directly), so watch
+    // them and republish the frame on change (see
+    // start_palette_file_watch). Watching the files themselves —
+    // via the settings watcher's ancestor inotify — covers every
+    // writer by construction, unlike a daemon-paint-only hook.
+    let colors_path = crate::theming::matugen_svc::matugen_colors_path();
+    let theme_path = ryoku_config_dir().join("theme.json");
+    for palette_path in [colors_path, theme_path] {
+        let palette_watcher = store.start_palette_file_watch(&palette_path, daemon.quit_receiver());
+        std::mem::forget(palette_watcher);
+    }
 }
 
 #[cfg(test)]
@@ -3267,5 +3326,99 @@ mod tests {
         wait_for_frame(&frames, "weatherLocation", "bravo");
         let _ = quit.send(true);
         let _ = handle.join();
+    }
+
+    #[test]
+    fn palette_file_change_republishes_settings_frame_exactly_once() {
+        // M1: a write to colors.json (daemon matugen, hub-backend
+        // atomic write_palette, or an external edit) or to
+        // theme.json (hub save_theme_state) must republish the
+        // current settings frame exactly once, byte-identical, so
+        // GPUI segments re-read the palette files. No settings
+        // patch is involved, and the unchanged frame must not loop.
+        let dir = temp_dir("palettewatch");
+        let path = dir.join("shell.json");
+        let colors = dir.join("redku").join("colors.json");
+        std::fs::create_dir_all(colors.parent().unwrap()).unwrap();
+        write_file(&colors, "{\"primary\":\"#111111\"}");
+        let theme = dir.join("redku").join("theme.json");
+        write_file(&theme, "{\"name\":\"before\"}");
+        let s = Arc::new(SettingsStore::new(&path));
+        let expected_frame = s.frame();
+        let frames: Arc<std::sync::Mutex<Vec<Vec<u8>>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let f2 = Arc::clone(&frames);
+        s.set_on_change(Arc::new(move |frame: Vec<u8>| {
+            f2.lock().unwrap().push(frame);
+        }));
+        let (quit_tx, quit_rx) = tokio::sync::watch::channel(false);
+        let fast = crate::settings_watch::WatchConfig {
+            poll_slice: std::time::Duration::from_millis(50),
+            resync: std::time::Duration::from_millis(400),
+            retry: std::time::Duration::from_millis(300),
+            fallback_poll: std::time::Duration::from_millis(20),
+        };
+        let quit2 = quit_rx.clone();
+        let colors_handle = s.start_palette_file_watch_with_config(&colors, quit_rx, fast);
+        let theme_handle = s.start_palette_file_watch_with_config(&theme, quit2, fast);
+        // Let both watchers engage and settle, then drain any
+        // startup frames so the counts below measure only the
+        // palette writes.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        frames.lock().unwrap().clear();
+
+        let wait_count = |want: usize, what: &str| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+            loop {
+                let n = frames.lock().unwrap().len();
+                if n >= want {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "no settings frame republished after {what} (got {n}, want {want})"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            // Settle past the resync cadence: a loop or a duplicate
+            // delivery would show up as extra frames here.
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        };
+
+        // In-place rewrite (external edit / daemon matugen write).
+        write_file(&colors, "{\"primary\":\"#222222\"}");
+        wait_count(1, "colors.json rewrite");
+        assert_eq!(
+            frames.lock().unwrap().len(),
+            1,
+            "one colors.json write must republish exactly once"
+        );
+        // Atomic rename-replace (hub-backend write_palette shape).
+        let tmp = colors.with_extension("json.tmp");
+        write_file(&tmp, "{\"primary\":\"#333333\"}");
+        std::fs::rename(&tmp, &colors).unwrap();
+        wait_count(2, "colors.json rename-replace");
+        assert_eq!(
+            frames.lock().unwrap().len(),
+            2,
+            "one atomic colors.json replace must republish exactly once more"
+        );
+        // theme.json-only write (hub save_theme_state shape).
+        write_file(&theme, "{\"name\":\"after\"}");
+        wait_count(3, "theme.json rewrite");
+        assert_eq!(
+            frames.lock().unwrap().len(),
+            3,
+            "one theme.json write must republish exactly once more"
+        );
+        for frame in frames.lock().unwrap().iter() {
+            assert_eq!(
+                *frame, expected_frame,
+                "palette watch must republish the unchanged settings frame"
+            );
+        }
+        let _ = quit_tx.send(true);
+        let _ = colors_handle.join();
+        let _ = theme_handle.join();
     }
 }

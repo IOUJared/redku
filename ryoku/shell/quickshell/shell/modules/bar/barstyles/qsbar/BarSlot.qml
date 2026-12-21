@@ -957,22 +957,20 @@ PanelWindow {
             readonly property real notifCaretX: statusRow.x + statusTrayRow.x + notifWidget.x + notifWidget.width / 2
             visible: implicitWidth > 0.5
             // Under the gate the slot width is frozen to the GPUI
-            // geometry model (tray row + cluster spacing + notif
-            // cell + group pads = bar_geom STATUS_*): the hidden
+            // geometry model (bar_geom::status_slot_width): the tray
+            // slot reserves the live reservedWidth but at least one
+            // cell, so the 0-cell state freezes at the GPUI seed
+            // width (one cell + spacing + notif + group pads = 60)
+            // instead of collapsing to 38 and shifting the whole
+            // right lane under the fixed GPUI windows. The hidden
             // TrayWidget's implicit width must not shrink the slot
-            // and slide the bell under the GPUI tray window. The
-            // tray row width is the visibility-independent
-            // reservedWidth (pinned cells + overflow), so pins
-            // widen the slot exactly as the GPUI row renders.
+            // and slide the bell under the GPUI tray window, and
+            // pinned items widen the slot exactly as the GPUI row
+            // renders.
             implicitWidth: barSlot.root.modStatus
                 ? (Svc.Config.styleOwnsBar
                     ? traySlot.width
-                        // No cluster spacing for an empty tray row:
-                        // an invisible slot takes no Row spacing, so
-                        // a 0-cell status slot is 0+0+notif+2*pad and
-                        // the bell stays right-anchored exactly where
-                        // bar_geom::status_slot_width(0) puts it (M2).
-                        + (traySlot.width > 0 ? barSlot.root.v2IconClusterSpacing : 0)
+                        + barSlot.root.v2IconClusterSpacing
                         + notifWidget.implicitWidth
                         + 2 * barSlot.root.v2IconGroupPadding
                     : Math.round(statusRow.implicitWidth) + 2 * barSlot.root.v2IconGroupPadding)
@@ -998,12 +996,16 @@ PanelWindow {
                         visible: width > 0.5
                         // Under the gate reserve the GPUI tray row
                         // width (TrayWidget.reservedWidth: pinned
-                        // cells + overflow, visibility-independent):
-                        // the hidden widget's layout width can
-                        // collapse to 0 and pull the bell cell under
-                        // the GPUI tray window.
+                        // cells + overflow, visibility-independent),
+                        // but at least one cell: with no tray items
+                        // the reserved width is 0, and a 0-width slot
+                        // would pull the bell left of its modelled
+                        // cell (and shrink the frozen slot to 38).
+                        // The one-cell minimum keeps the tray/bell
+                        // geometry identical to bar_geom at 0 cells,
+                        // including the seeded-1 to live-0 transition.
                         width: Svc.Config.styleOwnsBar
-                            ? trayWidget.reservedWidth
+                            ? Math.max(trayWidget.reservedWidth, barSlot.root.v2ActionIconCellWidth)
                             : trayWidget.implicitWidth
                         height: 28
                         TrayWidget {
@@ -1037,18 +1039,24 @@ PanelWindow {
             // icon 15 + 4 + label + 18, v2InlineSpacing between.
             // Representative labels are the widest realistic live
             // ones (100 GB / 100%), measured at the widget font
-            // (12px mono); wider live labels clip inside the slot
-            // (clip above). This is bar_geom::vitals_slot_width
-            // expressed in QML tokens: no magic total on either
-            // side, and icon-only drops both labels.
-            Text { id: vitalsMemRep; visible: false; text: "100 GB"
-                   font.family: barSlot.root.mono; font.pixelSize: 12 }
-            Text { id: vitalsCpuRep; visible: false; text: "100%"
-                   font.family: barSlot.root.mono; font.pixelSize: 12 }
+            // (12px mono) with TextMetrics: advanceWidth is computed
+            // from font metrics alone, so the measurement does not
+            // depend on an invisible Text item being laid out (whose
+            // implicitWidth is unverified on this runtime and would
+            // silently collapse the frozen width to the icon-only
+            // formula if it read 0). Wider live labels clip inside
+            // the slot (clip above). This is
+            // bar_geom::vitals_slot_width expressed in QML tokens:
+            // no magic total on either side, and icon-only drops
+            // both labels.
+            TextMetrics { id: vitalsMemRep; text: "100 GB"
+                          font.family: barSlot.root.mono; font.pixelSize: 12 }
+            TextMetrics { id: vitalsCpuRep; text: "100%"
+                          font.family: barSlot.root.mono; font.pixelSize: 12 }
             readonly property real frozenWidth:
-                (16 + (barSlot.root.iconOnly("G20") ? 0 : 4 + vitalsMemRep.implicitWidth) + 18)
+                (16 + (barSlot.root.iconOnly("G20") ? 0 : 4 + vitalsMemRep.advanceWidth) + 18)
                 + barSlot.root.v2InlineSpacing
-                + (15 + (barSlot.root.iconOnly("G20") ? 0 : 4 + vitalsCpuRep.implicitWidth) + 18)
+                + (15 + (barSlot.root.iconOnly("G20") ? 0 : 4 + vitalsCpuRep.advanceWidth) + 18)
             implicitWidth: barSlot.root.modVitals
                 ? (Svc.Config.styleOwnsBar ? frozenWidth : vitalsRow.implicitWidth)
                 : 0

@@ -25,7 +25,7 @@ use std::sync::mpsc;
 use gpui::{div, point, prelude::*, px, rgba, Bounds, Context, FontWeight, Render, Size, Window};
 use serde_json::{Map, Value};
 
-use crate::bar_style::{mono_font, BarPalette};
+use crate::bar_style::{mono_font, ordered_fill_layers, BarPalette, PaintLayer};
 use crate::{spawn_daemon_call, spawn_subscribe, WakeHub};
 
 /// One workspace row from the daemon residue (`wm` topic).
@@ -513,6 +513,35 @@ pub const BAR_ROW_H: f32 = 28.0;
 /// cutover computes it from the bar layout model.
 pub const WORKSPACE_LEFT_INSET_PX: f32 = 48.0;
 
+/// G2 fill surface geometry (`BarSlot.qml` widgetColorSurface: 24px
+/// high, vertically centred, radius `panelButtonRadius` 6).
+pub const WORKSPACE_FILL_H: f32 = 24.0;
+pub const WORKSPACE_FILL_RADIUS_PX: f32 = 6.0;
+
+/// The G2 fill rect `(x, y, w, h, colour)` drawn behind the
+/// workspace pills, or `None` when G2 has no widget fill (or there
+/// are no pills to back). QML suppresses the BarSlot fill surface
+/// for the `gpuiReserved` G2 slot under the gate, so GPUI owns the
+/// rect; the pills' contrast content colour
+/// (`widgetContentColor(G2, seal)`, see `pill_colors`) is only
+/// legible on top of it (M4).
+pub fn workspace_fill_rect(
+    palette: &BarPalette,
+    row_width: f32,
+) -> Option<(f32, f32, f32, f32, u32)> {
+    let fill = palette.fill_color("G2")?;
+    if row_width <= 0.0 {
+        return None;
+    }
+    Some((
+        0.0,
+        (BAR_ROW_H - WORKSPACE_FILL_H) / 2.0,
+        row_width,
+        WORKSPACE_FILL_H,
+        fill,
+    ))
+}
+
 /// Total width of a pill row (the window input region follows it, so
 /// the transparent remainder of the window stays click-through).
 pub fn pill_row_width(count: usize) -> f32 {
@@ -667,6 +696,7 @@ impl Render for BarWorkspacesView {
         }
         let palette = self.state.borrow().palette.clone();
         let mut row = div()
+            .relative()
             .size_full()
             .flex()
             .flex_row()
@@ -685,6 +715,25 @@ impl Render for BarWorkspacesView {
                     );
                 }),
             );
+        // G2 fill (M4): built before the pills (the Content layer),
+        // so it paints and hit-tests behind them; pill click
+        // handlers are appended after it and keep firing.
+        let fill_rect = workspace_fill_rect(&palette, width);
+        for layer in ordered_fill_layers(fill_rect.is_some()) {
+            if layer == PaintLayer::Fill {
+                let (fx, fy, fw, fh, fc) = fill_rect.expect("fill layer implies a fill rect");
+                row = row.child(
+                    div()
+                        .absolute()
+                        .left(px(fx))
+                        .top(px(fy))
+                        .w(px(fw))
+                        .h(px(fh))
+                        .rounded(px(WORKSPACE_FILL_RADIUS_PX))
+                        .bg(rgba(fc)),
+                );
+            }
+        }
         for pill in pills {
             let (bg, fg, bold, size) = pill_colors(&palette, &pill);
             let click_pill = pill.clone();
@@ -951,6 +1000,54 @@ mod tests {
         assert_eq!(pill_row_width(0), 0.0);
         assert_eq!(pill_row_width(1), 22.0);
         assert_eq!(pill_row_width(10), 265.0);
+    }
+
+    #[test]
+    fn g2_fill_drawn_only_when_configured_and_behind_pills() {
+        // M4: with a G2 fill style the segment draws the fill rect
+        // behind the pills (24px, radius 6, centred in the row);
+        // without one there is no rect. Either way the fill layer
+        // builds before the pill content, and the pill click
+        // action (focus_call_args) is unchanged.
+        let plain = BarPalette::default();
+        assert_eq!(workspace_fill_rect(&plain, pill_row_width(5)), None);
+        assert_eq!(
+            ordered_fill_layers(workspace_fill_rect(&plain, pill_row_width(5)).is_some()),
+            vec![PaintLayer::Content]
+        );
+        let mut filled = BarPalette::default();
+        filled.apply_settings_frame(&json!({"qsbar": {
+            "widgetColorStyles": "G2~color04~fill~foreground"
+        }}));
+        assert!(filled.widget_has_fill("G2"));
+        let width = pill_row_width(5);
+        let rect = workspace_fill_rect(&filled, width)
+            .expect("G2 fill must draw its surface behind the pills");
+        assert_eq!(rect.0, 0.0);
+        assert_eq!(rect.1, (BAR_ROW_H - WORKSPACE_FILL_H) / 2.0);
+        assert_eq!(rect.2, width);
+        assert_eq!(rect.3, WORKSPACE_FILL_H);
+        assert_eq!(rect.4, filled.fill_color("G2").expect("fill colour"));
+        assert_eq!(
+            ordered_fill_layers(workspace_fill_rect(&filled, width).is_some()),
+            vec![PaintLayer::Fill, PaintLayer::Content],
+            "fill must build before the pills it backs"
+        );
+        // No pills -> nothing to back.
+        assert_eq!(workspace_fill_rect(&filled, 0.0), None);
+        // The pill click handler's action is unaffected by the fill:
+        // the appended pill still resolves its focus call args.
+        let mut s = BarWorkspacesState::new();
+        s.apply_wm_frame(&full_frame(json!([ws("3", "DP-1", false, 1)])));
+        let pills = s.pills_for("DP-1");
+        let pill = pills
+            .iter()
+            .find(|p| p.id == "3")
+            .expect("workspace 3 pill renders behind/above the fill");
+        assert_eq!(
+            s.focus_call_args(pill),
+            Some(json!({"action": "workspace.focus", "args": ["3"]}))
+        );
     }
 
     #[test]
