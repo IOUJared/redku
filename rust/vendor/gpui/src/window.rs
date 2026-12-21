@@ -3151,6 +3151,16 @@ impl Window {
         self.platform_window.set_exclusive_zone(zone);
     }
 
+    /// Move a layer-shell surface by replacing its margins
+    /// `(top, right, bottom, left)`: for a surface anchored to one
+    /// horizontal edge and the left edge, the left margin is its
+    /// x offset and the top (or bottom) margin its distance from
+    /// that edge. A no-op on non-layer-shell windows. (Wayland
+    /// layer-shell windows only)
+    pub fn set_layer_margin(&self, margin: (Pixels, Pixels, Pixels, Pixels)) {
+        self.platform_window.set_layer_margin(margin);
+    }
+
     /// Set which anchored edge a layer-shell surface's exclusive zone applies to.
     /// This is only needed to disambiguate a corner-anchored surface; otherwise the
     /// edge is deduced from the anchor. The edge must be a single edge the surface

@@ -3605,6 +3605,132 @@ mod bar_style;
 mod bar_tray;
 mod bar_workspaces;
 
+/// Layer-shell margins `(top, right, bottom, left)` placing a
+/// segment window at `rect`: the left margin is its x, the margin
+/// on its anchored vertical edge its distance from that edge.
+fn bar_layer_margins(
+    r: bar_geom::SlotRect,
+    display_h: f32,
+    top: bool,
+) -> (Pixels, Pixels, Pixels, Pixels) {
+    if top {
+        (px(r.y), px(0.0), px(0.0), px(r.x))
+    } else {
+        (
+            px(0.0),
+            px(0.0),
+            px((display_h - r.y - r.height).max(0.0)),
+            px(r.x),
+        )
+    }
+}
+
+/// One GPUI bar segment kind (a `redku-bar-*` layer window).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BarSegment {
+    Media,
+    Workspaces,
+    Clock,
+    Tray,
+    Battery,
+}
+
+impl BarSegment {
+    fn rect(self, slots: &bar_geom::BarSlots) -> Option<bar_geom::SlotRect> {
+        match self {
+            BarSegment::Media => slots.media,
+            BarSegment::Workspaces => slots.workspaces,
+            BarSegment::Clock => slots.clock,
+            BarSegment::Tray => slots.tray,
+            BarSegment::Battery => slots.battery,
+        }
+    }
+}
+
+/// A live bar segment window whose placement a `bar-anchors`
+/// frame may move. `handle` is filled by the window builder;
+/// `applied` is the rect last placed (startup placement first),
+/// so unchanged anchors never re-commission the compositor.
+struct BarWindowEntry {
+    origin: (f32, f32),
+    size: (f32, f32),
+    top: bool,
+    segment: BarSegment,
+    handle: Rc<RefCell<Option<gpui::AnyWindowHandle>>>,
+    applied: Rc<RefCell<Option<bar_geom::SlotRect>>>,
+}
+
+type BarWindows = Rc<RefCell<Vec<BarWindowEntry>>>;
+
+/// One pending segment move: window, new layer margins, and a
+/// resize when the segment's width/height changed.
+type BarMove = (
+    gpui::AnyWindowHandle,
+    (Pixels, Pixels, Pixels, Pixels),
+    Option<Size<Pixels>>,
+);
+
+/// Subscribe to the daemon `bar-anchors` topic under the bar
+/// gate. The gated core takes the predicate explicitly so the
+/// gate-off path (no thread, no daemon connection) is testable
+/// without mutating the process environment.
+fn spawn_bar_anchors_gated(enabled: bool, wake: &WakeHub) -> Option<mpsc::Receiver<Value>> {
+    if !enabled {
+        return None;
+    }
+    let (tx, rx) = mpsc::channel();
+    spawn_subscribe("bar-anchors", tx, Some(wake.clone()));
+    Some(rx)
+}
+
+/// Apply one `bar-anchors` frame: for each segment window whose
+/// current display matches a screen in the frame, move/resize
+/// the layer window to its live QML rect. Segments absent from
+/// the frame keep their current placement.
+fn apply_bar_anchors(windows: &BarWindows, frame: &Value, cx: &mut gpui::AsyncApp) {
+    let mut moves: Vec<BarMove> = Vec::new();
+    {
+        let windows = windows.borrow();
+        for entry in windows.iter() {
+            let Some(slots) = bar_geom::anchors_slots(frame, entry.origin, entry.size) else {
+                continue;
+            };
+            let Some(rect) = entry.segment.rect(&slots) else {
+                continue;
+            };
+            if entry.applied.borrow().as_ref() == Some(&rect) {
+                continue;
+            }
+            // A window whose builder has not run yet keeps its
+            // rect unapplied, so the next frame retries the move.
+            let Some(handle) = *entry.handle.borrow() else {
+                continue;
+            };
+            let old = entry.applied.borrow().to_owned();
+            *entry.applied.borrow_mut() = Some(rect);
+            let top = bar_geom::anchors_top(frame, entry.origin, entry.size).unwrap_or(entry.top);
+            let resize = match old {
+                Some(o) if o.width == rect.width && o.height == rect.height => None,
+                _ => Some(Size::new(px(rect.width), px(rect.height))),
+            };
+            moves.push((handle, bar_layer_margins(rect, entry.size.1, top), resize));
+        }
+    }
+    if moves.is_empty() {
+        return;
+    }
+    cx.update(|app| {
+        for (handle, margin, size) in moves {
+            let _ = handle.update(app, |_view, window: &mut Window, _cx| {
+                window.set_layer_margin(margin);
+                if let Some(size) = size {
+                    window.resize(size);
+                }
+            });
+        }
+    });
+}
+
 /// Placement for one GPUI bar segment window. With a computed slot
 /// rect the window overlays the strip the QML bar reserves
 /// (exclusive zone -1 ignores the QML exclusive zone instead of
@@ -3628,14 +3754,10 @@ fn bar_segment_placement(
 ) {
     match rect {
         Some(r) => {
-            let (anchor, margin_top, margin_bottom) = if top {
-                (Anchor::TOP | Anchor::LEFT, px(r.y), px(0.0))
+            let anchor = if top {
+                Anchor::TOP | Anchor::LEFT
             } else {
-                (
-                    Anchor::BOTTOM | Anchor::LEFT,
-                    px(0.0),
-                    px((display_h - r.y - r.height).max(0.0)),
-                )
+                Anchor::BOTTOM | Anchor::LEFT
             };
             (
                 r.width.min(display_w),
@@ -3643,7 +3765,7 @@ fn bar_segment_placement(
                 Layer::Overlay,
                 anchor,
                 px(-1.0),
-                (margin_top, px(0.0), margin_bottom, px(r.x)),
+                bar_layer_margins(r, display_h, top),
             )
         }
         None => (
@@ -3706,6 +3828,9 @@ fn main() {
     let (bar_tray_rx, bar_tray_settings_rx) = bar_tray::spawn_tray_subscription(&wake_hub);
     let (bar_battery_rx, bar_battery_settings_rx) =
         bar_battery::spawn_battery_subscription(&wake_hub);
+    // Live QML bar geometry: moves the segment windows when the
+    // QML layout reflows (same gate; no thread when off).
+    let bar_anchors_rx = spawn_bar_anchors_gated(bar::bar_enabled(), &wake_hub);
     // One settings snapshot reused below (was two socket roundtrips,
     // each with a 600 ms blocking read before the event loop starts).
     let settings_snapshot = snapshot_first_frame("settings");
@@ -3785,6 +3910,9 @@ fn main() {
     let bar_media_settings_rx = Rc::new(std::sync::Mutex::new(bar_media_settings_rx));
     let bar_media_rx: Option<Rc<std::sync::Mutex<mpsc::Receiver<Value>>>> =
         bar_media_rx.map(|rx| Rc::new(std::sync::Mutex::new(rx)));
+    let bar_anchors_rx: Option<Rc<std::sync::Mutex<mpsc::Receiver<Value>>>> =
+        bar_anchors_rx.map(|rx| Rc::new(std::sync::Mutex::new(rx)));
+    let bar_windows: BarWindows = Rc::new(RefCell::new(Vec::new()));
     let bar_state: bar::BarState = Rc::new(RefCell::new(bar::BarMediaState::new()));
     let bar_ws_wm_rx = Rc::new(std::sync::Mutex::new(bar_ws_wm_rx));
     let bar_ws_settings_rx = Rc::new(std::sync::Mutex::new(bar_ws_settings_rx));
@@ -3938,6 +4066,11 @@ fn main() {
                 let media_rx = bar_media_rx.clone();
                 let media_settings_rx = bar_media_settings_rx.clone();
                 let wake_hub = wake_hub.clone();
+                let handle_slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> =
+                    Rc::new(RefCell::new(None));
+                let win_handle = handle_slot.clone();
+                let applied: Rc<RefCell<Option<bar_geom::SlotRect>>> =
+                    Rc::new(RefCell::new(slots.as_ref().and_then(|s| s.media)));
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -3962,6 +4095,7 @@ fn main() {
                         ..Default::default()
                     },
                     move |window, cx| {
+                        *win_handle.borrow_mut() = Some(window.window_handle());
                         // Start click-through; the view installs its
                         // widget rect as the input region on first render.
                         window.set_input_region(Some(&[]));
@@ -3978,6 +4112,14 @@ fn main() {
                     },
                 )
                 .detach_and_log_err(cx);
+                bar_windows.borrow_mut().push(BarWindowEntry {
+                    origin: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)),
+                    size: (display_w, display_h),
+                    top: top_edge,
+                    segment: BarSegment::Media,
+                    handle: handle_slot,
+                    applied,
+                });
             }
         }
         // Bar slice (a): workspaces (left row, past the launcher slot)
@@ -4022,6 +4164,11 @@ fn main() {
                         ),
                         bar_workspaces::WORKSPACE_LEFT_INSET_PX,
                     );
+                let handle_slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> =
+                    Rc::new(RefCell::new(None));
+                let win_handle = handle_slot.clone();
+                let applied: Rc<RefCell<Option<bar_geom::SlotRect>>> =
+                    Rc::new(RefCell::new(slots.as_ref().and_then(|s| s.workspaces)));
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -4045,7 +4192,8 @@ fn main() {
                         app_id: Some("redku-shell-ui".to_string()),
                         ..Default::default()
                     },
-                    move |_window, cx| {
+                    move |window, cx| {
+                        *win_handle.borrow_mut() = Some(window.window_handle());
                         cx.new(|cx| {
                             bar_workspaces::BarWorkspacesView::new(
                                 cx,
@@ -4059,6 +4207,14 @@ fn main() {
                     },
                 )
                 .detach_and_log_err(cx);
+                bar_windows.borrow_mut().push(BarWindowEntry {
+                    origin: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)),
+                    size: (display_w, display_h),
+                    top: top_edge,
+                    segment: BarSegment::Workspaces,
+                    handle: handle_slot,
+                    applied,
+                });
                 let clock_state = bar_clock_state.clone();
                 let clock_settings_rx = bar_clock_settings_rx.clone();
                 let clock_wake = wake_hub.clone();
@@ -4073,6 +4229,11 @@ fn main() {
                         (clock_w, 28.0),
                         clock_left,
                     );
+                let handle_slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> =
+                    Rc::new(RefCell::new(None));
+                let win_handle = handle_slot.clone();
+                let applied: Rc<RefCell<Option<bar_geom::SlotRect>>> =
+                    Rc::new(RefCell::new(slots.as_ref().and_then(|s| s.clock)));
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -4096,7 +4257,8 @@ fn main() {
                         app_id: Some("redku-shell-ui".to_string()),
                         ..Default::default()
                     },
-                    move |_window, cx| {
+                    move |window, cx| {
+                        *win_handle.borrow_mut() = Some(window.window_handle());
                         cx.new(|cx| {
                             bar_clock::BarClockView::new(
                                 cx,
@@ -4108,6 +4270,14 @@ fn main() {
                     },
                 )
                 .detach_and_log_err(cx);
+                bar_windows.borrow_mut().push(BarWindowEntry {
+                    origin: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)),
+                    size: (display_w, display_h),
+                    top: top_edge,
+                    segment: BarSegment::Clock,
+                    handle: handle_slot,
+                    applied,
+                });
             }
         }
         // Bar slices (a-tray)/(c-battery): tray cell row inside the
@@ -4139,6 +4309,11 @@ fn main() {
                         (88.0f32.min(display_w), 28.0),
                         (display_w - 120.0).max(0.0),
                     );
+                let handle_slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> =
+                    Rc::new(RefCell::new(None));
+                let win_handle = handle_slot.clone();
+                let applied: Rc<RefCell<Option<bar_geom::SlotRect>>> =
+                    Rc::new(RefCell::new(slots.as_ref().and_then(|s| s.tray)));
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -4162,7 +4337,8 @@ fn main() {
                         app_id: Some("redku-shell-ui".to_string()),
                         ..Default::default()
                     },
-                    move |_window, cx| {
+                    move |window, cx| {
+                        *win_handle.borrow_mut() = Some(window.window_handle());
                         cx.new(|cx| {
                             bar_tray::BarTrayView::new(
                                 cx,
@@ -4175,6 +4351,14 @@ fn main() {
                     },
                 )
                 .detach_and_log_err(cx);
+                bar_windows.borrow_mut().push(BarWindowEntry {
+                    origin: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)),
+                    size: (display_w, display_h),
+                    top: top_edge,
+                    segment: BarSegment::Tray,
+                    handle: handle_slot,
+                    applied,
+                });
                 let battery_state = bar_battery_state.clone();
                 let battery_rx = bar_battery_rx.clone();
                 let battery_settings_rx = bar_battery_settings_rx.clone();
@@ -4188,6 +4372,11 @@ fn main() {
                         (36.0f32.min(display_w), 28.0),
                         (display_w - 200.0).max(0.0),
                     );
+                let handle_slot: Rc<RefCell<Option<gpui::AnyWindowHandle>>> =
+                    Rc::new(RefCell::new(None));
+                let win_handle = handle_slot.clone();
+                let applied: Rc<RefCell<Option<bar_geom::SlotRect>>> =
+                    Rc::new(RefCell::new(slots.as_ref().and_then(|s| s.battery)));
                 cx.open_window(
                     WindowOptions {
                         titlebar: None,
@@ -4212,6 +4401,7 @@ fn main() {
                         ..Default::default()
                     },
                     move |window, cx| {
+                        *win_handle.borrow_mut() = Some(window.window_handle());
                         // Display-only surface: never claim its rect
                         // as an input region (media segment rule).
                         window.set_input_region(Some(&[]));
@@ -4227,7 +4417,41 @@ fn main() {
                     },
                 )
                 .detach_and_log_err(cx);
+                bar_windows.borrow_mut().push(BarWindowEntry {
+                    origin: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)),
+                    size: (display_w, display_h),
+                    top: top_edge,
+                    segment: BarSegment::Battery,
+                    handle: handle_slot,
+                    applied,
+                });
             }
+        }
+        // Live geometry sync: the QML bar publishes its slot
+        // rects through the daemon whenever its layout reflows;
+        // move the segment windows to match (tray follows bell).
+        if let Some(rx) = &bar_anchors_rx {
+            let windows = bar_windows.clone();
+            let rx = rx.clone();
+            let mut wake = wake_hub.subscribe();
+            cx.spawn(async move |cx| {
+                use futures::StreamExt;
+                while wake.next().await.is_some() {
+                    while wake.try_recv().is_ok() {}
+                    let mut frames = Vec::new();
+                    if let Ok(rx) = rx.lock() {
+                        while let Ok(frame) = rx.try_recv() {
+                            if frame != Value::Null {
+                                frames.push(frame);
+                            }
+                        }
+                    }
+                    for frame in &frames {
+                        apply_bar_anchors(&windows, frame, cx);
+                    }
+                }
+            })
+            .detach();
         }
         // Warm-up: the first focused-surface window in a fresh
         // process pays ~100 ms of pipeline/glyph/image cold-start.
@@ -6816,6 +7040,16 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::sync::Arc;
+
+    #[test]
+    fn bar_anchors_subscription_stays_off_with_the_gate() {
+        // Gate off: no receiver, no subscribe thread. Gate on: a
+        // receiver exists (the thread retries against the absent
+        // daemon socket in tests, which is harmless).
+        let wake = WakeHub::new();
+        assert!(spawn_bar_anchors_gated(false, &wake).is_none());
+        assert!(spawn_bar_anchors_gated(true, &wake).is_some());
+    }
 
     #[test]
     fn subscribe_retry_recovers_fast_and_caps() {

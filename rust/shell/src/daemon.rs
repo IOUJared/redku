@@ -554,6 +554,7 @@ pub async fn run_daemon() -> Result<(), String> {
     crate::network::register(&daemon);
     crate::media::register(&daemon);
     crate::battery::register_bar_battery(&daemon);
+    crate::bar_anchors::register_bar_anchors(&daemon);
     crate::nightlight::register(&daemon);
     crate::input::register(&daemon);
     crate::lifecycle::register(&daemon);

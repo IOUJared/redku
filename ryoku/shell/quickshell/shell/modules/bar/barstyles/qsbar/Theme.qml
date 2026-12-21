@@ -726,6 +726,24 @@ Item {
         if (screenName === activePopupScreenName) applyActiveBarAnchors()
     }
 
+    // GPUI bar geometry sync: forward BarSlot's live rects to
+    // the daemon (`bar.anchors`), which republishes them on the
+    // bar-anchors topic for shell-ui to move its segment
+    // windows. Only under styleOwnsBar (the daemon registers the
+    // call unconditionally, but with the QML bar owning the bar
+    // there is nobody to move), and only when the payload
+    // changed since the last publish.
+    property string _lastBarGeometryJson: ""
+    function publishBarGeometry(geom) {
+        if (!Config.styleOwnsBar || !geom || !geom.screen) return
+        var payload = JSON.stringify(geom)
+        if (payload === _lastBarGeometryJson) return
+        _lastBarGeometryJson = payload
+        _cfgCtl.queued += "call bar.anchors " + payload + "\n"
+        if (_cfgCtl.connected) _cfgCtl.flushQueued()
+        else _cfgCtl.connected = true
+    }
+
     function setPanelAnchor(name, x, screenName) {
         var targetScreen = screenName || activePopupScreenName
         if (targetScreen) {

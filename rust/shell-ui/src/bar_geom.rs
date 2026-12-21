@@ -755,6 +755,122 @@ pub fn date_label_width(epoch_secs: i64, tz_offset_secs: i32) -> f32 {
     mono_width(&format!("{weekday} {day}"), 10.0, 0.5)
 }
 
+/// One `{x, w}` rect from a `bar-anchors` frame (output-local
+/// QML window coords, rounded by the publisher). Malformed or
+/// out-of-range rects read as absent: a bad segment must never
+/// move a window.
+fn anchor_rect(rects: &serde_json::Map<String, Value>, id: &str) -> Option<(f32, f32)> {
+    let r = rects.get(id)?;
+    let x = r.get("x")?.as_f64()?;
+    let w = r.get("w")?.as_f64()?;
+    if !x.is_finite()
+        || !w.is_finite()
+        || !(-16384.0..=16384.0).contains(&x)
+        || !(0.5..=16384.0).contains(&w)
+    {
+        return None;
+    }
+    Some((x as f32, w as f32))
+}
+
+/// Map one live `bar-anchors` frame (`{screens: {name: {...}}}`,
+/// published by the QML bar through the daemon) to segment rects
+/// for the output whose origin is `origin` and size is `size`
+/// (GPUI `display.bounds()` values). The screen is matched by
+/// origin first, then by exact size when unique; with no match
+/// there is no safe rect and the result is `None` (the caller
+/// keeps the startup placement).
+///
+/// The rects are the QML items' own slot/cell rects, so the
+/// derivation mirrors `slot_rects`: workspaces/media/clock are
+/// direct, the tray window is the wide window right-aligned to
+/// the live tray cell's right edge, and the battery cell sits
+/// one widget spacing left of the status slot.
+fn pick_screen(
+    screens: &serde_json::Map<String, Value>,
+    origin: (f32, f32),
+    size: (f32, f32),
+) -> Option<&Value> {
+    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).filter(|n| n.is_finite());
+    screens
+        .values()
+        .find(|s| {
+            num(s, "x").map(|x| x as f32) == Some(origin.0)
+                && num(s, "y").map(|y| y as f32) == Some(origin.1)
+        })
+        .or_else(|| {
+            let by_size: Vec<&Value> = screens
+                .values()
+                .filter(|s| {
+                    num(s, "w").map(|w| w as f32) == Some(size.0)
+                        && num(s, "h").map(|h| h as f32) == Some(size.1)
+                })
+                .collect();
+            if by_size.len() == 1 {
+                by_size.into_iter().next()
+            } else {
+                None
+            }
+        })
+}
+
+/// Whether the matched screen's bar sits on its top edge
+/// (`bar.anchors` `top`), for margin computation.
+pub fn anchors_top(frame: &Value, origin: (f32, f32), size: (f32, f32)) -> Option<bool> {
+    let screens = frame.get("screens")?.as_object()?;
+    pick_screen(screens, origin, size)?.get("top")?.as_bool()
+}
+
+pub fn anchors_slots(frame: &Value, origin: (f32, f32), size: (f32, f32)) -> Option<BarSlots> {
+    let screens = frame.get("screens")?.as_object()?;
+    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).filter(|n| n.is_finite());
+    let pick = pick_screen(screens, origin, size)?;
+    let rects = pick.get("rects")?.as_object()?;
+    let strip_h = num(pick, "stripH").map(|n| n as f32).filter(|n| *n > 0.5)?;
+    let strip_y = num(pick, "stripY").map(|n| n as f32).unwrap_or(0.0);
+    let seg = |id: &str| {
+        anchor_rect(rects, id).map(|(x, w)| SlotRect {
+            x,
+            y: strip_y,
+            width: w,
+            height: strip_h,
+        })
+    };
+    let status = seg("status");
+    let tray = seg("tray")
+        .map(|cell| {
+            let right = cell.x + cell.width;
+            SlotRect {
+                x: right - STATUS_TRAY_WINDOW_W,
+                width: STATUS_TRAY_WINDOW_W,
+                ..cell
+            }
+        })
+        .or_else(|| {
+            seg("notif").map(|notif| SlotRect {
+                x: notif.x - STATUS_ROW_SPACING - STATUS_TRAY_WINDOW_W,
+                y: notif.y,
+                width: STATUS_TRAY_WINDOW_W,
+                height: notif.height,
+            })
+        });
+    let battery = status.map(|sl| SlotRect {
+        x: sl.x - WIDGET_SPACING - STATUS_BATTERY_W,
+        width: STATUS_BATTERY_W,
+        ..sl
+    });
+    Some(BarSlots {
+        workspaces: seg("workspaces"),
+        media: seg("media"),
+        clock: seg("clock"),
+        tray,
+        notif: seg("notif"),
+        battery,
+        strip_h,
+        gap_lead: strip_y,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1272,5 +1388,95 @@ mod tests {
         assert_eq!(a.tray, b.tray, "tray window must not shift");
         assert_eq!(a.notif, b.notif, "bell cell must not shift");
         assert_eq!(a.battery, b.battery, "battery window must not shift");
+    }
+
+    /// A `bar-anchors` frame carrying the live QML slot rects for
+    /// the user config. `shift` moves the whole right lane (the
+    /// bell-moved-left scenario: a right-lane widget widened by
+    /// `shift` px, so every right slot reflows left).
+    fn anchors_frame(shift: f32) -> Value {
+        let r = |x: f32, w: f32| serde_json::json!({ "x": x - shift, "w": w });
+        serde_json::json!({
+            "screens": {
+                "DP-1": {
+                    "x": 0, "y": 0, "w": 2560, "h": 1440,
+                    "top": true, "stripY": 0, "stripH": 33,
+                    "rects": {
+                        "workspaces": { "x": 82, "w": 280 },
+                        "media": r(1955.0, 205.0),
+                        "clock": { "x": 1225, "w": 65 },
+                        "tray": r(2343.0, 22.0),
+                        "notif": r(2367.0, 26.0),
+                        "status": r(2338.0, 60.0)
+                    }
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn anchors_map_back_to_the_exact_startup_rects() {
+        // The live QML rects for the user config must reproduce
+        // the modelled startup rects pixel for pixel.
+        let expected = slot_rects(2560.0, 1440.0, &user_settings()).expect("stretch shell");
+        let got = anchors_slots(&anchors_frame(0.0), (0.0, 0.0), (2560.0, 1440.0))
+            .expect("anchors for DP-1");
+        assert_eq!(got.workspaces, expected.workspaces);
+        assert_eq!(got.media, expected.media);
+        assert_eq!(got.clock, expected.clock);
+        assert_eq!(got.tray, expected.tray);
+        assert_eq!(got.battery, expected.battery);
+        assert_eq!(got.notif, expected.notif);
+        assert_eq!(got.strip_h, 33.0);
+    }
+
+    #[test]
+    fn bell_moved_left_40_moves_tray_battery_and_media_left_40() {
+        let base = anchors_slots(&anchors_frame(0.0), (0.0, 0.0), (2560.0, 1440.0)).unwrap();
+        let moved = anchors_slots(&anchors_frame(40.0), (0.0, 0.0), (2560.0, 1440.0)).unwrap();
+        assert_eq!(moved.tray.unwrap().x, base.tray.unwrap().x - 40.0);
+        assert_eq!(moved.battery.unwrap().x, base.battery.unwrap().x - 40.0);
+        assert_eq!(moved.media.unwrap().x, base.media.unwrap().x - 40.0);
+        // Row alignment is kept: the tray window's right edge
+        // stays one cluster spacing left of the bell.
+        let tray = moved.tray.unwrap();
+        let notif = moved.notif.unwrap();
+        assert_eq!(notif.x - (tray.x + tray.width), 2.0);
+        // The left lane is untouched by a right-lane reflow.
+        assert_eq!(moved.workspaces, base.workspaces);
+        assert_eq!(moved.clock, base.clock);
+    }
+
+    #[test]
+    fn anchors_match_screen_by_origin_and_tolerate_absent_rects() {
+        // An output matching neither the origin nor the size of
+        // the only published screen gets no rects (the caller
+        // keeps its startup placement); a same-size output with
+        // a shifted origin falls back to the unique size match.
+        assert!(anchors_slots(&anchors_frame(0.0), (2560.0, 0.0), (1920.0, 1200.0)).is_none());
+        assert!(anchors_slots(&anchors_frame(0.0), (2560.0, 0.0), (2560.0, 1440.0)).is_some());
+        let mut frame = anchors_frame(0.0);
+        frame["screens"]["DP-1"]["rects"]
+            .as_object_mut()
+            .unwrap()
+            .remove("media");
+        let got = anchors_slots(&frame, (0.0, 0.0), (2560.0, 1440.0)).expect("screen");
+        assert_eq!(got.media, None);
+        assert!(got.tray.is_some());
+        // Malformed rects are dropped per segment, never panicked
+        // on; the tray window then derives from the bell's left
+        // edge (its right edge stays one spacing left of it).
+        let mut frame = anchors_frame(0.0);
+        frame["screens"]["DP-1"]["rects"]["tray"] = serde_json::json!({ "x": "left", "w": 22 });
+        let got = anchors_slots(&frame, (0.0, 0.0), (2560.0, 1440.0)).expect("screen");
+        assert_eq!(
+            got.tray,
+            Some(SlotRect {
+                x: 2223.0,
+                y: 0.0,
+                width: 142.0,
+                height: 33.0
+            })
+        );
     }
 }

@@ -481,6 +481,17 @@ impl WaylandSurfaceState {
         }
     }
 
+    fn set_layer_margin(&self, margin: (i32, i32, i32, i32)) -> bool {
+        if let WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) =
+            self
+        {
+            layer_surface.set_margin(margin.0, margin.1, margin.2, margin.3);
+            true
+        } else {
+            false
+        }
+    }
+
     /// An exclusive edge must be a single edge that the surface is anchored to,
     /// otherwise the compositor raises a fatal `invalid_exclusive_edge` protocol
     /// error. An invalid edge is logged and ignored. Returns whether it applied.
@@ -2184,6 +2195,18 @@ impl PlatformWindow for WaylandWindow {
         if state.surface_state.set_exclusive_edge(edge) {
             // Commit to apply it immediately, otherwise it only takes effect
             // on the next frame.
+            state.surface.commit();
+        }
+    }
+
+    fn set_layer_margin(&self, margin: (Pixels, Pixels, Pixels, Pixels)) {
+        let state = self.borrow();
+        if state.surface_state.set_layer_margin((
+            f32::from(margin.0) as i32,
+            f32::from(margin.1) as i32,
+            f32::from(margin.2) as i32,
+            f32::from(margin.3) as i32,
+        )) {
             state.surface.commit();
         }
     }

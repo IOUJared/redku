@@ -955,6 +955,10 @@ PanelWindow {
             readonly property real barContentRightInset: barSlot.root.v2IconGroupPadding
             readonly property real trayCaretX: statusRow.x + statusTrayRow.x + trayWidget.x + trayWidget.width / 2
             readonly property real notifCaretX: statusRow.x + statusTrayRow.x + notifWidget.x + notifWidget.width / 2
+            // Live tray/notif cell rects in this group's coords,
+            // published for the GPUI bar geometry sync.
+            readonly property var trayCellRect: ({ x: statusRow.x + statusTrayRow.x + traySlot.x, w: traySlot.width })
+            readonly property var notifCellRect: ({ x: statusRow.x + statusTrayRow.x + notifWidget.x, w: notifWidget.width })
             visible: implicitWidth > 0.5
             // Under the gate the slot width is frozen to the GPUI
             // geometry model (bar_geom::status_slot_width): the tray
@@ -1109,6 +1113,9 @@ PanelWindow {
                 barSlot.root.widgetContentColor("G8", barSlot.root.ink)
             readonly property real dashboardCaretX:
                 centerRow.x + clock.x + clock.width / 2
+            // Live clock cell rect in this group's coords, for
+            // the GPUI bar geometry sync.
+            readonly property var clockCellRect: ({ x: centerRow.x + clockSlot.x, w: clockSlot.width })
             function openDash() {
                 barSlot.root.activatePopupScreen(barSlot.screen)
                 barSlot.root.openDashboard()
@@ -2360,7 +2367,73 @@ PanelWindow {
         }
         onPluginPanelAnchorsChanged: barSlot.root.publishBarAnchors(panelScreenName, Object.assign({}, panelAnchors, pluginPanelAnchors))
         onPanelAnchorsChanged: barSlot.root.publishBarAnchors(panelScreenName, Object.assign({}, panelAnchors, pluginPanelAnchors))
-        Component.onCompleted: barSlot.root.publishBarAnchors(panelScreenName, Object.assign({}, panelAnchors, pluginPanelAnchors))
+        Component.onCompleted: {
+            barSlot.root.publishBarAnchors(panelScreenName, Object.assign({}, panelAnchors, pluginPanelAnchors))
+            barSlot.root.publishBarGeometry(barGeometry)
+        }
+
+        // ── GPUI bar geometry sync ──
+        // The GPUI segment windows are separate layer surfaces
+        // placed once at startup; when this layout reflows (the
+        // bell moves, a label widens, the layout is edited) they
+        // must follow. Publish the live slot/cell rects (the same
+        // items panelAnchors reads, in window coords) through
+        // Theme to the daemon, which republishes them to
+        // shell-ui. Slot rects carry their pad and separator
+        // width exactly as bar_geom models them; cell rects are
+        // the inner tray/notif/clock cells the GPUI windows
+        // derive from. stripY is window-local: the backing
+        // BarLayer rest strip fills this window (its thickness
+        // is the screen height), so island.y is the strip top.
+        function slotEntry(gid) {
+            var rows = [leftRowItem, centerRowItem, rightRowItem]
+            for (var r = 0; r < rows.length; r++) {
+                var rep = rows[r].rep
+                if (!rep) continue
+                for (var k = 0; k < rep.count; k++) {
+                    var it = rep.itemAt(k)
+                    if (it && it.gid === gid) return { row: rows[r], it: it }
+                }
+            }
+            return null
+        }
+        function slotRectFor(gid) {
+            var e = island.slotEntry(gid)
+            if (!e || !e.it.hasContent || !e.it.autoShown || e.it.width <= 0.5) return null
+            return { x: Math.round(island.x + e.row.x + e.it.x), w: Math.round(e.it.width) }
+        }
+        function contentRectFor(gid, prop) {
+            var e = island.slotEntry(gid)
+            if (!e || !e.it.hasContent || !e.it.autoShown || !e.it.contentItem) return null
+            var inner = e.it.contentItem[prop]
+            if (!inner) return null
+            return { x: Math.round(island.x + e.row.x + e.it.x + e.it.pad + inner.x), w: Math.round(inner.w) }
+        }
+        readonly property var barGeometry: {
+            void(island.x); void(island.y); void(island.width); void(island.height)
+            void(leftRowItem.x); void(centerRowItem.x); void(rightRowItem.x)
+            void(leftRowItem.width); void(centerRowItem.width); void(rightRowItem.width)
+            void(barSlot.width); void(barSlot.height); void(barSlot.root.v2BarHeight)
+            var rects = {}
+            var ws = island.slotRectFor("G2"); if (ws) rects.workspaces = ws
+            var media = island.slotRectFor("G9"); if (media) rects.media = media
+            var clock = island.contentRectFor("G8", "clockCellRect"); if (clock) rects.clock = clock
+            var tray = island.contentRectFor("G3", "trayCellRect"); if (tray) rects.tray = tray
+            var notif = island.contentRectFor("G3", "notifCellRect"); if (notif) rects.notif = notif
+            var status = island.slotRectFor("G3"); if (status) rects.status = status
+            return {
+                screen: panelScreenName,
+                x: barSlot.screen ? barSlot.screen.x : 0,
+                y: barSlot.screen ? barSlot.screen.y : 0,
+                w: barSlot.screen ? barSlot.screen.width : barSlot.width,
+                h: barSlot.screen ? barSlot.screen.height : barSlot.height,
+                top: barSlot.root.barPosition !== "bottom",
+                stripY: Math.round(island.y),
+                stripH: barSlot.root.v2BarHeight,
+                rects: rects
+            }
+        }
+        onBarGeometryChanged: barSlot.root.publishBarGeometry(barGeometry)
 
         // ── reactor / gap-stream layer (barAnim modes 1-8) ──
         // Runs = the widget clusters; the stream flows in the dead space between

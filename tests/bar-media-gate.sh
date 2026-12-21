@@ -224,4 +224,31 @@ awk '/workspace_fill_rect\(&palette, width\)/{f=NR} /for pill in pills/{if(!p)p=
 grep -q 'STATUS_ROW_SPACING: f32 = 2.0' "$here/rust/shell-ui/src/bar_geom.rs" \
     || fail "bar_geom status spacing must be v2IconClusterSpacing (2px)"
 
+# Live geometry sync: BarSlot publishes its slot rects on every
+# layout change, Theme forwards them to the daemon bar.anchors
+# call only under styleOwnsBar, the daemon republishes on the
+# bar-anchors topic, and shell-ui moves its segment windows via
+# the vendored set_layer_margin. Gate off: QML never calls, so
+# nothing moves (the startup placement stands).
+grep -q 'readonly property var barGeometry' "$barslot" \
+    || fail "BarSlot.qml must compute live barGeometry rects for the GPUI sync"
+grep -q 'onBarGeometryChanged: barSlot.root.publishBarGeometry(barGeometry)' "$barslot" \
+    || fail "BarSlot.qml must publish barGeometry on every layout change"
+grep -q 'function publishBarGeometry' "$theme_qml" \
+    || fail "Theme.qml must forward bar geometry to the daemon"
+grep -q 'Config.styleOwnsBar ||' "$theme_qml" \
+    || fail "Theme.publishBarGeometry must stay gated on styleOwnsBar"
+grep -q '"call bar.anchors "' "$theme_qml" \
+    || fail "Theme.publishBarGeometry must call bar.anchors over the daemon socket"
+grep -q 'register_bar_anchors' "$here/rust/shell/src/daemon.rs" \
+    || fail "daemon must register bar.anchors and the bar-anchors topic unconditionally"
+grep -q 'BAR_ANCHORS_CALL: &str = "bar.anchors"' "$here/rust/shell/src/bar_anchors.rs" \
+    || fail "daemon must register the bar.anchors call"
+grep -q '"bar-anchors"' "$here/rust/shell-ui/src/main.rs" \
+    || fail "shell-ui must subscribe to bar-anchors under the bar gate"
+grep -q 'set_layer_margin' "$here/rust/shell-ui/src/main.rs" \
+    || fail "shell-ui must move segment windows via set_layer_margin"
+grep -q 'fn anchors_slots' "$here/rust/shell-ui/src/bar_geom.rs" \
+    || fail "bar_geom must map bar-anchors frames to segment rects"
+
 echo "bar-media-gate: PASS"
