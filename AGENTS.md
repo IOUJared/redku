@@ -492,6 +492,10 @@ seal) and the JetBrainsMono Nerd Font tokens, `bar_geom.rs` shares the
 vitals/tray/status slot model with `BarSlot.qml` (minimum one tray cell,
 TextMetrics vitals at 100 GB/100%), and `settings.rs` watches the palette
 files so any writer (including hub-backend) refreshes the GPUI bar.
+`bar_anchors.rs` and the `bar-anchors` topic carry the QML bar's live slot
+rects to `redku-shell-ui` (`bar_geom::anchors_slots`), which moves its
+layer windows with the vendored `Window::set_layer_margin` when the bell
+or layout shifts.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,

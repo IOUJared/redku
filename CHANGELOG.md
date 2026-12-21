@@ -74,6 +74,10 @@ with upstream in git; this file starts at the fork.
   state files with inotify and the backend process with a pidfd.
 - The notification bell no longer shares the bar's tray cell: the QML
   slot reserves a minimum tray cell and the GPUI tray row aligns to it.
+- The GPUI bar segments follow the live QML bar layout: the QML bar
+  publishes its slot rectangles through the daemon (`bar-anchors`) and
+  `redku-shell-ui` moves and resizes its layer windows when the layout
+  reflows, so the tray icons stay next to the notification bell.
 - Changing the wallpaper or theme (from the daemon, Hub or an external
   writer) now recolours the GPUI bar immediately; the daemon watches the
   palette files and republishes the settings frame.
