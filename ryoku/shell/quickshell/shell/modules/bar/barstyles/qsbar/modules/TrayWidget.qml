@@ -8,7 +8,23 @@ Item {
     required property var root
     readonly property color contentColor: root.widgetContentColor("G3", root.ink)
 
-    implicitWidth: trayRow.implicitWidth
+    // Visibility-independent reservation: under styleOwnsBar this
+    // widget is hidden and trayRow's implicit width collapses with
+    // its layout, which would pull the notification bell onto the
+    // GPUI tray cell. The cell count mirrors trayRow exactly
+    // (pinned cells + overflow toggle, cluster spacing between),
+    // so the gate-off geometry is unchanged.
+    readonly property real reservedWidth: {
+        var pinned = 0, hidden = 0
+        for (var i = 0; i < Tray.items.length; i++) {
+            if (root.trayPinned.indexOf(Tray.items[i].service) >= 0) pinned++
+            else hidden++
+        }
+        var cells = pinned + (hidden > 0 ? 1 : 0)
+        return cells === 0 ? 0
+            : cells * root.v2ActionIconCellWidth + (cells - 1) * root.v2IconClusterSpacing
+    }
+    implicitWidth: reservedWidth
     implicitHeight: 28
     visible: trayRow.implicitWidth > 0
 

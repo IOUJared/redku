@@ -117,10 +117,22 @@ grep -q 'id === "mpris"' "$variant_root" \
     || fail "VariantRoot must toggle mprisVisible on an mpris surface request"
 grep -q 'id.startsWith("mpris:")' "$variant_root" \
     || fail "VariantRoot must drive the player on mpris:<verb> transport relays"
-grep -q 'togglePlaying()' "$variant_root" \
-    || fail "VariantRoot transport relay must call togglePlaying()"
-grep -q 'MprisSelect { id: mprisSel }' "$variant_root" \
-    || fail "VariantRoot must own the MprisSelect pick for GPUI transport relays"
+grep -q 'Services.Media.toggle()' "$variant_root" \
+    || fail "VariantRoot transport relay must toggle through Media (shared pick)"
+grep -q 'Services.Media.player' "$variant_root" \
+    || fail "VariantRoot transport must act on Media.player (the display pick)"
+grep -q 'player.canGoPrevious' "$variant_root" \
+    || fail "VariantRoot transport must gate previous on canGoPrevious"
+grep -q 'player.canGoNext' "$variant_root" \
+    || fail "VariantRoot transport must gate next on canGoNext"
+grep -q 'onCanGoPreviousChanged' "$music" \
+    || fail "Music.qml must re-push when canGoPrevious flips"
+grep -q 'onCanGoNextChanged' "$music" \
+    || fail "Music.qml must re-push when canGoNext flips"
+grep -q 'publish_shell_request' "$here/rust/shell/src/media_music.rs" \
+    || fail "music.transport must use request semantics (repeats never cancel)"
+grep -q 'publish_shell_request(d, "dashboard")' "$here/rust/shell/src/dispatch.rs" \
+    || fail "clock.dashboard must use request semantics (open, not toggle)"
 grep -q 'TRANSPORT_METHOD' "$here/rust/shell-ui/src/bar.rs" \
     || fail "GPUI media glyphs must call music.transport"
 grep -q 'PANEL_METHOD' "$here/rust/shell-ui/src/bar.rs" \
@@ -141,9 +153,22 @@ grep -q 'PANEL_METHOD' "$here/rust/shell-ui/src/bar_workspaces.rs" \
     || fail "GPUI workspaces right-click must call workspace.panel"
 # Tray/bell overlap: the G3 slot and the vitals slot widths freeze
 # under the gate to the bar_geom model so fixed GPUI windows and
-# the QML bell never share pixels.
-grep -q 'Svc.Config.styleOwnsBar ? 137 : vitalsRow.implicitWidth' "$barslot" \
-    || fail "BarSlot.qml vitals slot width must freeze under styleOwnsBar (bar_geom model)"
+# the QML bell never share pixels. The vitals freeze is the derived
+# frozenWidth expression (bar_geom vitals_frozen_width), not a
+# literal; wide labels clip inside the slot; no width animation
+# runs under the gate.
+grep -q 'Svc.Config.styleOwnsBar ? frozenWidth : vitalsRow.implicitWidth' "$barslot" \
+    || fail "BarSlot.qml vitals slot width must freeze under styleOwnsBar (derived frozenWidth)"
+grep -q 'readonly property real frozenWidth' "$barslot" \
+    || fail "BarSlot.qml vitals frozenWidth derivation missing"
+grep -q 'iconOnly("G20")' "$barslot" \
+    || fail "BarSlot.qml vitals frozenWidth must branch on icon-only G20"
+grep -q 'trayWidget.reservedWidth' "$barslot" \
+    || fail "BarSlot.qml tray slot must reserve the dynamic GPUI tray row width under the gate"
+grep -q 'readonly property real reservedWidth' "$shell_dir/modules/bar/barstyles/qsbar/modules/TrayWidget.qml" \
+    || fail "TrayWidget must expose the visibility-independent reservedWidth"
+grep -q 'duration: Svc.Config.styleOwnsBar ? 0 : 200' "$barslot" \
+    || fail "BarSlot frozen slots must not animate width under styleOwnsBar"
 grep -q 'STATUS_ROW_SPACING: f32 = 2.0' "$here/rust/shell-ui/src/bar_geom.rs" \
     || fail "bar_geom status spacing must be v2IconClusterSpacing (2px)"
 

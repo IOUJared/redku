@@ -301,6 +301,17 @@ impl BarWorkspacesState {
         changed
     }
 
+    /// Re-read the wallpaper palette files (settings-frame arrival
+    /// only; see `BarPalette::refresh_from_disk`).
+    pub fn refresh_palette_files(&mut self) -> bool {
+        if self.palette.refresh_from_disk() {
+            self.rev += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     /// `Wm.focusedWorkspace`: the active workspace on the focused
     /// output, else the first active one.
     pub fn focused_workspace(&self) -> Option<&WsRow> {
@@ -588,19 +599,24 @@ impl BarWorkspacesView {
                 }
             }
         }
+        let mut saw_settings = false;
         if let Ok(rx) = self.settings_rx.lock() {
             while let Ok(frame) = rx.try_recv() {
                 if frame != Value::Null {
+                    saw_settings = true;
                     self.state.borrow_mut().apply_settings_frame(&frame);
                 }
             }
+        }
+        if saw_settings {
+            self.state.borrow_mut().refresh_palette_files();
         }
         // Notify only when this output's pills actually changed:
         // identical frames and other-output changes render nothing.
         // A palette change re-renders the same pills in new colours.
         let (pills, palette) = {
             let state = self.state.borrow();
-            (state.pills_for(&self.screen_name()), state.palette)
+            (state.pills_for(&self.screen_name()), state.palette.clone())
         };
         if pills != self.last_pills || palette != self.last_palette {
             self.last_pills = pills;
@@ -616,7 +632,8 @@ impl BarWorkspacesView {
 /// @1.0 bold 13px / @0.5 / @0.28 at 12px. The QML numbers style has
 /// no urgent treatment: an urgent workspace renders occupied.
 fn pill_colors(palette: &BarPalette, pill: &Pill) -> (u32, u32, bool, f32) {
-    let content = palette.accent;
+    // WorkspaceWidget.qml: contentColor = widgetContentColor(G2, seal).
+    let content = palette.content_color("G2", palette.seal());
     if pill.focused {
         (BarPalette::at(content, 0.30), content, true, 13.0)
     } else if pill.occupied || pill.urgent {
@@ -648,7 +665,7 @@ impl Render for BarWorkspacesView {
                 Size::new(px(width), px(BAR_ROW_H)),
             )]));
         }
-        let palette = self.state.borrow().palette;
+        let palette = self.state.borrow().palette.clone();
         let mut row = div()
             .size_full()
             .flex()
@@ -891,10 +908,8 @@ mod tests {
     fn pill_colors_match_numbers_style_tokens() {
         // WorkspaceWidget.qml numbers: content = seal (accent here),
         // bg @0.30/0.12/0.04, fg @1.0 bold 13 / @0.5 / @0.28 at 12.
-        let pal = BarPalette {
-            accent: 0x112233ff,
-            ..BarPalette::default()
-        };
+        let mut pal = BarPalette::default();
+        pal.colors[0] = 0x112233ff; // seal under default barColor color01
         let focused = Pill {
             id: "1".into(),
             name: "1".into(),

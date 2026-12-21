@@ -6222,10 +6222,12 @@ impl Render for PowerMenuView {
 
 struct NotifPopupView {
     /// Per-record body-overflow shaping results, keyed by
-    /// (id, arrival_ms). Shaping is the expensive part of card_view
-    /// and was redone every vsync frame; cleared whenever the stack
-    /// empties so a new burst re-shapes with the current style.
-    overflow_cache: std::collections::HashMap<(u32, u64), bool>,
+    /// (id, arrival_ms, font family) so a mid-session font change
+    /// re-shapes instead of serving stale chevrons. Shaping is the
+    /// expensive part of card_view and was redone every vsync
+    /// frame; cleared whenever the stack empties so a new burst
+    /// re-shapes with the current style.
+    overflow_cache: std::collections::HashMap<(u32, u64, String), bool>,
     /// Formatted arrival labels, same keying.
     arrival_cache: std::collections::HashMap<(u32, u64, bool, i32), String>,
     /// A 50 ms countdown repaint loop is running (spawned from render
@@ -6374,7 +6376,7 @@ impl NotifPopupView {
         let card_font = self.shared.borrow().notif_font();
         let overflow = *self
             .overflow_cache
-            .entry((record.id, record.arrival_ms))
+            .entry((record.id, record.arrival_ms, card_font.clone()))
             .or_insert_with(|| body_overflows(&record.body, window, &card_font));
         let plan = notification_card_plan(
             !record.body.is_empty(),

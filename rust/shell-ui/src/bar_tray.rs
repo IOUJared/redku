@@ -131,6 +131,17 @@ impl BarTrayState {
         }
     }
 
+    /// Re-read the wallpaper palette files (settings-frame arrival
+    /// only; see `BarPalette::refresh_from_disk`).
+    pub fn refresh_palette_files(&mut self) -> bool {
+        if self.palette.refresh_from_disk() {
+            self.rev += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Apply one daemon `tray` topic frame (`{items:[...],
     /// pinned:[...]}`). Returns true only when items or pins
     /// moved; an identical resend renders nothing. A frame
@@ -280,7 +291,7 @@ pub struct BarTrayView {
     settings_rx: ValueRx,
     thumbs: crate::thumb::ThumbCache,
     last_rev: u64,
-    last_region_w: f32,
+    last_region: Option<(f32, f32)>,
 }
 
 impl BarTrayView {
@@ -308,7 +319,7 @@ impl BarTrayView {
             settings_rx,
             thumbs: crate::thumb::ThumbCache::default(),
             last_rev: 0,
-            last_region_w: -1.0,
+            last_region: None,
         }
     }
 
@@ -321,12 +332,17 @@ impl BarTrayView {
                 }
             }
         }
+        let mut saw_settings = false;
         if let Ok(rx) = self.settings_rx.lock() {
             while let Ok(frame) = rx.try_recv() {
                 if frame != Value::Null {
+                    saw_settings = true;
                     changed |= self.state.borrow_mut().apply_settings_frame(&frame);
                 }
             }
+        }
+        if saw_settings {
+            changed |= self.state.borrow_mut().refresh_palette_files();
         }
         if changed {
             // Evict icons no live item references, like the
@@ -377,6 +393,27 @@ pub fn row_width(visible: usize, hidden: usize) -> f32 {
     }
 }
 
+/// Cells the tray window is created for. GPUI windows cannot
+/// reflow mid-session, so the window is created wide and the row
+/// right-aligns in it (see `tray_row_x`): up to this many cells
+/// stay fully visible/clickable as pins change, and the QML slot
+/// reserves the matching dynamic width so the bell never moves
+/// under the row. Beyond the cap the leftmost cells clip.
+pub const TRAY_MAX_CELLS: usize = 6;
+
+/// Created tray window width (`bar_geom` places its right edge at
+/// the default cell's right edge).
+pub const fn tray_window_width() -> f32 {
+    TRAY_MAX_CELLS as f32 * TRAY_CELL_W + (TRAY_MAX_CELLS - 1) as f32 * TRAY_CLUSTER_SPACING
+}
+
+/// X offset of the right-aligned row inside the tray window: the
+/// row's right edge is pinned to the window's right edge, which
+/// `bar_geom` aligns one cluster spacing left of the QML bell.
+pub fn tray_row_x(win_w: f32, row_w: f32) -> f32 {
+    (win_w - row_w).max(0.0)
+}
+
 impl Render for BarTrayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.state.borrow_mut().renders += 1;
@@ -385,11 +422,13 @@ impl Render for BarTrayView {
             (state.visible_items(), state.hidden_count())
         };
         let width = row_width(visible.len(), hidden);
-        if (width - self.last_region_w).abs() > 0.5 {
-            self.last_region_w = width;
+        let win_w = f32::from(window.viewport_size().width);
+        let region_key = (win_w, width);
+        if self.last_region != Some(region_key) {
+            self.last_region = Some(region_key);
             let height = f32::from(window.viewport_size().height);
             window.set_input_region(Some(&[Bounds::new(
-                point(px(0.0), px(0.0)),
+                point(px(tray_row_x(win_w, width)), px(0.0)),
                 Size::new(px(width), px(height)),
             )]));
         }
@@ -399,6 +438,10 @@ impl Render for BarTrayView {
             .flex()
             .flex_row()
             .items_center()
+            // Right-aligned: the window's right edge sits one
+            // cluster spacing left of the QML bell at any pin
+            // count (the QML slot reserves the same row width).
+            .justify_end()
             .gap(px(TRAY_CLUSTER_SPACING));
         for (index, item) in visible.iter().enumerate() {
             let thumb_ref = if item.icon_path.is_empty() {
@@ -477,7 +520,20 @@ impl Render for BarTrayView {
             // the QML-hosted TrayPanel through the daemon
             // `tray.panel` call, exactly like the QML toggle's
             // `trayVisible = !trayVisible` flip (VariantRoot).
-            let palette = self.state.borrow().palette;
+            let palette = self.state.borrow().palette.clone();
+            // TrayWidget.qml: contentColor = widgetContentColor(G3, ink);
+            // badge fill-aware (fill ? content/assigned : seal/paper).
+            let content = palette.content_color("G3", palette.ink);
+            let badge_bg = if palette.widget_has_fill("G3") {
+                content
+            } else {
+                palette.seal()
+            };
+            let badge_fg = if palette.widget_has_fill("G3") {
+                palette.assigned_color("G3")
+            } else {
+                palette.paper
+            };
             let win_h = f32::from(window.viewport_size().height);
             let bw = badge_width(hidden);
             let toggle = div()
@@ -492,8 +548,8 @@ impl Render for BarTrayView {
                     div()
                         .font(icon_font())
                         .text_size(px(OVERFLOW_PX))
-                        .text_color(rgba(BarPalette::at(palette.ink, 0.7)))
-                        .hover(|style| style.text_color(rgba(palette.ink)))
+                        .text_color(rgba(BarPalette::at(content, 0.7)))
+                        .hover(|style| style.text_color(rgba(content)))
                         .child(OVERFLOW_GLYPH),
                 )
                 .child(
@@ -504,7 +560,7 @@ impl Render for BarTrayView {
                         .w(px(bw))
                         .h(px(BADGE_H))
                         .rounded(px(BADGE_H / 2.0))
-                        .bg(rgba(palette.accent))
+                        .bg(rgba(badge_bg))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -512,7 +568,7 @@ impl Render for BarTrayView {
                             div()
                                 .font(mono_font(FontWeight::BOLD))
                                 .text_size(px(BADGE_PX))
-                                .text_color(rgba(palette.paper))
+                                .text_color(rgba(badge_fg))
                                 .child(hidden.to_string()),
                         ),
                 )
@@ -664,6 +720,25 @@ mod tests {
         assert!((badge_width(123) - 18.6).abs() < 0.01); // 12.6 + 6
         assert_eq!(BADGE_H, 12.0);
         assert_eq!((BADGE_OFFSET_X, BADGE_OFFSET_Y), (7.0, -6.0));
+    }
+
+    #[test]
+    fn tray_window_and_row_geometry_for_pinned_counts() {
+        // M4: the window is created TRAY_MAX_CELLS wide and the row
+        // right-aligns in it, so its right edge always lands one
+        // cluster spacing left of the QML bell cell for 0/1/2 pins
+        // (bell x = window right edge + spacing, by slot_rects).
+        let win_w = tray_window_width();
+        assert_eq!(win_w, 6.0 * TRAY_CELL_W + 5.0 * TRAY_CLUSTER_SPACING);
+        for (visible, hidden) in [(0usize, 3usize), (1, 1), (2, 1), (2, 0), (0, 0)] {
+            let row = row_width(visible, hidden);
+            let x = tray_row_x(win_w, row);
+            assert_eq!(x + row, win_w, "row right edge pinned to window right edge");
+            assert!(x >= 0.0 && row <= win_w, "row {row} fits window {win_w}");
+        }
+        assert_eq!(tray_row_x(win_w, 22.0), win_w - 22.0);
+        assert_eq!(row_width(1, 1), 46.0);
+        assert_eq!(row_width(2, 1), 70.0);
     }
 
     #[test]

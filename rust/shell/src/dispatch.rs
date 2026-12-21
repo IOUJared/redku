@@ -156,15 +156,20 @@ pub fn register_ui_topics(daemon: &Daemon) {
 /// clicks that open QML-hosted qsbar panels land here and ride the
 /// shell-surface topic, where VariantRoot flips the matching
 /// Theme visibility (`dashboard` via `openDashboard()`, `workspace`
-/// via toggle). The daemon stamps the active monitor, so panels
-/// anchor on the output being clicked. Idempotent: the calls
-/// registry replaces the handler on re-registration, like the
-/// topics above.
+/// via toggle). One-shot opens (`clock.dashboard`) use request
+/// semantics; true toggles (`workspace.panel`) use toggle-keyed
+/// surface semantics. The daemon stamps the active monitor, so
+/// panels anchor on the output being clicked. Idempotent: the
+/// calls registry replaces the handler on re-registration, like
+/// the topics above.
 fn register_panel_relays(daemon: &Daemon) {
     let daemon_arc = daemon.arc();
     daemon.register_concurrent_call("clock.dashboard", move |_raw| {
         if let Some(d) = &daemon_arc {
-            publish_shell_surface(d, "dashboard");
+            // One-shot open (QML openDashboard is not a toggle):
+            // request semantics, so a repeat press while the shell
+            // is unsubscribed replaces instead of cancelling.
+            publish_shell_request(d, "dashboard");
         }
         Ok(Value::Null)
     });
@@ -1163,6 +1168,49 @@ mod tests {
             handler(json!({})).unwrap();
         }
         assert!(daemon.topic(SHELL_SURFACE_TOPIC).is_some());
+    }
+
+    #[tokio::test]
+    async fn transport_and_dashboard_double_press_delivers_once_not_cancelled() {
+        // M1: one-shot verbs (music.transport, clock.dashboard) use
+        // request semantics. Two presses while QS is unsubscribed
+        // must deliver the newest request once — never cancel to
+        // nothing the way toggle-keyed pending presses do.
+        let daemon = Daemon::new_shared();
+        register_ui_topics(&daemon);
+        let bar =
+            crate::media::bar_media::BarPublisher::new(Arc::new(crate::topics::StateTopic::new()));
+        crate::media::music::register_music(&daemon, bar);
+        let transport = daemon.calls.get("music.transport").expect("transport");
+        transport(json!({"action": "next"})).unwrap();
+        transport(json!({"action": "next"})).unwrap();
+        let clock = daemon.calls.get("clock.dashboard").expect("clock");
+        clock(json!({})).unwrap();
+        clock(json!({})).unwrap();
+        let mut reader = serve_on_pair(&daemon, SHELL_SURFACE_TOPIC);
+        let mut frames = Vec::new();
+        for _ in 0..6 {
+            let mut line = String::new();
+            use tokio::io::AsyncBufReadExt;
+            match tokio::time::timeout(Duration::from_millis(300), reader.read_line(&mut line))
+                .await
+            {
+                Ok(Ok(0)) | Err(_) => break,
+                Ok(Ok(_)) => frames.push(serde_json::from_str::<Value>(line.trim()).unwrap()),
+                Ok(Err(e)) => panic!("read: {e}"),
+            }
+        }
+        let mut ids: Vec<String> = frames
+            .iter()
+            .filter(|f| f.get("action") == Some(&json!("surface")))
+            .filter_map(|f| f.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            vec!["dashboard".to_string(), "mpris:next".to_string()],
+            "frames: {frames:?}"
+        );
     }
 
     #[allow(clippy::await_holding_lock)]

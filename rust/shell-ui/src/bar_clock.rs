@@ -152,6 +152,17 @@ impl BarClockState {
 
     /// Recompute the rendered text for `epoch_secs`. Returns true
     /// only when the text changed (a render is warranted).
+    /// Re-read the wallpaper palette files (settings-frame arrival
+    /// only; see `BarPalette::refresh_from_disk`).
+    pub fn refresh_palette_files(&mut self) -> bool {
+        if self.palette.refresh_from_disk() {
+            self.rev += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn tick(&mut self, epoch_secs: i64) -> bool {
         let next = format_clock(epoch_secs, self.tz_offset_secs, self.is24h);
         if next == self.text {
@@ -227,12 +238,17 @@ impl BarClockView {
 
     fn poll_settings(&mut self, cx: &mut Context<Self>) {
         let mut changed = false;
+        let mut saw_settings = false;
         if let Ok(rx) = self.settings_rx.lock() {
             while let Ok(frame) = rx.try_recv() {
                 if frame != Value::Null {
+                    saw_settings = true;
                     changed |= self.state.borrow_mut().apply_settings_frame(&frame);
                 }
             }
+        }
+        if saw_settings {
+            changed |= self.state.borrow_mut().refresh_palette_files();
         }
         if changed {
             // The preference flipped: re-render at the current minute.
@@ -251,7 +267,7 @@ impl BarClockView {
     fn notify_if_changed(&mut self, cx: &mut Context<Self>, changed: bool) {
         let (text, palette) = {
             let state = self.state.borrow();
-            (state.text.clone(), state.palette)
+            (state.text.clone(), state.palette.clone())
         };
         // A palette-only change (same minute text) still re-renders.
         if changed && (text != self.last_text || palette != self.last_palette) {
@@ -267,7 +283,7 @@ impl Render for BarClockView {
         let mut state = self.state.borrow_mut();
         state.renders += 1;
         let text = state.text.clone();
-        let palette = state.palette;
+        let palette = state.palette.clone();
         div()
             .size_full()
             .flex()
@@ -307,7 +323,8 @@ impl Render for BarClockView {
                 div()
                     .font(mono_font(FontWeight::NORMAL))
                     .text_size(px(12.0))
-                    .text_color(rgba(palette.ink))
+                    // ClockWidget.qml: widgetContentColor("G8", ink).
+                    .text_color(rgba(palette.content_color("G8", palette.ink)))
                     .child(text),
             )
             .into_any()

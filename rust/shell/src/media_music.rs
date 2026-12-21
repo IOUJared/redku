@@ -1513,7 +1513,10 @@ pub fn register_music(daemon: &Daemon, bar: Arc<crate::media::bar_media::BarPubl
         let action = raw.get("action").and_then(Value::as_str).unwrap_or("");
         if let Some(id) = transport_surface_id(action) {
             if let Some(d) = &daemon_arc {
-                crate::dispatch::publish_shell_surface(d, &id);
+                // One-shot verb: request semantics (newest pending
+                // replaces, repeats never cancel to nothing while
+                // the shell is unsubscribed). Panels stay toggle.
+                crate::dispatch::publish_shell_request(d, &id);
             }
         }
         Ok(Value::Null)
@@ -1546,9 +1549,10 @@ mod tests {
     #[test]
     fn music_panel_and_transport_calls_relay_to_shell_surface() {
         // The GPUI bar media relays (tray.panel pattern): both
-        // calls are concurrent and publish a keyed toggle onto the
-        // shell-surface topic; an unknown transport verb publishes
-        // nothing.
+        // calls are concurrent and publish onto the shell-surface
+        // topic (panel = keyed toggle, transport = request); an
+        // unknown transport verb publishes nothing. Double-press
+        // delivery semantics are pinned in dispatch tests.
         let daemon = Daemon::new_shared();
         let bar = crate::media::bar_media::BarPublisher::new(Arc::new(StateTopic::new()));
         register_music(&daemon, bar);

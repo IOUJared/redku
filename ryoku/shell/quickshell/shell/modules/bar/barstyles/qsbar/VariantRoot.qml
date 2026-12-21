@@ -28,11 +28,6 @@ Item {
         id: theme
     }
 
-    // Player pick for GPUI-bar transport relays (music.transport ->
-    // shell-surface `mpris:<verb>`): the same MprisSelect the widget
-    // and panel use, so the GPUI glyphs drive the identical player.
-    MprisSelect { id: mprisSel }
-
     function closePopups() { theme.closePopups() }
     function layoutLock() { theme.barUnlocked = false }
     function layoutUnlock() { theme.barUnlocked = true }
@@ -456,14 +451,18 @@ Item {
             }
             else if (id.startsWith("mpris:")) {
                 // GPUI media transport glyphs, via the daemon
-                // music.transport relay: drive the MprisSelect
-                // player with the MprisWidget MouseArea verbs.
-                var player = mprisSel.player
+                // music.transport relay: act on Media.player —
+                // the same sticky pick Music.qml pushes for the
+                // GPUI segment's display, so glyphs and clicks
+                // never drive different players. Gated on the
+                // player's caps exactly like the QML glyphs;
+                // toggle goes through Media.toggle (canToggle gate).
+                var player = Services.Media.player
                 if (player) {
                     var verb = id.slice(6)
-                    if (verb === "previous") player.previous()
-                    else if (verb === "toggle-playing") player.togglePlaying()
-                    else if (verb === "next") player.next()
+                    if (verb === "previous" && player.canGoPrevious) player.previous()
+                    else if (verb === "next" && player.canGoNext) player.next()
+                    else if (verb === "toggle-playing") Services.Media.toggle()
                 }
             }
             else if (id === "dashboard") {

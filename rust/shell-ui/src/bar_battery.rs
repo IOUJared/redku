@@ -60,6 +60,17 @@ impl BarBatteryState {
         }
     }
 
+    /// Re-read the wallpaper palette files (settings-frame arrival
+    /// only; see `BarPalette::refresh_from_disk`).
+    pub fn refresh_palette_files(&mut self) -> bool {
+        if self.palette.refresh_from_disk() {
+            self.rev += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Apply one daemon `battery` topic frame (fields mirror
     /// `Battery.qml`). Returns true only when a rendered field
     /// moved; `onAc` rides along without rendering on its own
@@ -178,12 +189,17 @@ impl BarBatteryView {
                 }
             }
         }
+        let mut saw_settings = false;
         if let Ok(rx) = self.settings_rx.lock() {
             while let Ok(frame) = rx.try_recv() {
                 if frame != Value::Null {
+                    saw_settings = true;
                     changed |= self.state.borrow_mut().apply_settings_frame(&frame);
                 }
             }
+        }
+        if saw_settings {
+            changed |= self.state.borrow_mut().refresh_palette_files();
         }
         let rev = self.state.borrow().rev;
         if changed && rev != self.last_rev {

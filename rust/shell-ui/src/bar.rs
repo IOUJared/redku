@@ -98,6 +98,34 @@ pub fn media_content_width(title_clip_px: f32) -> f32 {
     3.0 * TRANSPORT_PX + 4.0 * ROW_SPACING_PX + title_clip_px + EQ_BOX_W
 }
 
+/// Full-row (muse) core width: vinyl 18 + waveform 96 + transport
+/// mark 16 + two 7px row spacings (`MprisWidget.qml` fullRow).
+pub const MUSE_CORE_W: f32 = 144.0;
+/// Muse waveform band count (`museBands`).
+pub const MUSE_BANDS: usize = 24;
+/// Muse waveform box (96x22) and band pitch/width.
+pub const MUSE_WAVE_W: f32 = 96.0;
+pub const MUSE_WAVE_H: f32 = 22.0;
+pub const MUSE_BAND_W: f32 = 2.0;
+
+/// Slot width for the current style: default row content + insets,
+/// or the fixed muse core + insets (the `bar_geom` model).
+pub fn media_slot_width(state: &BarMediaState) -> f32 {
+    if state.mpris_full {
+        MUSE_CORE_W + 2.0 * CONTENT_INSET_PX
+    } else {
+        media_content_width(state.title_clip_px) + 2.0 * CONTENT_INSET_PX
+    }
+}
+
+/// X offset of the centred row inside its slot window (QML
+/// `anchors.centerIn`): half the slack, never negative. At the
+/// user's geometry (205 slot, 116 clip) this is the 9px inset.
+pub fn media_row_x(win_w: f32, title_clip_px: f32) -> f32 {
+    let content = media_content_width(title_clip_px) + 2.0 * CONTENT_INSET_PX;
+    ((win_w - content) / 2.0).max(0.0)
+}
+
 /// One band level, ported from `MprisWidget.qml` `feedLevel(lo, hi)`:
 /// mean of the cava bins in range, `pow(0.7)`, clamped `[EQ_REST, 1]`.
 pub fn feed_level(levels: &[f32], lo: usize, hi: usize) -> f32 {
@@ -210,11 +238,18 @@ pub struct BarMediaState {
     /// Additive `bar-media` fields (`canPrev`/`canNext`): the
     /// selected player's `canGoPrevious`/`canGoNext`, driving the
     /// QML glyph dimming (content @0.7 enabled, @0.22 disabled).
-    /// Default true so glyphs render enabled until a frame says
-    /// otherwise (the QML widget dims only with a player present).
-    pub can_prev: bool,
-    pub can_next: bool,
-    /// Palette tokens (named-theme override via settings frames).
+    /// `None` until the first frame pushes them: unknown renders
+    /// neutral (@0.45), never silently enabled.
+    pub can_prev: Option<bool>,
+    pub can_next: Option<bool>,
+    /// Title clip width from `qsbar.mprisTitleWidth` (QML clamp
+    /// 88..400); drives the clip, marquee and input region.
+    pub title_clip_px: f32,
+    /// `qsbar.mprisBarStyle == "full"`: render the muse row.
+    pub mpris_full: bool,
+    /// Tick-sampled muse waveform levels (full row, 24 bands).
+    pub muse_sampled: [f32; MUSE_BANDS],
+    /// Palette tokens (named-theme/wallpaper chain via settings).
     pub palette: BarPalette,
     /// Bumped on every accepted change; views compare to skip renders.
     pub rev: u64,
@@ -227,16 +262,18 @@ impl BarMediaState {
         Self {
             motion_allowed: true,
             sampled: [EQ_REST; 3],
-            can_prev: true,
-            can_next: true,
+            can_prev: None,
+            can_next: None,
+            title_clip_px: TITLE_CLIP_PX,
+            muse_sampled: [0.04; MUSE_BANDS],
             ..Self::default()
         }
     }
 
     /// Daemon method for a transport click: the daemon relays it
     /// onto the shell-surface topic as `mpris:<action>`, where
-    /// VariantRoot drives its MprisSelect player — the same player
-    /// the QML widget's glyph MouseAreas call.
+    /// VariantRoot drives `Media.player` — the same sticky pick
+    /// Music.qml pushes for display — with the caps gating.
     pub const TRANSPORT_METHOD: &'static str = "music.transport";
     /// Daemon method for a title/EQ/widget click: relayed as the
     /// `mpris` surface toggle, flipping `Theme.mprisVisible` (the
@@ -255,14 +292,71 @@ impl BarMediaState {
         serde_json::json!({})
     }
 
-    /// Apply a daemon `settings` frame for palette tokens
-    /// (`themePalette`, named themes). Returns true on change.
+    /// Apply a daemon `settings` frame: palette chain plus the
+    /// media geometry keys (`mprisTitleWidth` clamped 88..400 like
+    /// Theme.qml, `mprisBarStyle`). Pure — no file IO; the view
+    /// calls `refresh_palette_files` separately on frame arrival.
+    /// Returns true on change.
     pub fn apply_settings_frame(&mut self, frame: &Value) -> bool {
-        if self.palette.apply_settings_frame(frame) {
+        let mut changed = self.palette.apply_settings_frame(frame);
+        if let Some(q) = frame.get("qsbar") {
+            if let Some(n) = q.get("mprisTitleWidth").and_then(Value::as_f64) {
+                if n.is_finite() {
+                    let w = n.clamp(88.0, 400.0).round() as f32;
+                    if w != self.title_clip_px {
+                        self.title_clip_px = w;
+                        changed = true;
+                    }
+                }
+            }
+            if let Some(style) = q.get("mprisBarStyle").and_then(Value::as_str) {
+                let full = style == "full";
+                if full != self.mpris_full {
+                    self.mpris_full = full;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.rev += 1;
+        }
+        changed
+    }
+
+    /// Re-read the wallpaper palette files (settings-frame arrival
+    /// only; see `BarPalette::refresh_from_disk`).
+    pub fn refresh_palette_files(&mut self) -> bool {
+        if self.palette.refresh_from_disk() {
             self.rev += 1;
             true
         } else {
             false
+        }
+    }
+
+    /// QML whole-widget `onWheel` skip: wheel up previous, down
+    /// next, each gated on the player's advertised cap.
+    pub fn wheel_action(
+        delta_y: f32,
+        can_prev: Option<bool>,
+        can_next: Option<bool>,
+    ) -> Option<&'static str> {
+        if delta_y < 0.0 && can_prev == Some(true) {
+            Some("previous")
+        } else if delta_y > 0.0 && can_next == Some(true) {
+            Some("next")
+        } else {
+            None
+        }
+    }
+
+    /// Rendered muse waveform levels: tick-sampled when the feed
+    /// is active, else the QML resting level (0.04).
+    pub fn muse_bands(&self) -> [f32; MUSE_BANDS] {
+        if self.eq_active() {
+            self.muse_sampled
+        } else {
+            [0.04; MUSE_BANDS]
         }
     }
 
@@ -314,14 +408,14 @@ impl BarMediaState {
             }
         }
         if let Some(b) = frame.get("canPrev").and_then(Value::as_bool) {
-            if b != self.can_prev {
-                self.can_prev = b;
+            if self.can_prev != Some(b) {
+                self.can_prev = Some(b);
                 changed = true;
             }
         }
         if let Some(b) = frame.get("canNext").and_then(Value::as_bool) {
-            if b != self.can_next {
-                self.can_next = b;
+            if self.can_next != Some(b) {
+                self.can_next = Some(b);
                 changed = true;
             }
         }
@@ -378,6 +472,23 @@ impl BarMediaState {
             if next != self.sampled {
                 self.sampled = next;
                 changed = true;
+            }
+            if self.mpris_full {
+                // Muse bands over the same feed (`museLevels`):
+                // 24 bands, each a mean over its bin range,
+                // pow(0.7) via feed_level, quantized to 1/18.
+                let n = self.levels.len();
+                let mut muse = [0.04f32; MUSE_BANDS];
+                for (i, band) in muse.iter_mut().enumerate() {
+                    let lo = i * n / MUSE_BANDS;
+                    let hi = (((i + 1) * n) / MUSE_BANDS).max(lo + 1).min(n);
+                    let lvl = feed_level(&self.levels, lo, hi);
+                    *band = (lvl * 18.0).round() / 18.0;
+                }
+                if muse != self.muse_sampled {
+                    self.muse_sampled = muse;
+                    changed = true;
+                }
             }
         }
         if self.marquee_step() {
@@ -461,7 +572,7 @@ pub struct BarMediaView {
     tick_live: bool,
     /// Last input region installed (window w/h + idle/active), so
     /// renders do not re-set it every frame.
-    last_region: Option<(f32, f32, bool)>,
+    last_region: Option<(f32, f32, bool, u64, bool)>,
 }
 
 pub fn bar_enabled() -> bool {
@@ -551,12 +662,20 @@ impl BarMediaView {
                 }
             }
         }
+        let mut saw_settings = false;
         if let Ok(rx) = self.settings_rx.lock() {
             while let Ok(frame) = rx.try_recv() {
                 if frame != Value::Null {
+                    saw_settings = true;
                     changed |= self.state.borrow_mut().apply_settings_frame(&frame);
                 }
             }
+        }
+        if saw_settings {
+            // Wallpaper palette re-read on settings-frame arrival
+            // only (no polling): a wallpaper swap that also writes
+            // settings lands here; the first frame covers startup.
+            changed |= self.state.borrow_mut().refresh_palette_files();
         }
         {
             // Slice-level width estimate (12 px monospace ≈ 7.2 px per
@@ -564,7 +683,8 @@ impl BarMediaView {
             let mut st = self.state.borrow_mut();
             let label = st.label();
             let est = label.chars().count() as f32 * 7.2;
-            st.refresh_marquee(est, TITLE_CLIP_PX);
+            let clip = st.title_clip_px;
+            st.refresh_marquee(est, clip);
         }
         self.ensure_tick_task(cx);
         let rev = self.state.borrow().rev;
@@ -673,6 +793,30 @@ fn attach_panel_toggle<E: 'static>(el: gpui::Div, cx: &mut Context<E>) -> gpui::
     )
 }
 
+/// Attach the QML whole-widget wheel skip: wheel up/down sends
+/// previous/next through the transport relay, gated on the caps
+/// the player advertised (`wheel_action`).
+fn attach_wheel_skip(el: gpui::Div, cx: &mut Context<BarMediaView>) -> gpui::Div {
+    el.on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _window, cx| {
+        let delta_y = match event.delta {
+            gpui::ScrollDelta::Pixels(p) => f32::from(p.y),
+            gpui::ScrollDelta::Lines(p) => p.y,
+        };
+        let (can_prev, can_next) = {
+            let s = this.state.borrow();
+            (s.can_prev, s.can_next)
+        };
+        if let Some(action) = BarMediaState::wheel_action(delta_y, can_prev, can_next) {
+            cx.stop_propagation();
+            spawn_daemon_call(
+                cx,
+                BarMediaState::TRANSPORT_METHOD,
+                BarMediaState::transport_call_args(action),
+            );
+        }
+    }))
+}
+
 impl Render for BarMediaView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Draw only: sampling and marquee stepping happen in the
@@ -680,25 +824,33 @@ impl Render for BarMediaView {
         let mut state = self.state.borrow_mut();
         state.renders += 1;
         let label = state.label();
-        let palette = state.palette;
+        let palette = state.palette.clone();
         let win_w = f32::from(window.viewport_size().width);
         let win_h = f32::from(window.viewport_size().height);
         let idle = label.is_empty();
+        let clip_px = state.title_clip_px;
+        let full = state.mpris_full;
         // Input region: the rendered widget rect (28px row centred
         // in the strip), or the centred idle-note cell. The window
         // otherwise stays click-through to the QML bar beneath.
-        let region_key = (win_w, win_h, idle);
+        let region_key = (win_w, win_h, idle, clip_px as u64, full);
         if self.last_region != Some(region_key) {
             self.last_region = Some(region_key);
             let (x, w) = if idle {
                 let cell = IDLE_PX + 16.0;
                 (((win_w - cell) / 2.0).max(0.0), cell)
+            } else if full {
+                let slot = media_slot_width(&state);
+                let x = ((win_w - slot) / 2.0).max(0.0);
+                (x, slot.min(win_w - x))
             } else {
-                // The QML widget rect (content + insets); in the
+                // The QML widget rect centred in its slot (the row
+                // is centred, so the region follows it); in the
                 // legacy wide placement the tail stays click-through.
+                let x = media_row_x(win_w, clip_px);
                 (
-                    0.0,
-                    win_w.min(media_content_width(TITLE_CLIP_PX) + 2.0 * CONTENT_INSET_PX),
+                    x,
+                    (media_content_width(clip_px) + 2.0 * CONTENT_INSET_PX).min(win_w - x),
                 )
             };
             let y = ((win_h - WIDGET_H) / 2.0).max(0.0);
@@ -720,7 +872,10 @@ impl Render for BarMediaView {
                         .cursor_pointer()
                         .font(icon_font())
                         .text_size(px(IDLE_PX))
-                        .text_color(rgba(BarPalette::at(palette.ink, 0.45)))
+                        .text_color(rgba(BarPalette::at(
+                            palette.content_color("G9", palette.ink),
+                            0.45,
+                        )))
                         .child(GLYPH_IDLE),
                     cx,
                 ))
@@ -729,74 +884,170 @@ impl Render for BarMediaView {
         let bands = state.eq_bands();
         let x = state.marquee.x();
         let playing = state.playing == Some(true);
+        // QML colours: content = widgetContentColor(G9, ink);
+        // accent = widgetHasFill(G9) ? content : seal (the play
+        // glyph and EQ bars ride accent, prev/next/title content).
+        let content = palette.content_color("G9", palette.ink);
+        let accent = palette.accent_color("G9", content);
+        if full {
+            // FULL muse row (MprisWidget.qml fullRow): vinyl disc,
+            // 24-band centred waveform, transport mark — 144px core
+            // centred in the slot. The vinyl does not spin (GPUI
+            // has no cheap rotation here); the paused mark is the
+            // play glyph where QML draws a canvas triangle.
+            let muse = state.muse_bands();
+            let wave = div()
+                .relative()
+                .w(px(MUSE_WAVE_W))
+                .h(px(MUSE_WAVE_H))
+                .children(
+                    muse.iter()
+                        .enumerate()
+                        .map(|(i, lvl)| {
+                            let h = 2.0 + lvl * 18.0;
+                            div()
+                                .absolute()
+                                .left(px(i as f32 * (MUSE_WAVE_W / MUSE_BANDS as f32)))
+                                .top(px((MUSE_WAVE_H - h) / 2.0))
+                                .w(px(MUSE_BAND_W))
+                                .h(px(h))
+                                .rounded(px(1.0))
+                                .bg(rgba(accent))
+                        })
+                        .collect::<Vec<_>>(),
+                );
+            let mark = if playing {
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(3.0))
+                    .child(
+                        div()
+                            .w(px(3.0))
+                            .h(px(10.0))
+                            .rounded(px(1.0))
+                            .bg(rgba(accent)),
+                    )
+                    .child(
+                        div()
+                            .w(px(3.0))
+                            .h(px(10.0))
+                            .rounded(px(1.0))
+                            .bg(rgba(accent)),
+                    )
+            } else {
+                div()
+                    .font(icon_font())
+                    .text_size(px(TRANSPORT_PX))
+                    .text_color(rgba(accent))
+                    .child(GLYPH_PLAY)
+            };
+            return attach_wheel_skip(
+                attach_panel_toggle(
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(7.0))
+                        .child(
+                            div()
+                                .w(px(18.0))
+                                .h(px(18.0))
+                                .rounded(px(9.0))
+                                .border_1()
+                                .border_color(rgba(accent))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .w(px(3.0))
+                                        .h(px(3.0))
+                                        .rounded(px(1.5))
+                                        .bg(rgba(accent)),
+                                ),
+                        )
+                        .child(wave)
+                        .child(mark),
+                    cx,
+                ),
+                cx,
+            )
+            .into_any();
+        }
         let toggle_glyph = if playing { GLYPH_PAUSE } else { GLYPH_PLAY };
-        let prev_color = BarPalette::at(palette.ink, if state.can_prev { 0.7 } else { 0.22 });
-        let next_color = BarPalette::at(palette.ink, if state.can_next { 0.7 } else { 0.22 });
+        let cap_alpha = |can: Option<bool>| match can {
+            Some(true) => 0.7,
+            Some(false) => 0.22,
+            None => 0.45,
+        };
+        let prev_color = BarPalette::at(content, cap_alpha(state.can_prev));
+        let next_color = BarPalette::at(content, cap_alpha(state.can_next));
         // Default row (MprisWidget.qml): prev / play-pause / next /
-        // marquee title / EQ, 4px spacing, 9px content inset.
+        // marquee title / EQ, 4px spacing, centred in the slot.
         // Transport clicks stop propagation; every other click on
         // the widget (title, EQ, padding, right button) toggles
         // the QML music panel through the daemon relay.
-        attach_panel_toggle(
-            div()
-                .size_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(ROW_SPACING_PX))
-                .pl(px(CONTENT_INSET_PX))
-                .child(transport_glyph(cx, GLYPH_PREV, prev_color, "previous"))
-                .child(transport_glyph(
-                    cx,
-                    toggle_glyph,
-                    palette.accent,
-                    "toggle-playing",
-                ))
-                .child(transport_glyph(cx, GLYPH_NEXT, next_color, "next"))
-                .child(
-                    div()
-                        .w(px(TITLE_CLIP_PX))
-                        .overflow_hidden()
-                        .cursor_pointer()
-                        .child(
-                            div()
-                                // x is <= 0 while scrolling (QML text x): a
-                                // negative margin shifts the text left inside
-                                // the clip. (-x shifted it right, blanking the
-                                // clip for the whole scroll phase.)
-                                .ml(px(x))
-                                .whitespace_nowrap()
-                                .font(mono_font(FontWeight::NORMAL))
-                                .text_size(px(TITLE_PX))
-                                .text_color(rgba(palette.ink))
-                                .child(label),
-                        ),
-                )
-                .child(
-                    // EQ bars at QML x positions (1.5 + index*5, 3px
-                    // wide, 14px box), panel-clickable like QML.
-                    div()
-                        .relative()
-                        .w(px(EQ_BOX_W))
-                        .h(px(14.0))
-                        .cursor_pointer()
-                        .children(
-                            bands
-                                .iter()
-                                .enumerate()
-                                .map(|(i, b)| {
-                                    div()
-                                        .absolute()
-                                        .left(px(1.5 + i as f32 * 5.0))
-                                        .bottom(px(0.0))
-                                        .w(px(3.0))
-                                        .h(px((b * 13.0).max(2.0)))
-                                        .rounded(px(1.5))
-                                        .bg(rgba(palette.accent))
-                                })
-                                .collect::<Vec<_>>(),
-                        ),
-                ),
+        attach_wheel_skip(
+            attach_panel_toggle(
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(ROW_SPACING_PX))
+                    .child(transport_glyph(cx, GLYPH_PREV, prev_color, "previous"))
+                    .child(transport_glyph(cx, toggle_glyph, accent, "toggle-playing"))
+                    .child(transport_glyph(cx, GLYPH_NEXT, next_color, "next"))
+                    .child(
+                        div()
+                            .w(px(clip_px))
+                            .overflow_hidden()
+                            .cursor_pointer()
+                            .child(
+                                div()
+                                    // x is <= 0 while scrolling (QML text x): a
+                                    // negative margin shifts the text left inside
+                                    // the clip. (-x shifted it right, blanking the
+                                    // clip for the whole scroll phase.)
+                                    .ml(px(x))
+                                    .whitespace_nowrap()
+                                    .font(mono_font(FontWeight::NORMAL))
+                                    .text_size(px(TITLE_PX))
+                                    .text_color(rgba(content))
+                                    .child(label),
+                            ),
+                    )
+                    .child(
+                        // EQ bars at QML x positions (1.5 + index*5, 3px
+                        // wide, 14px box), panel-clickable like QML.
+                        div()
+                            .relative()
+                            .w(px(EQ_BOX_W))
+                            .h(px(14.0))
+                            .cursor_pointer()
+                            .children(
+                                bands
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, b)| {
+                                        div()
+                                            .absolute()
+                                            .left(px(1.5 + i as f32 * 5.0))
+                                            .bottom(px(0.0))
+                                            .w(px(3.0))
+                                            .h(px((b * 13.0).max(2.0)))
+                                            .rounded(px(1.5))
+                                            .bg(rgba(accent))
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                    ),
+                cx,
+            ),
             cx,
         )
         .into_any()
@@ -854,17 +1105,91 @@ mod tests {
     #[test]
     fn bar_frame_can_prev_next_are_additive_and_deduped() {
         let mut s = BarMediaState::new();
-        assert!(
-            s.can_prev && s.can_next,
-            "enabled until a frame says otherwise"
-        );
+        assert_eq!(s.can_prev, None, "unknown until a frame says otherwise");
+        assert_eq!(s.can_next, None);
         assert!(s.apply_bar_frame(&json!({"title": "T", "canPrev": false})));
-        assert!(!s.can_prev && s.can_next);
+        assert_eq!(s.can_prev, Some(false));
+        assert_eq!(s.can_next, None);
         // Identical resend: no change.
         assert!(!s.apply_bar_frame(&json!({"canPrev": false})));
         // Absent fields keep prior values (older daemon frames).
         assert!(s.apply_bar_frame(&json!({"canNext": false, "playing": true})));
-        assert!(!s.can_prev && !s.can_next);
+        assert_eq!(s.can_prev, Some(false));
+        assert_eq!(s.can_next, Some(false));
+    }
+
+    #[test]
+    fn settings_frame_drives_title_clip_and_full_style() {
+        // M6: clip follows qsbar.mprisTitleWidth (QML clamp 88..400)
+        // and mprisBarStyle full selects the muse row geometry.
+        let mut s = BarMediaState::new();
+        assert_eq!(s.title_clip_px, 116.0);
+        assert!(!s.mpris_full);
+        assert!(s.apply_settings_frame(&json!({"qsbar": {"mprisTitleWidth": 88}})));
+        assert_eq!(s.title_clip_px, 88.0);
+        assert!(s.apply_settings_frame(&json!({"qsbar": {"mprisTitleWidth": 9999}})));
+        assert_eq!(s.title_clip_px, 400.0, "clamped like Theme.qml");
+        assert!(!s.apply_settings_frame(&json!({"qsbar": {"mprisTitleWidth": 9999}})));
+        assert!(s.apply_settings_frame(&json!({"qsbar": {"mprisBarStyle": "full"}})));
+        assert!(s.mpris_full);
+        assert_eq!(
+            media_slot_width(&s),
+            162.0,
+            "full muse core 144 + 18 insets"
+        );
+        assert!(s.apply_settings_frame(
+            &json!({"qsbar": {"mprisBarStyle": "default", "mprisTitleWidth": 140}})
+        ));
+        assert!(!s.mpris_full);
+        assert_eq!(media_slot_width(&s), media_content_width(140.0) + 18.0);
+    }
+
+    #[test]
+    fn media_row_is_centred_in_its_slot() {
+        // QML defaultRow anchors.centerIn; at the user's geometry
+        // (205 slot, 116 clip) the widget rect exactly fills the
+        // slot (the 9px content inset is inside it).
+        assert_eq!(media_row_x(205.0, 116.0), 0.0);
+        assert_eq!(media_row_x(300.0, 116.0), 47.5);
+        assert_eq!(media_row_x(162.0, 116.0), 0.0, "never negative");
+    }
+
+    #[test]
+    fn wheel_skip_gated_on_caps() {
+        // QML whole-widget onWheel: up = previous, down = next,
+        // only when the player advertises the verb.
+        assert_eq!(
+            BarMediaState::wheel_action(-1.0, Some(true), Some(true)),
+            Some("previous")
+        );
+        assert_eq!(
+            BarMediaState::wheel_action(1.0, Some(true), Some(true)),
+            Some("next")
+        );
+        assert_eq!(
+            BarMediaState::wheel_action(-1.0, Some(false), Some(true)),
+            None
+        );
+        assert_eq!(BarMediaState::wheel_action(1.0, Some(true), None), None);
+        assert_eq!(
+            BarMediaState::wheel_action(0.0, Some(true), Some(true)),
+            None
+        );
+    }
+
+    #[test]
+    fn muse_bands_match_full_row_anatomy() {
+        // Full row: 24 waveform bands over the 40-bin feed
+        // (MprisWidget museBands), heights 2 + lvl*18.
+        let mut s = BarMediaState::new();
+        s.apply_settings_frame(&json!({"qsbar": {"mprisBarStyle": "full"}}));
+        s.apply_bar_frame(&json!({"playing": true, "levels": vec![0.5; 40]}));
+        assert!(s.tick(), "full row samples muse bands on the tick");
+        let bands = s.muse_bands();
+        assert_eq!(bands.len(), 24);
+        for b in bands {
+            assert!((b - 0.6155).abs() < 0.08, "band {b} near feedLevel(0.5)");
+        }
     }
 
     #[test]

@@ -214,6 +214,12 @@ Singleton {
         function onTrackAlbumChanged() { root.push(); }
         function onTrackArtUrlChanged() { root.push(); }
         function onLengthChanged() { root.push(); }
+        // Transport availability flips without metadata changes
+        // (queue end, repeat/shuffle): re-push so the GPUI glyph
+        // dimming never goes stale.
+        function onCanGoPreviousChanged() { root.push(); }
+        function onCanGoNextChanged() { root.push(); }
+        function onCanTogglePlayingChanged() { root.push(); }
         function onPostTrackChanged() {
             root.reanchor(0);
             root.push();

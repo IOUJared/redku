@@ -957,13 +957,16 @@ PanelWindow {
             readonly property real notifCaretX: statusRow.x + statusTrayRow.x + notifWidget.x + notifWidget.width / 2
             visible: implicitWidth > 0.5
             // Under the gate the slot width is frozen to the GPUI
-            // geometry model (tray cell + cluster spacing + notif
+            // geometry model (tray row + cluster spacing + notif
             // cell + group pads = bar_geom STATUS_*): the hidden
             // TrayWidget's implicit width must not shrink the slot
-            // and slide the bell under the GPUI tray window.
+            // and slide the bell under the GPUI tray window. The
+            // tray row width is the visibility-independent
+            // reservedWidth (pinned cells + overflow), so pins
+            // widen the slot exactly as the GPUI row renders.
             implicitWidth: barSlot.root.modStatus
                 ? (Svc.Config.styleOwnsBar
-                    ? barSlot.root.v2ActionIconCellWidth
+                    ? traySlot.width
                         + barSlot.root.v2IconClusterSpacing
                         + notifWidget.implicitWidth
                         + 2 * barSlot.root.v2IconGroupPadding
@@ -971,7 +974,10 @@ PanelWindow {
                 : 0
             implicitHeight: 28
             opacity: barSlot.root.modStatus ? 1 : 0
-            Behavior on implicitWidth { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            // No width animation under the gate: a 200ms tween
+            // would slide the lane through widths where the fixed
+            // GPUI tray window and the QML bell share pixels.
+            Behavior on implicitWidth { NumberAnimation { duration: Svc.Config.styleOwnsBar ? 0 : 200; easing.type: Easing.OutCubic } }
             Behavior on opacity      { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Row {
                 id: statusRow
@@ -985,13 +991,14 @@ PanelWindow {
                     Item {                                   // tray (GPUI-owned under styleOwnsBar; slot width kept so G3 geometry holds)
                         id: traySlot
                         visible: width > 0.5
-                        // Under the gate reserve exactly the GPUI
-                        // tray cell (v2ActionIconCellWidth): the
-                        // hidden widget's implicit width can collapse
-                        // to 0 and pull the bell cell under the GPUI
-                        // tray window.
+                        // Under the gate reserve the GPUI tray row
+                        // width (TrayWidget.reservedWidth: pinned
+                        // cells + overflow, visibility-independent):
+                        // the hidden widget's layout width can
+                        // collapse to 0 and pull the bell cell under
+                        // the GPUI tray window.
                         width: Svc.Config.styleOwnsBar
-                            ? barSlot.root.v2ActionIconCellWidth
+                            ? trayWidget.reservedWidth
                             : trayWidget.implicitWidth
                         height: 28
                         TrayWidget {
@@ -1012,18 +1019,31 @@ PanelWindow {
             readonly property real barContentLeftInset: 8
             readonly property real barContentRightInset: 10
             visible: implicitWidth > 0.5
+            // Wider-than-representative labels (100 GB / 100%)
+            // clip inside the frozen slot instead of drawing over
+            // the lane to their right.
+            clip: true
             // Under the gate the slot width is frozen to the GPUI
-            // geometry model (bar_geom default_widths vitals:
-            // mem/cpu at the two-digit representative labels):
-            // materialised label widths would otherwise shift the
-            // whole right lane — and the GPUI tray/battery fixed
-            // windows with it — by a digit count.
+            // geometry model (bar_geom vitals_frozen_width, mirrored
+            // below): materialised label widths would otherwise
+            // shift the whole right lane — and the GPUI tray/
+            // battery fixed windows with it — by a digit count.
+            // Anatomy: mem ring 16 + 4 + label + 18 inset, cpu
+            // icon 15 + 4 + label + 18, v2InlineSpacing between;
+            // labels at the two-digit representatives (99 GB = 5
+            // chars, 99% = 3 chars, 12px mono at 0.6em advance).
+            readonly property real frozenWidth: barSlot.root.iconOnly("G20")
+                ? (16 + 18) + barSlot.root.v2InlineSpacing + (15 + 18)
+                : Math.round((16 + 4 + 5 * 12 * 0.6 + 18)
+                    + barSlot.root.v2InlineSpacing
+                    + (15 + 4 + 3 * 12 * 0.6 + 18))
             implicitWidth: barSlot.root.modVitals
-                ? (Svc.Config.styleOwnsBar ? 137 : vitalsRow.implicitWidth)
+                ? (Svc.Config.styleOwnsBar ? frozenWidth : vitalsRow.implicitWidth)
                 : 0
             implicitHeight: 28
             opacity: barSlot.root.modVitals ? 1 : 0
-            Behavior on implicitWidth { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            // No width animation under the gate (see compStatus).
+            Behavior on implicitWidth { NumberAnimation { duration: Svc.Config.styleOwnsBar ? 0 : 200; easing.type: Easing.OutCubic } }
             Behavior on opacity      { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Row {
                 id: vitalsRow

@@ -147,6 +147,27 @@ pub struct BarSlots {
 /// only the tray row — using it here widened the modelled slot by
 /// 2px and shifted the GPUI tray window into the QML bell cell.
 pub const STATUS_TRAY_W: f32 = crate::bar_tray::TRAY_CELL_W;
+/// Created tray window width: `TRAY_MAX_CELLS` cells, right-aligned
+/// so its right edge matches the default cell's right edge (the
+/// row inside right-aligns; see `bar_tray::tray_row_x`).
+pub const STATUS_TRAY_WINDOW_W: f32 = crate::bar_tray::tray_window_width();
+
+/// Frozen G20 vitals slot width under the GPUI gate, mirrored by
+/// the derived `frozenWidth` expression in `BarSlot.qml`: the mem
+/// part is ring 16 + gap 4 + label + inset 18 and the cpu part is
+/// icon 15 + gap 4 + label + inset 18, joined by the spacing
+/// token, at the representative two-digit labels (12px mono at a
+/// 0.6em advance); icon-only drops both labels. The normal width
+/// is 136.6 (QML rounds to 137), icon-only at spacing 4 is 71.
+pub fn vitals_frozen_width(icon_only: bool, spacing: f32) -> f32 {
+    if icon_only {
+        (16.0 + 18.0) + spacing + (15.0 + 18.0)
+    } else {
+        (16.0 + 4.0 + mono_width("99 GB", 12.0, 0.0) + 18.0)
+            + spacing
+            + (15.0 + 4.0 + mono_width("99%", 12.0, 0.0) + 18.0)
+    }
+}
 pub const STATUS_NOTIF_W: f32 = 26.0;
 pub const STATUS_ROW_SPACING: f32 = 2.0;
 pub const STATUS_GROUP_PAD: f32 = 5.0;
@@ -338,10 +359,11 @@ pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<Ba
 
     // Tray + battery hang off the G3 status slot wherever the
     // layout puts it. The tray row is the slot's first content
-    // (past the geom pad and the 5px group pad); its width is the
-    // representative one-cell allocation behind `default_widths`
-    // (GPUI windows do not resize, so extra pinned items clip
-    // instead of reflowing the row). The battery cell sits one
+    // (past the geom pad and the 5px group pad). GPUI windows do
+    // not resize, so the tray window is created wide and the row
+    // right-aligns in it (its right edge is invariant; the QML
+    // slot reserves the dynamic row width, see TrayWidget
+    // reservedWidth). The battery cell sits one
     // widget spacing left of the status slot: qsbar has no
     // battery catalogue slot today (the glyph lives in the rail
     // styles), so this interim cell only ever shows a percentage
@@ -352,14 +374,20 @@ pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<Ba
         .find(|sl| sl.id == "status");
     let (tray, notif, battery) = match status_slot {
         Some(sl) => {
+            // Window wide (`STATUS_TRAY_WINDOW_W`), right edge where
+            // the one-cell allocation ended: the row right-aligns
+            // inside it, so any pin count's row ends one spacing
+            // left of the bell (notif below is computed from the
+            // cell, not the window).
+            let cell_x = sl.x + s.pad_of("G3") as f32 + STATUS_GROUP_PAD;
             let tray = SlotRect {
-                x: sl.x + s.pad_of("G3") as f32 + STATUS_GROUP_PAD,
+                x: cell_x - (STATUS_TRAY_WINDOW_W - STATUS_TRAY_W),
                 y: island_y,
-                width: STATUS_TRAY_W,
+                width: STATUS_TRAY_WINDOW_W,
                 height: strip_h,
             };
             let notif = SlotRect {
-                x: tray.x + STATUS_TRAY_W + STATUS_ROW_SPACING,
+                x: cell_x + STATUS_TRAY_W + STATUS_ROW_SPACING,
                 y: island_y,
                 width: STATUS_NOTIF_W,
                 height: strip_h,
@@ -475,20 +503,13 @@ pub fn default_widths(s: &GeomSettings) -> HashMap<String, f32> {
             0.0
         },
     );
-    // Vitals: mem (16 ring + 4 + label + 18) + 4 + cpu (15 + 4 +
-    // label + 18); icon-only drops the labels. Labels use the
-    // two-digit representatives (`99 GB` / `99%`): under the gate
-    // BarSlot.qml freezes the G20 slot to this same width, so the
-    // fixed GPUI tray/battery windows right of the drift cannot
-    // walk into the QML bell when a digit count flips.
+    // Vitals: the frozen width (`vitals_frozen_width`, mirrored by
+    // BarSlot.qml under the gate) so fixed GPUI windows right of
+    // the slot cannot walk into the QML bell on a digit flip.
     let vitals = if !s.is_visible("vitals") {
         0.0
-    } else if icon_only("G20") {
-        (16.0 + 18.0) + 4.0 + (15.0 + 18.0)
     } else {
-        (16.0 + 4.0 + mono_width("99 GB", 12.0, 0.0) + 18.0)
-            + 4.0
-            + (15.0 + 4.0 + mono_width("99%", 12.0, 0.0) + 18.0)
+        vitals_frozen_width(icon_only("G20"), 4.0)
     };
     w.insert("vitals".to_string(), vitals);
     // Quick group: three 22px cells + 2px cluster spacing + 2*5 pad.
@@ -787,8 +808,10 @@ mod tests {
         // gate in QML to the default_widths representative labels)
         // = 556 + 5*6 spacing = 586; row x = 2560-5-586 = 1969,
         // media first at 1969. Inside the status slot (x 2352):
-        // tray cell at +5 group pad (2357, width 22), notif cell
-        // after the 2px cluster spacing (2381, width 26); the
+        // tray window right edge at the +5-pad cell end (2357+22
+        // =2379; window 142 wide starting 2237, row right-aligned
+        // inside it), notif cell after the 2px cluster spacing
+        // (2381, width 26); the
         // battery cell (36) sits one spacing left of the status
         // slot at 2310. Tray and notif cells share no pixels.
         let s = slot_rects(2560.0, 1440.0, &user_settings()).expect("stretch shell");
@@ -824,9 +847,9 @@ mod tests {
         assert_eq!(
             s.tray,
             Some(SlotRect {
-                x: 2357.0,
+                x: 2237.0,
                 y: 0.0,
-                width: 22.0,
+                width: 142.0,
                 height: 33.0
             })
         );
@@ -876,7 +899,11 @@ mod tests {
         let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
         assert_eq!(s.tray.expect("tray").y, 1407.0);
         assert_eq!(s.battery.expect("battery").y, 1407.0);
-        assert_eq!(s.tray.expect("tray").x, 2357.0);
+        assert_eq!(
+            s.tray.expect("tray").x + s.tray.expect("tray").width,
+            2379.0,
+            "window right edge stays at the default cell end"
+        );
         assert_eq!(s.notif.expect("notif").x, 2381.0);
     }
 
@@ -991,5 +1018,37 @@ mod tests {
             "{}",
             widths["vitals"]
         );
+    }
+
+    #[test]
+    fn vitals_frozen_width_matches_qml_derivation() {
+        // BarSlot.qml frozenWidth mirrors this helper exactly:
+        // normal 136.6 (QML rounds to 137), icon-only 71.
+        assert!((vitals_frozen_width(false, 4.0) - 136.6).abs() < 0.01);
+        assert_eq!(vitals_frozen_width(true, 4.0), 71.0);
+        assert_eq!(
+            vitals_frozen_width(true, 2.0),
+            69.0,
+            "spacing token flows through"
+        );
+    }
+
+    #[test]
+    fn tray_window_right_edge_aligns_with_default_cell() {
+        // M4: window is TRAY_MAX_CELLS wide, right edge where the
+        // 22px default cell's right edge was (2357+22=2379); the
+        // row right-aligns in it, so 0/1/2 pinned rows all end at
+        // 2379, one cluster spacing left of the bell at 2381.
+        let s = slot_rects(2560.0, 1440.0, &user_settings()).expect("stretch shell");
+        let tray = s.tray.expect("tray");
+        let notif = s.notif.expect("notif");
+        assert_eq!(tray.x + tray.width, 2379.0);
+        assert_eq!(notif.x, 2381.0);
+        assert_eq!(notif.x - (tray.x + tray.width), 2.0);
+        for row_w in [22.0f32, 46.0, 70.0] {
+            let row_x = tray.x + crate::bar_tray::tray_row_x(tray.width, row_w);
+            assert_eq!(row_x + row_w, 2379.0, "row {row_w} right edge");
+            assert!(row_x + row_w <= notif.x, "row never under bell");
+        }
     }
 }
