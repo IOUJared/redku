@@ -53,11 +53,13 @@ pub struct MusicTrack {
     /// Transport availability from QML `Media.player.canGoPrevious`
     /// / `canGoNext`. Additive daemon-call fields only (never in the
     /// `music` topic frame); `bar_media` forwards them to the
-    /// GPUI bar segment for the QML glyph dimming.
+    /// GPUI bar segment for the QML glyph dimming. `None` (absent)
+    /// means unknown: no player push has carried caps yet, and it
+    /// is distinct from a pushed `false`.
     #[serde(default, rename = "canGoPrevious")]
-    pub can_go_previous: bool,
+    pub can_go_previous: Option<bool>,
     #[serde(default, rename = "canGoNext")]
-    pub can_go_next: bool,
+    pub can_go_next: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1528,6 +1530,25 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn music_track_caps_are_optional_unknown_until_pushed() {
+        // M2 (round 3): an absent canGo* field (no player push yet)
+        // is unknown (None), distinct from a pushed false; explicit
+        // null deserialises to None as well.
+        let bare: MusicTrack = serde_json::from_value(json!({"title": "T"})).unwrap();
+        assert_eq!(bare.can_go_previous, None);
+        assert_eq!(bare.can_go_next, None);
+        let known: MusicTrack = serde_json::from_value(
+            json!({"title": "T", "canGoPrevious": false, "canGoNext": true}),
+        )
+        .unwrap();
+        assert_eq!(known.can_go_previous, Some(false));
+        assert_eq!(known.can_go_next, Some(true));
+        let nulled: MusicTrack =
+            serde_json::from_value(json!({"title": "T", "canGoPrevious": null})).unwrap();
+        assert_eq!(nulled.can_go_previous, None);
+    }
 
     #[test]
     fn transport_surface_id_accepts_only_widget_verbs() {

@@ -152,23 +152,49 @@ grep -q 'DASHBOARD_METHOD' "$here/rust/shell-ui/src/bar_clock.rs" \
 grep -q 'PANEL_METHOD' "$here/rust/shell-ui/src/bar_workspaces.rs" \
     || fail "GPUI workspaces right-click must call workspace.panel"
 # Tray/bell overlap: the G3 slot and the vitals slot widths freeze
-# under the gate to the bar_geom model so fixed GPUI windows and
-# the QML bell never share pixels. The vitals freeze is the derived
-# frozenWidth expression (bar_geom vitals_frozen_width), not a
-# literal; wide labels clip inside the slot; no width animation
-# runs under the gate.
+# under the gate to the shared bar_geom model so fixed GPUI windows
+# and the QML bell never share pixels. The vitals freeze measures
+# the representative labels at the widget font (bar_geom
+# vitals_slot_width), not a literal total; wide labels clip inside
+# the slot; no width animation runs under the gate. The G3 freeze
+# adds cluster spacing only for a non-empty tray row, matching
+# bar_geom::status_slot_width at 0 cells.
 grep -q 'Svc.Config.styleOwnsBar ? frozenWidth : vitalsRow.implicitWidth' "$barslot" \
     || fail "BarSlot.qml vitals slot width must freeze under styleOwnsBar (derived frozenWidth)"
 grep -q 'readonly property real frozenWidth' "$barslot" \
     || fail "BarSlot.qml vitals frozenWidth derivation missing"
 grep -q 'iconOnly("G20")' "$barslot" \
     || fail "BarSlot.qml vitals frozenWidth must branch on icon-only G20"
+grep -q 'vitalsMemRep.implicitWidth' "$barslot" \
+    || fail "BarSlot.qml vitals frozenWidth must measure the 100 GB representative label"
+grep -q '? 137 :' "$barslot" \
+    && fail "BarSlot.qml must not pin the vitals freeze to the literal 137" || true
+grep -q 'fn vitals_slot_width' "$here/rust/shell-ui/src/bar_geom.rs" \
+    || fail "bar_geom must carry the shared vitals_slot_width model"
+grep -q 'fn status_slot_width' "$here/rust/shell-ui/src/bar_geom.rs" \
+    || fail "bar_geom must carry the shared status_slot_width model"
+grep -q 'traySlot.width > 0 ? barSlot.root.v2IconClusterSpacing' "$barslot" \
+    || fail "BarSlot.qml G3 freeze must add cluster spacing only for a non-empty tray row (0-cell edge)"
 grep -q 'trayWidget.reservedWidth' "$barslot" \
     || fail "BarSlot.qml tray slot must reserve the dynamic GPUI tray row width under the gate"
 grep -q 'readonly property real reservedWidth' "$shell_dir/modules/bar/barstyles/qsbar/modules/TrayWidget.qml" \
     || fail "TrayWidget must expose the visibility-independent reservedWidth"
 grep -q 'duration: Svc.Config.styleOwnsBar ? 0 : 200' "$barslot" \
     || fail "BarSlot frozen slots must not animate width under styleOwnsBar"
+# Palette live update (M1): after matugen writes colors.json the
+# daemon republishes a settings frame so GPUI segments re-read the
+# palette files; the paint-done hook is the post-apply signal.
+grep -q 'set_paint_done_hook' "$here/rust/shell/src/settings.rs" \
+    || fail "settings registrar must install the paint-done republish hook (palette refresh)"
+grep -q 'notify_paint_done' "$here/rust/shell/src/theming.rs" \
+    || fail "paint worker must notify after matugen applies a theme"
+# G9 fill (M3): the GPUI media segment draws the widget fill rect
+# behind its contrast content colour (QML suppresses the slot
+# surface for gpuiReserved G9, so GPUI owns the fill too).
+grep -q 'widget_fill_color' "$here/rust/shell-ui/src/bar_style.rs" \
+    || fail "BarPalette must expose widget_fill_color for the GPUI-owned fill surface"
+grep -q 'media_fill_rect' "$here/rust/shell-ui/src/bar.rs" \
+    || fail "GPUI media segment must draw the G9 fill rect behind its content"
 grep -q 'STATUS_ROW_SPACING: f32 = 2.0' "$here/rust/shell-ui/src/bar_geom.rs" \
     || fail "bar_geom status spacing must be v2IconClusterSpacing (2px)"
 

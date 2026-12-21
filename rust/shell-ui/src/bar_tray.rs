@@ -386,6 +386,13 @@ impl BarTrayView {
 /// transparent remainder stays click-through to the QML bell.
 pub fn row_width(visible: usize, hidden: usize) -> f32 {
     let cells = visible + usize::from(hidden > 0);
+    row_width_for_cells(cells)
+}
+
+/// Row width for a bare cell count (pinned cells + overflow
+/// toggle): the width `TrayWidget.reservedWidth` reserves in QML
+/// and `bar_geom::tray_row_width` models. Zero cells reserve 0.
+pub fn row_width_for_cells(cells: usize) -> f32 {
     if cells == 0 {
         0.0
     } else {

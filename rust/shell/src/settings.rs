@@ -2144,6 +2144,21 @@ pub fn register(daemon: &Daemon) {
             crate::theming::schedule_theme();
         }
     }));
+    // M1 (round 3): republish the settings frame once the paint
+    // worker has applied the theme (matugen wrote colors.json).
+    // The change frame above publishes before schedule_theme, so
+    // GPUI segments re-reading the palette files on that frame
+    // still see the old palette; a pure wallpaper set publishes
+    // no settings frame at all. The republish is byte-identical
+    // settings content: segments treat it as the palette-refresh
+    // trigger (refresh_from_disk), nothing else changes.
+    {
+        let done_topic = Arc::clone(&topic);
+        let done_store = Arc::clone(&store);
+        crate::theming::set_paint_done_hook(Arc::new(move || {
+            done_topic.publish(done_store.frame());
+        }));
+    }
     topic.publish(frame0.clone());
     let initial = frame0.clone();
     std::thread::spawn(move || crate::theming::matugen_svc::apply_font(&initial));

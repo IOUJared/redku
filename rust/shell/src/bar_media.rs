@@ -193,8 +193,10 @@ struct TrackState {
     title: String,
     artist: String,
     playing: bool,
-    can_prev: bool,
-    can_next: bool,
+    /// Transport availability: `None` until a push carries it
+    /// (published as JSON null, never a guessed bool).
+    can_prev: Option<bool>,
+    can_next: Option<bool>,
     levels: Vec<f32>,
 }
 
@@ -309,7 +311,8 @@ impl BarPublisher {
 
     /// The pinned `bar-media` frame shape. `canPrev`/`canNext` are
     /// additive: the selected player's transport availability for
-    /// the GPUI glyph dimming (older consumers ignore them).
+    /// the GPUI glyph dimming (older consumers ignore them), null
+    /// while unknown (no push has carried the caps yet).
     pub fn frame_value(&self) -> Value {
         let t = self.track.lock().unwrap();
         json!({
@@ -332,8 +335,8 @@ impl BarPublisher {
         title: &str,
         artist: &str,
         playing: bool,
-        can_prev: bool,
-        can_next: bool,
+        can_prev: Option<bool>,
+        can_next: Option<bool>,
     ) {
         let flipped = {
             let mut t = self.track.lock().unwrap();
@@ -665,7 +668,7 @@ mod tests {
         // pins. The `music` topic frame must NOT gain these fields
         // (see media_music tests).
         let (p, topic) = publisher_with_subscriber();
-        p.note_track("Song", "Band", true, true, false);
+        p.note_track("Song", "Band", true, Some(true), Some(false));
         let v = p.frame_value();
         assert_eq!(v["title"], "Song");
         assert_eq!(v["artist"], "Band");
@@ -676,6 +679,23 @@ mod tests {
         assert_eq!(v["canNext"], false);
         assert_eq!(v["levels"], json!([]));
         assert_eq!(topic.subscriber_count(), 1);
+    }
+
+    #[test]
+    fn caps_unknown_until_first_push_and_caps_only_change_republishes() {
+        // M2 (round 3): unknown caps are null, never a guessed
+        // true/false; a caps-only push (same title/playing) still
+        // lands in the published frame so glyph dimming cannot go
+        // stale when availability flips alone.
+        let (p, _topic) = publisher_with_subscriber();
+        p.note_track("Song", "Band", true, None, None);
+        let v = p.frame_value();
+        assert_eq!(v["canPrev"], Value::Null, "unknown prev cap must be null");
+        assert_eq!(v["canNext"], Value::Null, "unknown next cap must be null");
+        p.note_track("Song", "Band", true, Some(true), Some(false));
+        let v = p.frame_value();
+        assert_eq!(v["canPrev"], true);
+        assert_eq!(v["canNext"], false);
     }
 
     #[test]
@@ -727,10 +747,10 @@ mod tests {
     #[test]
     fn note_cava_frame_stops_while_paused_and_rest_clears_levels() {
         let (p, _topic) = publisher_with_subscriber();
-        p.note_track("T", "A", true, true, true);
+        p.note_track("T", "A", true, Some(true), Some(true));
         assert!(p.note_cava_frame(&[0xFFu8; CAVA_FRAME_BYTES], Instant::now()));
         assert_eq!(p.frame_value()["levels"].as_array().unwrap().len(), 40);
-        p.note_track("T", "A", false, true, true);
+        p.note_track("T", "A", false, Some(true), Some(true));
         assert!(
             !p.note_cava_frame(&[0xFFu8; CAVA_FRAME_BYTES], Instant::now()),
             "paused publisher must stop the cava child"
@@ -782,7 +802,7 @@ mod tests {
             &format!("#!/bin/sh\necho spawned >> '{}'\nexit 1\n", log.display()),
         );
         let (p, _topic) = publisher_with_subscriber();
-        p.note_track("T", "A", true, true, true);
+        p.note_track("T", "A", true, Some(true), Some(true));
         let gate = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let g = Arc::clone(&gate);
         let handle = std::thread::spawn(move || {
@@ -821,7 +841,7 @@ mod tests {
             ),
         );
         let (p, _topic) = publisher_with_subscriber();
-        p.note_track("T", "A", true, true, true);
+        p.note_track("T", "A", true, Some(true), Some(true));
         let gate = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let g = Arc::clone(&gate);
         let p_thread = Arc::clone(&p);
@@ -909,7 +929,7 @@ mod tests {
         let topic = Arc::new(StateTopic::new());
         let _sub = topic.subscribe();
         let p = BarPublisher::new(Arc::clone(&topic));
-        p.note_track("T", "A", false, true, true);
+        p.note_track("T", "A", false, Some(true), Some(true));
         let gate = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let g = Arc::clone(&gate);
         let p_thread = Arc::clone(&p);
@@ -922,7 +942,7 @@ mod tests {
         assert_eq!(spawn_count(&log), 0, "cava spawned while paused");
 
         let flipped = Instant::now();
-        p.note_track("T", "A", true, true, true);
+        p.note_track("T", "A", true, Some(true), Some(true));
         let deadline = Instant::now() + Duration::from_secs(5);
         while spawn_count(&log) == 0 {
             assert!(Instant::now() < deadline, "cava never spawned after play");
@@ -953,7 +973,7 @@ mod tests {
         }
 
         let paused_at = Instant::now();
-        p.note_track("T", "A", false, true, true);
+        p.note_track("T", "A", false, Some(true), Some(true));
         let frame = p.frame_value();
         assert_eq!(frame["playing"], false);
         assert_eq!(frame["levels"], json!([]), "rest frame clears levels");
@@ -1021,7 +1041,7 @@ mod tests {
             after - before
         );
         let _sub = topic.subscribe();
-        p.note_track("T", "A", false, true, true);
+        p.note_track("T", "A", false, Some(true), Some(true));
         std::thread::sleep(Duration::from_millis(400));
         let before = thread_ctxt("redku-cava-idle").expect("cava loop thread missing");
         std::thread::sleep(Duration::from_secs(2));

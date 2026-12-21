@@ -967,7 +967,12 @@ PanelWindow {
             implicitWidth: barSlot.root.modStatus
                 ? (Svc.Config.styleOwnsBar
                     ? traySlot.width
-                        + barSlot.root.v2IconClusterSpacing
+                        // No cluster spacing for an empty tray row:
+                        // an invisible slot takes no Row spacing, so
+                        // a 0-cell status slot is 0+0+notif+2*pad and
+                        // the bell stays right-anchored exactly where
+                        // bar_geom::status_slot_width(0) puts it (M2).
+                        + (traySlot.width > 0 ? barSlot.root.v2IconClusterSpacing : 0)
                         + notifWidget.implicitWidth
                         + 2 * barSlot.root.v2IconGroupPadding
                     : Math.round(statusRow.implicitWidth) + 2 * barSlot.root.v2IconGroupPadding)
@@ -1023,20 +1028,27 @@ PanelWindow {
             // clip inside the frozen slot instead of drawing over
             // the lane to their right.
             clip: true
-            // Under the gate the slot width is frozen to the GPUI
-            // geometry model (bar_geom vitals_frozen_width, mirrored
-            // below): materialised label widths would otherwise
+            // Under the gate the slot width is frozen to the shared
+            // GPUI geometry model (bar_geom::vitals_slot_width,
+            // mirrored below): materialised label widths would otherwise
             // shift the whole right lane — and the GPUI tray/
             // battery fixed windows with it — by a digit count.
             // Anatomy: mem ring 16 + 4 + label + 18 inset, cpu
-            // icon 15 + 4 + label + 18, v2InlineSpacing between;
-            // labels at the two-digit representatives (99 GB = 5
-            // chars, 99% = 3 chars, 12px mono at 0.6em advance).
-            readonly property real frozenWidth: barSlot.root.iconOnly("G20")
-                ? (16 + 18) + barSlot.root.v2InlineSpacing + (15 + 18)
-                : Math.round((16 + 4 + 5 * 12 * 0.6 + 18)
-                    + barSlot.root.v2InlineSpacing
-                    + (15 + 4 + 3 * 12 * 0.6 + 18))
+            // icon 15 + 4 + label + 18, v2InlineSpacing between.
+            // Representative labels are the widest realistic live
+            // ones (100 GB / 100%), measured at the widget font
+            // (12px mono); wider live labels clip inside the slot
+            // (clip above). This is bar_geom::vitals_slot_width
+            // expressed in QML tokens: no magic total on either
+            // side, and icon-only drops both labels.
+            Text { id: vitalsMemRep; visible: false; text: "100 GB"
+                   font.family: barSlot.root.mono; font.pixelSize: 12 }
+            Text { id: vitalsCpuRep; visible: false; text: "100%"
+                   font.family: barSlot.root.mono; font.pixelSize: 12 }
+            readonly property real frozenWidth:
+                (16 + (barSlot.root.iconOnly("G20") ? 0 : 4 + vitalsMemRep.implicitWidth) + 18)
+                + barSlot.root.v2InlineSpacing
+                + (15 + (barSlot.root.iconOnly("G20") ? 0 : 4 + vitalsCpuRep.implicitWidth) + 18)
             implicitWidth: barSlot.root.modVitals
                 ? (Svc.Config.styleOwnsBar ? frozenWidth : vitalsRow.implicitWidth)
                 : 0
@@ -1047,8 +1059,7 @@ PanelWindow {
             Behavior on opacity      { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Row {
                 id: vitalsRow
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
+                anchors.centerIn: parent
                 spacing: barSlot.root.v2InlineSpacing
                 MemoryWidget { root: barSlot.root; anchors.verticalCenter: parent.verticalCenter }
                 CpuWidget { root: barSlot.root; anchors.verticalCenter: parent.verticalCenter }
@@ -1421,7 +1432,10 @@ PanelWindow {
                 visible: placeholderShown || (hasContent && (autoShown || width > 0.5))
                 opacity: (autoShown ? 1 : 0) * barSlot.root.widgetOpacity(slot.gid)
                 Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                // Under the gate slot widths are the frozen model
+                // the fixed GPUI windows were placed from: animating
+                // between widths would sweep slots through them.
+                Behavior on width { NumberAnimation { duration: Svc.Config.styleOwnsBar ? 0 : 200; easing.type: Easing.OutCubic } }
 
                 Rectangle {
                     id: widgetColorSurface

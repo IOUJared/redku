@@ -126,6 +126,33 @@ pub fn media_row_x(win_w: f32, title_clip_px: f32) -> f32 {
     ((win_w - content) / 2.0).max(0.0)
 }
 
+/// QML BarSlot fill surface (`widgetColorSurface`): 24px high,
+/// slightly inset from the bar edges, radius `panelButtonRadius`
+/// (6) absent a per-widget `widgetGeom` radius override.
+pub const FILL_H_PX: f32 = 24.0;
+pub const FILL_RADIUS_PX: f32 = 6.0;
+
+/// The G9 fill rect `(x, y, w, h, colour)` drawn behind the media
+/// content, or `None` when G9 has no widget fill. QML suppresses
+/// the slot fill surface for `gpuiReserved` G9 under the gate, so
+/// GPUI owns drawing it: without the rect the fill-aware contrast
+/// content colour (e.g. `paper` on a light fill) renders on the
+/// transparent surface and is unreadable (M3, round 3).
+pub fn media_fill_rect(
+    palette: &BarPalette,
+    win_w: f32,
+    win_h: f32,
+    content_w: f32,
+) -> Option<(f32, f32, f32, f32, u32)> {
+    if !palette.widget_has_fill("G9") {
+        return None;
+    }
+    let w = content_w.min(win_w);
+    let x = ((win_w - w) / 2.0).max(0.0);
+    let y = ((win_h - FILL_H_PX) / 2.0).max(0.0);
+    Some((x, y, w, FILL_H_PX, palette.widget_fill_color("G9")))
+}
+
 /// One band level, ported from `MprisWidget.qml` `feedLevel(lo, hi)`:
 /// mean of the cava bins in range, `pow(0.7)`, clamped `[EQ_REST, 1]`.
 pub fn feed_level(levels: &[f32], lo: usize, hi: usize) -> f32 {
@@ -407,17 +434,34 @@ impl BarMediaState {
                 changed = true;
             }
         }
-        if let Some(b) = frame.get("canPrev").and_then(Value::as_bool) {
-            if self.can_prev != Some(b) {
-                self.can_prev = Some(b);
+        // Caps: an explicit null (daemon unknown after a player
+        // switch) withdraws a known cap back to unknown; an absent
+        // key keeps the prior value (older daemon frames).
+        match frame.get("canPrev") {
+            Some(Value::Bool(b)) => {
+                if self.can_prev != Some(*b) {
+                    self.can_prev = Some(*b);
+                    changed = true;
+                }
+            }
+            Some(Value::Null) if self.can_prev.is_some() => {
+                self.can_prev = None;
                 changed = true;
             }
+            _ => {}
         }
-        if let Some(b) = frame.get("canNext").and_then(Value::as_bool) {
-            if self.can_next != Some(b) {
-                self.can_next = Some(b);
+        match frame.get("canNext") {
+            Some(Value::Bool(b)) => {
+                if self.can_next != Some(*b) {
+                    self.can_next = Some(*b);
+                    changed = true;
+                }
+            }
+            Some(Value::Null) if self.can_next.is_some() => {
+                self.can_next = None;
                 changed = true;
             }
+            _ => {}
         }
         if let Some(levels) = frame.get("levels").and_then(Value::as_array) {
             // Store only: rendering waits for the 50 ms tick, which
@@ -889,6 +933,25 @@ impl Render for BarMediaView {
         // glyph and EQ bars ride accent, prev/next/title content).
         let content = palette.content_color("G9", palette.ink);
         let accent = palette.accent_color("G9", content);
+        // G9 fill surface (M3): drawn behind the row when G9 has a
+        // widget fill; QML suppresses its slot surface under the
+        // gate for this gpuiReserved slot.
+        let fill_rect = media_fill_rect(&palette, win_w, win_h, media_slot_width(&state));
+        let fill_div = |root: gpui::Div| -> gpui::Div {
+            match fill_rect {
+                Some((fx, fy, fw, fh, fc)) => root.relative().child(
+                    div()
+                        .absolute()
+                        .left(px(fx))
+                        .top(px(fy))
+                        .w(px(fw))
+                        .h(px(fh))
+                        .rounded(px(FILL_RADIUS_PX))
+                        .bg(rgba(fc)),
+                ),
+                None => root,
+            }
+        };
         if full {
             // FULL muse row (MprisWidget.qml fullRow): vinyl disc,
             // 24-band centred waveform, transport mark — 144px core
@@ -944,33 +1007,35 @@ impl Render for BarMediaView {
             };
             return attach_wheel_skip(
                 attach_panel_toggle(
-                    div()
-                        .size_full()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(7.0))
-                        .child(
-                            div()
-                                .w(px(18.0))
-                                .h(px(18.0))
-                                .rounded(px(9.0))
-                                .border_1()
-                                .border_color(rgba(accent))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .w(px(3.0))
-                                        .h(px(3.0))
-                                        .rounded(px(1.5))
-                                        .bg(rgba(accent)),
-                                ),
-                        )
-                        .child(wave)
-                        .child(mark),
+                    fill_div(
+                        div()
+                            .size_full()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(7.0))
+                            .child(
+                                div()
+                                    .w(px(18.0))
+                                    .h(px(18.0))
+                                    .rounded(px(9.0))
+                                    .border_1()
+                                    .border_color(rgba(accent))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        div()
+                                            .w(px(3.0))
+                                            .h(px(3.0))
+                                            .rounded(px(1.5))
+                                            .bg(rgba(accent)),
+                                    ),
+                            )
+                            .child(wave)
+                            .child(mark),
+                    ),
                     cx,
                 ),
                 cx,
@@ -992,60 +1057,62 @@ impl Render for BarMediaView {
         // the QML music panel through the daemon relay.
         attach_wheel_skip(
             attach_panel_toggle(
-                div()
-                    .size_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(ROW_SPACING_PX))
-                    .child(transport_glyph(cx, GLYPH_PREV, prev_color, "previous"))
-                    .child(transport_glyph(cx, toggle_glyph, accent, "toggle-playing"))
-                    .child(transport_glyph(cx, GLYPH_NEXT, next_color, "next"))
-                    .child(
-                        div()
-                            .w(px(clip_px))
-                            .overflow_hidden()
-                            .cursor_pointer()
-                            .child(
-                                div()
-                                    // x is <= 0 while scrolling (QML text x): a
-                                    // negative margin shifts the text left inside
-                                    // the clip. (-x shifted it right, blanking the
-                                    // clip for the whole scroll phase.)
-                                    .ml(px(x))
-                                    .whitespace_nowrap()
-                                    .font(mono_font(FontWeight::NORMAL))
-                                    .text_size(px(TITLE_PX))
-                                    .text_color(rgba(content))
-                                    .child(label),
-                            ),
-                    )
-                    .child(
-                        // EQ bars at QML x positions (1.5 + index*5, 3px
-                        // wide, 14px box), panel-clickable like QML.
-                        div()
-                            .relative()
-                            .w(px(EQ_BOX_W))
-                            .h(px(14.0))
-                            .cursor_pointer()
-                            .children(
-                                bands
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(i, b)| {
-                                        div()
-                                            .absolute()
-                                            .left(px(1.5 + i as f32 * 5.0))
-                                            .bottom(px(0.0))
-                                            .w(px(3.0))
-                                            .h(px((b * 13.0).max(2.0)))
-                                            .rounded(px(1.5))
-                                            .bg(rgba(accent))
-                                    })
-                                    .collect::<Vec<_>>(),
-                            ),
-                    ),
+                fill_div(
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(ROW_SPACING_PX))
+                        .child(transport_glyph(cx, GLYPH_PREV, prev_color, "previous"))
+                        .child(transport_glyph(cx, toggle_glyph, accent, "toggle-playing"))
+                        .child(transport_glyph(cx, GLYPH_NEXT, next_color, "next"))
+                        .child(
+                            div()
+                                .w(px(clip_px))
+                                .overflow_hidden()
+                                .cursor_pointer()
+                                .child(
+                                    div()
+                                        // x is <= 0 while scrolling (QML text x): a
+                                        // negative margin shifts the text left inside
+                                        // the clip. (-x shifted it right, blanking the
+                                        // clip for the whole scroll phase.)
+                                        .ml(px(x))
+                                        .whitespace_nowrap()
+                                        .font(mono_font(FontWeight::NORMAL))
+                                        .text_size(px(TITLE_PX))
+                                        .text_color(rgba(content))
+                                        .child(label),
+                                ),
+                        )
+                        .child(
+                            // EQ bars at QML x positions (1.5 + index*5, 3px
+                            // wide, 14px box), panel-clickable like QML.
+                            div()
+                                .relative()
+                                .w(px(EQ_BOX_W))
+                                .h(px(14.0))
+                                .cursor_pointer()
+                                .children(
+                                    bands
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, b)| {
+                                            div()
+                                                .absolute()
+                                                .left(px(1.5 + i as f32 * 5.0))
+                                                .bottom(px(0.0))
+                                                .w(px(3.0))
+                                                .h(px((b * 13.0).max(2.0)))
+                                                .rounded(px(1.5))
+                                                .bg(rgba(accent))
+                                        })
+                                        .collect::<Vec<_>>(),
+                                ),
+                        ),
+                ),
                 cx,
             ),
             cx,
@@ -1103,6 +1170,29 @@ mod tests {
     }
 
     #[test]
+    fn g9_fill_rect_drawn_only_with_fill_behind_contrast_content() {
+        // M3 (round 3): a G9 fill style must produce the fill rect
+        // the contrast content colour is painted on (24px high,
+        // centred, slot content width); no fill -> no rect.
+        let mut filled = BarPalette::default();
+        filled.apply_settings_frame(&json!({"qsbar": {
+            "widgetColorStyles": "G9~color01~fill~auto"
+        }}));
+        assert!(filled.widget_has_fill("G9"));
+        let rect = media_fill_rect(&filled, 205.0, 33.0, 205.0)
+            .expect("G9 fill must draw its surface behind the content");
+        assert_eq!(rect.0, 0.0);
+        assert_eq!(rect.1, 4.5, "24px fill centred in the 33px strip");
+        assert_eq!(rect.2, 205.0);
+        assert_eq!(rect.3, 24.0);
+        // The rect colour is the assigned fill QML paints
+        // (color01), and the content colour is its contrast.
+        assert_eq!(rect.4, filled.widget_fill_color("G9"));
+        let plain = BarPalette::default();
+        assert_eq!(media_fill_rect(&plain, 205.0, 33.0, 205.0), None);
+    }
+
+    #[test]
     fn bar_frame_can_prev_next_are_additive_and_deduped() {
         let mut s = BarMediaState::new();
         assert_eq!(s.can_prev, None, "unknown until a frame says otherwise");
@@ -1116,6 +1206,13 @@ mod tests {
         assert!(s.apply_bar_frame(&json!({"canNext": false, "playing": true})));
         assert_eq!(s.can_prev, Some(false));
         assert_eq!(s.can_next, Some(false));
+        // Explicit null (daemon unknown after a player switch) must
+        // withdraw a known cap back to unknown, not leave the stale
+        // Some(false) dimming in place (M2 round-3).
+        assert!(s.apply_bar_frame(&json!({"canPrev": null, "canNext": null})));
+        assert_eq!(s.can_prev, None, "null cap must withdraw to unknown");
+        assert_eq!(s.can_next, None, "null cap must withdraw to unknown");
+        assert!(!s.apply_bar_frame(&json!({"canPrev": null})));
     }
 
     #[test]

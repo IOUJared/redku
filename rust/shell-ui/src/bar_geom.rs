@@ -80,6 +80,14 @@ pub struct GeomSettings {
     pub pads: HashMap<String, i32>,
     /// Widget id -> implicit width (see `default_widths`).
     pub widths: HashMap<String, f32>,
+    /// Live tray cells in G3 (pinned items + overflow toggle) at
+    /// geometry time. Settings frames carry no tray state, so
+    /// `settings_from_frame` uses the 1-cell representative (the
+    /// overflow toggle alone); the GPUI tray window is created
+    /// wide and right-aligned to the bell, which makes the
+    /// startup count non-load-bearing for the bell (see
+    /// `slot_rects`).
+    pub tray_cells: usize,
     /// Gids in `qsbar.iconOnlyGids`.
     pub icon_only: HashSet<String>,
     pub mpris_title_width: f32,
@@ -146,27 +154,79 @@ pub struct BarSlots {
 /// `v2InlineSpacing` belongs to the outer `statusRow`, which holds
 /// only the tray row — using it here widened the modelled slot by
 /// 2px and shifted the GPUI tray window into the QML bell cell.
-pub const STATUS_TRAY_W: f32 = crate::bar_tray::TRAY_CELL_W;
 /// Created tray window width: `TRAY_MAX_CELLS` cells, right-aligned
 /// so its right edge matches the default cell's right edge (the
 /// row inside right-aligns; see `bar_tray::tray_row_x`).
 pub const STATUS_TRAY_WINDOW_W: f32 = crate::bar_tray::tray_window_width();
 
-/// Frozen G20 vitals slot width under the GPUI gate, mirrored by
-/// the derived `frozenWidth` expression in `BarSlot.qml`: the mem
-/// part is ring 16 + gap 4 + label + inset 18 and the cpu part is
-/// icon 15 + gap 4 + label + inset 18, joined by the spacing
-/// token, at the representative two-digit labels (12px mono at a
-/// 0.6em advance); icon-only drops both labels. The normal width
-/// is 136.6 (QML rounds to 137), icon-only at spacing 4 is 71.
-pub fn vitals_frozen_width(icon_only: bool, spacing: f32) -> f32 {
-    if icon_only {
-        (16.0 + 18.0) + spacing + (15.0 + 18.0)
-    } else {
-        (16.0 + 4.0 + mono_width("99 GB", 12.0, 0.0) + 18.0)
-            + spacing
-            + (15.0 + 4.0 + mono_width("99%", 12.0, 0.0) + 18.0)
-    }
+/// Live tray row width for `cells` cells (`TrayWidget.qml`
+/// `reservedWidth`): cells of `TRAY_CELL_W` joined by the cluster
+/// spacing. Zero cells reserve nothing.
+pub fn tray_row_width(cells: usize) -> f32 {
+    crate::bar_tray::row_width_for_cells(cells)
+}
+
+/// G3 status slot content width for `cells` tray cells: tray row +
+/// cluster spacing (only when a cell exists: an invisible tray
+/// slot takes no Row spacing in QML, so a 0-cell status slot is
+/// 0 + 0 + notif + 2 pads and the bell stays right-anchored) +
+/// notif cell + 2 group pads. This is the width BarSlot.qml
+/// freezes the slot to under the gate.
+pub fn status_slot_width(cells: usize) -> f32 {
+    tray_row_width(cells)
+        + if cells > 0 { STATUS_ROW_SPACING } else { 0.0 }
+        + STATUS_NOTIF_W
+        + 2.0 * STATUS_GROUP_PAD
+}
+
+/// Vitals (G20) geometry, shared with BarSlot.qml's frozen slot.
+/// Per widget (`MemoryWidget.qml` / `CpuWidget.qml`):
+/// `implicitWidth = row + 18`; mem row = 16px ring + 4px spacing +
+/// 12px mono label; cpu row = 15px icon + 4px + label. The two
+/// widgets sit in a row spaced by `v2InlineSpacing` (4). Icon-only
+/// G20 hides both labels. These constants are the component
+/// internals both sides mirror: BarSlot.qml derives its frozen
+/// width from TextMetrics over the same representative labels, so
+/// no magic total exists on either side.
+pub const VITALS_MEM_ICON_W: f32 = 16.0;
+pub const VITALS_CPU_ICON_W: f32 = 15.0;
+pub const VITALS_LABEL_GAP: f32 = 4.0;
+pub const VITALS_WIDGET_PAD: f32 = 18.0;
+pub const VITALS_ROW_SPACING: f32 = 4.0;
+/// Representative labels the frozen slot is sized for: the widest
+/// realistic live labels (`100 GB` / `100%`). Wider live labels
+/// (`1000 GB`) exceed the slot and clip inside it (BarSlot.qml
+/// `clip: true`), never drawing over the neighbouring slots.
+pub const VITALS_MEM_REP_LABEL: &str = "100 GB";
+pub const VITALS_CPU_REP_LABEL: &str = "100%";
+
+/// Live vitals content width for the given labels (labels dropped
+/// when icon-only). `vitals_slot_width` is this at the
+/// representative labels.
+pub fn vitals_content_width(icon_only: bool, mem_label: &str, cpu_label: &str) -> f32 {
+    let mem = VITALS_MEM_ICON_W
+        + if icon_only {
+            0.0
+        } else {
+            VITALS_LABEL_GAP + mono_width(mem_label, 12.0, 0.0)
+        }
+        + VITALS_WIDGET_PAD;
+    let cpu = VITALS_CPU_ICON_W
+        + if icon_only {
+            0.0
+        } else {
+            VITALS_LABEL_GAP + mono_width(cpu_label, 12.0, 0.0)
+        }
+        + VITALS_WIDGET_PAD;
+    mem + VITALS_ROW_SPACING + cpu
+}
+
+/// The frozen G20 slot width shared with BarSlot.qml under the
+/// gate: `vitals_content_width` at the representative labels (151
+/// normal, 71 icon-only, at any barScale: scale moves only the
+/// strip height in both models).
+pub fn vitals_slot_width(icon_only: bool) -> f32 {
+    vitals_content_width(icon_only, VITALS_MEM_REP_LABEL, VITALS_CPU_REP_LABEL)
 }
 pub const STATUS_NOTIF_W: f32 = 26.0;
 pub const STATUS_ROW_SPACING: f32 = 2.0;
@@ -380,14 +440,21 @@ pub fn slot_rects(display_w: f32, display_h: f32, s: &GeomSettings) -> Option<Ba
             // left of the bell (notif below is computed from the
             // cell, not the window).
             let cell_x = sl.x + s.pad_of("G3") as f32 + STATUS_GROUP_PAD;
+            let tray_w = tray_row_width(s.tray_cells);
             let tray = SlotRect {
-                x: cell_x - (STATUS_TRAY_WINDOW_W - STATUS_TRAY_W),
+                x: cell_x + tray_w - STATUS_TRAY_WINDOW_W,
                 y: island_y,
                 width: STATUS_TRAY_WINDOW_W,
                 height: strip_h,
             };
             let notif = SlotRect {
-                x: cell_x + STATUS_TRAY_W + STATUS_ROW_SPACING,
+                x: cell_x
+                    + tray_w
+                    + if s.tray_cells > 0 {
+                        STATUS_ROW_SPACING
+                    } else {
+                        0.0
+                    },
                 y: island_y,
                 width: STATUS_NOTIF_W,
                 height: strip_h,
@@ -491,25 +558,28 @@ pub fn default_widths(s: &GeomSettings) -> HashMap<String, f32> {
         15.0 + 4.0 + 88.0 + 4.0 + 16.0 + 18.0
     };
     w.insert("network".to_string(), network);
-    // Status group: tray row allocated at one 22px cell (a single
-    // pinned icon or the overflow toggle; GPUI windows do not
-    // resize, so further pinned items clip at the window edge),
-    // notif 26, 4 spacing, 2*5 group padding.
+    // Status group: the shared tray model for the live cell count
+    // (startup representative: one overflow cell; the tray window
+    // is right-aligned to the bell, so later pin changes need no
+    // resize; see slot_rects).
     w.insert(
         "status".to_string(),
         if s.is_visible("status") {
-            STATUS_TRAY_W + STATUS_ROW_SPACING + STATUS_NOTIF_W + 2.0 * STATUS_GROUP_PAD
+            status_slot_width(s.tray_cells)
         } else {
             0.0
         },
     );
-    // Vitals: the frozen width (`vitals_frozen_width`, mirrored by
-    // BarSlot.qml under the gate) so fixed GPUI windows right of
-    // the slot cannot walk into the QML bell on a digit flip.
+    // Vitals: the shared frozen slot (representative `100 GB` /
+    // `100%` labels, icon-only drops them). Under the gate
+    // BarSlot.qml freezes the G20 slot to this same width, so the
+    // fixed GPUI tray/battery windows right of the drift cannot
+    // walk into the QML bell when a digit count flips, and wider
+    // live labels clip inside the slot instead of overflowing it.
     let vitals = if !s.is_visible("vitals") {
         0.0
     } else {
-        vitals_frozen_width(icon_only("G20"), 4.0)
+        vitals_slot_width(icon_only("G20"))
     };
     w.insert("vitals".to_string(), vitals);
     // Quick group: three 22px cells + 2px cluster spacing + 2*5 pad.
@@ -619,6 +689,11 @@ pub fn settings_from_frame(
         seps: str_list(get("barSeps")).into_iter().collect(),
         pads,
         widths: HashMap::new(),
+        // No tray state rides the settings frame: start from the
+        // one-cell representative (overflow toggle alone). The tray
+        // window's right-edge alignment makes this non-load-bearing
+        // for the bell once pins change (see slot_rects).
+        tray_cells: 1,
         icon_only: str_list(get("iconOnlyGids")).into_iter().collect(),
         mpris_title_width: {
             let n = get("mprisTitleWidth")
@@ -729,7 +804,7 @@ mod tests {
             ("bluetooth", 32.0),
             ("network", 33.0),
             ("status", 60.0),
-            ("vitals", 137.0),
+            ("vitals", 151.0),
             ("quick", 0.0),
             ("power", 0.0),
             ("layout", 0.0),
@@ -772,6 +847,7 @@ mod tests {
                 .collect(),
             pads: HashMap::new(),
             widths,
+            tray_cells: 1,
             icon_only: ["G15", "G11"].iter().map(|s| s.to_string()).collect(),
             mpris_title_width: 116.0,
             mpris_full: false,
@@ -804,16 +880,16 @@ mod tests {
         // (rig clock ink starts 1228, divider at 1387).
         // Right: slots media205, storage59+15, bluetooth32,
         // network33+15, status60 (tray cell 22 + 2 cluster spacing
-        // + notif 26 + 2*5 group pads), vitals137 (frozen under the
-        // gate in QML to the default_widths representative labels)
-        // = 556 + 5*6 spacing = 586; row x = 2560-5-586 = 1969,
-        // media first at 1969. Inside the status slot (x 2352):
-        // tray window right edge at the +5-pad cell end (2357+22
-        // =2379; window 142 wide starting 2237, row right-aligned
+        // + notif 26 + 2*5 group pads), vitals151 (frozen under the
+        // gate in QML to vitals_slot_width's representative labels)
+        // = 570 + 5*6 spacing = 600; row x = 2560-5-600 = 1955,
+        // media first at 1955. Inside the status slot (x 2338):
+        // tray window right edge at the +5-pad cell end (2343+22
+        // =2365; window 142 wide starting 2223, row right-aligned
         // inside it), notif cell after the 2px cluster spacing
-        // (2381, width 26); the
+        // (2367, width 26); the
         // battery cell (36) sits one spacing left of the status
-        // slot at 2310. Tray and notif cells share no pixels.
+        // slot at 2296. Tray and notif cells share no pixels.
         let s = slot_rects(2560.0, 1440.0, &user_settings()).expect("stretch shell");
         assert_eq!(s.strip_h, 33.0);
         assert_eq!(s.gap_lead, 0.0);
@@ -838,7 +914,7 @@ mod tests {
         assert_eq!(
             s.media,
             Some(SlotRect {
-                x: 1969.0,
+                x: 1955.0,
                 y: 0.0,
                 width: 205.0,
                 height: 33.0
@@ -847,7 +923,7 @@ mod tests {
         assert_eq!(
             s.tray,
             Some(SlotRect {
-                x: 2237.0,
+                x: 2223.0,
                 y: 0.0,
                 width: 142.0,
                 height: 33.0
@@ -856,7 +932,7 @@ mod tests {
         assert_eq!(
             s.battery,
             Some(SlotRect {
-                x: 2310.0,
+                x: 2296.0,
                 y: 0.0,
                 width: 36.0,
                 height: 33.0
@@ -868,7 +944,7 @@ mod tests {
         assert_eq!(
             s.notif,
             Some(SlotRect {
-                x: 2381.0,
+                x: 2367.0,
                 y: 0.0,
                 width: 26.0,
                 height: 33.0
@@ -901,10 +977,10 @@ mod tests {
         assert_eq!(s.battery.expect("battery").y, 1407.0);
         assert_eq!(
             s.tray.expect("tray").x + s.tray.expect("tray").width,
-            2379.0,
+            2365.0,
             "window right edge stays at the default cell end"
         );
-        assert_eq!(s.notif.expect("notif").x, 2381.0);
+        assert_eq!(s.notif.expect("notif").x, 2367.0);
     }
 
     #[test]
@@ -921,7 +997,7 @@ mod tests {
         assert_eq!(s.workspaces.expect("ws").y, 1403.0);
         assert_eq!(s.clock.expect("clock").y, 1403.0);
         assert_eq!(s.media.expect("media").y, 1403.0);
-        assert_eq!(s.media.expect("media").x, 1969.0);
+        assert_eq!(s.media.expect("media").x, 1955.0);
         // Second-config non-overlap: bottom bar, scale 1.5 below.
         let tray = s.tray.expect("tray");
         let notif = s.notif.expect("notif");
@@ -1009,45 +1085,156 @@ mod tests {
         assert_eq!(widths["media"], 205.0);
         assert_eq!(widths["workspaces"], 265.0);
         // Frozen status/vitals widths (BarSlot.qml freezes the same
-        // numbers under the gate so fixed GPUI windows cannot drift
-        // into the QML bell): status 22+2+26+2*5, vitals from the
-        // representative two-digit labels.
+        // shared-model widths under the gate so fixed GPUI windows
+        // cannot drift into the QML bell): status 22+2+26+2*5,
+        // vitals from the `100 GB`/`100%` representative labels.
         assert_eq!(widths["status"], 60.0);
+        assert_eq!(widths["vitals"], vitals_slot_width(false));
         assert!(
-            (widths["vitals"] - 136.6).abs() < 0.01,
+            (widths["vitals"] - 151.0).abs() < 0.01,
             "{}",
             widths["vitals"]
         );
     }
 
+    // ── Round-3: shared vitals/tray model (builder-2 port) ──
+
+    /// The QML vitals slot width, recomputed from the QML sources
+    /// alone (MemoryWidget/CpuWidget constants + representative
+    /// labels at 12px mono, 0.6em advance): this is the width
+    /// BarSlot.qml's frozen expression materialises, independent
+    /// of the Rust model.
+    fn qml_vitals_width(icon_only: bool) -> f32 {
+        let label = |s: &str| s.chars().count() as f32 * 12.0 * 0.6;
+        let mem =
+            16.0 + if icon_only {
+                0.0
+            } else {
+                4.0 + label("100 GB")
+            } + 18.0;
+        let cpu = 15.0 + if icon_only { 0.0 } else { 4.0 + label("100%") } + 18.0;
+        mem + 4.0 + cpu
+    }
+
+    /// The QML tray row width for a live cell count
+    /// (TrayWidget.qml `reservedWidth`): cells of
+    /// v2ActionIconCellWidth (22) joined by v2IconClusterSpacing (2).
+    fn qml_tray_row_width(cells: usize) -> f32 {
+        if cells == 0 {
+            0.0
+        } else {
+            cells as f32 * 22.0 + (cells - 1) as f32 * 2.0
+        }
+    }
+
     #[test]
-    fn vitals_frozen_width_matches_qml_derivation() {
-        // BarSlot.qml frozenWidth mirrors this helper exactly:
-        // normal 136.6 (QML rounds to 137), icon-only 71.
-        assert!((vitals_frozen_width(false, 4.0) - 136.6).abs() < 0.01);
-        assert_eq!(vitals_frozen_width(true, 4.0), 71.0);
-        assert_eq!(
-            vitals_frozen_width(true, 2.0),
-            69.0,
-            "spacing token flows through"
+    fn vitals_shared_model_matches_qml_for_normal_and_icon_only() {
+        assert_eq!(vitals_slot_width(false), 151.0);
+        assert_eq!(vitals_slot_width(true), 71.0);
+        assert_eq!(vitals_slot_width(false), qml_vitals_width(false));
+        assert_eq!(vitals_slot_width(true), qml_vitals_width(true));
+        let mut cfg = user_settings();
+        assert_eq!(default_widths(&cfg)["vitals"], vitals_slot_width(false));
+        cfg.icon_only.insert("G20".to_string());
+        assert_eq!(default_widths(&cfg)["vitals"], vitals_slot_width(true));
+        // barScale scales only the strip height in QML and in
+        // bar_geom, so widths are scale-invariant.
+        let mut scaled = user_settings();
+        scaled.scale = 1.5;
+        assert_eq!(default_widths(&scaled)["vitals"], vitals_slot_width(false));
+        assert_eq!(default_widths(&scaled)["status"], status_slot_width(1));
+    }
+
+    #[test]
+    fn vitals_wide_labels_clip_inside_the_frozen_slot() {
+        let wide = vitals_content_width(false, "1000 GB", "100%");
+        let slot = vitals_slot_width(false);
+        assert!(wide > slot, "wide {wide} must exceed slot {slot}");
+        assert_eq!(vitals_content_width(false, "100 GB", "100%"), slot);
+        let short = vitals_content_width(false, "9 GB", "5%");
+        assert!(short < slot);
+    }
+
+    #[test]
+    fn tray_cells_goldens_disjoint_for_0_1_2_3_cells() {
+        // M2 (round 3): for every live pinned-cell count the
+        // materialised QML status width (reservedWidth + spacing
+        // only when a cell exists + notif + group pads) equals the
+        // GPUI model, tray and bell rects share no pixels, and the
+        // bell stays right-anchored (its right edge is invariant
+        // across cell counts because the right lane is right-aligned
+        // and vitals is frozen).
+        for cells in [0usize, 1, 2, 3] {
+            let mut cfg = user_settings();
+            cfg.tray_cells = cells;
+            cfg.widths = default_widths(&cfg);
+            let qml_status =
+                qml_tray_row_width(cells) + if cells > 0 { 2.0 } else { 0.0 } + 26.0 + 2.0 * 5.0;
+            assert_eq!(
+                cfg.widths["status"], qml_status,
+                "cells={cells}: model status width must equal QML frozen width"
+            );
+            assert_eq!(tray_row_width(cells), qml_tray_row_width(cells));
+            let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
+            let tray = s.tray.expect("tray rect");
+            let notif = s.notif.expect("notif rect");
+            // Logical row rect: the row right-aligns in the wide
+            // tray window, so its right edge is the window's.
+            let row_right = tray.x + tray.width;
+            let row_left = row_right - qml_tray_row_width(cells);
+            assert!(
+                row_left + qml_tray_row_width(cells) <= notif.x,
+                "cells={cells}: tray row overlaps bell {notif:?}"
+            );
+            let gap = if cells > 0 { 2.0 } else { 0.0 };
+            assert_eq!(notif.x - row_right, gap, "cells={cells}");
+            let vitals_w = cfg.widths["vitals"].round();
+            assert_eq!(
+                notif.x + notif.width + 5.0 + 6.0 + vitals_w,
+                2555.0,
+                "cells={cells}: bell must stay anchored as pins change"
+            );
+        }
+    }
+
+    #[test]
+    fn golden_icon_only_and_scale15_keep_tray_bell_disjoint() {
+        let mut cfg = user_settings();
+        cfg.top = false;
+        cfg.gap_bottom = 4;
+        cfg.scale = 1.5;
+        cfg.icon_only.insert("G20".to_string());
+        cfg.widths = default_widths(&cfg);
+        assert_eq!(cfg.widths["vitals"], 71.0);
+        let s = slot_rects(2560.0, 1440.0, &cfg).expect("stretch shell");
+        assert_eq!(s.strip_h, 50.0);
+        let tray = s.tray.expect("tray");
+        let notif = s.notif.expect("notif");
+        let row_right = tray.x + tray.width;
+        assert!(
+            row_right <= notif.x,
+            "tray window {tray:?} overlaps bell {notif:?}"
         );
+        assert_eq!(notif.x - row_right, 2.0);
+        assert_eq!(tray.y, 1386.0);
+        assert_eq!(notif.y, 1386.0);
     }
 
     #[test]
     fn tray_window_right_edge_aligns_with_default_cell() {
         // M4: window is TRAY_MAX_CELLS wide, right edge where the
-        // 22px default cell's right edge was (2357+22=2379); the
+        // 22px default cell's right edge was (2343+22=2365); the
         // row right-aligns in it, so 0/1/2 pinned rows all end at
-        // 2379, one cluster spacing left of the bell at 2381.
+        // 2365, one cluster spacing left of the bell at 2367.
         let s = slot_rects(2560.0, 1440.0, &user_settings()).expect("stretch shell");
         let tray = s.tray.expect("tray");
         let notif = s.notif.expect("notif");
-        assert_eq!(tray.x + tray.width, 2379.0);
-        assert_eq!(notif.x, 2381.0);
+        assert_eq!(tray.x + tray.width, 2365.0);
+        assert_eq!(notif.x, 2367.0);
         assert_eq!(notif.x - (tray.x + tray.width), 2.0);
         for row_w in [22.0f32, 46.0, 70.0] {
             let row_x = tray.x + crate::bar_tray::tray_row_x(tray.width, row_w);
-            assert_eq!(row_x + row_w, 2379.0, "row {row_w} right edge");
+            assert_eq!(row_x + row_w, 2365.0, "row {row_w} right edge");
             assert!(row_x + row_w <= notif.x, "row never under bell");
         }
     }

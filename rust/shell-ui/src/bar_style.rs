@@ -273,6 +273,20 @@ impl BarPalette {
         }
     }
 
+    /// `Theme.widgetFillColor(gid)`: the assigned fill colour when
+    /// the widget has a fill, else transparent. The GPUI segments
+    /// draw this behind their contrast content because QML
+    /// suppresses the BarSlot fill surface for `gpuiReserved`
+    /// slots (G2/G9) under the gate: porting only the content
+    /// colour left dark-on-dark text for filled widgets (M3).
+    pub fn widget_fill_color(&self, gid: &str) -> u32 {
+        if self.widget_has_fill(gid) {
+            self.assigned_color(gid)
+        } else {
+            0
+        }
+    }
+
     /// `Theme.widgetContentColor(gid, fallback)`: contrast colour
     /// on the assigned fill, else the caller's fallback.
     pub fn content_color(&self, gid: &str, fallback: u32) -> u32 {
@@ -700,12 +714,21 @@ mod tests {
         assert!(p.widget_has_fill("G9"));
         assert_eq!(p.content_color("G9", p.ink), p.paper);
         assert_eq!(p.accent_color("G9", p.paper), p.paper);
+        // M3: the fill colour the content is contrasted against.
+        // color01 resolved from named primary #ffffff.
+        assert_eq!(p.widget_fill_color("G9"), 0xffffffff);
+        assert_eq!(
+            p.widget_fill_color("G2"),
+            0x658594ff,
+            "G2 fill = color04 base"
+        );
         assert_eq!(
             p.content_color("G2", p.seal()),
             p.ink,
             "tone foreground -> ink"
         );
         assert_eq!(p.content_color("G8", p.ink), p.ink, "no style -> fallback");
+        assert_eq!(p.widget_fill_color("G8"), 0, "no fill -> transparent");
         // Invalid entries dropped: G20 (out of G1..G19), bad tone.
         let mut q = BarPalette::default();
         q.apply_settings_frame(&json!({"qsbar": {
