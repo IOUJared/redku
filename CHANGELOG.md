@@ -51,6 +51,13 @@ with upstream in git; this file starts at the fork.
   the daemon. cava runs only while something plays.
 - The Hub keeps its pages prebuilt but holds no daemon subscriptions while
   it is hidden.
+- The GPUI bar matches the QML qsbar in look and function: previous/
+  play-pause/next transport glyphs act on the same player the title shows
+  and the title opens the QML music panel, bar text uses JetBrainsMono
+  Nerd Font with the QML sizes and the wallpaper/widget palette, pinned
+  tray items stay in their own cell clear of the notification bell, and
+  geometry is shared with the QML layout (zero- or multi-item trays,
+  icon-only vitals, scale and bottom-bar configs).
 
 ### Fixed
 - The shell daemon no longer spins two cores re-reading power-supply
@@ -65,6 +72,11 @@ with upstream in git; this file starts at the fork.
   without a backlight.
 - The night-light watcher no longer wakes every 2 s: it follows its
   state files with inotify and the backend process with a pidfd.
+- The notification bell no longer shares the bar's tray cell: the QML
+  slot reserves a minimum tray cell and the GPUI tray row aligns to it.
+- Changing the wallpaper or theme (from the daemon, Hub or an external
+  writer) now recolours the GPUI bar immediately; the daemon watches the
+  palette files and republishes the settings frame.
 
 ## 0.1.0
 

@@ -483,7 +483,15 @@ GPUI bar is the default after the 2026-12-20 request; `REDKU_SHELL_UI_BAR=0`
 in the daemon env (or `bar` in performance.json `disabledComponents`)
 returns the QML bar. Its steady playing cost is close to the tuned QML
 bar's (2.3 to 2.5% vs 1.8 to 3.0%), so keep measuring before changing the
-default again.
+default again. Bar parity pass (same day, gauntlet run
+`20261220-170431`): media transport glyphs and panel click through the
+daemon `music.transport`/`music.panel` relays (request semantics for
+one-shot verbs, toggle for panels), `bar_style.rs` resolves the QML
+palette chain (named theme, wallpaper `colors.json`, base, widget fills,
+seal) and the JetBrainsMono Nerd Font tokens, `bar_geom.rs` shares the
+vitals/tray/status slot model with `BarSlot.qml` (minimum one tray cell,
+TextMetrics vitals at 100 GB/100%), and `settings.rs` watches the palette
+files so any writer (including hub-backend) refreshes the GPUI bar.
 
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,
