@@ -118,6 +118,9 @@ build() {
     unset CFLAGS CXXFLAGS LDFLAGS
     export CARGO_NET_OFFLINE=true
     export CARGO_TARGET_DIR="$srcdir/cargo-target"
+    # The project config keeps intermediate artifacts in the user's Cargo
+    # home; makepkg builds stay inside $srcdir like every other source.
+    export CARGO_BUILD_BUILD_DIR="$srcdir/cargo-build"
     cargo build --release --locked --offline \
       -p redku -p redku-hub-backend -p redku-shell -p redku-wm-hyprland \
       -p redku-palette-bridge -p redku-hub-ui -p redku-host -p redku-shell-ui
@@ -141,6 +144,7 @@ check() {
     unset CFLAGS CXXFLAGS LDFLAGS
     export CARGO_NET_OFFLINE=true
     export CARGO_TARGET_DIR="$srcdir/cargo-target"
+    export CARGO_BUILD_BUILD_DIR="$srcdir/cargo-build"
     cargo test --workspace --locked --offline
   )
 }

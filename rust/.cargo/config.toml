@@ -3,3 +3,10 @@ replace-with = "vendored-sources"
 
 [source.vendored-sources]
 directory = "vendor"
+
+[build]
+# Keep intermediate artifacts (deps, incremental, build scripts) out of the
+# checkout and worktrees; final binaries stay in rust/target. Per-workspace
+# path hash keeps parallel worktrees from clobbering each other's cache.
+# Clear it with: rm -rf "${CARGO_HOME:-$HOME/.cargo}/redku/build"
+build-dir = "{cargo-cache-home}/redku/build/{workspace-path-hash}"

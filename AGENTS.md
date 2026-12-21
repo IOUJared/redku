@@ -175,6 +175,18 @@ parity gate; only then does the binary cut over (packaging `build()`/
 | Format check | `cargo fmt --all --check` |
 | Build | `cargo build --workspace` |
 
+`rust/.cargo/config.toml` sets `build.build-dir` to
+`${CARGO_HOME:-$HOME/.cargo}/redku/build/<workspace-path-hash>` so the
+large intermediate artifacts (deps, incremental, build scripts) stay out
+of the checkout and each worktree; final binaries remain in
+`rust/target/release` for `deploy.sh` and the package. `cargo clean`
+removes both; `PKGBUILD` overrides it with `CARGO_BUILD_BUILD_DIR` to
+keep makepkg builds inside `$srcdir`. The release profile already
+applies the safe min-sized-rust settings (`strip = "symbols"`,
+`lto = "thin"`, `codegen-units = 1`); `opt-level = "z"` and
+`panic = "abort"` are deliberately not set (desktop CPU performance and
+normal crash handling).
+
 Status: `redku-i18n` and `redku-palette-bridge` are ported with parity
 tests (including the inotify ancestor-recovery cases). Known cosmetic
 wire diffs vs Go: no `Date:` header, explicit `Connection: close`, and
