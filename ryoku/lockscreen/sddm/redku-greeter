@@ -105,7 +105,13 @@ pick_weston_args() {
   if [ -n "$selected_card" ]; then
     selected_path="$drm_root/$selected_card"
     weston_args+=("--drm-device=$selected_card")
-    if ! card_has_render "$selected_path"; then
+    if [ "${force_pixman:-0}" = 1 ]; then
+      # A previous attempt died enabling outputs (weston 16's GL renderer can
+      # pick another GPU's EGL device than the KMS card, and the cross-GPU
+      # dmabuf import then fails every output). The login screen needs no GPU
+      # rendering, so retry on the pixman software renderer.
+      weston_args+=("--renderer=pixman")
+    elif ! card_has_render "$selected_path"; then
       weston_args+=("--renderer=pixman")
     elif card_has_connected "$selected_card" 1 &&
       [ "$(cat "$selected_path/device/vendor" 2>/dev/null)" = "0x10de" ]; then
@@ -459,6 +465,7 @@ report_death() {
 retry_limit="${REDKU_GREETER_RETRY_LIMIT:-10}"
 attempt=0
 delay=1
+force_pixman=0
 while :; do
   attempt=$(( attempt + 1 ))
   compose_and_start "$@"
@@ -466,6 +473,9 @@ while :; do
   [ "$stopping" = 1 ] && exit "$status"
   report_death "$attempt" "$status"
   [ "$attempt" -ge "$retry_limit" ] && exit "$status"
+  # First failure may be the GL renderer's device pick, not the card: one
+  # retry on pixman before repeating the same attempt verbatim.
+  force_pixman=1
   pause "$delay"
   [ "$stopping" = 1 ] && exit 0
   delay=$(( delay * 2 ))

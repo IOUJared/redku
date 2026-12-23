@@ -99,6 +99,10 @@ grep -q 'weston exited with status 1 (attempt 1, card none): fatal: no DRM devic
 grep -q 'weston exited with status 1 (attempt 2, card card0): fatal: failed to create compositor backend' "$tmp/run/logger" ||
   fail "the second report does not name the re-chosen card: $(sed -n 2p "$tmp/run/logger")"
 grep -q -- '--drm-device=card0' <(sed -n 2p "$tmp/run/args") || fail "the first retry did not re-choose the card"
+grep -q -- '--renderer=pixman' <(sed -n 2p "$tmp/run/args") ||
+  fail "the first retry did not fall back to the pixman renderer: $(sed -n 2p "$tmp/run/args")"
+grep -q -- '--renderer=pixman' <(sed -n 3p "$tmp/run/args") ||
+  fail "later retries did not stay on the pixman renderer: $(sed -n 3p "$tmp/run/args")"
 grep -q -- '-t redku-greeter -p daemon.err' "$tmp/run/logger" || fail "reports do not go to the system log under the redku-greeter tag"
 kill -0 "$wrapper" 2>/dev/null || fail "the wrapper exited while weston was still running"
 kill -TERM "$wrapper"
