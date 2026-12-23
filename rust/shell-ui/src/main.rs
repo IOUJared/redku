@@ -21,7 +21,7 @@
 //! volume changes only appear once the daemon republishes (its audio
 //! verbs and preview requests do; a watcher lands with cutover).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -3625,6 +3625,19 @@ fn bar_layer_margins(
     }
 }
 
+/// Offscreen margins for a fullscreen-covered segment: shift the
+/// window fully past its anchored edge (negative margin on that
+/// edge by height + 16). Desktop compositing is untouched; only the
+/// fullscreen case moves.
+fn bar_hidden_margins(r: bar_geom::SlotRect, top: bool) -> (Pixels, Pixels, Pixels, Pixels) {
+    let off = px(-(r.height + 16.0));
+    if top {
+        (off, px(0.0), px(0.0), px(r.x))
+    } else {
+        (px(0.0), px(0.0), off, px(r.x))
+    }
+}
+
 /// One GPUI bar segment kind (a `redku-bar-*` layer window).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BarSegment {
@@ -3658,6 +3671,11 @@ struct BarWindowEntry {
     segment: BarSegment,
     handle: Rc<RefCell<Option<gpui::AnyWindowHandle>>>,
     applied: Rc<RefCell<Option<bar_geom::SlotRect>>>,
+    /// True while a fullscreen window covers this entry's output:
+    /// the segment is parked offscreen by layer margin (the segment
+    /// windows ride the overlay layer, above fullscreen windows, so
+    /// without this they peek over fullscreen apps).
+    hidden: Rc<Cell<bool>>,
 }
 
 type BarWindows = Rc<RefCell<Vec<BarWindowEntry>>>;
@@ -3687,6 +3705,86 @@ fn spawn_bar_anchors_gated(enabled: bool, wake: &WakeHub) -> Option<mpsc::Receiv
 /// current display matches a screen in the frame, move/resize
 /// the layer window to its live QML rect. Segments absent from
 /// the frame keep their current placement.
+/// Fold one wm frame into the output-name -> origin map and return
+/// the set of outputs with an active fullscreen workspace, when the
+/// frame carried workspaces. Partial frames (outputs only) update
+/// the map and return None.
+fn fullscreen_outputs_from_frame(
+    frame: &Value,
+    outputs: &mut std::collections::HashMap<String, (f32, f32)>,
+) -> Option<std::collections::HashSet<String>> {
+    if let Some(list) = frame.get("outputs").and_then(Value::as_array) {
+        outputs.clear();
+        for output in list {
+            let (Some(name), Some(x), Some(y)) = (
+                output.get("name").and_then(Value::as_str),
+                output.get("x").and_then(Value::as_f64),
+                output.get("y").and_then(Value::as_f64),
+            ) else {
+                continue;
+            };
+            outputs.insert(name.to_string(), (x as f32, y as f32));
+        }
+    }
+    let workspaces = frame.get("workspaces").and_then(Value::as_array)?;
+    Some(
+        workspaces
+            .iter()
+            .filter(|ws| {
+                ws.get("fullscreen").and_then(Value::as_bool) == Some(true)
+                    && ws.get("active").and_then(Value::as_bool) == Some(true)
+            })
+            .filter_map(|ws| ws.get("output").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+/// Park or restore every segment window whose output's fullscreen
+/// state flipped: hidden segments shift offscreen by layer margin,
+/// visible ones move back to their applied rect's margins.
+fn apply_bar_fullscreen(
+    windows: &BarWindows,
+    fullscreen: &std::collections::HashSet<String>,
+    outputs: &std::collections::HashMap<String, (f32, f32)>,
+    cx: &mut gpui::AsyncApp,
+) {
+    let mut moves: Vec<BarMove> = Vec::new();
+    {
+        let windows = windows.borrow();
+        for entry in windows.iter() {
+            let hidden_now = outputs
+                .iter()
+                .any(|(name, origin)| *origin == entry.origin && fullscreen.contains(name));
+            if hidden_now == entry.hidden.get() {
+                continue;
+            }
+            let (Some(&rect), Some(handle)) =
+                (entry.applied.borrow().as_ref(), *entry.handle.borrow())
+            else {
+                continue;
+            };
+            entry.hidden.set(hidden_now);
+            let margin = if hidden_now {
+                bar_hidden_margins(rect, entry.top)
+            } else {
+                bar_layer_margins(rect, entry.size.1, entry.top)
+            };
+            moves.push((handle, margin, None));
+        }
+    }
+    if moves.is_empty() {
+        return;
+    }
+    cx.update(|app| {
+        for (handle, margin, _size) in moves {
+            let _ = handle.update(app, |_view, window: &mut Window, _cx| {
+                window.set_layer_margin(margin);
+            });
+        }
+    });
+}
+
 fn apply_bar_anchors(windows: &BarWindows, frame: &Value, cx: &mut gpui::AsyncApp) {
     let mut moves: Vec<BarMove> = Vec::new();
     {
@@ -3713,7 +3811,12 @@ fn apply_bar_anchors(windows: &BarWindows, frame: &Value, cx: &mut gpui::AsyncAp
                 Some(o) if o.width == rect.width && o.height == rect.height => None,
                 _ => Some(Size::new(px(rect.width), px(rect.height))),
             };
-            moves.push((handle, bar_layer_margins(rect, entry.size.1, top), resize));
+            let margin = if entry.hidden.get() {
+                bar_hidden_margins(rect, top)
+            } else {
+                bar_layer_margins(rect, entry.size.1, top)
+            };
+            moves.push((handle, margin, resize));
         }
     }
     if moves.is_empty() {
@@ -4119,6 +4222,7 @@ fn main() {
                     segment: BarSegment::Media,
                     handle: handle_slot,
                     applied,
+                    hidden: Rc::new(Cell::new(false)),
                 });
             }
         }
@@ -4214,6 +4318,7 @@ fn main() {
                     segment: BarSegment::Workspaces,
                     handle: handle_slot,
                     applied,
+                    hidden: Rc::new(Cell::new(false)),
                 });
                 let clock_state = bar_clock_state.clone();
                 let clock_settings_rx = bar_clock_settings_rx.clone();
@@ -4277,6 +4382,7 @@ fn main() {
                     segment: BarSegment::Clock,
                     handle: handle_slot,
                     applied,
+                    hidden: Rc::new(Cell::new(false)),
                 });
             }
         }
@@ -4358,6 +4464,7 @@ fn main() {
                     segment: BarSegment::Tray,
                     handle: handle_slot,
                     applied,
+                    hidden: Rc::new(Cell::new(false)),
                 });
                 let battery_state = bar_battery_state.clone();
                 let battery_rx = bar_battery_rx.clone();
@@ -4424,6 +4531,7 @@ fn main() {
                     segment: BarSegment::Battery,
                     handle: handle_slot,
                     applied,
+                    hidden: Rc::new(Cell::new(false)),
                 });
             }
         }
@@ -4448,6 +4556,48 @@ fn main() {
                     }
                     for frame in &frames {
                         apply_bar_anchors(&windows, frame, cx);
+                    }
+                }
+            })
+            .detach();
+        }
+        // Fullscreen cover: the segment windows ride the overlay
+        // layer (above the QML bar they mirror), which also puts
+        // them above fullscreen windows. Park each output's segments
+        // offscreen while a fullscreen window is active there.
+        if bar::bar_enabled() {
+            let (fs_tx, fs_rx) = mpsc::channel::<Value>();
+            let fs_rx = Rc::new(std::sync::Mutex::new(fs_rx));
+            spawn_subscribe("wm", fs_tx, Some(wake_hub.clone()));
+            let windows = bar_windows.clone();
+            let mut wake = wake_hub.subscribe();
+            cx.spawn(async move |cx| {
+                use futures::StreamExt;
+                let mut outputs: std::collections::HashMap<String, (f32, f32)> =
+                    std::collections::HashMap::new();
+                let mut fullscreen: std::collections::HashSet<String> =
+                    std::collections::HashSet::new();
+                while wake.next().await.is_some() {
+                    while wake.try_recv().is_ok() {}
+                    let mut frames = Vec::new();
+                    if let Ok(rx) = fs_rx.lock() {
+                        while let Ok(frame) = rx.try_recv() {
+                            if frame != Value::Null {
+                                frames.push(frame);
+                            }
+                        }
+                    }
+                    let mut changed = false;
+                    for frame in &frames {
+                        if let Some(set) = fullscreen_outputs_from_frame(frame, &mut outputs) {
+                            if set != fullscreen {
+                                fullscreen = set;
+                                changed = true;
+                            }
+                        }
+                    }
+                    if changed {
+                        apply_bar_fullscreen(&windows, &fullscreen, &outputs, cx);
                     }
                 }
             })
@@ -7049,6 +7199,53 @@ mod tests {
         let wake = WakeHub::new();
         assert!(spawn_bar_anchors_gated(false, &wake).is_none());
         assert!(spawn_bar_anchors_gated(true, &wake).is_some());
+    }
+
+    #[test]
+    fn fullscreen_outputs_track_active_fullscreen_workspaces() {
+        let mut outputs = std::collections::HashMap::new();
+        // Outputs-only frame: map learned, no verdict.
+        let frame = json!({"outputs": [
+            {"name": "DP-1", "x": 0, "y": 0},
+            {"name": "DP-2", "x": 2560, "y": 0},
+        ]});
+        assert_eq!(fullscreen_outputs_from_frame(&frame, &mut outputs), None);
+        assert_eq!(outputs.get("DP-2"), Some(&(2560.0, 0.0)));
+
+        // Active fullscreen on DP-1 only: DP-2's fullscreen workspace
+        // is inactive (another workspace is shown there), and DP-1's
+        // second workspace is not fullscreen.
+        let frame = json!({"workspaces": [
+            {"id": "1", "output": "DP-1", "active": true, "fullscreen": true},
+            {"id": "2", "output": "DP-1", "active": false, "fullscreen": false},
+            {"id": "3", "output": "DP-2", "active": false, "fullscreen": true},
+            {"id": "4", "output": "DP-2", "active": true, "fullscreen": false},
+        ]});
+        let set = fullscreen_outputs_from_frame(&frame, &mut outputs).unwrap();
+        assert_eq!(set, std::collections::HashSet::from(["DP-1".to_string()]));
+
+        // Fullscreen exits: no active fullscreen workspace anywhere.
+        let frame = json!({"workspaces": [
+            {"id": "1", "output": "DP-1", "active": true, "fullscreen": false},
+        ]});
+        let set = fullscreen_outputs_from_frame(&frame, &mut outputs).unwrap();
+        assert!(set.is_empty());
+    }
+
+    #[test]
+    fn bar_hidden_margins_park_offscreen_on_the_anchored_edge() {
+        let rect = bar_geom::SlotRect {
+            x: 100.0,
+            y: 4.0,
+            width: 200.0,
+            height: 36.0,
+        };
+        let (top_m, right, bottom_m, left) = bar_hidden_margins(rect, true);
+        assert_eq!(top_m, px(-52.0));
+        assert_eq!((right, bottom_m, left), (px(0.0), px(0.0), px(100.0)));
+        let (top_m, right, bottom_m, left) = bar_hidden_margins(rect, false);
+        assert_eq!((top_m, right, left), (px(0.0), px(0.0), px(100.0)));
+        assert_eq!(bottom_m, px(-52.0));
     }
 
     #[test]
