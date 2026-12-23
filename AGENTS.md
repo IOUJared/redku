@@ -509,6 +509,17 @@ rects to `redku-shell-ui` (`bar_geom::anchors_slots`), which moves its
 layer windows with the vendored `Window::set_layer_margin` when the bell
 or layout shifts.
 
+Launcher responsiveness (2026-12-23): the OsdView poll parks with no
+deadline when idle, so a view-requested close that only set its pending
+flag waited for an unrelated topic frame (Escape, Enter and clicks looked
+dropped). Every one-shot surface now closes through
+`Shared::request_close`, which wakes the poll (measured 12 to 16 ms from
+Escape or Enter to unmap). The launcher re-ranks on each keystroke
+(`LauncherModel::set_query`) instead of on its 90 ms tick and keeps the
+top row selected while typing (`pinned_top`; only arrows or real pointer
+motion pick another row, which is then followed by key), Escape closes
+at once (SearchRow.qml parity), and `spawn_detached` reaps its child.
+
 `redku-host` detection slice (2026-12-11, `rewrite/rust-gpui`): a new
 `rust/host/` crate ports the dispatcher and the detection verbs (`init`,
 `pkgmgr`, `snapshots [create <desc>]`, `repo channel`), mirroring
