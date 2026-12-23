@@ -103,6 +103,21 @@ impl WakeHub {
     }
 }
 
+impl std::fmt::Debug for WakeHub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WakeHub").finish_non_exhaustive()
+    }
+}
+
+/// The one-shot surfaces whose own handlers ask OsdView to drop them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShellSurface {
+    Clipboard,
+    Launcher,
+    Power,
+    Confirm,
+}
+
 /// Reconnect delay for a daemon topic subscription. A healthy connection
 /// that drops (daemon restart) reconnects in 250 ms; repeated connect
 /// failures back off to 2 s. The previous 2 s → 30 s backoff meant a daemon
@@ -704,9 +719,38 @@ struct Shared {
     // GPUI's path-keyed asset cache never evicts, so images resolve
     // through this bounded cache instead; see thumb.rs.
     thumbs: thumb::ThumbCache,
+    // Wakes the OsdView poll loops, which park with no deadline when
+    // idle: a view-requested close must land now, not on the next
+    // unrelated topic frame.
+    poll_wake: Option<WakeHub>,
 }
 
 impl Shared {
+    /// Marks a surface closed and wakes the poll that drops its window.
+    fn request_close(&mut self, surface: ShellSurface) {
+        match surface {
+            ShellSurface::Clipboard => {
+                self.clip_open = false;
+                self.clip_close_pending = true;
+            }
+            ShellSurface::Launcher => {
+                self.launcher_open = false;
+                self.launcher_close_pending = true;
+            }
+            ShellSurface::Power => {
+                self.power_open = false;
+                self.power_close_pending = true;
+            }
+            ShellSurface::Confirm => {
+                self.confirm_open = false;
+                self.confirm_close_pending = true;
+            }
+        }
+        if let Some(wake) = &self.poll_wake {
+            wake.notify();
+        }
+    }
+
     fn arm_key(kind: OsdKind) -> &'static str {
         match kind {
             OsdKind::Volume => "volume",
@@ -2237,9 +2281,10 @@ fn load_hidden_apps() -> std::collections::HashSet<String> {
 
 /// Detached spawn with the Quickshell crash handles scrubbed
 /// (Spawn.qml semantics), so children never inherit them.
-fn spawn_detached(argv: &[String], cwd: &str) -> std::io::Result<()> {
+/// Spawns without waiting; returns the child's pid (0 for an empty argv).
+fn spawn_detached(argv: &[String], cwd: &str) -> std::io::Result<u32> {
     let Some((program, args)) = argv.split_first() else {
-        return Ok(());
+        return Ok(0);
     };
     let mut cmd = std::process::Command::new(program);
     cmd.args(args)
@@ -2258,7 +2303,14 @@ fn spawn_detached(argv: &[String], cwd: &str) -> std::io::Result<()> {
     ] {
         cmd.env_remove(var);
     }
-    cmd.spawn().map(|_| ())
+    let mut child = cmd.spawn()?;
+    let pid = child.id();
+    // Reap off the UI thread: a dropped Child stays a zombie until
+    // shell-ui exits, one per launch.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(pid)
 }
 
 /// AppLaunch.run via redku-host app (Spawn.runApp), falling back to a
@@ -3890,6 +3942,7 @@ fn main() {
     // instead of waiting for an idle timer (and secondary displays get
     // wake tokens too, not just the first view).
     let wake_hub = WakeHub::new();
+    shared.borrow_mut().poll_wake = Some(wake_hub.clone());
     let subscribe =
         |topic: &str, tx: mpsc::Sender<Value>| spawn_subscribe(topic, tx, Some(wake_hub.clone()));
     // Start every subscription before the blocking settings snapshot and
@@ -4970,9 +5023,9 @@ impl ClipboardView {
         // Deferred: removing the window from inside its own key/mouse
         // handler fails ("window not found"); the OsdView poll drops
         // the handle on its next tick instead.
-        let mut shared = self.shared.borrow_mut();
-        shared.clip_open = false;
-        shared.clip_close_pending = true;
+        self.shared
+            .borrow_mut()
+            .request_close(ShellSurface::Clipboard);
     }
 
     fn activate_selected(&mut self, cx: &mut Context<Self>) {
@@ -5507,12 +5560,9 @@ fn clamp_named_selection(
     None
 }
 
-struct LauncherView {
-    shared: Rc<RefCell<Shared>>,
-    search: Entity<TextField>,
-    _search_obs: Subscription,
-    _search_submit: Subscription,
-    focus: FocusHandle,
+/// The launcher's query/results/selection state, apart from the GPUI
+/// view so the keystroke-to-result path unit-tests directly.
+struct LauncherModel {
     query: String,
     last_query: String,
     apps: Vec<DesktopApp>,
@@ -5522,76 +5572,38 @@ struct LauncherView {
     last_sig: String,
     sel: Option<usize>,
     last_keys: Vec<String>,
-    scroll: UniformListScrollHandle,
-    display_size: Size<Pixels>,
-    calc_rx: Option<mpsc::Receiver<(u64, Option<String>)>>,
-    calc_pending: Option<(u64, String)>,
-    calc_gen: u64,
     calc_cached: Option<(String, String)>,
-    opened_at: Instant,
+    // True until the user picks a row (arrows or pointer): while set,
+    // every re-rank selects the top row; after, the pick is followed
+    // by key across window-list and calc refreshes.
+    pinned_top: bool,
 }
 
-impl LauncherView {
+impl LauncherModel {
     fn new(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        shared: Rc<RefCell<Shared>>,
-        display_size: Size<Pixels>,
+        apps: Vec<DesktopApp>,
+        hidden: std::collections::HashSet<String>,
+        usage: HashMap<String, i64>,
+        shared: &Shared,
     ) -> Self {
-        let search = cx.new(|cx| TextField::new(cx, "Search"));
-        let search_obs = cx.observe(&search, |this, _entity, cx| {
-            this.query = this.search.read(cx).text.clone();
-            cx.notify();
-        });
-        let search_submit = cx.subscribe(
-            &search,
-            |this: &mut Self, _field, _event: &Submitted, cx| {
-                this.activate_selected(cx);
-            },
-        );
-        let focus = cx.focus_handle();
-        let view_shared = shared.clone();
-        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
-            let executor = cx.background_executor().clone();
-            executor.timer(Duration::from_millis(90)).await;
-            if this.update(cx, |view, cx| view.tick_sync(cx)).is_err() {
-                break;
-            }
-            let _ = &view_shared;
-        })
-        .detach();
-        spawn_slide_pacer(cx, LAUNCHER_SLIDE_MS);
-        let handle = search.read(cx).focus_handle();
-        window.focus(&handle, cx);
-        let mut view = LauncherView {
-            shared,
-            search,
-            _search_obs: search_obs,
-            _search_submit: search_submit,
-            focus,
+        let mut model = LauncherModel {
             query: String::new(),
             last_query: String::new(),
-            apps: load_desktop_apps(),
-            hidden: load_hidden_apps(),
-            usage: load_usage(),
+            apps,
+            hidden,
+            usage,
             results: Vec::new(),
             last_sig: String::new(),
             sel: None,
             last_keys: Vec::new(),
-            scroll: UniformListScrollHandle::new(),
-            display_size,
-            calc_rx: None,
-            calc_pending: None,
-            calc_gen: 0,
             calc_cached: None,
-            opened_at: Instant::now(),
+            pinned_top: true,
         };
-        view.recompute();
-        view
+        model.recompute(shared);
+        model
     }
 
-    fn results_signature(&self) -> String {
-        let shared = self.shared.borrow();
+    fn signature(&self, shared: &Shared) -> String {
         let mut sig = self.query.clone();
         sig.push('\u{1f}');
         for window in &shared.wm_windows {
@@ -5612,43 +5624,168 @@ impl LauncherView {
         sig
     }
 
-    fn recompute(&mut self) {
-        self.last_sig = self.results_signature();
-        let (windows, special, caps) = {
-            let shared = self.shared.borrow();
-            (
-                shared.wm_windows.clone(),
-                shared.wm_special_workspaces.clone(),
-                shared.wm_caps.clone(),
-            )
-        };
+    fn recompute(&mut self, shared: &Shared) {
+        self.last_sig = self.signature(shared);
         self.results = build_launcher_results(
             &self.query,
             &self.apps,
             &self.hidden,
             &self.usage,
-            &windows,
-            &special,
-            &caps,
+            &shared.wm_windows,
+            &shared.wm_special_workspaces,
+            &shared.wm_caps,
             self.calc_cached.as_ref(),
         );
         if self.query != self.last_query {
             self.last_query = self.query.clone();
-            self.sel = if self.results.is_empty() {
-                None
-            } else {
-                Some(0)
-            };
-        }
-        if self.sel.is_none() && !self.results.is_empty() {
-            self.sel = Some(0);
+            self.pinned_top = true;
         }
         let keys: Vec<String> = self.results.iter().map(LaunchRow::key).collect();
-        self.sel = clamp_named_selection(self.sel, &self.last_keys, &keys);
+        self.sel = if self.pinned_top || self.sel.is_none() {
+            (!keys.is_empty()).then_some(0)
+        } else {
+            clamp_named_selection(self.sel, &self.last_keys, &keys)
+        };
         self.last_keys = keys;
     }
 
+    /// Recomputes only when the inputs moved; true when it did.
+    fn refresh(&mut self, shared: &Shared) -> bool {
+        if self.signature(shared) == self.last_sig {
+            return false;
+        }
+        self.recompute(shared);
+        true
+    }
+
+    /// Typing ranks at once: Enter right after a keystroke must act
+    /// on the rows for the text just typed, not the previous query's.
+    fn set_query(&mut self, text: &str, shared: &Shared) -> bool {
+        if text == self.query {
+            return false;
+        }
+        self.query = text.to_string();
+        self.recompute(shared);
+        true
+    }
+
+    fn move_selection(&mut self, delta: i64) -> Option<usize> {
+        if self.results.is_empty() {
+            self.sel = None;
+            return None;
+        }
+        let next = match self.sel {
+            None => {
+                if delta > 0 {
+                    0usize
+                } else {
+                    self.results.len() - 1
+                }
+            }
+            Some(current) => {
+                (current as i64 + delta).clamp(0, self.results.len() as i64 - 1) as usize
+            }
+        };
+        self.sel = Some(next);
+        self.pinned_top = false;
+        Some(next)
+    }
+
+    /// Pointer pick; true when the selection changed.
+    fn hover(&mut self, index: usize) -> bool {
+        if index >= self.results.len() || self.sel == Some(index) {
+            return false;
+        }
+        self.sel = Some(index);
+        self.pinned_top = false;
+        true
+    }
+}
+
+struct LauncherView {
+    shared: Rc<RefCell<Shared>>,
+    search: Entity<TextField>,
+    _search_obs: Subscription,
+    _search_submit: Subscription,
+    focus: FocusHandle,
+    model: LauncherModel,
+    scroll: UniformListScrollHandle,
+    display_size: Size<Pixels>,
+    calc_rx: Option<mpsc::Receiver<(u64, Option<String>)>>,
+    calc_pending: Option<(u64, String)>,
+    calc_gen: u64,
+    opened_at: Instant,
+    closing: bool,
+    last_pointer: Option<gpui::Point<Pixels>>,
+}
+
+impl LauncherView {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        shared: Rc<RefCell<Shared>>,
+        display_size: Size<Pixels>,
+    ) -> Self {
+        let search = cx.new(|cx| TextField::new(cx, "Search"));
+        // The caret blink notifies the field too; set_query ignores
+        // those (text unchanged) so only real edits re-rank.
+        let search_obs = cx.observe(&search, |this, _entity, cx| {
+            let text = this.search.read(cx).text.clone();
+            let changed = {
+                let shared = this.shared.borrow();
+                this.model.set_query(&text, &shared)
+            };
+            if changed {
+                this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                cx.notify();
+            }
+        });
+        let search_submit = cx.subscribe(
+            &search,
+            |this: &mut Self, _field, _event: &Submitted, cx| {
+                this.activate_selected(cx);
+            },
+        );
+        let focus = cx.focus_handle();
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| loop {
+            let executor = cx.background_executor().clone();
+            executor.timer(Duration::from_millis(90)).await;
+            if this.update(cx, |view, cx| view.tick_sync(cx)).is_err() {
+                break;
+            }
+        })
+        .detach();
+        spawn_slide_pacer(cx, LAUNCHER_SLIDE_MS);
+        let handle = search.read(cx).focus_handle();
+        window.focus(&handle, cx);
+        let model = LauncherModel::new(
+            load_desktop_apps(),
+            load_hidden_apps(),
+            load_usage(),
+            &shared.borrow(),
+        );
+        LauncherView {
+            shared,
+            search,
+            _search_obs: search_obs,
+            _search_submit: search_submit,
+            focus,
+            model,
+            scroll: UniformListScrollHandle::new(),
+            display_size,
+            calc_rx: None,
+            calc_pending: None,
+            calc_gen: 0,
+            opened_at: Instant::now(),
+            closing: false,
+            last_pointer: None,
+        }
+    }
+
     fn tick_sync(&mut self, cx: &mut Context<Self>) {
+        if self.closing {
+            return;
+        }
         let mut dirty = false;
         // Drain a landed calculator result (generation-guarded).
         if let Some(rx) = self.calc_rx.take() {
@@ -5665,7 +5802,7 @@ impl LauncherView {
                             .take()
                             .map(|(_gen, expr)| expr)
                             .unwrap_or_default();
-                        self.calc_cached = result.map(|value| (expr, value));
+                        self.model.calc_cached = result.map(|value| (expr, value));
                         dirty = true;
                     }
                 }
@@ -5675,8 +5812,9 @@ impl LauncherView {
         }
         // Schedule evaluation for the current expression (debounced
         // by the 90 ms tick, one in flight at a time).
-        if let Some(expr) = calc_expr_for(&self.query) {
+        if let Some(expr) = calc_expr_for(&self.model.query) {
             let cached_ok = self
+                .model
                 .calc_cached
                 .as_ref()
                 .is_some_and(|(cached, _result)| cached == &expr);
@@ -5696,8 +5834,9 @@ impl LauncherView {
                 self.calc_pending = Some((generation, expr));
             }
         }
-        if self.results_signature() != self.last_sig {
-            self.recompute();
+        // Window list / capability changes (and landed calc results)
+        // re-rank here; typed text re-ranks in the search observer.
+        if self.model.refresh(&self.shared.borrow()) {
             dirty = true;
         }
         // Was an unconditional notify every 90 ms tick (11 redraws/s
@@ -5708,66 +5847,55 @@ impl LauncherView {
     }
 
     fn move_selection(&mut self, delta: i64) {
-        if self.results.is_empty() {
-            self.sel = None;
-            return;
+        if let Some(next) = self.model.move_selection(delta) {
+            self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
         }
-        let next = match self.sel {
-            None => {
-                if delta > 0 {
-                    0usize
-                } else {
-                    self.results.len() - 1
-                }
-            }
-            Some(current) => {
-                (current as i64 + delta).clamp(0, self.results.len() as i64 - 1) as usize
-            }
-        };
-        self.sel = Some(next);
-        self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
     }
 
     fn close(&mut self, _cx: &mut Context<Self>) {
-        // Deferred for the same reason as ClipboardView::close.
-        let mut shared = self.shared.borrow_mut();
-        shared.launcher_open = false;
-        shared.launcher_close_pending = true;
+        // Deferred for the same reason as ClipboardView::close; a
+        // second press before the poll lands must not launch twice.
+        self.closing = true;
+        self.shared
+            .borrow_mut()
+            .request_close(ShellSurface::Launcher);
     }
 
     fn activate_selected(&mut self, cx: &mut Context<Self>) {
-        if let Some(index) = self.sel {
+        // Rank against the live inputs first so a press that lands
+        // before the 90 ms tick still acts on what is on screen.
+        self.model.refresh(&self.shared.borrow());
+        if let Some(index) = self.model.sel {
             self.activate_at(index, cx);
         }
     }
 
     fn activate_at(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(row) = self.results.get(index).cloned() else {
+        if self.closing {
+            return;
+        }
+        let Some(row) = self.model.results.get(index).cloned() else {
             return;
         };
+        // Close first: the surface drops on the next poll while the
+        // spawn and the usage write happen behind it.
+        self.close(cx);
         match &row.kind {
             LaunchKind::App(app) => {
-                bump_usage(&mut self.usage, &app.id);
-                let app = app.clone();
-                launch_desktop_app(&app);
-                self.close(cx);
+                launch_desktop_app(app);
+                bump_usage(&mut self.model.usage, &app.id);
             }
             LaunchKind::Window(address) => {
-                let address = address.clone();
-                self.close(cx);
-                focus_window_delayed(&address);
+                focus_window_delayed(address);
             }
             LaunchKind::Calc(result) => {
-                let result = result.clone();
-                copy_text_detached(&result);
-                self.close(cx);
+                copy_text_detached(result);
             }
             LaunchKind::Action(id) => {
                 if let Some(entry) = ACTION_CATALOG.iter().find(|entry| entry.id == *id) {
                     let argv: Vec<String> = entry.exec.iter().map(|arg| arg.to_string()).collect();
                     let _ = spawn_detached(&argv, "");
                 }
-                self.close(cx);
             }
         }
     }
@@ -5776,21 +5904,11 @@ impl LauncherView {
         let key = event.keystroke.key.as_str();
         let modifiers = &event.keystroke.modifiers;
         match key {
+            // SearchRow.qml: Escape dismisses at once, typed or not.
             "escape" => {
                 cx.stop_propagation();
-                if !self.query.is_empty() {
-                    self.query = String::new();
-                    self.search
-                        .update(cx, |field, _cx| field.set_text(String::new()));
-                    self.sel = if self.results.is_empty() {
-                        None
-                    } else {
-                        Some(0)
-                    };
-                } else {
-                    self.close(cx);
-                    return;
-                }
+                self.close(cx);
+                return;
             }
             "down" => {
                 cx.stop_propagation();
@@ -5807,22 +5925,6 @@ impl LauncherView {
             "pageup" => {
                 cx.stop_propagation();
                 self.move_selection(-5);
-            }
-            "home" => {
-                cx.stop_propagation();
-                self.sel = if self.results.is_empty() {
-                    None
-                } else {
-                    Some(0)
-                };
-            }
-            "end" => {
-                cx.stop_propagation();
-                self.sel = if self.results.is_empty() {
-                    None
-                } else {
-                    Some(self.results.len() - 1)
-                };
             }
             "n" | "j" if modifiers.control => {
                 cx.stop_propagation();
@@ -5935,12 +6037,17 @@ impl LauncherView {
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 this.activate_at(index, cx);
             }))
-            .on_mouse_move(cx.listener(move |this, _event, _window, cx| {
-                if this.sel != Some(index) {
-                    this.sel = Some(index);
-                    cx.notify();
-                }
-            }))
+            .on_mouse_move(
+                cx.listener(move |this, event: &gpui::MouseMoveEvent, _window, cx| {
+                    // Only real motion picks a row: the pointer-enter on map
+                    // and compositor re-sends at a still position would
+                    // otherwise steal the top selection while typing.
+                    let previous = this.last_pointer.replace(event.position);
+                    if previous.is_some_and(|at| at != event.position) && this.model.hover(index) {
+                        cx.notify();
+                    }
+                }),
+            )
             .child(icon_box)
             .child(col)
             .child(
@@ -5966,11 +6073,11 @@ impl Render for LauncherView {
         let prog = 1.0 - (1.0 - phase).powi(3);
         let slide = (1.0 - prog) * 36.0;
 
-        let (route, _routed) = route_launcher_query(&self.query);
+        let (route, _routed) = route_launcher_query(&self.model.query);
         let route_hint = match route {
             LaunchRoute::Calc => "= calc",
             LaunchRoute::Actions => "/ actions",
-            LaunchRoute::Fanout if looks_numeric(&self.query) => "calc +",
+            LaunchRoute::Fanout if looks_numeric(&self.model.query) => "calc +",
             LaunchRoute::Fanout => "",
         };
 
@@ -6008,7 +6115,7 @@ impl Render for LauncherView {
                 ),
         );
         body = body.child(div().h(px(1.)).bg(rgba(SURFACE_LINE)));
-        if self.results.is_empty() {
+        if self.model.results.is_empty() {
             let label = if self.calc_pending.is_some() {
                 t("Searching…").to_string()
             } else {
@@ -6027,8 +6134,8 @@ impl Render for LauncherView {
         } else {
             // Virtualized: only viewport rows build (and resolve /
             // decode icons), keeping first paint off the full list.
-            let results = Rc::new(self.results.clone());
-            let sel = self.sel;
+            let results = Rc::new(self.model.results.clone());
+            let sel = self.model.sel;
             let list_h = (results.len() as f32 * 60.0).min(452.0);
             body = body.child(
                 div().p_2().child(
@@ -6070,7 +6177,7 @@ impl Render for LauncherView {
                 .text_size(px(11.))
                 .text_color(rgba(DIM))
                 .child(t("↑↓ navigate · ↵ launch · esc close").to_string())
-                .child(format!("{} {}", self.results.len(), t("results"))),
+                .child(format!("{} {}", self.model.results.len(), t("results"))),
         );
 
         div()
@@ -6147,11 +6254,9 @@ impl ConfirmView {
     fn close(&mut self, cx: &mut Context<Self>) {
         // Deferred like the other surfaces: handle.update fails
         // from inside this view's own key/mouse handlers.
-        {
-            let mut shared = self.shared.borrow_mut();
-            shared.confirm_open = false;
-            shared.confirm_close_pending = true;
-        }
+        self.shared
+            .borrow_mut()
+            .request_close(ShellSurface::Confirm);
         cx.notify();
     }
 
@@ -6403,9 +6508,7 @@ impl PowerMenuView {
     }
 
     fn close(&mut self) {
-        let mut shared = self.shared.borrow_mut();
-        shared.power_open = false;
-        shared.power_close_pending = true;
+        self.shared.borrow_mut().request_close(ShellSurface::Power);
     }
 
     fn activate(&mut self, cx: &mut Context<Self>, index: usize) {
@@ -7531,6 +7634,149 @@ mod tests {
             generic_name: generic.to_string(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn request_close_wakes_the_idle_poll() {
+        // The OsdView poll parks with no deadline when idle; a close
+        // that only set the pending flag sat until an unrelated topic
+        // frame arrived (Escape/Enter looked ignored).
+        for surface in [
+            ShellSurface::Launcher,
+            ShellSurface::Clipboard,
+            ShellSurface::Power,
+            ShellSurface::Confirm,
+        ] {
+            let hub = WakeHub::new();
+            let mut rx = hub.subscribe();
+            let mut shared = Shared {
+                poll_wake: Some(hub),
+                launcher_open: true,
+                clip_open: true,
+                power_open: true,
+                confirm_open: true,
+                ..Default::default()
+            };
+            assert_eq!(shared.next_deadline(Instant::now()), None, "idle parks");
+            shared.request_close(surface);
+            assert!(rx.try_recv().is_ok(), "{surface:?} close wakes the poll");
+            let (open, pending) = match surface {
+                ShellSurface::Launcher => (shared.launcher_open, shared.launcher_close_pending),
+                ShellSurface::Clipboard => (shared.clip_open, shared.clip_close_pending),
+                ShellSurface::Power => (shared.power_open, shared.power_close_pending),
+                ShellSurface::Confirm => (shared.confirm_open, shared.confirm_close_pending),
+            };
+            assert!(!open && pending, "{surface:?} marked closed and pending");
+        }
+    }
+
+    #[test]
+    fn launcher_query_ranks_on_the_keystroke() {
+        // Enter right after typing acts on the new query's rows, not
+        // the rows the 90 ms tick last computed.
+        let shared = Shared::default();
+        let apps = vec![
+            sample_app("alacritty.desktop", "Alacritty", "Terminal"),
+            sample_app("firefox.desktop", "Firefox", "Web Browser"),
+        ];
+        let mut model = LauncherModel::new(
+            apps,
+            std::collections::HashSet::new(),
+            HashMap::new(),
+            &shared,
+        );
+        assert_eq!(model.sel, Some(0));
+        assert!(model.set_query("fire", &shared));
+        let row = model.sel.and_then(|index| model.results.get(index));
+        assert!(
+            matches!(row.map(|row| &row.kind), Some(LaunchKind::App(app)) if app.id == "firefox.desktop"),
+            "selection follows the typed query at once"
+        );
+        assert!(
+            !model.set_query("fire", &shared),
+            "caret blink is not an edit"
+        );
+        assert!(!model.refresh(&shared), "tick finds nothing stale");
+        assert!(model.set_query("zzzzqqq", &shared));
+        assert_eq!(model.sel, None, "no rows, nothing to launch");
+    }
+
+    #[test]
+    fn launcher_typing_keeps_the_top_row_selected() {
+        // "fi" ranks Files first; "fir" moves it below Firefox. The old
+        // named clamp followed Files down the list instead of the top.
+        let shared = Shared::default();
+        let apps = vec![
+            sample_app("files.desktop", "Files", ""),
+            sample_app("firefox.desktop", "Firefox", ""),
+        ];
+        let mut model = LauncherModel::new(
+            apps,
+            std::collections::HashSet::new(),
+            HashMap::new(),
+            &shared,
+        );
+        let top_id = |model: &LauncherModel| match model.results.first().map(|row| &row.kind) {
+            Some(LaunchKind::App(app)) => app.id.clone(),
+            _ => String::new(),
+        };
+        for query in ["f", "fi", "fir", "fire", "fi", "fil"] {
+            model.set_query(query, &shared);
+            assert_eq!(model.sel, Some(0), "{query}: top row selected");
+        }
+        model.set_query("fi", &shared);
+        let first = top_id(&model);
+        model.set_query("fir", &shared);
+        assert_eq!(top_id(&model), "firefox.desktop");
+        assert_ne!(first, "", "rows exist");
+        assert_eq!(model.sel, Some(0));
+
+        // A picked row is followed by key across a background re-rank.
+        model.set_query("fi", &shared);
+        let picked = model.move_selection(1).expect("second row");
+        let picked_key = model.results[picked].key();
+        model.recompute(&shared);
+        assert_eq!(model.results[model.sel.unwrap()].key(), picked_key);
+        // Typing again re-pins the top.
+        model.set_query("f", &shared);
+        assert_eq!(model.sel, Some(0));
+        assert!(model.hover(1));
+        assert!(!model.hover(1), "same row is no change");
+        assert!(!model.hover(99), "out of range ignored");
+    }
+
+    #[test]
+    fn launcher_selection_moves_and_clamps() {
+        let shared = Shared::default();
+        let apps = vec![
+            sample_app("a.desktop", "Alpha", ""),
+            sample_app("b.desktop", "Beta", ""),
+            sample_app("c.desktop", "Gamma", ""),
+        ];
+        let mut model = LauncherModel::new(
+            apps,
+            std::collections::HashSet::new(),
+            HashMap::new(),
+            &shared,
+        );
+        assert_eq!(model.move_selection(1), Some(1));
+        assert_eq!(model.move_selection(5), Some(2));
+        assert_eq!(model.move_selection(-9), Some(0));
+    }
+
+    #[test]
+    fn spawn_detached_reaps_its_child() {
+        let pid = spawn_detached(&["true".to_string()], "").expect("spawn true");
+        assert!(pid > 0);
+        let stat = format!("/proc/{pid}/stat");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while std::path::Path::new(&stat).exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !std::path::Path::new(&stat).exists(),
+            "launched child is reaped, not left a zombie"
+        );
     }
 
     #[test]
